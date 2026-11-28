@@ -75,6 +75,7 @@ MEANINGFUL_BASENAMES=(
     BLAKE2bHasher
     CopyPlanBuilder
     DryRunPlanner
+    EditedVariantDestinations
     MediaDiscovery
     PlanningPathBuilder
     DeduplicationPlanner

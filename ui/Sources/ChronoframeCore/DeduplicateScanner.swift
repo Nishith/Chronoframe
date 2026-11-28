@@ -444,7 +444,25 @@ public final class DeduplicateScanner: @unchecked Sendable {
                     )
                     if cancelFlag.get() { continuation.finish(); return }
 
-                    let emittedClusters = dedupedClusters + perceptualVideoLane.clusters
+                    // INV-31: mark edited variants so the planner never
+                    // selects one for deletion on its own. The file name alone
+                    // decides, so a variant stays protected after its
+                    // original is gone (same fallback as pair fanout).
+                    let isEditedVariant: (String) -> Bool = {
+                        DeduplicatePairDetector.editedVariantOriginalKey(forVariantPath: $0) != nil
+                    }
+                    let emittedClusters = (dedupedClusters + perceptualVideoLane.clusters).map { cluster in
+                        guard cluster.members.contains(where: { isEditedVariant($0.path) }) else {
+                            return cluster
+                        }
+                        var flagged = cluster
+                        flagged.members = cluster.members.map { member in
+                            var member = member
+                            member.isProtectedEditedVariant = isEditedVariant(member.path)
+                            return member
+                        }
+                        return flagged
+                    }
 
                     // 7. Capture immutable content identities for every path
                     // that a later user decision could place in a mutation
