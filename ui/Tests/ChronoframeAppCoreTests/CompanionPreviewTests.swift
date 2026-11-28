@@ -7,9 +7,9 @@ import XCTest
 /// job, so nothing here changes how a run copies.
 @MainActor
 final class CompanionPreviewTests: XCTestCase {
-    private var rootURL: URL!
-    private var sourceURL: URL!
-    private var destinationURL: URL!
+    nonisolated(unsafe) private var rootURL: URL!
+    nonisolated(unsafe) private var sourceURL: URL!
+    nonisolated(unsafe) private var destinationURL: URL!
 
     override func setUpWithError() throws {
         try super.setUpWithError()
