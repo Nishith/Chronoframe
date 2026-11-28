@@ -452,6 +452,8 @@ public struct DryRunPlanner: Sendable {
             warningMessages.append(contentsOf: planningErrors)
         }
 
+        transfers = Self.relinkEditedVariants(transfers, reviewItemsBySourcePath: reviewItemsBySourcePath)
+
         for transfer in transfers {
             guard var item = reviewItemsBySourcePath[transfer.sourcePath] else { continue }
             item.plannedDestinationPath = transfer.destinationPath
@@ -846,6 +848,8 @@ public struct DryRunPlanner: Sendable {
             warningMessages.append(contentsOf: planningErrors)
         }
 
+        transfers = Self.relinkEditedVariants(transfers, reviewItemsBySourcePath: reviewItemsBySourcePath)
+
         for transfer in transfers {
             guard var item = reviewItemsBySourcePath[transfer.sourcePath] else { continue }
             item.plannedDestinationPath = transfer.destinationPath
@@ -923,6 +927,26 @@ public struct DryRunPlanner: Sendable {
             .filter { ownerSources.contains($0.value) }
             .keys
             .sorted()
+    }
+
+    /// INV-31: edited variants sit beside their original in the destination,
+    /// so Deduplicate still recognises them after Organize renames files.
+    private static func relinkEditedVariants(
+        _ transfers: [PlannedTransfer],
+        reviewItemsBySourcePath: [String: PreviewReviewItem]
+    ) -> [PlannedTransfer] {
+        var existing: [String: String] = [:]
+        for (source, item) in reviewItemsBySourcePath where item.status == .alreadyInDestination {
+            if let destination = item.plannedDestinationPath {
+                existing[source] = destination
+            }
+        }
+        return EditedVariantDestinations.relink(
+            transfers,
+            existingDestinationsBySource: existing,
+            // lstat-based, so a dangling symlink at the name still counts as taken.
+            fileExists: { (try? FileManager.default.attributesOfItem(atPath: $0)) != nil }
+        )
     }
 
     private static func planCompanions(

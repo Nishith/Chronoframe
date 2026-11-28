@@ -3061,6 +3061,52 @@ final class DeduplicateTests: XCTestCase {
         XCTAssertFalse(plan.pathsToDelete.contains { $0.hasSuffix("IMG_0001-edited.jpg") })
     }
 
+    // AGENTS-INVARIANT: 31
+    func testScannerKeepsEditedVariantProtectedAfterItsOriginalIsGone() async throws {
+        let temporaryDirectory = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("ScannerOrphanVariant-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: temporaryDirectory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: temporaryDirectory) }
+
+        // The original `IMG_0001.jpg` was deleted earlier; only the variant and
+        // an exact copy of it remain.
+        let variant = temporaryDirectory.appendingPathComponent("IMG_0001-edited.jpg")
+        let copy = temporaryDirectory.appendingPathComponent("IMG_0002.jpg")
+        try Data(repeating: 0x33, count: 100).write(to: variant)
+        try Data(repeating: 0x33, count: 100).write(to: copy)
+
+        let config = DeduplicateConfiguration(
+            destinationPath: temporaryDirectory.path,
+            timeWindowSeconds: 30,
+            similarityThreshold: 1.0,
+            dhashHammingThreshold: 5,
+            treatRawJpegPairsAsUnit: true,
+            treatLivePhotoPairsAsUnit: true
+        )
+
+        var clusters: [DuplicateCluster] = []
+        var finalSummary: DeduplicateSummary?
+        for try await event in DeduplicateScanner().scan(configuration: config) {
+            switch event {
+            case let .clusterDiscovered(cluster): clusters.append(cluster)
+            case let .complete(summary): finalSummary = summary
+            default: break
+            }
+        }
+
+        let summary = try XCTUnwrap(finalSummary)
+        let variantMember = try XCTUnwrap(clusters.flatMap(\.members).first { $0.path.hasSuffix("IMG_0001-edited.jpg") })
+        XCTAssertTrue(variantMember.isProtectedEditedVariant)
+
+        let plan = DeduplicationPlanner.plan(
+            decisions: DedupeDecisions(),
+            clusters: clusters,
+            configuration: config,
+            snapshot: summary.scanSnapshot
+        )
+        XCTAssertFalse(plan.pathsToDelete.contains { $0.hasSuffix("IMG_0001-edited.jpg") })
+    }
+
     // MARK: - Helpers
 
     private func candidate(
