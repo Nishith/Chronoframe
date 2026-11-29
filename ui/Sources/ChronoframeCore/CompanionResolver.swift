@@ -70,13 +70,52 @@ public enum CompanionResolver {
         case appended
     }
 
+    /// One directory's media files, indexed by the names a companion can use
+    /// to claim them, so each companion is a few lookups rather than a scan of
+    /// the folder. Must agree with `nameForm` (the rules, not this index, are
+    /// the source of truth; `CompanionResolverTests` compares the two).
+    private struct OwnerIndex {
+        private var byStem: [String: Set<String>] = [:]
+        private var byFullName: [String: Set<String>] = [:]
+        /// `IMG_<digits>` stems by what follows `img_`, for the iOS edit form.
+        private var byImageDigits: [String: Set<String>] = [:]
+
+        mutating func insert(_ path: String) {
+            let url = URL(fileURLWithPath: path)
+            let stem = url.deletingPathExtension().lastPathComponent.lowercased()
+            byStem[stem, default: []].insert(path)
+            byFullName[url.lastPathComponent.lowercased(), default: []].insert(path)
+            if stem.hasPrefix("img_") {
+                byImageDigits[String(stem.dropFirst(4)), default: []].insert(path)
+            }
+        }
+
+        func owners(of companion: String) -> Set<String> {
+            let base = URL(fileURLWithPath: companion).deletingPathExtension().lastPathComponent.lowercased()
+            var result = byStem[base] ?? []
+            if let appended = byFullName[base] {
+                result.formUnion(appended)
+            }
+            if MediaLibraryRules.normalizedExtension(for: companion) == ".aae",
+               base.hasPrefix("img_e") {
+                let digits = base.dropFirst(5)
+                if !digits.isEmpty,
+                   digits.allSatisfy({ $0.isASCII && $0.isNumber }),
+                   let edited = byImageDigits[String(digits)] {
+                    result.formUnion(edited)
+                }
+            }
+            return result
+        }
+    }
+
     /// Resolves each companion to the single media file that owns it.
     /// Eligible owners are only the paths in `mediaPaths`, in the same
     /// directory; names compare case-insensitively.
     public static func resolve(companionPaths: [String], mediaPaths: [String]) -> Resolution {
-        var mediaByDirectory: [String: [String]] = [:]
+        var indexByDirectory: [String: OwnerIndex] = [:]
         for path in mediaPaths {
-            mediaByDirectory[directory(of: path), default: []].append(path)
+            indexByDirectory[directory(of: path), default: OwnerIndex()].insert(path)
         }
 
         var owners: [String: String] = [:]
@@ -84,9 +123,7 @@ public enum CompanionResolver {
         var seen = Set<String>()
 
         for companion in companionPaths where seen.insert(companion).inserted {
-            let eligible = Set((mediaByDirectory[directory(of: companion)] ?? []).filter {
-                nameForm(companion: companion, owner: $0) != nil
-            })
+            let eligible = indexByDirectory[directory(of: companion)]?.owners(of: companion) ?? []
             if eligible.count == 1, let owner = eligible.first {
                 owners[companion] = owner
             } else {
