@@ -112,6 +112,16 @@ A: Yes. Use the **Deduplicate** workspace:
 
 Visual video matching is off by default. Enable it in **Settings → Deduplicate** with the Balanced or Similar Shots preset. These groups are always review-only and never accepted automatically.
 
+The lanes bar at the top of review starts with identical copies. **Accept Identical Copies** accepts, in one step, only groups whose files are the same file byte for byte. Nearly identical groups, still labelled Safe, go through **Quick Review**, where **Accept the Rest (N)** appears after the first group. Look-alikes and less certain groups are looked at one by one. Accepting only marks files; nothing moves to the Trash until you confirm **Move to Trash**.
+
+**Q: Does Deduplicate guarantee that a photo is kept from every group?**
+
+A: Yes. Chronoframe always suggests keeping one photo in every group. If a group you have accepted has every photo marked Delete, the screen shows a notice and skips that group until you mark one Keep. Its photos stay even when their RAW+JPEG or Live Photo partners are being removed in another group. Check the file count in the confirmation before you move anything to the Trash.
+
+**Q: What can I remove free in Deduplicate in the Mac App Store build?**
+
+A: When your reviewed groups hold more files than the free allowance has left, the footer says so. If at least one whole group fits, **Move N Files to Trash Free** moves whole groups, up to the limit, after the usual confirmation, and **Unlock to Remove All N** opens the unlock sheet. Your choices for the groups still waiting are saved and come back after the next scan, only for files that haven't changed. Restored choices are only a starting point. Nothing moves to the Trash until you confirm.
+
 **Q: Will Deduplicate remove the edited versions Photos import saved?**
 
 A: No. An edited version is saved as `<name>-edited.<ext>` beside the original, and Deduplicate never selects it on its own. It stays when its original is deleted, and the commit footer says how many edited versions were kept. It moves to the Trash only if you mark that exact file Delete. A file you named that way yourself, beside one with the same name, is protected too.

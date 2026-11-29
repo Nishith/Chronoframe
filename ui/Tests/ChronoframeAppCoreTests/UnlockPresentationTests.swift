@@ -337,6 +337,106 @@ final class UnlockPresentationTests: XCTestCase {
         )
     }
 
+    // MARK: - Free removal batch on a dedupe refusal (FRX C-13)
+
+    private func dedupeSpent(requested: Int = 40, remaining: Int = 3) -> TrialAuthorizationRefusal {
+        .allowanceSpent(TrialRefusal(meter: .dedupe, requested: requested, remaining: remaining))
+    }
+
+    func testDedupeRefusalOffersFreeBatchAction() {
+        let offered = UnlockSheetModel.make(
+            refusal: dedupeSpent(),
+            product: product,
+            isLoadingProduct: false,
+            isPurchasing: false,
+            isRestoring: false,
+            offeredDedupeBatch: (fileCount: 3, deferredCount: 37)
+        )
+        // Where the organize batch action sits: below unlock and restore, above dismiss.
+        XCTAssertEqual(offered.actions, [
+            .buy(displayName: product.displayName, displayPrice: "£14.99"),
+            .restore,
+            .runFreeDedupeBatch(fileCount: 3, deferredCount: 37),
+            .dismiss,
+        ])
+        XCTAssertEqual(offered.batchDetail, "Moves 3 files from whole groups to the Trash now and leaves 37 for later.")
+        XCTAssertTrue(offered.isBatchEnabled)
+
+        let single = UnlockSheetModel.make(
+            refusal: dedupeSpent(),
+            product: product,
+            isLoadingProduct: false,
+            isPurchasing: false,
+            isRestoring: false,
+            offeredDedupeBatch: (fileCount: 1, deferredCount: 1_200)
+        )
+        XCTAssertEqual(single.batchDetail, "Moves 1 file from whole groups to the Trash now and leaves \(1_200.formatted()) for later.")
+
+        // While the price loads the free step still stands; a purchase in flight disables it.
+        let loading = UnlockSheetModel.make(
+            refusal: dedupeSpent(),
+            product: nil,
+            isLoadingProduct: true,
+            isPurchasing: false,
+            isRestoring: false,
+            offeredDedupeBatch: (fileCount: 3, deferredCount: 37)
+        )
+        XCTAssertEqual(loading.actions, [.runFreeDedupeBatch(fileCount: 3, deferredCount: 37), .dismiss])
+        let purchasing = UnlockSheetModel.make(
+            refusal: dedupeSpent(),
+            product: product,
+            isLoadingProduct: false,
+            isPurchasing: true,
+            isRestoring: false,
+            offeredDedupeBatch: (fileCount: 3, deferredCount: 37)
+        )
+        XCTAssertFalse(purchasing.isBatchEnabled)
+
+        // A dedupe batch is only ever offered against a spent dedupe allowance.
+        let organizeRefusal = UnlockSheetModel.make(
+            refusal: spent(remaining: 3),
+            product: product,
+            isLoadingProduct: false,
+            isPurchasing: false,
+            isRestoring: false,
+            offeredDedupeBatch: (fileCount: 3, deferredCount: 37)
+        )
+        XCTAssertFalse(organizeRefusal.actions.contains(.runFreeDedupeBatch(fileCount: 3, deferredCount: 37)))
+        let unconfirmed = UnlockSheetModel.make(
+            refusal: .purchaseUnconfirmed(TrialRefusal(meter: .dedupe, requested: 4, remaining: 2)),
+            product: product,
+            isLoadingProduct: false,
+            isPurchasing: false,
+            isRestoring: false,
+            offeredDedupeBatch: (fileCount: 3, deferredCount: 37)
+        )
+        XCTAssertEqual(unconfirmed.actions, [.restore, .dismiss])
+        let nothingToRun = UnlockSheetModel.make(
+            refusal: dedupeSpent(),
+            product: product,
+            isLoadingProduct: false,
+            isPurchasing: false,
+            isRestoring: false,
+            offeredDedupeBatch: (fileCount: 0, deferredCount: 37)
+        )
+        XCTAssertNil(nothingToRun.batchDetail)
+    }
+
+    func testNoDedupeBatchActionWithoutOffer() {
+        let withoutOffer = UnlockSheetModel.make(
+            refusal: dedupeSpent(),
+            product: product,
+            isLoadingProduct: false,
+            isPurchasing: false,
+            isRestoring: false
+        )
+        XCTAssertEqual(withoutOffer.actions, [
+            .buy(displayName: product.displayName, displayPrice: "£14.99"), .restore, .dismiss,
+        ])
+        XCTAssertNil(withoutOffer.batchDetail)
+        XCTAssertEqual(withoutOffer.title, "Remove all 40 duplicates")
+    }
+
     // MARK: - Busy
 
     /// While StoreKit is working the view disables its buttons from this flag

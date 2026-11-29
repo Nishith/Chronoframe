@@ -551,6 +551,37 @@ final class AppState: ObservableObject {
         )
     }
 
+    /// Open the unlock sheet for the reviewed duplicate groups on screen, without
+    /// removing anything (FRX C-13). Nothing was refused, so no store holds it.
+    func requestUnlockForDuplicates(requested: Int, remaining: Int) {
+        requestedUnlockRefusal = .allowanceSpent(
+            TrialRefusal(meter: .dedupe, requested: requested, remaining: remaining)
+        )
+    }
+
+    /// The free removal batch the sheet can offer: only for a spent dedupe allowance
+    /// that still has something left, and only when the reviewed plan is larger than
+    /// what is left (FRX C-13).
+    var offeredFreeDedupeBatch: FreeDedupeBatch? {
+        guard case let .allowanceSpent(details)? = unlockRefusal,
+              details.meter == .dedupe,
+              details.remaining > 0 else { return nil }
+        return deduplicateSessionStore.freeBatchOffer(remaining: details.remaining)
+    }
+
+    /// The person chose the free removal in the sheet. Closes the sheet and asks the
+    /// review screen to open its confirmation dialog; nothing is moved to the Trash
+    /// until that dialog is confirmed.
+    func runOfferedFreeDedupeBatch() {
+        guard offeredFreeDedupeBatch != nil else { return }
+        deduplicateSessionStore.dismissRefusal()
+        requestedUnlockRefusal = nil
+        // A refused commit paused the review, and the dialog lives on the
+        // review footer. Does nothing when the review is already on screen.
+        deduplicateSessionStore.resumePausedReview()
+        deduplicateSessionStore.wantsFreeBatchConfirmation = true
+    }
+
     /// A smaller run the remaining allowance covers, when one was offered
     /// alongside the refusal (free-trial step 5, T15).
     ///

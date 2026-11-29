@@ -31,6 +31,10 @@ struct UnlockSheet: View {
     /// Run the batch shown above the buttons. The caller re-runs preflight and
     /// planning, then copies only the files this sheet listed.
     var onRunFreeTestBatch: () -> Void = {}
+    /// The free removal of whole duplicate groups, when a dedupe refusal has one (FRX C-13).
+    var offeredDedupeBatch: FreeDedupeBatch?
+    /// Closes the sheet and asks the review screen to confirm the removal; moves nothing itself.
+    var onRunFreeDedupeBatch: () -> Void = {}
     let onDismiss: () -> Void
 
     /// Local, because `loadProduct()` publishes only its result. "Still
@@ -45,7 +49,8 @@ struct UnlockSheet: View {
             isLoadingProduct: isLoadingProduct,
             isPurchasing: entitlementStore.isPurchasing,
             isRestoring: entitlementStore.isRestoring,
-            offeredBatch: offeredBatch
+            offeredBatch: offeredBatch,
+            offeredDedupeBatch: offeredDedupeBatch.map { (fileCount: $0.plan.count, deferredCount: $0.deferredFileCount) }
         )
     }
 
@@ -55,8 +60,17 @@ struct UnlockSheet: View {
         model.actions.first { if case .runFreeTestBatch = $0 { return true } else { return false } }
     }
 
+    private var dedupeBatchAction: UnlockSheetAction? {
+        model.actions.first { if case .runFreeDedupeBatch = $0 { return true } else { return false } }
+    }
+
     private var buttonRowActions: [UnlockSheetAction] {
-        model.actions.filter { if case .runFreeTestBatch = $0 { return false } else { return true } }
+        model.actions.filter {
+            switch $0 {
+            case .runFreeTestBatch, .runFreeDedupeBatch: return false
+            default: return true
+            }
+        }
     }
 
     /// The one-line purchase terms the model chose for this refusal, if any.
@@ -94,6 +108,9 @@ struct UnlockSheet: View {
             if let batchAction, let detail = model.batchDetail, let batch = offeredBatch {
                 Divider()
                 freeTestBatchOffer(action: batchAction, detail: detail, batch: batch)
+            } else if let dedupeBatchAction, let detail = model.batchDetail {
+                Divider()
+                freeDedupeBatchOffer(action: dedupeBatchAction, detail: detail)
             }
 
             Divider()
@@ -171,6 +188,10 @@ struct UnlockSheet: View {
             // Rendered by `freeTestBatchOffer`, which shows the files first.
             EmptyView()
 
+        case .runFreeDedupeBatch:
+            // Rendered by `freeDedupeBatchOffer`, above the buttons.
+            EmptyView()
+
         case .dismiss:
             Button("Not Now", role: .cancel) {
                 onDismiss()
@@ -221,6 +242,25 @@ struct UnlockSheet: View {
                 }
                 .disabled(!model.isBatchEnabled)
                 .accessibilityIdentifier("unlockSheet.runBatch")
+            }
+        }
+    }
+
+    /// The free removal. The groups are listed on the review screen, and its usual
+    /// confirmation comes before anything is moved; pressing this only goes there.
+    @ViewBuilder
+    private func freeDedupeBatchOffer(action: UnlockSheetAction, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(detail)
+                .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if case let .runFreeDedupeBatch(fileCount, _) = action {
+                Button(DeduplicateFooterCopy.freeBatchCommitTitle(fileCount: fileCount)) {
+                    onRunFreeDedupeBatch()
+                }
+                .disabled(!model.isBatchEnabled)
+                .accessibilityIdentifier("unlockSheet.runDedupeBatch")
             }
         }
     }

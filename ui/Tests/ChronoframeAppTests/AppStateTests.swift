@@ -1113,7 +1113,8 @@ final class AppStateTests: XCTestCase {
     @MainActor
     private func makeMeteredState(
         harness: AppStateHarness,
-        organizeUsed: Int = 0
+        organizeUsed: Int = 0,
+        deduplicateSessionStore: DeduplicateSessionStore? = nil
     ) -> AppState {
         let accountKey = "frx-wp04-account"
         let ledger = InMemoryTrialLedger()
@@ -1133,7 +1134,7 @@ final class AppStateTests: XCTestCase {
             runLogStore: harness.runLogStore,
             historyStore: harness.historyStore,
             runSessionStore: harness.runSessionStore,
-            deduplicateSessionStore: harness.deduplicateSessionStore,
+            deduplicateSessionStore: deduplicateSessionStore ?? harness.deduplicateSessionStore,
             photosImportStore: PhotosImportStore(
                 access: AppStatePhotosAccessStub(),
                 catalog: AppStatePhotosCatalogStub(),
@@ -1239,6 +1240,198 @@ final class AppStateTests: XCTestCase {
             state.unlockRefusal,
             .allowanceSpent(TrialRefusal(meter: .organize, requested: 77, remaining: 380))
         )
+    }
+
+    // MARK: - Free removal batch (FRX C-13)
+
+    /// A store of its own, so no saved review lands in the user's Application Support.
+    @MainActor
+    private func scannedDedupeStore(
+        _ clusters: [DuplicateCluster],
+        engine: MockDeduplicateEngine
+    ) async throws -> DeduplicateSessionStore {
+        engine.clustersToEmit = clusters
+        // Members of an exact group share one identity, which is what makes the group identical.
+        var identities: [String: FileIdentity] = [:]
+        for cluster in clusters {
+            for member in cluster.members {
+                identities[member.path] = FileIdentity(size: member.size, digest: "exact-\(cluster.id.uuidString)")
+            }
+        }
+        engine.summary = DeduplicateSummary(scanSnapshot: DeduplicateScanSnapshot(identitiesByPath: identities))
+        let suiteName = "AppStateTests-dedupe-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AppStateTests-dedupe-\(UUID().uuidString)", isDirectory: true)
+        addTeardownBlock {
+            defaults.removePersistentDomain(forName: suiteName)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let store = DeduplicateSessionStore(
+            engine: engine,
+            runHistoryStore: UserDefaultsDeduplicateRunHistoryStore(defaults: defaults),
+            reviewSnapshotStore: DeduplicateReviewFileSnapshotStore(directory: directory),
+            saveDebounceNanoseconds: 60_000_000_000
+        )
+        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/tmp/destination"))
+        let ready = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(ready)
+        return store
+    }
+
+    /// Two exact groups of three files each: reviewing both makes a four-file plan.
+    @MainActor
+    private func twoExactGroups() -> [DuplicateCluster] {
+        (1...2).map { index in
+            let members = [
+                PhotoCandidate(path: "/tmp/destination/g\(index)/keep.jpg", size: 100, modificationTime: 0),
+                PhotoCandidate(path: "/tmp/destination/g\(index)/d1.jpg", size: 100, modificationTime: 0),
+                PhotoCandidate(path: "/tmp/destination/g\(index)/d2.jpg", size: 100, modificationTime: 0),
+            ]
+            return DuplicateCluster(
+                kind: .exactDuplicate,
+                members: members,
+                suggestedKeeperIDs: [members[0].id],
+                bytesIfPruned: 200,
+                annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .exactDuplicate))
+            )
+        }
+    }
+
+    @MainActor
+    func testDeduplicateReviewLanesScenarioSeedsThreeLanesAndAnOverAllowancePlan() async throws {
+        let state = UITestAppStateFactory.make(scenario: .deduplicateReviewLanes)
+        let store = state.deduplicateSessionStore
+        let ready = await waitForCondition(timeoutNanoseconds: 3_000_000_000) {
+            store.status == .readyToReview && store.approvedClusterIDs.count == 2
+        }
+        XCTAssertTrue(ready)
+
+        XCTAssertTrue(state.isAppStoreChannel)
+        XCTAssertEqual(state.trialStatusStore.status.remaining(for: .dedupe), 2)
+        XCTAssertEqual(store.clusters.count, 14)
+        XCTAssertEqual(store.approvedClusterIDs.count, 2, "The first two exact groups are accepted")
+        XCTAssertEqual(store.laneSummaries[.identical]?.groups, 4)
+        XCTAssertEqual(store.laneSummaries[.nearlyIdentical]?.groups, 3)
+        XCTAssertEqual(store.laneSummaries[.lookAtEach]?.groups, 5)
+        XCTAssertEqual(store.reviewedDeletionPlan().count, 4, "Two reviewed groups of three keep one each")
+        XCTAssertEqual(store.freeBatchOffer(remaining: 2)?.plan.count, 2)
+    }
+
+    @MainActor
+    func testRequestUnlockForDuplicatesPresentsDedupeRefusal() {
+        let harness = AppStateHarness()
+        let state = makeMeteredState(harness: harness)
+        XCTAssertNil(state.unlockRefusal)
+
+        state.requestUnlockForDuplicates(requested: 4, remaining: 2)
+
+        let expected = TrialAuthorizationRefusal.allowanceSpent(
+            TrialRefusal(meter: .dedupe, requested: 4, remaining: 2)
+        )
+        XCTAssertEqual(state.requestedUnlockRefusal, expected)
+        XCTAssertEqual(state.unlockRefusal, expected)
+        XCTAssertFalse(harness.deduplicateSessionStore.isWorking, "Presenting the sheet starts nothing")
+        XCTAssertEqual(harness.deduplicateEngine.commitCallCount, 0)
+
+        state.dismissUnlockSheet()
+        XCTAssertNil(state.unlockRefusal)
+    }
+
+    @MainActor
+    func testOfferedFreeDedupeBatchOnlyForAllowanceSpentWithRemaining() async throws {
+        let harness = AppStateHarness()
+        let store = try await scannedDedupeStore(twoExactGroups(), engine: harness.deduplicateEngine)
+        store.acceptSuggestions(in: .identical)
+        XCTAssertEqual(store.reviewedDeletionPlan().count, 4)
+        let state = makeMeteredState(harness: harness, deduplicateSessionStore: store)
+
+        XCTAssertNil(state.offeredFreeDedupeBatch, "No refusal, no offer")
+
+        state.requestUnlockForDuplicates(requested: 4, remaining: 2)
+        let offer = try XCTUnwrap(state.offeredFreeDedupeBatch)
+        XCTAssertEqual(offer.plan.count, 2)
+        XCTAssertEqual(offer.deferredFileCount, 2)
+        XCTAssertEqual(offer.plan, store.freeBatchOffer(remaining: 2)?.plan)
+
+        state.requestUnlockForDuplicates(requested: 4, remaining: 0)
+        XCTAssertNil(state.offeredFreeDedupeBatch, "Nothing is left to spend")
+
+        state.requestUnlockForDuplicates(requested: 4, remaining: 100)
+        XCTAssertNil(state.offeredFreeDedupeBatch, "A plan that fits needs no batch")
+
+        state.requestUnlockForPlan(requested: 4)
+        XCTAssertNil(state.offeredFreeDedupeBatch, "An organize refusal never offers a removal batch")
+    }
+
+    @MainActor
+    func testOfferedFreeDedupeBatchFollowsARefusedCommit() async throws {
+        let harness = AppStateHarness()
+        harness.deduplicateEngine.commitError = TrialAuthorizationError(refusal: .allowanceSpent(
+            TrialRefusal(meter: .dedupe, requested: 4, remaining: 2)
+        ))
+        let store = try await scannedDedupeStore(twoExactGroups(), engine: harness.deduplicateEngine)
+        store.acceptSuggestions(in: .identical)
+        let state = makeMeteredState(harness: harness, deduplicateSessionStore: store)
+
+        store.commitReviewed(configuration: DeduplicateConfiguration(destinationPath: "/tmp/destination"))
+        let refused = await waitForCondition { store.lastRefusal != nil }
+        XCTAssertTrue(refused)
+
+        XCTAssertEqual(state.offeredFreeDedupeBatch?.plan.count, 2)
+    }
+
+    /// A refused commit leaves the review paused, and the confirmation dialog
+    /// lives on the review footer. The sheet's free removal has to bring the
+    /// review back, or the button would close the sheet onto an idle screen.
+    @MainActor
+    func testRunOfferedFreeDedupeBatchResumesAReviewTheRefusalPaused() async throws {
+        let harness = AppStateHarness()
+        harness.deduplicateEngine.commitError = TrialAuthorizationError(refusal: .allowanceSpent(
+            TrialRefusal(meter: .dedupe, requested: 4, remaining: 2)
+        ))
+        let store = try await scannedDedupeStore(twoExactGroups(), engine: harness.deduplicateEngine)
+        store.acceptSuggestions(in: .identical)
+        let state = makeMeteredState(harness: harness, deduplicateSessionStore: store)
+        store.commitReviewed(configuration: DeduplicateConfiguration(destinationPath: "/tmp/destination"))
+        let refused = await waitForCondition { store.lastRefusal != nil }
+        XCTAssertTrue(refused)
+        XCTAssertEqual(store.status, .idle, "premise: the refusal paused the review")
+        let commitsSoFar = harness.deduplicateEngine.commitCallCount
+
+        state.runOfferedFreeDedupeBatch()
+
+        XCTAssertEqual(store.status, .readyToReview, "The review, and its confirmation dialog, are back on screen")
+        XCTAssertTrue(store.wantsFreeBatchConfirmation)
+        XCTAssertNil(state.unlockRefusal, "The sheet closes")
+        XCTAssertEqual(harness.deduplicateEngine.commitCallCount, commitsSoFar, "Nothing is committed without that dialog")
+        XCTAssertNil(store.preparedCommitPlan)
+        XCTAssertEqual(store.reviewedDeletionPlan().count, 4, "The reviewed choices are untouched")
+    }
+
+    @MainActor
+    func testRunOfferedFreeDedupeBatchAsksForConfirmationOnly() async throws {
+        let harness = AppStateHarness()
+        let store = try await scannedDedupeStore(twoExactGroups(), engine: harness.deduplicateEngine)
+        store.acceptSuggestions(in: .identical)
+        let state = makeMeteredState(harness: harness, deduplicateSessionStore: store)
+
+        // No offer, nothing happens.
+        state.runOfferedFreeDedupeBatch()
+        XCTAssertFalse(store.wantsFreeBatchConfirmation)
+
+        state.requestUnlockForDuplicates(requested: 4, remaining: 2)
+        XCTAssertNotNil(state.unlockRefusal)
+
+        state.runOfferedFreeDedupeBatch()
+
+        XCTAssertNil(state.unlockRefusal, "The sheet closes")
+        XCTAssertTrue(store.wantsFreeBatchConfirmation, "The review screen opens its confirmation dialog")
+        XCTAssertEqual(harness.deduplicateEngine.commitCallCount, 0, "Nothing is committed without that dialog")
+        XCTAssertNil(harness.deduplicateEngine.lastCommitPlan)
+        XCTAssertEqual(store.status, .readyToReview)
+        XCTAssertNil(store.preparedCommitPlan, "The batch is frozen by the dialog, not here")
+        XCTAssertEqual(store.reviewedDeletionPlan().count, 4, "The reviewed choices are untouched")
     }
 
     @MainActor

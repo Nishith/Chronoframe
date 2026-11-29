@@ -1,0 +1,14 @@
+[
+  {
+    "key": "Moves %@ from whole groups to the Trash now and leaves %@ for later.",
+    "de": "Legt jetzt %1$@ aus ganzen Gruppen in den Papierkorb und lässt %2$@ für später übrig."
+  },
+  {
+    "key": "Accept Identical Copies",
+    "de": "Identische Kopien akzeptieren"
+  },
+  {
+    "key": "Accept Nearly Identical",
+    "de": "Nahezu identische akzeptieren"
+  }
+]

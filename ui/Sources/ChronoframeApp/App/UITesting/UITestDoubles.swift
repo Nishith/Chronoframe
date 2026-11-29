@@ -112,14 +112,19 @@ final class MockDeduplicateEngine: DeduplicateEngine {
     init(
         clusters: [DuplicateCluster] = [],
         summary: DeduplicateSummary = DeduplicateSummary(),
-        commitEvents: [DeduplicateCommitEvent] = []
+        commitEvents: [DeduplicateCommitEvent] = [],
+        identityOverride: ((PhotoCandidate) -> FileIdentity?)? = nil
     ) {
         self.clustersToEmit = clusters
         var summary = summary
         if summary.scanSnapshot.identitiesByPath.isEmpty {
             summary.scanSnapshot = DeduplicateScanSnapshot(identitiesByPath: Dictionary(
                 uniqueKeysWithValues: clusters.flatMap(\.members).map { member in
-                    (member.path, FileIdentity(size: member.size, digest: Data(member.path.utf8).base64EncodedString()))
+                    (
+                        member.path,
+                        identityOverride?(member)
+                            ?? FileIdentity(size: member.size, digest: Data(member.path.utf8).base64EncodedString())
+                    )
                 }
             ))
         }

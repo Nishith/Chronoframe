@@ -90,6 +90,10 @@ enum AccessibilityIdentifiers {
     static let dedupeLanes = "dedupe.lanes"
     static let dedupeLanesAcceptSafe = "dedupe.lanes.acceptSafe"
     static let dedupeLanesQuickReview = "dedupe.lanes.quickReview"
+    static let dedupeLanesQuickReviewNearlyIdentical = "dedupe.lanes.quickReviewNearlyIdentical"
+    static let quickReviewAcceptRest = "quickReview.acceptRest"
+    static let dedupeFreeBatchCommit = "dedupe.freeBatchCommit"
+    static let dedupeUnlockAll = "dedupe.unlockAll"
     static let dedupeMemberStrip = "dedupeMemberStrip"
     static let dedupeOpenRunHistoryButton = "dedupeOpenRunHistoryButton"
     static let dedupePausedScanSection = "dedupePausedScanSection"
@@ -198,6 +202,7 @@ enum AccessibilityIdentifiers {
         dedupeReviewDetail, dedupeReviewSettingsButton, dedupeUseHistoryFolderButton,
         dedupeRestoredBanner, dedupeRestoredBannerDismiss, dedupeSavedReviewDiscard, dedupeSavedReviewResume,
         dedupeLanes, dedupeLanesAcceptSafe, dedupeLanesQuickReview,
+        dedupeLanesQuickReviewNearlyIdentical, quickReviewAcceptRest, dedupeFreeBatchCommit, dedupeUnlockAll,
         historyFilterControl, recoveryCenterSection, useHistoricalSourceButton,
         revealHistoricalSourceButton, receiptFileCount, receiptCloseButton, receiptItemList, receiptVerifyButton,
         activeProfileBadge,

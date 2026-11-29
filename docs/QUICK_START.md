@@ -101,11 +101,27 @@ Use this when you want Chronoframe to find exact photo and video copies plus sim
 2. Click **Choose Folder…** to pick the folder to scan, or reuse a recent one
 3. Pick a **Detection** preset (**Exact copies**, **Balanced**, or **Similar shots**) and click **Start Scan**
 4. Review each group — compare candidates side by side and choose what to keep
-5. Click **Accept All Safe** to accept every group Chronoframe marks as a safe match, then click **Move to Trash** to remove the files you approved
+5. Click **Accept Identical Copies** to accept the groups whose files are the same file, byte for byte, then click **Move to Trash** to remove the files you approved
+
+Review sorts the groups into three lanes:
+
+- **Identical copies.** Every file in the group is the same file, byte for byte. **Accept Identical Copies** accepts all of these groups in one step.
+- **Nearly identical.** These groups are still labelled Safe, but the files are not the same byte for byte. **Quick Review** walks you through them one at a time. After the first group, **Accept the Rest (N)** appears, and it accepts every nearly identical group you have not reviewed yet.
+- **Look-alikes and less certain groups.** You look at these one by one; **Quick Review** opens them too.
+
+Accepting only marks the files. Nothing moves to the Trash until you click **Move to Trash** and confirm.
+
+Chronoframe always suggests keeping one photo in every group. If a group you have accepted has every photo marked Delete, the screen says so and skips that group until you mark one photo Keep. Its photos stay even when their RAW+JPEG or Live Photo partners are being removed in another group.
 
 Chronoframe does not permanently delete files from Deduplicate. It sends selected files to the macOS Trash. Similar-photo, burst, RAW+JPEG, and Live Photo analysis applies to photos. Exact video copies are always detected, and an off-by-default setting can surface visually similar transcodes and re-exports for review; visual video matches are never auto-accepted.
 
 The commit summary and executor use the same content-verified plan. If a planned file or pair changes after the scan, Chronoframe leaves it untouched and asks you to scan again.
+
+### If your reviewed groups are more than the free allowance
+
+This applies to the Mac App Store build while its free allowance is in use. When the groups you reviewed hold more files than the free allowance has left, the footer says how many duplicates you can remove free and how many your reviewed groups hold. If at least one whole group fits, **Move N Files to Trash Free** moves whole groups, up to the limit, after the usual confirmation, and **Unlock to Remove All N** opens the unlock sheet. When no free removals are left, the footer says so.
+
+After a free removal, the choices you made for the groups still waiting are saved. Scan the same folder again and they come back, only for files that have not changed. Restored choices are only a starting point, and nothing moves to the Trash until you confirm.
 
 ## Tips
 

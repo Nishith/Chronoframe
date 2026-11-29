@@ -1363,4 +1363,449 @@ final class DeduplicateSessionStoreTests: XCTestCase {
         XCTAssertEqual(store.decisions.byPath[file2.path], DedupeDecision.delete)
         XCTAssertFalse(store.approvedClusterIDs.contains(clusterID))
     }
+
+    // MARK: - Review lanes, accept by lane and the free batch (FRX WP-12)
+
+    private func laneCluster(
+        _ name: String,
+        lane: DeduplicateReviewLane,
+        deletes: Int = 1,
+        size: Int64 = 100
+    ) -> DuplicateCluster {
+        var members = [PhotoCandidate(path: "/dest/\(name)/keep.jpg", size: size, modificationTime: 0)]
+        for index in 1...deletes {
+            members.append(PhotoCandidate(path: "/dest/\(name)/d\(index).jpg", size: size, modificationTime: 0))
+        }
+        let kind: ClusterKind
+        let confidence: ConfidenceLevel
+        switch lane {
+        case .identical: (kind, confidence) = (.exactDuplicate, .high)
+        case .nearlyIdentical: (kind, confidence) = (.nearDuplicate, .high)
+        case .lookAtEach: (kind, confidence) = (.nearDuplicate, .medium)
+        }
+        return DuplicateCluster(
+            kind: kind,
+            members: members,
+            suggestedKeeperIDs: [members[0].id],
+            bytesIfPruned: Int64(deletes) * size,
+            annotation: ClusterAnnotation(confidence: confidence, matchReason: MatchReason(kind: kind))
+        )
+    }
+
+    /// Members of an exact group share one identity; everything else is unique by path.
+    private func laneSnapshot(
+        _ clusters: [DuplicateCluster],
+        overriding: [String: FileIdentity] = [:]
+    ) -> DeduplicateScanSnapshot {
+        var identities: [String: FileIdentity] = [:]
+        for cluster in clusters {
+            for member in cluster.members {
+                let digest = cluster.kind == .exactDuplicate ? "exact-\(cluster.id.uuidString)" : "path-\(member.path)"
+                identities[member.path] = FileIdentity(size: member.size, digest: digest)
+            }
+        }
+        identities.merge(overriding) { _, explicit in explicit }
+        return DeduplicateScanSnapshot(identitiesByPath: identities)
+    }
+
+    @MainActor
+    private func laneEngine(
+        _ clusters: [DuplicateCluster],
+        commitEvents: [DeduplicateCommitEvent] = []
+    ) -> MockDeduplicateEngine {
+        MockDeduplicateEngine(
+            clusters: clusters,
+            summary: DeduplicateSummary(scanSnapshot: laneSnapshot(clusters)),
+            commitEvents: commitEvents
+        )
+    }
+
+    @MainActor
+    private func laneStore(
+        engine: MockDeduplicateEngine,
+        snapshotStore: InMemoryDeduplicateReviewSnapshotStore = InMemoryDeduplicateReviewSnapshotStore()
+    ) -> DeduplicateSessionStore {
+        let suiteName = "DeduplicateSessionStoreTests-\(UUID().uuidString)"
+        let isolatedDefaults = UserDefaults(suiteName: suiteName) ?? .standard
+        isolatedDefaults.removePersistentDomain(forName: suiteName)
+        addTeardownBlock { isolatedDefaults.removePersistentDomain(forName: suiteName) }
+        return DeduplicateSessionStore(
+            engine: engine,
+            runHistoryStore: UserDefaultsDeduplicateRunHistoryStore(defaults: isolatedDefaults),
+            reviewSnapshotStore: snapshotStore,
+            saveDebounceNanoseconds: 60_000_000_000
+        )
+    }
+
+    @MainActor
+    private func scannedLaneStore(
+        _ clusters: [DuplicateCluster],
+        commitEvents: [DeduplicateCommitEvent] = [],
+        snapshotStore: InMemoryDeduplicateReviewSnapshotStore = InMemoryDeduplicateReviewSnapshotStore()
+    ) async -> (store: DeduplicateSessionStore, engine: MockDeduplicateEngine) {
+        let engine = laneEngine(clusters, commitEvents: commitEvents)
+        let store = laneStore(engine: engine, snapshotStore: snapshotStore)
+        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
+        let ready = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(ready)
+        return (store, engine)
+    }
+
+    @MainActor
+    private func pumpRunLoop(timeout: TimeInterval = 3, until condition: () -> Bool) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition(), Date() < deadline {
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        }
+        return condition()
+    }
+
+    @MainActor
+    func testLaneSummariesCountUnreviewedGroupsFilesAndBytes() async throws {
+        let sameA = laneCluster("sameA", lane: .identical, deletes: 2)
+        let sameB = laneCluster("sameB", lane: .identical, deletes: 1)
+        let nearly = laneCluster("nearly", lane: .nearlyIdentical, deletes: 1)
+        let look = laneCluster("look", lane: .lookAtEach, deletes: 3)
+        let (store, _) = await scannedLaneStore([sameA, sameB, nearly, look])
+
+        XCTAssertEqual(store.lane(for: sameA), .identical)
+        XCTAssertEqual(store.lane(for: nearly), .nearlyIdentical)
+        XCTAssertEqual(store.lane(for: look), .lookAtEach)
+        XCTAssertEqual(store.laneSummaries[.identical], DeduplicateLaneSummary(groups: 2, files: 3, bytes: 300))
+        XCTAssertEqual(store.laneSummaries[.nearlyIdentical], DeduplicateLaneSummary(groups: 1, files: 1, bytes: 100))
+        XCTAssertEqual(store.laneSummaries[.lookAtEach], DeduplicateLaneSummary(groups: 1, files: 3, bytes: 300))
+
+        // A reviewed group no longer counts as waiting.
+        store.approveCluster(sameA.id)
+        XCTAssertEqual(store.laneSummaries[.identical], DeduplicateLaneSummary(groups: 1, files: 1, bytes: 100))
+        XCTAssertEqual(store.laneSummaries[.lookAtEach], DeduplicateLaneSummary(groups: 1, files: 3, bytes: 300))
+    }
+
+    @MainActor
+    func testLaneSummariesUpdateAfterAccept() async throws {
+        let same = laneCluster("same", lane: .identical, deletes: 2)
+        let nearly = laneCluster("nearly", lane: .nearlyIdentical, deletes: 1)
+        let (store, _) = await scannedLaneStore([same, nearly])
+        XCTAssertEqual(store.laneSummaries[.identical]?.groups, 1)
+
+        store.acceptSuggestions(in: .identical)
+
+        XCTAssertEqual(store.laneSummaries[.identical], DeduplicateLaneSummary(groups: 0, files: 0, bytes: 0))
+        XCTAssertEqual(store.laneSummaries[.nearlyIdentical], DeduplicateLaneSummary(groups: 1, files: 1, bytes: 100))
+    }
+
+    @MainActor
+    // AGENTS-INVARIANT: 6
+    func testAcceptIdenticalApprovesOnlyIdenticalGroups() async throws {
+        let same = laneCluster("same", lane: .identical, deletes: 2)
+        let nearly = laneCluster("nearly", lane: .nearlyIdentical, deletes: 1)
+        let look = laneCluster("look", lane: .lookAtEach, deletes: 1)
+        let (store, _) = await scannedLaneStore([same, nearly, look])
+
+        store.acceptSuggestions(in: .identical)
+
+        XCTAssertEqual(store.approvedClusterIDs, [same.id])
+        XCTAssertEqual(store.decisions.byPath["/dest/same/keep.jpg"], .keep)
+        XCTAssertEqual(store.decisions.byPath["/dest/same/d1.jpg"], .delete)
+        XCTAssertEqual(store.decisions.byPath["/dest/same/d2.jpg"], .delete)
+        let reviewedPaths = Set(store.reviewedDeletionPlan().items.map(\.path))
+        XCTAssertEqual(reviewedPaths, ["/dest/same/d1.jpg", "/dest/same/d2.jpg"])
+        XCTAssertFalse(store.approvedClusterIDs.contains(nearly.id), "A nearly identical group stays review-only")
+        XCTAssertFalse(store.approvedClusterIDs.contains(look.id), "A group to look at stays review-only")
+    }
+
+    @MainActor
+    func testAcceptNearlyIdenticalLeavesOtherLanesAlone() async throws {
+        let same = laneCluster("same", lane: .identical, deletes: 1)
+        let nearly = laneCluster("nearly", lane: .nearlyIdentical, deletes: 2)
+        let look = laneCluster("look", lane: .lookAtEach, deletes: 1)
+        let (store, _) = await scannedLaneStore([same, nearly, look])
+        let decisionsBefore = store.decisions
+
+        store.acceptSuggestions(in: .nearlyIdentical)
+
+        XCTAssertEqual(store.approvedClusterIDs, [nearly.id])
+        XCTAssertEqual(store.decisions, decisionsBefore, "Suggestions were already in place; accepting only approves the group")
+        XCTAssertEqual(store.laneSummaries[.identical]?.groups, 1)
+        XCTAssertEqual(store.laneSummaries[.lookAtEach]?.groups, 1)
+        XCTAssertEqual(store.laneSummaries[.nearlyIdentical]?.groups, 0)
+    }
+
+    @MainActor
+    func testAcceptLookAtEachDoesNothing() async throws {
+        let look = laneCluster("look", lane: .lookAtEach, deletes: 1)
+        let same = laneCluster("same", lane: .identical, deletes: 1)
+        let (store, _) = await scannedLaneStore([look, same])
+        let decisionsBefore = store.decisions
+        let undoManager = UndoManager()
+        store.undoManager = undoManager
+
+        store.acceptSuggestions(in: .lookAtEach)
+
+        XCTAssertEqual(store.decisions, decisionsBefore)
+        XCTAssertTrue(store.approvedClusterIDs.isEmpty)
+        XCTAssertFalse(undoManager.canUndo, "Nothing was accepted, so there is nothing to undo")
+    }
+
+    @MainActor
+    func testAcceptInLaneSkipsReviewedGroups() async throws {
+        let first = laneCluster("first", lane: .identical, deletes: 1)
+        let second = laneCluster("second", lane: .identical, deletes: 1)
+        let (store, _) = await scannedLaneStore([first, second])
+        // The person already flipped the first group's keeper.
+        store.setDecision(.delete, forPath: "/dest/first/keep.jpg")
+        store.setDecision(.keep, forPath: "/dest/first/d1.jpg")
+        XCTAssertEqual(store.approvedClusterIDs, [first.id])
+
+        store.acceptSuggestions(in: .identical)
+
+        XCTAssertEqual(store.decisions.byPath["/dest/first/keep.jpg"], .delete, "A reviewed group keeps its own choice")
+        XCTAssertEqual(store.decisions.byPath["/dest/first/d1.jpg"], .keep)
+        XCTAssertEqual(store.approvedClusterIDs, [first.id, second.id])
+        XCTAssertEqual(store.decisions.byPath["/dest/second/keep.jpg"], .keep)
+        XCTAssertEqual(store.decisions.byPath["/dest/second/d1.jpg"], .delete)
+    }
+
+    @MainActor
+    func testAcceptInLaneIsUndoable() {
+        // Synchronous on purpose: UndoManager inside an async XCTest method
+        // crashes the Swift task allocator. The run loop is pumped instead.
+        let same = laneCluster("same", lane: .identical, deletes: 1)
+        let nearly = laneCluster("nearly", lane: .nearlyIdentical, deletes: 1)
+        let engine = laneEngine([same, nearly])
+        let store = laneStore(engine: engine)
+        let undoManager = UndoManager()
+        undoManager.groupsByEvent = false
+        store.undoManager = undoManager
+        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
+        XCTAssertTrue(pumpRunLoop { store.status == .readyToReview })
+        let decisionsBefore = store.decisions
+
+        undoManager.beginUndoGrouping()
+        store.acceptSuggestions(in: .identical)
+        undoManager.endUndoGrouping()
+        XCTAssertEqual(store.approvedClusterIDs, [same.id])
+        XCTAssertEqual(undoManager.undoActionName, "Accept Identical Copies")
+
+        undoManager.undo()
+        XCTAssertTrue(store.approvedClusterIDs.isEmpty)
+        XCTAssertEqual(store.decisions, decisionsBefore)
+        XCTAssertEqual(store.laneSummaries[.identical]?.groups, 1, "Undo puts the group back in its lane")
+
+        undoManager.redo()
+        XCTAssertEqual(store.approvedClusterIDs, [same.id])
+
+        undoManager.beginUndoGrouping()
+        store.acceptSuggestions(in: .nearlyIdentical)
+        undoManager.endUndoGrouping()
+        XCTAssertEqual(undoManager.undoActionName, "Accept Nearly Identical")
+        XCTAssertEqual(store.approvedClusterIDs, [same.id, nearly.id])
+    }
+
+    @MainActor
+    func testFullyMarkedClusterIDs() async throws {
+        let marked = laneCluster("marked", lane: .identical, deletes: 2)
+        let suggested = laneCluster("suggested", lane: .identical, deletes: 1)
+        let unreviewed = laneCluster("unreviewed", lane: .lookAtEach, deletes: 1)
+        let (store, _) = await scannedLaneStore([marked, suggested, unreviewed])
+        XCTAssertTrue(store.fullyMarkedClusterIDs.isEmpty)
+
+        store.deleteAllInCluster(marked)
+        store.acceptSuggestionsForCluster(suggested)
+        // Every member marked Delete, but the group was never reviewed.
+        var byPath = store.decisions.byPath
+        for member in unreviewed.members { byPath[member.path] = .delete }
+        store.decisions = DedupeDecisions(byPath: byPath)
+
+        XCTAssertEqual(store.fullyMarkedClusterIDs, [marked.id])
+    }
+
+    @MainActor
+    func testFreeBatchOfferNilWhenPlanFits() async throws {
+        let first = laneCluster("first", lane: .identical, deletes: 1)
+        let second = laneCluster("second", lane: .identical, deletes: 1)
+        let (store, _) = await scannedLaneStore([first, second])
+        store.acceptSuggestions(in: .identical)
+        XCTAssertEqual(store.reviewedDeletionPlan().count, 2)
+
+        XCTAssertNil(store.freeBatchOffer(remaining: 2), "A plan that fits needs no batch")
+        XCTAssertNil(store.freeBatchOffer(remaining: 100))
+        XCTAssertNotNil(store.freeBatchOffer(remaining: 1))
+
+        let withoutScan = laneStore(engine: laneEngine([]))
+        XCTAssertNil(withoutScan.freeBatchOffer(remaining: 1), "No scan configuration means no offer")
+    }
+
+    @MainActor
+    func testPrepareFreeBatchCommitPlanFreezesBatchPlan() async throws {
+        let first = laneCluster("first", lane: .identical, deletes: 2)
+        let second = laneCluster("second", lane: .identical, deletes: 2)
+        let (store, _) = await scannedLaneStore([first, second])
+        store.acceptSuggestions(in: .identical)
+        XCTAssertEqual(store.reviewedDeletionPlan().count, 4)
+
+        XCTAssertNil(store.prepareFreeBatchCommitPlan(remaining: 100), "A plan that fits has no batch")
+        XCTAssertNil(store.preparedCommitPlan, "No offer, no change")
+
+        let offer = try XCTUnwrap(store.freeBatchOffer(remaining: 2))
+        let prepared = try XCTUnwrap(store.prepareFreeBatchCommitPlan(remaining: 2))
+
+        XCTAssertEqual(prepared, offer.plan)
+        XCTAssertEqual(store.preparedCommitPlan, offer.plan)
+        XCTAssertEqual(prepared.count, 2)
+        XCTAssertEqual(offer.deferredFileCount, 2)
+        XCTAssertEqual(Set(prepared.items.map(\.path)), ["/dest/first/d1.jpg", "/dest/first/d2.jpg"])
+    }
+
+    @MainActor
+    func testCommitAfterFreeBatchPassesOnlyBatchItemsToEngine() async throws {
+        let first = laneCluster("first", lane: .identical, deletes: 2)
+        let second = laneCluster("second", lane: .identical, deletes: 2)
+        let (store, engine) = await scannedLaneStore([first, second])
+        store.acceptSuggestions(in: .identical)
+        let prepared = try XCTUnwrap(store.prepareFreeBatchCommitPlan(remaining: 2))
+
+        store.commitReviewed(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
+
+        let commitPlan = try XCTUnwrap(engine.lastCommitPlan)
+        XCTAssertEqual(commitPlan, prepared, "The engine commits the frozen batch, not a re-derived plan")
+        XCTAssertEqual(commitPlan.count, 2)
+        XCTAssertTrue(commitPlan.items.allSatisfy { $0.path.hasPrefix("/dest/first/") })
+        XCTAssertNil(store.preparedCommitPlan)
+    }
+
+    @MainActor
+    func testPreparedCommitCountFollowsThePreparedPlan() async throws {
+        let first = laneCluster("first", lane: .identical, deletes: 2)
+        let second = laneCluster("second", lane: .identical, deletes: 2)
+        let (store, _) = await scannedLaneStore([first, second])
+        store.acceptSuggestions(in: .identical)
+        XCTAssertNil(store.preparedCommitCount)
+
+        store.prepareReviewedCommitPlan()
+        XCTAssertEqual(store.preparedCommitCount, 4)
+
+        store.prepareFreeBatchCommitPlan(remaining: 2)
+        XCTAssertEqual(store.preparedCommitCount, 2)
+
+        store.discardPreparedCommitPlan()
+        XCTAssertNil(store.preparedCommitCount)
+
+        store.prepareFreeBatchCommitPlan(remaining: 2)
+        store.prepareReviewedCommitPlan()
+        XCTAssertEqual(store.preparedCommitCount, 4, "An ordinary prepare replaces a prepared batch")
+    }
+
+    @MainActor
+    func testFreeBatchOfferIsCachedUntilDecisionsChange() async throws {
+        let first = laneCluster("first", lane: .identical, deletes: 2)
+        let second = laneCluster("second", lane: .identical, deletes: 2)
+        let (store, _) = await scannedLaneStore([first, second])
+        store.acceptSuggestions(in: .identical)
+        let baseline = store.freeBatchOfferComputationCount
+
+        let firstOffer = try XCTUnwrap(store.freeBatchOffer(remaining: 2))
+        XCTAssertEqual(store.freeBatchOfferComputationCount, baseline + 1)
+        let secondOffer = try XCTUnwrap(store.freeBatchOffer(remaining: 2))
+        XCTAssertEqual(store.freeBatchOfferComputationCount, baseline + 1, "The footer asks on every render")
+        XCTAssertEqual(firstOffer.plan, secondOffer.plan)
+
+        _ = store.freeBatchOffer(remaining: 3)
+        XCTAssertEqual(store.freeBatchOfferComputationCount, baseline + 2, "A new allowance recomputes")
+
+        store.setDecision(.keep, forPath: "/dest/second/d1.jpg")
+        _ = store.freeBatchOffer(remaining: 3)
+        XCTAssertEqual(store.freeBatchOfferComputationCount, baseline + 3, "A changed decision recomputes")
+        _ = store.freeBatchOffer(remaining: 3)
+        XCTAssertEqual(store.freeBatchOfferComputationCount, baseline + 3)
+
+        store.approvedClusterIDs.remove(second.id)
+        _ = store.freeBatchOffer(remaining: 3)
+        XCTAssertEqual(store.freeBatchOfferComputationCount, baseline + 4, "A changed approval recomputes")
+    }
+
+    /// Free-batch commit helper: two identical groups, one accepted batch, one deferred.
+    @MainActor
+    private func commitFreeBatchThenRescan(
+        snapshotStore: InMemoryDeduplicateReviewSnapshotStore,
+        free: Bool
+    ) async throws -> (store: DeduplicateSessionStore, engine: MockDeduplicateEngine, deferred: DuplicateCluster, changed: DuplicateCluster) {
+        let batched = laneCluster("batched", lane: .identical, deletes: 2)
+        let deferred = laneCluster("deferred", lane: .identical, deletes: 2)
+        let changed = laneCluster("changed", lane: .nearlyIdentical, deletes: 1)
+        let summary = DeduplicateCommitSummary(deletedCount: 2, failedCount: 0, bytesReclaimed: 200, receiptPath: nil, hardDelete: false)
+        let (store, engine) = await scannedLaneStore(
+            [batched, deferred, changed],
+            commitEvents: [.complete(summary)],
+            snapshotStore: snapshotStore
+        )
+        store.refreshSavedReview(folderPath: "/dest")
+        store.acceptSuggestions(in: .identical)
+        store.acceptSuggestions(in: .nearlyIdentical)
+        // A choice the person made on purpose: keep the second file of a deferred group.
+        store.setDecision(.delete, forPath: "/dest/deferred/keep.jpg")
+        store.setDecision(.keep, forPath: "/dest/deferred/d1.jpg")
+        store.setDecision(.delete, forPath: "/dest/changed/keep.jpg")
+        store.setDecision(.keep, forPath: "/dest/changed/d1.jpg")
+        if free {
+            // Remaining allowance fits the first group only.
+            XCTAssertNotNil(store.prepareFreeBatchCommitPlan(remaining: 2))
+        } else {
+            store.prepareReviewedCommitPlan()
+        }
+        store.commitReviewed(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
+        let completed = await waitForCondition { store.status == .completed }
+        XCTAssertTrue(completed)
+        return (store, engine, deferred, changed)
+    }
+
+    @MainActor
+    // AGENTS-INVARIANT: 29
+    func testFreeBatchCommitKeepsSavedReviewForNextScan() async throws {
+        let snapshotStore = InMemoryDeduplicateReviewSnapshotStore()
+        let (store, engine, deferred, changed) = try await commitFreeBatchThenRescan(snapshotStore: snapshotStore, free: true)
+
+        XCTAssertEqual(engine.lastCommitPlan?.count, 2)
+        XCTAssertTrue(snapshotStore.removals.isEmpty, "A free removal keeps the saved review")
+        XCTAssertNotNil(snapshotStore.load(folderPath: "/dest"))
+        XCTAssertNotNil(store.savedReviewForCurrentFolder)
+
+        // The next scan: the batched group is gone (moved to the Trash) and one
+        // file of the "changed" group no longer has the identity that was saved.
+        let changedNow = changed
+        engine.clustersToEmit = [deferred, changedNow]
+        let moved = laneSnapshot([deferred, changedNow], overriding: [
+            "/dest/changed/d1.jpg": FileIdentity(size: 100, digest: "edited-after-review"),
+        ])
+        engine.summary = DeduplicateSummary(scanSnapshot: moved)
+        let commitCallsBefore = engine.lastCommitPlan
+        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
+        let ready = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(ready)
+
+        // Unchanged file: the saved choice returns.
+        XCTAssertEqual(store.decisions.byPath["/dest/deferred/keep.jpg"], .delete)
+        XCTAssertEqual(store.decisions.byPath["/dest/deferred/d1.jpg"], .keep)
+        XCTAssertTrue(store.approvedClusterIDs.contains(deferred.id))
+        // Changed file: its saved Keep is dropped and the fresh suggestion applies.
+        XCTAssertEqual(store.decisions.byPath["/dest/changed/d1.jpg"], .delete)
+        XCTAssertFalse(store.approvedClusterIDs.contains(changed.id), "A group whose files changed needs another look")
+        XCTAssertGreaterThan(store.restoredReview?.droppedDecisionCount ?? 0, 0)
+        // Restoring never builds a plan or approves a commit.
+        XCTAssertNil(store.preparedCommitPlan)
+        XCTAssertNil(store.preparedCommitCount)
+        XCTAssertFalse(store.wantsFreeBatchConfirmation)
+        XCTAssertEqual(engine.lastCommitPlan, commitCallsBefore, "Restoring committed nothing")
+    }
+
+    @MainActor
+    func testOrdinaryCommitStillRemovesSavedReview() async throws {
+        let snapshotStore = InMemoryDeduplicateReviewSnapshotStore()
+        let (store, _, _, _) = try await commitFreeBatchThenRescan(snapshotStore: snapshotStore, free: false)
+
+        XCTAssertEqual(snapshotStore.removals, ["/dest"])
+        XCTAssertNil(snapshotStore.load(folderPath: "/dest"))
+        XCTAssertNil(store.savedReviewForCurrentFolder)
+        XCTAssertNil(store.restoredReview)
+    }
 }

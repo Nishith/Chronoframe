@@ -26,6 +26,9 @@ public enum UnlockSheetAction: Equatable, Sendable {
     /// (free-trial step 5, T15). Carries the counts so the button can name
     /// them; the sheet also shows the exact files before this runs anything.
     case runFreeTestBatch(fileCount: Int, deferredCount: Int)
+    /// Move only whole duplicate groups the remaining allowance covers, instead of
+    /// unlocking (FRX C-13). The review screen shows its usual confirmation first.
+    case runFreeDedupeBatch(fileCount: Int, deferredCount: Int)
     case dismiss
 }
 
@@ -87,13 +90,16 @@ public struct UnlockSheetModel: Equatable, Sendable {
     ///     which is the difference between a spinner and a Retry button.
     ///   - offeredBatch: a smaller run the remaining allowance covers, when the
     ///     engine could honestly propose one.
+    ///   - offeredDedupeBatch: the free removal of whole duplicate groups, offered
+    ///     only against a spent dedupe allowance (FRX C-13).
     public static func make(
         refusal: TrialAuthorizationRefusal? = nil,
         product: StoreProductInfo?,
         isLoadingProduct: Bool,
         isPurchasing: Bool,
         isRestoring: Bool,
-        offeredBatch: FreeTestBatch? = nil
+        offeredBatch: FreeTestBatch? = nil,
+        offeredDedupeBatch: (fileCount: Int, deferredCount: Int)? = nil
     ) -> UnlockSheetModel {
         let busy = isPurchasing || isRestoring
         let batch = Self.offerableBatch(offeredBatch, refusal: refusal)
@@ -107,12 +113,16 @@ public struct UnlockSheetModel: Equatable, Sendable {
             ?? Self.title(for: refusal)
         let message = requestedMonth.map { Self.requestedMonthMessage(includedCount: $0.batch.includedCount) }
             ?? Self.message(for: refusal)
+        let dedupeBatch = Self.offerableDedupeBatch(offeredDedupeBatch, refusal: refusal)
         let batchAction: [UnlockSheetAction] = batch.map {
             [.runFreeTestBatch(fileCount: $0.includedCount, deferredCount: $0.deferredCount)]
+        } ?? dedupeBatch.map {
+            [.runFreeDedupeBatch(fileCount: $0.fileCount, deferredCount: $0.deferredCount)]
         } ?? []
         let leadingBatchAction = requestedMonth == nil ? [] : batchAction
         let trailingBatchAction = requestedMonth == nil ? batchAction : []
         let batchDetail = batch.flatMap { $0.coversWholePlan ? nil : Self.batchDetail($0) }
+            ?? dedupeBatch.map(Self.dedupeBatchDetail)
         let purchaseTermsLine = Self.purchaseTermsLine(for: refusal)
 
         // Never offer a purchase this customer may not need. `purchaseUnconfirmed`
@@ -195,6 +205,24 @@ public struct UnlockSheetModel: Equatable, Sendable {
         // even when the plan has shrunk to exactly that month.
         guard batch.wasRequested || !batch.coversWholePlan else { return nil }
         return batch
+    }
+
+    /// The dedupe batch is only offerable against a spent dedupe allowance, and only
+    /// when it removes something. An organize refusal never carries one.
+    private static func offerableDedupeBatch(
+        _ batch: (fileCount: Int, deferredCount: Int)?,
+        refusal: TrialAuthorizationRefusal?
+    ) -> (fileCount: Int, deferredCount: Int)? {
+        guard case let .allowanceSpent(details) = refusal,
+              details.meter == .dedupe,
+              let batch,
+              batch.fileCount > 0 else { return nil }
+        return batch
+    }
+
+    private static func dedupeBatchDetail(_ batch: (fileCount: Int, deferredCount: Int)) -> String {
+        let files = CoreL10n.files(batch.fileCount)
+        return CoreL10n.text("Moves \(files) from whole groups to the Trash now and leaves \(batch.deferredCount.formatted()) for later.")
     }
 
     private static func batchDetail(_ batch: FreeTestBatch) -> String {

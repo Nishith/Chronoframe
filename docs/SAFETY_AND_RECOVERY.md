@@ -175,8 +175,8 @@ folder. Deduplicate treats any file with that name beside a file with the same
 name (ignoring upper and lower case, and whatever the other file's extension is)
 as an edited version and protects it:
 
-- It is never selected for the Trash by a group's suggestion or by Accept All,
-  and never pulled in because a RAW+JPEG or Live Photo partner, a sidecar, or its
+- It is never selected for the Trash by a group's suggestion or by any of the
+  accept buttons, and never pulled in because a RAW+JPEG or Live Photo partner, a sidecar, or its
   original is being deleted.
 - Deleting the original leaves the edited version in place. The commit footer
   says how many edited versions stay (for example "2 edited versions kept").
@@ -248,13 +248,43 @@ expected content before anything moves to the Trash, exactly as described
 above. A restored choice is only a starting point.
 
 **When it is removed.** After a Deduplicate commit finishes for that folder,
-its saved review is removed. Reverting a commit does not remove it, and
+its saved review is removed, except after a free removal (see Free removal
+below), which keeps it. Reverting a commit does not remove it, and
 choosing a different folder leaves each folder's save alone. To discard one
 yourself, open the Deduplicate start screen for that folder and choose
 **Discard Saved Review** on the "Pick up where you left off" card. The card
 appears when no paused review is open in the current session, and it also offers
 **Scan and Restore Review**. Discarding deletes only Chronoframe's saved review file; your photos
 are not touched.
+
+### Review lanes, the keep suggestion and free removal
+
+Review sorts groups into three lanes. **Accept Identical Copies** accepts only
+groups whose files are the same file, byte for byte, judged from the content
+identities recorded in the scan; if the scan has no identity for a file, the
+group is not treated as identical. Nearly identical groups, still labelled Safe,
+go through **Quick Review**, where **Accept the Rest (N)** appears after the
+first group. Look-alikes and less certain groups are looked at one by one.
+Accepting only marks files; the plan, the confirmation and the content check
+before anything moves to the Trash are unchanged.
+
+Chronoframe always suggests keeping one photo in every group. When every photo
+in a reviewed group is marked Delete, the footer shows a notice and the planner
+skips that group until one is marked Keep. The members of a skipped group stay
+whichever route would remove them: pair expansion from another group does not
+add them, and neither does a second group that lists the same files (INV-32).
+Check the file count in the confirmation before you confirm.
+
+**Free removal (Mac App Store build).** When the reviewed groups hold more
+files than the free allowance has left, the footer says how many duplicates can
+be removed free. If at least one whole group fits, **Move N Files to Trash
+Free** moves whole groups, up to the limit.
+It uses the same planner, the same confirmation and the same executor as any
+other commit, and it removes nothing the full reviewed plan would not.
+**Unlock to Remove All N** opens the unlock sheet instead. After a free removal
+the saved review is kept, so the choices for the groups still waiting come back
+after the next scan under the rules above, only for files that have not
+changed.
 
 ## Library Guardian: Scrub, Mirror, Restore
 

@@ -82,6 +82,7 @@ final class UnlockSheetBatchOfferTests: XCTestCase {
             case .buy: return "buy"
             case .restore: return "restore"
             case .runFreeTestBatch: return "batch"
+            case .runFreeDedupeBatch: return "dedupeBatch"
             case .retryProductLoad: return "retry"
             case .dismiss: return "dismiss"
             }

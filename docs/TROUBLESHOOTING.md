@@ -159,7 +159,7 @@ If the app or Mac stopped unexpectedly, reconnect the destination drive before r
 
 **Solution:**
 - Make sure you've **selected keep/delete choices** for at least one group
-- Click a group on the left and choose which items to keep and which to delete (or use **Accept All Safe** for the groups marked as safe matches)
+- Click a group on the left and choose which items to keep and which to delete (or use **Accept Identical Copies** for groups of identical copies)
 - The **Move to Trash** button activates once at least one file is marked for removal
 
 ### Deduplicate says a file changed after the scan
