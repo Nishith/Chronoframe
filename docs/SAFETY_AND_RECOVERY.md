@@ -49,9 +49,9 @@ important library, especially before a large first run or filesystem migration.
   planned files were not copied, it says how many, that your originals were not
   changed, and points to Problems. After a free copy it says how many are waiting
   for the next copy. The line counts files; it never changes a file.
-- **While the preview is built.** The screen says Chronoframe is only reading
-  and nothing is copied yet. Building a preview never changes your source
-  folders, and nothing is copied. It writes only its own report, log, review data and cache in the destination.
+- **While the preview is built.** The screen says your originals are never
+  changed and nothing is copied yet. Building a preview never changes your
+  source folders, and nothing is copied. It writes only its own report, log, review data and cache in the destination.
 - **First-time setup and free space.** The two-question first-time setup
   measures the folder you chose by listing it and reading file attributes. It
   never opens, changes or follows anything: it counts regular files, and skips

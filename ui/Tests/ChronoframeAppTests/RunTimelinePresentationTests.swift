@@ -89,7 +89,7 @@ final class RunTimelinePresentationTests: XCTestCase {
 
         XCTAssertEqual(preview.rangeCaption, "2021–2022 · 100 planned files")
         XCTAssertFalse(preview.subtitle.contains("your source"))
-        XCTAssertTrue(preview.subtitle.contains("planned"))
+        XCTAssertEqual(preview.subtitle, "Each bar is one month of files this plan will copy.")
 
         let single = makeView(
             status: .dryRunFinished,

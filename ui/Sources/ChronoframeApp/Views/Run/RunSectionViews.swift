@@ -502,7 +502,7 @@ struct RunWorkspaceShell: View {
                 if model.context.status == .dryRunFinished {
                     // A ready preview leads with the photos and the folder
                     // picture; the technical panels stay one click away.
-                    DisclosureGroup("Details", isExpanded: $showsOverviewDetails) {
+                    DisclosureGroup("Status, reports and logs", isExpanded: $showsOverviewDetails) {
                         overviewPanels
                             .padding(.top, DesignTokens.Spacing.sm)
                     }

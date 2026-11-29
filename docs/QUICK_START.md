@@ -28,13 +28,13 @@ When you open Chronoframe with nothing set up, **Choose Folders** asks two quest
 ### Step 2: Preview Your Plan
 
 5. Click **Preview Plan**
-   - Chronoframe scans your folders, resolves dates, and builds a plan — nothing is copied yet. While it works, the screen says Chronoframe is only reading, and you can keep using your Mac
+   - Chronoframe scans your folders, resolves dates, and builds a plan — nothing is copied yet. While it works, the screen says your originals are never changed, and you can keep using your Mac
    - This takes 10–60 seconds depending on your library size
 6. When it finishes, **Preview & Copy** shows the plan: a headline saying how many photos and videos will be copied, a **What will happen** card that lists anything unusual, a timeline of your library, and counts for what was found, what will be copied, what is already there, exact copies, and problems
    - The first line of the **What will happen** card says whether every photo and video Chronoframe found is listed below. If the numbers do not add up, the line says how many do not add up and asks you to rebuild the preview before copying
    - The newest month is selected in the timeline, so a sample from that month is on screen when the preview opens. Select another month to see a sample from it
    - **How your library will be arranged** shows the newest folders the copy will make and how many new files each gets, in three layouts: **Year / Month**, **Year / Month / Day** (a line notes each day gets its own folder) and **Year**. Click a layout to use it. Chronoframe rebuilds the preview, and nothing is copied. While a copy or Deduplicate is running, or when the preview cannot be rebuilt, the layouts cannot be changed. If the preview came from a watched folder or the Apple Photos app, or you use **Year / Month / Event** or **One folder**, it shows your layout on one line instead, and you change it in **Settings**. Under it: "You can change this later with Reorganize, which needs the unlock."
-   - **Details** is closed on a ready preview. Open it for the **Status** card and **Reports and Logs**, with buttons to open the destination and the preview report
+   - **Status, reports and logs** is closed on a ready preview. Open it for the **Status** card and **Reports and Logs**, with buttons to open the destination and the preview report
 
 ### Step 3: Review (Optional)
 
@@ -138,7 +138,7 @@ After a free removal, the choices you made for the groups still waiting are save
 - **Edit uncertain dates.** If a photo has an unknown date, fix it in Review and Chronoframe will use your correction.
 - **Review duplicate groups carefully.** Exact copies are straightforward, but similar shots still need your judgment.
 - **Keep destination support files during recovery.** Do not remove `.organize_cache.db` or `.organize_logs/` while a copy is active or History shows interrupted work.
-- **Don't delete your originals yet.** Keep them for a few days to make sure everything looks right.
+- **Chronoframe never deletes or changes your originals.** Copying leaves them where they are, so whether to keep them afterwards is your decision. Check the organized library first if you want to be sure everything looks right.
 - **Keyboard shortcuts** (once you're comfortable):
   - `Cmd+R` to preview
   - `Cmd+Return` to start copying

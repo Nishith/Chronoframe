@@ -44,13 +44,24 @@ final class RunAccountingTextTests: XCTestCase {
             "Chronoframe found \(100.formatted()) photos and videos, and \(10.formatted()) are not in this plan yet. Rebuild the preview before copying."
         )
 
-        // A negative remainder names the gap by its absolute value.
+        // A negative remainder is the other direction: the plan lists more than
+        // was found, so it must not say anything is "not in this plan".
         let over = preview(RunMetrics(discoveredCount: 100, plannedCount: 70, alreadyInDestinationCount: 40))
         XCTAssertEqual(over.remainder, -10)
         XCTAssertEqual(
             RunAccountingText.previewLine(over),
-            "Chronoframe found \(100.formatted()) photos and videos, and \(10.formatted()) are not in this plan yet. Rebuild the preview before copying."
+            "Chronoframe found \(100.formatted()) photos and videos, but this plan lists \(10.formatted()) more. Rebuild the preview before copying."
         )
+
+        let overByOne = preview(RunMetrics(discoveredCount: 1, plannedCount: 2))
+        XCTAssertEqual(overByOne.remainder, -1)
+        XCTAssertEqual(
+            RunAccountingText.previewLine(overByOne),
+            "Chronoframe found 1 photo or video, but this plan lists 1 more. Rebuild the preview before copying."
+        )
+
+        // Nothing found says nothing, whichever way the plan disagrees.
+        XCTAssertNil(RunAccountingText.previewLine(preview(RunMetrics(plannedCount: 5))))
 
         // Singular forms agree on their own count.
         let one = preview(RunMetrics(discoveredCount: 1))

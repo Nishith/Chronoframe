@@ -142,7 +142,7 @@ private struct HelpShortcutsSection: View {
                 ShortcutRow(keys: "← / →", label: "Move between photos in a duplicate group")
                 ShortcutRow(keys: "↩",     label: "Confirm the current duplicate group")
                 ShortcutRow(keys: "C",     label: "Compare duplicate candidates")
-                ShortcutRow(keys: "Space", label: "Open comparison in Rapid Triage")
+                ShortcutRow(keys: "Space", label: "Open comparison in Quick Review")
             }
 
             HelpListPanel(title: "App") {
