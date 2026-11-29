@@ -3,6 +3,31 @@ import ChronoframeAppCore
 #endif
 import SwiftUI
 
+/// Which groups Quick Review walks through, and when it offers to accept the rest.
+/// Pure, so the rules are tested without a view (FRX C-13).
+enum QuickReviewScope {
+    /// The unreviewed groups of one lane, in review order.
+    static func clusters(
+        in lane: DeduplicateReviewLane,
+        from clusters: [DuplicateCluster],
+        reviewedIDs: Set<DuplicateCluster.ID>,
+        laneOf: (DuplicateCluster) -> DeduplicateReviewLane
+    ) -> [DuplicateCluster] {
+        clusters.filter { !reviewedIDs.contains($0.id) && laneOf($0) == lane }
+    }
+
+    /// The number on "Accept the Rest": only for nearly identical groups, only once
+    /// the person has passed at least one group, and only while groups remain.
+    static func acceptTheRestCount(lane: DeduplicateReviewLane, currentIndex: Int, remainingInLane: Int) -> Int? {
+        guard lane == .nearlyIdentical, currentIndex >= 1, remainingInLane > 0 else { return nil }
+        return remainingInLane
+    }
+
+    static func acceptTheRestTitle(remaining: Int) -> String {
+        String(localized: "Accept the Rest (\(remaining.formatted()))", bundle: .module)
+    }
+}
+
 struct RapidTriageView: View {
     @ObservedObject var sessionStore: DeduplicateSessionStore
     @ObservedObject var thumbnailLoader: DedupeThumbnailLoader
@@ -12,7 +37,23 @@ struct RapidTriageView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    var clustersToReview: [DuplicateCluster]
+    let lane: DeduplicateReviewLane
+    /// The groups to walk through, fixed when Quick Review opens: accepting a
+    /// group takes it out of the store's unreviewed set, and the list under the
+    /// person's position must not shift.
+    @State private var clustersToReview: [DuplicateCluster]
+
+    init(
+        sessionStore: DeduplicateSessionStore,
+        thumbnailLoader: DedupeThumbnailLoader,
+        lane: DeduplicateReviewLane,
+        clustersToReview: [DuplicateCluster]
+    ) {
+        self.sessionStore = sessionStore
+        self.thumbnailLoader = thumbnailLoader
+        self.lane = lane
+        self._clustersToReview = State(initialValue: clustersToReview)
+    }
 
     private var currentCluster: DuplicateCluster? {
         guard currentIndex < clustersToReview.count else { return nil }
@@ -61,7 +102,7 @@ struct RapidTriageView: View {
     private var header: some View {
         VStack(spacing: 6) {
             HStack {
-                Text("Rapid Triage")
+                Text("Quick Review")
                     .font(.headline)
                 Spacer()
                 Text("\(currentIndex) of \(clustersToReview.count) reviewed")
@@ -240,6 +281,13 @@ struct RapidTriageView: View {
             .buttonStyle(.borderedProminent)
             .keyboardShortcut(.return, modifiers: [])
 
+            if currentCluster != nil, let remaining = acceptTheRestCount {
+                Button(QuickReviewScope.acceptTheRestTitle(remaining: remaining)) {
+                    acceptTheRest()
+                }
+                .accessibilityIdentifier(AccessibilityIdentifiers.quickReviewAcceptRest)
+            }
+
             // Stacked `.keyboardShortcut` modifiers on a single Button
             // collapse to the last one wins, so the right-arrow binding
             // used to be silently dropped. Use an invisible second
@@ -278,6 +326,23 @@ struct RapidTriageView: View {
         guard let cluster = currentCluster else { return }
         sessionStore.acceptSuggestionsForCluster(cluster)
         advance()
+    }
+
+    /// Groups still unreviewed in this lane: exactly what "Accept the Rest" accepts.
+    private var acceptTheRestCount: Int? {
+        QuickReviewScope.acceptTheRestCount(
+            lane: lane,
+            currentIndex: currentIndex,
+            remainingInLane: sessionStore.laneSummaries[lane]?.groups ?? 0
+        )
+    }
+
+    /// Accepts the suggestion for every group still unreviewed in the nearly identical
+    /// lane, then shows the completion screen. Nothing is moved to the Trash here.
+    private func acceptTheRest() {
+        sessionStore.acceptSuggestions(in: .nearlyIdentical)
+        dragOffset = .zero
+        currentIndex = clustersToReview.count
     }
 
     private func skipCurrent() {

@@ -90,6 +90,17 @@ final class ScreenRenderEvidenceTests: XCTestCase {
         assertWritten("m1-unlock-dedupe")
     }
 
+    func testRenderDeduplicateLanes() async throws {
+        try requireEvidenceMarker()
+        let appState = UITestAppStateFactory.make(scenario: .deduplicateReviewLanes)
+        try await render(
+            RootSplitView(appState: appState),
+            name: "m2-deduplicate-lanes",
+            size: NSSize(width: 1180, height: 820)
+        )
+        assertWritten("m2-deduplicate-lanes")
+    }
+
     private func makeEntitlementStore() async -> EntitlementStore {
         let store = EntitlementStore(
             storeKit: EvidenceStore(),

@@ -31,7 +31,7 @@ final class TipsTests: XCTestCase {
         )
         XCTAssertEqual(
             TipCopy.AcceptSafeSuggestions.message,
-            "Safe groups are matches Chronoframe has verified. Accept them together and keep moving. Chronoframe never selects uncertain matches for you."
+            "Identical copies are the same file saved more than once. Accepting them keeps one and marks the rest for the Trash. Chronoframe never selects uncertain matches for you."
         )
     }
 

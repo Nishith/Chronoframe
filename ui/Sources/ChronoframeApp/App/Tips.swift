@@ -14,8 +14,8 @@ enum TipCopy {
     }
 
     enum AcceptSafeSuggestions {
-        static let title = "Accept safe matches in one step"
-        static let message = "Safe groups are matches Chronoframe has verified. Accept them together and keep moving. Chronoframe never selects uncertain matches for you."
+        static let title = "Accept identical copies in one step"
+        static let message = "Identical copies are the same file saved more than once. Accepting them keeps one and marks the rest for the Trash. Chronoframe never selects uncertain matches for you."
         static let symbol = "checkmark.seal"
     }
 

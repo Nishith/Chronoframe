@@ -1,6 +1,9 @@
 import Foundation
 import SwiftUI
 import XCTest
+#if canImport(ChronoframeAppCore)
+import ChronoframeAppCore
+#endif
 @testable import ChronoframeApp
 @testable import ChronoframeCore
 
@@ -213,5 +216,229 @@ final class DeduplicateReviewViewsTests: XCTestCase {
                 XCTFail("\(file.lastPathComponent) has a visible literal that says cluster: \(literal)")
             }
         }
+    }
+
+    // MARK: - Quick Review, footer and free removal (FRX C-13)
+
+    private func laneCluster(_ name: String, lane: DeduplicateReviewLane, deletes: Int = 1) -> DuplicateCluster {
+        var members = [PhotoCandidate(path: "/dest/\(name)/keep.jpg", size: 100, modificationTime: 0)]
+        for index in 1...deletes {
+            members.append(PhotoCandidate(path: "/dest/\(name)/d\(index).jpg", size: 100, modificationTime: 0))
+        }
+        let kind: ClusterKind = lane == .identical ? .exactDuplicate : .nearDuplicate
+        let confidence: ConfidenceLevel = lane == .lookAtEach ? .medium : .high
+        return DuplicateCluster(
+            kind: kind,
+            members: members,
+            suggestedKeeperIDs: [members[0].id],
+            bytesIfPruned: Int64(deletes) * 100,
+            annotation: ClusterAnnotation(confidence: confidence, matchReason: MatchReason(kind: kind))
+        )
+    }
+
+    /// Members of an exact group share one identity; everything else is unique by path.
+    private func scannedStore(_ clusters: [DuplicateCluster]) async throws -> DeduplicateSessionStore {
+        var identities: [String: FileIdentity] = [:]
+        for cluster in clusters {
+            for member in cluster.members {
+                let digest = cluster.kind == .exactDuplicate ? "exact-\(cluster.id.uuidString)" : "path-\(member.path)"
+                identities[member.path] = FileIdentity(size: member.size, digest: digest)
+            }
+        }
+        let engine = MockDeduplicateEngine()
+        engine.clustersToEmit = clusters
+        engine.summary = DeduplicateSummary(scanSnapshot: DeduplicateScanSnapshot(identitiesByPath: identities))
+        let suiteName = "DeduplicateReviewViewsTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defaults.removePersistentDomain(forName: suiteName)
+        let snapshotDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DeduplicateReviewViewsTests-\(UUID().uuidString)", isDirectory: true)
+        addTeardownBlock {
+            defaults.removePersistentDomain(forName: suiteName)
+            try? FileManager.default.removeItem(at: snapshotDirectory)
+        }
+        let store = DeduplicateSessionStore(
+            engine: engine,
+            runHistoryStore: UserDefaultsDeduplicateRunHistoryStore(defaults: defaults),
+            reviewSnapshotStore: DeduplicateReviewFileSnapshotStore(directory: snapshotDirectory),
+            saveDebounceNanoseconds: 60_000_000_000
+        )
+        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
+        let ready = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(ready)
+        return store
+    }
+
+    func testQuickReviewScopeIsUnreviewedGroupsOfLane() async throws {
+        let identical = laneCluster("identical", lane: .identical)
+        let nearlyDone = laneCluster("nearlyDone", lane: .nearlyIdentical)
+        let nearlyOne = laneCluster("nearlyOne", lane: .nearlyIdentical)
+        let nearlyTwo = laneCluster("nearlyTwo", lane: .nearlyIdentical)
+        let lookOne = laneCluster("lookOne", lane: .lookAtEach)
+        let lookDone = laneCluster("lookDone", lane: .lookAtEach)
+        let store = try await scannedStore([identical, nearlyDone, nearlyOne, lookOne, nearlyTwo, lookDone])
+        store.acceptSuggestionsForCluster(nearlyDone)
+        store.acceptSuggestionsForCluster(lookDone)
+
+        func scope(_ lane: DeduplicateReviewLane) -> [DuplicateCluster.ID] {
+            QuickReviewScope.clusters(
+                in: lane,
+                from: store.clusters,
+                reviewedIDs: store.approvedClusterIDs,
+                laneOf: store.lane(for:)
+            ).map(\.id)
+        }
+        XCTAssertEqual(scope(.nearlyIdentical), [nearlyOne.id, nearlyTwo.id], "Reviewed groups are left out, order is kept")
+        XCTAssertEqual(scope(.lookAtEach), [lookOne.id])
+        XCTAssertEqual(scope(.identical), [identical.id])
+    }
+
+    func testAcceptTheRestOnlyForNearlyIdenticalAfterFirstGroup() {
+        XCTAssertNil(QuickReviewScope.acceptTheRestCount(lane: .nearlyIdentical, currentIndex: 0, remainingInLane: 5),
+                     "Not before the person has passed a group")
+        XCTAssertEqual(QuickReviewScope.acceptTheRestCount(lane: .nearlyIdentical, currentIndex: 1, remainingInLane: 5), 5)
+        XCTAssertEqual(QuickReviewScope.acceptTheRestCount(lane: .nearlyIdentical, currentIndex: 4, remainingInLane: 1), 1)
+        XCTAssertNil(QuickReviewScope.acceptTheRestCount(lane: .nearlyIdentical, currentIndex: 2, remainingInLane: 0),
+                     "Not when no group remains")
+        XCTAssertNil(QuickReviewScope.acceptTheRestCount(lane: .lookAtEach, currentIndex: 3, remainingInLane: 5))
+        XCTAssertNil(QuickReviewScope.acceptTheRestCount(lane: .identical, currentIndex: 3, remainingInLane: 5))
+
+        XCTAssertEqual(QuickReviewScope.acceptTheRestTitle(remaining: 5), "Accept the Rest (5)")
+        XCTAssertEqual(QuickReviewScope.acceptTheRestTitle(remaining: 1_200), "Accept the Rest (\(1_200.formatted()))")
+        XCTAssertEqual(AccessibilityIdentifiers.quickReviewAcceptRest, "quickReview.acceptRest")
+    }
+
+    func testFullyMarkedNoticeText() {
+        XCTAssertNil(DeduplicateFooterCopy.fullyMarkedNotice(groupCount: 0))
+        XCTAssertEqual(
+            DeduplicateFooterCopy.fullyMarkedNotice(groupCount: 3),
+            "3 groups have every photo marked Delete. Chronoframe skips a group when nothing in it is kept. Mark one Keep in each to include them."
+        )
+        XCTAssertEqual(
+            DeduplicateFooterCopy.fullyMarkedNotice(groupCount: 1),
+            "1 group has every photo marked Delete. Chronoframe skips a group when nothing in it is kept. Mark one Keep in it to include it."
+        )
+        XCTAssertEqual(
+            DeduplicateFooterCopy.fullyMarkedNotice(groupCount: 1_200)?.prefix(30),
+            "\(1_200.formatted()) groups have every photo marked Delete.".prefix(30)
+        )
+        XCTAssertEqual(
+            DeduplicateFooterCopy.dialogMessage("Files will move.", fullyMarkedGroupCount: 0),
+            "Files will move."
+        )
+        XCTAssertEqual(
+            DeduplicateFooterCopy.dialogMessage("Files will move.", fullyMarkedGroupCount: 2),
+            "Files will move. 2 groups have every photo marked Delete. Chronoframe skips a group when nothing in it is kept. Mark one Keep in each to include them."
+        )
+    }
+
+    func testFreeRemovalLineAndButtonTitles() {
+        XCTAssertEqual(
+            DeduplicateFooterCopy.freeRemovalLine(remaining: 2, reviewedCount: 4),
+            "You can remove 2 duplicates free. Your reviewed groups hold 4."
+        )
+        XCTAssertEqual(
+            DeduplicateFooterCopy.freeRemovalLine(remaining: 1, reviewedCount: 4),
+            "You can remove 1 duplicate free. Your reviewed groups hold 4."
+        )
+        XCTAssertEqual(
+            DeduplicateFooterCopy.freeRemovalLine(remaining: 0, reviewedCount: 4),
+            "Your free removals are used up."
+        )
+        XCTAssertEqual(
+            DeduplicateFooterCopy.freeRemovalLine(remaining: 20, reviewedCount: 1_200),
+            "You can remove 20 duplicates free. Your reviewed groups hold \(1_200.formatted())."
+        )
+        XCTAssertEqual(DeduplicateFooterCopy.freeBatchCommitTitle(fileCount: 2), "Move 2 Files to Trash Free")
+        XCTAssertEqual(DeduplicateFooterCopy.freeBatchCommitTitle(fileCount: 1), "Move 1 File to Trash Free")
+        XCTAssertEqual(DeduplicateFooterCopy.unlockAllTitle(count: 4), "Unlock to Remove All 4")
+        XCTAssertEqual(DeduplicateFooterCopy.unlockAllTitle(count: 1_200), "Unlock to Remove All \(1_200.formatted())")
+
+        // The line appears only when the allowance applies and the reviewed plan exceeds it.
+        XCTAssertTrue(DeduplicateFooterCopy.showsFreeRemoval(remaining: 2, reviewedCount: 4))
+        XCTAssertTrue(DeduplicateFooterCopy.showsFreeRemoval(remaining: 0, reviewedCount: 1))
+        XCTAssertFalse(DeduplicateFooterCopy.showsFreeRemoval(remaining: 4, reviewedCount: 4))
+        XCTAssertFalse(DeduplicateFooterCopy.showsFreeRemoval(remaining: 5, reviewedCount: 4))
+        XCTAssertFalse(DeduplicateFooterCopy.showsFreeRemoval(remaining: nil, reviewedCount: 4))
+        XCTAssertFalse(DeduplicateFooterCopy.showsFreeRemoval(remaining: 0, reviewedCount: 0))
+
+        // After a free removal the summary says what is still waiting.
+        let summary = DeduplicateCommitSummary(deletedCount: 2, failedCount: 0, bytesReclaimed: 10_000_000, receiptPath: nil, hardDelete: false)
+        XCTAssertEqual(
+            DeduplicateView.completedStatusCopy(for: summary, deferredFileCount: 2).message,
+            (DeduplicateView.completedStatusCopy(for: summary).message ?? "")
+                + "\n2 more are waiting. Your choices are saved; scan again to continue."
+        )
+        XCTAssertEqual(
+            DeduplicateFooterCopy.waitingLine(deferredFileCount: 1_200),
+            "\(1_200.formatted()) more are waiting. Your choices are saved; scan again to continue."
+        )
+        XCTAssertNil(DeduplicateView.completedStatusCopy(for: summary, deferredFileCount: nil).message?.range(of: "waiting"))
+        XCTAssertNil(DeduplicateView.completedStatusCopy(for: summary, deferredFileCount: 0).message?.range(of: "waiting"))
+    }
+
+    func testFooterAcceptCallsIdenticalLaneOnly() async throws {
+        let identicalOne = laneCluster("identicalOne", lane: .identical)
+        let identicalTwo = laneCluster("identicalTwo", lane: .identical)
+        let nearly = laneCluster("nearly", lane: .nearlyIdentical)
+        let look = laneCluster("look", lane: .lookAtEach)
+        let store = try await scannedStore([identicalOne, nearly, identicalTwo, look])
+
+        DeduplicateFooterCopy.acceptIdenticalCopies(in: store)
+
+        XCTAssertEqual(store.approvedClusterIDs, [identicalOne.id, identicalTwo.id])
+        XCTAssertFalse(store.approvedClusterIDs.contains(nearly.id), "Nearly identical groups go through Quick Review")
+        XCTAssertFalse(store.approvedClusterIDs.contains(look.id))
+
+        XCTAssertEqual(CommitFooterButtonDensity.full.acceptAllTitle, "Accept Identical Copies")
+        XCTAssertEqual(CommitFooterButtonDensity.compact.acceptAllTitle, "Accept Identical")
+        XCTAssertEqual(
+            DeduplicateFooterCopy.acceptIdenticalMenuTitle(groupCount: 3),
+            "Accept Identical Copies (3)"
+        )
+        XCTAssertEqual(
+            DeduplicateFooterCopy.acceptIdenticalHelp,
+            "Keeps one file in every group of identical copies and marks the rest for the Trash"
+        )
+    }
+
+    func testConfirmationCountUsesPreparedPlan() async throws {
+        let first = laneCluster("first", lane: .identical, deletes: 2)
+        let second = laneCluster("second", lane: .identical, deletes: 2)
+        let store = try await scannedStore([first, second])
+        store.acceptSuggestions(in: .identical)
+
+        XCTAssertEqual(DeduplicateFooterCopy.confirmationFileCount(for: store), 4, "No prepared plan: the reviewed plan")
+
+        XCTAssertNotNil(store.prepareFreeBatchCommitPlan(remaining: 2))
+        XCTAssertEqual(
+            DeduplicateFooterCopy.confirmationFileCount(for: store), 2,
+            "A free batch is confirmed with the batch's number"
+        )
+        XCTAssertEqual(store.reviewedDeletionPlan().count, 4)
+
+        store.discardPreparedCommitPlan()
+        XCTAssertEqual(DeduplicateFooterCopy.confirmationFileCount(for: store), 4, "Cancelling discards the batch")
+    }
+
+    func testNewDedupeIdentifiersAreRegistered() {
+        let identifiers = [
+            AccessibilityIdentifiers.dedupeLanesQuickReviewNearlyIdentical,
+            AccessibilityIdentifiers.quickReviewAcceptRest,
+            AccessibilityIdentifiers.dedupeFreeBatchCommit,
+            AccessibilityIdentifiers.dedupeUnlockAll,
+        ]
+        XCTAssertEqual(identifiers, [
+            "dedupe.lanes.quickReviewNearlyIdentical",
+            "quickReview.acceptRest",
+            "dedupe.freeBatchCommit",
+            "dedupe.unlockAll",
+        ])
+        for id in identifiers {
+            XCTAssertTrue(AccessibilityIdentifiers.all.contains(id), id)
+        }
+        // Existing identifiers stay on their controls (D-FRX-19).
+        XCTAssertEqual(AccessibilityIdentifiers.dedupeLanesAcceptSafe, "dedupe.lanes.acceptSafe")
+        XCTAssertEqual(AccessibilityIdentifiers.dedupeLanesQuickReview, "dedupe.lanes.quickReview")
     }
 }

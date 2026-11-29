@@ -12,6 +12,8 @@ struct DeduplicateView: View {
     @ObservedObject var appState: AppState
     @ObservedObject private var sessionStore: DeduplicateSessionStore
     @ObservedObject private var preferencesStore: PreferencesStore
+    /// Read for the free removal footer; the footer must redraw when the allowance resolves.
+    @ObservedObject private var trialStatusStore: TrialStatusStore
     @StateObject private var thumbnailLoader = DedupeThumbnailLoader()
     @Environment(\.undoManager) private var undoManager
     @State private var showingComparisonInspector = false
@@ -23,6 +25,10 @@ struct DeduplicateView: View {
     @State private var showingCommitConfirmation = false
     @State private var showingCommitReviewedConfirmation = false
     @State private var showingRapidTriage = false
+    /// The lane Quick Review opens over; set by whichever control opened it.
+    @State private var quickReviewLane: DeduplicateReviewLane = .lookAtEach
+    /// Files a free removal leaves for later, remembered from the confirmed batch for the summary.
+    @State private var freeBatchDeferredCount: Int?
     @AppStorage("didOnboardDeduplicate") private var didOnboardDeduplicate = false
     @State private var selectedDedupeItemURL: URL? = nil
     /// `savedAt` of the restored review whose banner the user dismissed. The store
@@ -35,6 +41,7 @@ struct DeduplicateView: View {
         self.appState = appState
         self._sessionStore = ObservedObject(wrappedValue: appState.deduplicateSessionStore)
         self._preferencesStore = ObservedObject(wrappedValue: appState.preferencesStore)
+        self._trialStatusStore = ObservedObject(wrappedValue: appState.trialStatusStore)
     }
 
     var body: some View {
@@ -356,15 +363,19 @@ struct DeduplicateView: View {
         GeometryReader { geometry in
             let lanes = DeduplicateReviewLanes(
                 clusters: sessionStore.clusters,
-                reviewedIDs: Set(sessionStore.reviewedClusters.map(\.id))
+                reviewedIDs: Set(sessionStore.reviewedClusters.map(\.id)),
+                lane: sessionStore.lane(for:)
             )
             VStack(spacing: 0) {
                 restoredReviewBanner
                 DeduplicateReviewLanesBar(
                     lanes: lanes,
+                    identicalFiles: sessionStore.laneSummaries[.identical]?.files ?? 0,
+                    identicalBytes: sessionStore.laneSummaries[.identical]?.bytes ?? 0,
                     isCompact: DeduplicateReviewLayout.mode(forWidth: geometry.size.width) == .compact,
-                    onAcceptSafe: { sessionStore.acceptAllSuggestions() },
-                    onQuickReview: { showingRapidTriage = true }
+                    onAcceptIdentical: { DeduplicateFooterCopy.acceptIdenticalCopies(in: sessionStore) },
+                    onQuickReviewNearlyIdentical: { openQuickReview(.nearlyIdentical) },
+                    onQuickReviewLookAtEach: { openQuickReview(.lookAtEach) }
                 )
                 reviewBody(for: geometry.size)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -516,6 +527,9 @@ struct DeduplicateView: View {
 
         let reviewedCount = sessionStore.reviewedClusters.count
         let unreviewedCount = max(0, sessionStore.clusters.count - reviewedCount)
+        let confirmationCount = DeduplicateFooterCopy.confirmationFileCount(for: sessionStore)
+        let fullyMarkedCount = sessionStore.fullyMarkedClusterIDs.count
+        let freeRemaining = dedupeAllowanceRemaining
 
         return VStack(alignment: .leading, spacing: 10) {
             TrustProofSurface(items: TrustProofModel.deduplicateSafetySummary(
@@ -528,6 +542,13 @@ struct DeduplicateView: View {
             Divider()
                 .foregroundStyle(DesignTokens.ColorSystem.hairline)
 
+            if let freeRemaining, DeduplicateFooterCopy.showsFreeRemoval(remaining: freeRemaining, reviewedCount: toDelete) {
+                Text(DeduplicateFooterCopy.freeRemovalLine(remaining: freeRemaining, reviewedCount: toDelete))
+                    .font(.callout)
+                    .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             ViewThatFits(in: .horizontal) {
                 commitFooterWide(toDelete: toDelete, bytes: bytes, hardDelete: hardDelete, editedVersionsKept: editedVersionsKept)
                 commitFooterMedium(toDelete: toDelete, bytes: bytes, hardDelete: hardDelete, editedVersionsKept: editedVersionsKept)
@@ -539,10 +560,16 @@ struct DeduplicateView: View {
         .padding(DesignTokens.Spacing.md)
         .frame(maxWidth: .infinity)
         .background(DesignTokens.ColorSystem.panel)
+        .onChange(of: sessionStore.wantsFreeBatchConfirmation) { _, _ in
+            handleFreeBatchConfirmationRequest()
+        }
+        .onAppear {
+            handleFreeBatchConfirmationRequest()
+        }
         .confirmationDialog(
-            toDelete == 1
+            confirmationCount == 1
                 ? String(localized: "Move 1 file to Trash?", bundle: .module)
-                : String(localized: "Move \(String(toDelete)) files to Trash?", bundle: .module),
+                : String(localized: "Move \(String(confirmationCount)) files to Trash?", bundle: .module),
             isPresented: $showingCommitConfirmation
         ) {
             Button("Move to Trash", role: .destructive) {
@@ -550,11 +577,15 @@ struct DeduplicateView: View {
             }
             Button("Cancel", role: .cancel) {
                 sessionStore.discardPreparedCommitPlan()
+                freeBatchDeferredCount = nil
             }
         } message: {
-            Text(Self.trashCommitMessage(
-                byteCount: sessionStore.preparedCommitPlan?.totalBytes ?? bytes,
-                availableCapacity: deduplicateVolumeAvailableCapacity
+            Text(DeduplicateFooterCopy.dialogMessage(
+                Self.trashCommitMessage(
+                    byteCount: sessionStore.preparedCommitPlan?.totalBytes ?? bytes,
+                    availableCapacity: deduplicateVolumeAvailableCapacity
+                ),
+                fullyMarkedGroupCount: fullyMarkedCount
             ))
         }
         .confirmationDialog(
@@ -566,18 +597,63 @@ struct DeduplicateView: View {
             }
             Button("Cancel", role: .cancel) {
                 sessionStore.discardPreparedCommitPlan()
+                freeBatchDeferredCount = nil
             }
         } message: {
-            Text(String(localized: "Only groups you have fully reviewed will be affected. Unreviewed groups stay untouched. ", bundle: .module) + Self.trashCommitMessage(
-                byteCount: sessionStore.preparedCommitPlan?.totalBytes ?? bytes,
-                availableCapacity: deduplicateVolumeAvailableCapacity
+            Text(DeduplicateFooterCopy.dialogMessage(
+                String(localized: "Only groups you have fully reviewed will be affected. Unreviewed groups stay untouched. ", bundle: .module) + Self.trashCommitMessage(
+                    byteCount: sessionStore.preparedCommitPlan?.totalBytes ?? bytes,
+                    availableCapacity: deduplicateVolumeAvailableCapacity
+                ),
+                fullyMarkedGroupCount: fullyMarkedCount
             ))
         }
     }
 
+    /// Free removals left on the dedupe meter; nil when the allowance does not apply or is not known.
+    private var dedupeAllowanceRemaining: Int? {
+        TrialRemaining.value(
+            status: trialStatusStore.status,
+            meter: .dedupe,
+            isAppStoreChannel: appState.isAppStoreChannel
+        )
+    }
+
+    /// The free removal batch and the allowance it was cut from, when the reviewed
+    /// plan is larger than what is left and a whole-group batch fits.
+    private func freeBatchFooterOffer(toDelete: Int) -> (remaining: Int, batch: FreeDedupeBatch)? {
+        guard let remaining = dedupeAllowanceRemaining,
+              DeduplicateFooterCopy.showsFreeRemoval(remaining: remaining, reviewedCount: toDelete),
+              let batch = sessionStore.freeBatchOffer(remaining: remaining) else { return nil }
+        return (remaining, batch)
+    }
+
+    /// Freezes the free batch and opens the first confirmation dialog. Nothing is
+    /// moved to the Trash until that dialog is confirmed. Never prepares while a
+    /// commit is running: the store reads its free-batch flag when that commit ends.
+    private func openFreeBatchConfirmation(remaining: Int) {
+        guard sessionStore.status != .committing,
+              let batch = sessionStore.freeBatchOffer(remaining: remaining),
+              sessionStore.prepareFreeBatchCommitPlan(remaining: remaining) != nil else { return }
+        freeBatchDeferredCount = batch.deferredFileCount
+        showingCommitConfirmation = true
+    }
+
+    /// The unlock sheet's "Move … Free" asks the store for a confirmation; the dialog opens here.
+    private func handleFreeBatchConfirmationRequest() {
+        guard sessionStore.wantsFreeBatchConfirmation else { return }
+        sessionStore.wantsFreeBatchConfirmation = false
+        guard let remaining = dedupeAllowanceRemaining else { return }
+        openFreeBatchConfirmation(remaining: remaining)
+    }
+
+    private func openQuickReview(_ lane: DeduplicateReviewLane) {
+        quickReviewLane = lane
+        showingRapidTriage = true
+    }
+
     private var reviewedCommitDialogTitle: String {
-        let plan = sessionStore.preparedCommitPlan ?? sessionStore.reviewedDeletionPlan()
-        let count = plan.count
+        let count = DeduplicateFooterCopy.confirmationFileCount(for: sessionStore)
         let reviewed = sessionStore.reviewedClusters.count
         if count == 0 {
             return String(localized: "No deletions in reviewed groups", bundle: .module)
@@ -651,6 +727,12 @@ struct DeduplicateView: View {
                 .font(.caption)
                 .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
                 .lineLimit(1)
+            if let notice = DeduplicateFooterCopy.fullyMarkedNotice(groupCount: sessionStore.fullyMarkedClusterIDs.count) {
+                Text(notice)
+                    .font(.caption)
+                    .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -659,12 +741,11 @@ struct DeduplicateView: View {
         toDelete: Int,
         density: CommitFooterButtonDensity
     ) -> some View {
-        let highCount = sessionStore.triageBuckets[.high]?.count ?? 0
         switch density {
         case .full:
             VStack(alignment: .trailing, spacing: DesignTokens.Spacing.xs) {
                 HStack(spacing: DesignTokens.Spacing.sm) {
-                    commitFooterSecondaryButtons(highCount: highCount, density: density)
+                    commitFooterSecondaryButtons(density: density)
                 }
                 .fixedSize(horizontal: true, vertical: false)
 
@@ -677,7 +758,7 @@ struct DeduplicateView: View {
         case .compact:
             VStack(alignment: .trailing, spacing: DesignTokens.Spacing.xs) {
                 HStack(spacing: DesignTokens.Spacing.xs) {
-                    commitFooterSecondaryButtons(highCount: highCount, density: density)
+                    commitFooterSecondaryButtons(density: density)
                 }
                 .fixedSize(horizontal: true, vertical: false)
 
@@ -691,7 +772,6 @@ struct DeduplicateView: View {
 
     @ViewBuilder
     private func commitFooterSecondaryButtons(
-        highCount: Int,
         density: CommitFooterButtonDensity
     ) -> some View {
         Menu {
@@ -708,18 +788,19 @@ struct DeduplicateView: View {
             Divider()
 
             Button("Quick Review") {
-                showingRapidTriage = true
+                openQuickReview(.lookAtEach)
             }
             .accessibilityIdentifier(AccessibilityIdentifiers.dedupeRapidTriageButton)
 
-            if highCount > 0 {
-                Button("Accept All Safe (\(highCount))") {
-                    sessionStore.acceptAllHighConfidence()
+            let identicalGroups = sessionStore.laneSummaries[.identical]?.groups ?? 0
+            if identicalGroups > 0 {
+                Button(DeduplicateFooterCopy.acceptIdenticalMenuTitle(groupCount: identicalGroups)) {
+                    DeduplicateFooterCopy.acceptIdenticalCopies(in: sessionStore)
                 }
                 .keyboardShortcut("h", modifiers: [.command, .shift])
-                .accessibilityLabel("Accept all safe groups")
+                .accessibilityLabel("Accept identical copies")
                 .accessibilityIdentifier(AccessibilityIdentifiers.dedupeAcceptHighConfidenceButton)
-                .accessibilityHint("Accepts the suggestion for every safe group")
+                .accessibilityHint(Text(LocalizedStringKey(DeduplicateFooterCopy.acceptIdenticalHelp), bundle: .module))
                 .popoverTip(AcceptSafeSuggestionsTip(), arrowEdge: .bottom)
             }
 
@@ -730,6 +811,7 @@ struct DeduplicateView: View {
                     ? String(localized: "Move Reviewed to Trash (1 group)", bundle: .module)
                     : String(localized: "Move Reviewed to Trash (\(String(reviewedCount)) groups)", bundle: .module)) {
                     sessionStore.prepareReviewedCommitPlan()
+                    freeBatchDeferredCount = nil
                     showingCommitReviewedConfirmation = true
                 }
                 .accessibilityIdentifier(AccessibilityIdentifiers.dedupeCommitReviewedButton)
@@ -743,10 +825,16 @@ struct DeduplicateView: View {
             hint: "Change folder, adjust settings, quick review, or commit reviewed duplicate groups."
         )
         .sheet(isPresented: $showingRapidTriage) {
-            let reviewClusters = sessionStore.clusters.filter { !DeduplicationPlanner.isAutomaticCommitEligible($0) }
+            let reviewClusters = QuickReviewScope.clusters(
+                in: quickReviewLane,
+                from: sessionStore.clusters,
+                reviewedIDs: sessionStore.approvedClusterIDs,
+                laneOf: sessionStore.lane(for:)
+            )
             RapidTriageView(
                 sessionStore: sessionStore,
                 thumbnailLoader: thumbnailLoader,
+                lane: quickReviewLane,
                 clustersToReview: reviewClusters
             )
         }
@@ -758,33 +846,55 @@ struct DeduplicateView: View {
         density: CommitFooterButtonDensity
     ) -> some View {
         Button(density.acceptAllTitle) {
-            sessionStore.acceptAllSuggestions()
+            DeduplicateFooterCopy.acceptIdenticalCopies(in: sessionStore)
         }
         .keyboardShortcut(.return, modifiers: [.command, .shift])
         .buttonStyle(.borderedMicroDelight)
         .fixedSize()
-        .accessibilityLabel("Accept all safe groups")
+        .help(Text(LocalizedStringKey(DeduplicateFooterCopy.acceptIdenticalHelp), bundle: .module))
+        .accessibilityLabel("Accept identical copies")
         .accessibilityIdentifier(AccessibilityIdentifiers.dedupeAcceptAllSuggestionsButton)
-        .accessibilityHint("Keeps the suggested file in every safe group and marks the rest for the Trash")
+        .accessibilityHint(Text(LocalizedStringKey(DeduplicateFooterCopy.acceptIdenticalHelp), bundle: .module))
 
         Spacer().frame(width: DesignTokens.Spacing.lg)
 
-        Button(density.commitTitle(fileCount: toDelete), role: .destructive) {
-            sessionStore.prepareReviewedCommitPlan()
-            showingCommitConfirmation = true
+        if let free = freeBatchFooterOffer(toDelete: toDelete) {
+            Button(DeduplicateFooterCopy.unlockAllTitle(count: toDelete)) {
+                appState.requestUnlockForDuplicates(requested: toDelete, remaining: free.remaining)
+            }
+            .buttonStyle(.borderedMicroDelight)
+            .fixedSize()
+            .disabled(sessionStore.status == .committing)
+            .accessibilityIdentifier(AccessibilityIdentifiers.dedupeUnlockAll)
+
+            Button(DeduplicateFooterCopy.freeBatchCommitTitle(fileCount: free.batch.plan.count), role: .destructive) {
+                openFreeBatchConfirmation(remaining: free.remaining)
+            }
+            .keyboardShortcut(.return, modifiers: .command)
+            .buttonStyle(.prominentMicroDelight(role: .destructive))
+            .fixedSize()
+            .disabled(sessionStore.status == .committing)
+            .accessibilityIdentifier(AccessibilityIdentifiers.dedupeFreeBatchCommit)
+            .accessibilityHint("Moves the files from whole groups to the Trash after confirmation")
+        } else {
+            Button(density.commitTitle(fileCount: toDelete), role: .destructive) {
+                sessionStore.prepareReviewedCommitPlan()
+                freeBatchDeferredCount = nil
+                showingCommitConfirmation = true
+            }
+            .keyboardShortcut(.return, modifiers: .command)
+            .buttonStyle(.prominentMicroDelight(role: .destructive))
+            .fixedSize()
+            .disabled(toDelete == 0 || sessionStore.status == .committing)
+            .accessibilityIdentifier(AccessibilityIdentifiers.dedupeCommitButton)
+            .accessibilityHint("Moves the selected files to the Trash after confirmation")
         }
-        .keyboardShortcut(.return, modifiers: .command)
-        .buttonStyle(.prominentMicroDelight(role: .destructive))
-        .fixedSize()
-        .disabled(toDelete == 0 || sessionStore.status == .committing)
-        .accessibilityIdentifier(AccessibilityIdentifiers.dedupeCommitButton)
-        .accessibilityHint("Moves the selected files to the Trash after confirmation")
     }
 
     // MARK: - Completed
 
     private var completedView: some View {
-        let copy = Self.completedStatusCopy(for: sessionStore.commitSummary)
+        let copy = Self.completedStatusCopy(for: sessionStore.commitSummary, deferredFileCount: freeBatchDeferredCount)
         return DeduplicateStatusView(
             style: .success,
             title: "Deduplicate complete",
@@ -1122,7 +1232,7 @@ extension DeduplicateView {
         return String(localized: "≈ \(formattedBytes) recoverable", bundle: .module)
     }
 
-    static func completedStatusCopy(for summary: DeduplicateCommitSummary?) -> DeduplicateStatusCopy {
+    static func completedStatusCopy(for summary: DeduplicateCommitSummary?, deferredFileCount: Int? = nil) -> DeduplicateStatusCopy {
         guard let summary else {
             return DeduplicateStatusCopy(message: nil, warning: nil)
         }
@@ -1133,8 +1243,11 @@ extension DeduplicateView {
         let failed = summary.failedCount == 1
             ? String(localized: "1 item failed — see History for details.", bundle: .module)
             : String(localized: "\(summary.failedCount) items failed — see History for details.", bundle: .module)
+        let recovered = String(localized: "\(moved) · \(statusByteCountFormatter.string(fromByteCount: summary.bytesReclaimed)) recoverable", bundle: .module)
         return DeduplicateStatusCopy(
-            message: String(localized: "\(moved) · \(statusByteCountFormatter.string(fromByteCount: summary.bytesReclaimed)) recoverable", bundle: .module),
+            message: (deferredFileCount ?? 0) > 0
+                ? recovered + "\n" + DeduplicateFooterCopy.waitingLine(deferredFileCount: deferredFileCount ?? 0)
+                : recovered,
             warning: summary.failedCount > 0
                 ? failed
                 : nil
@@ -1214,8 +1327,8 @@ enum CommitFooterButtonDensity {
 
     var acceptAllTitle: String {
         switch self {
-        case .full: return String(localized: "Accept All Safe", bundle: .module)
-        case .compact: return String(localized: "Accept Safe", bundle: .module)
+        case .full: return String(localized: "Accept Identical Copies", bundle: .module)
+        case .compact: return String(localized: "Accept Identical", bundle: .module)
         }
     }
 

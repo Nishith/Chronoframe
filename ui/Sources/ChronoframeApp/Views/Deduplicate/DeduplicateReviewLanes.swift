@@ -1,21 +1,31 @@
+#if canImport(ChronoframeAppCore)
+import ChronoframeAppCore
+#endif
 #if canImport(ChronoframeCore)
 import ChronoframeCore
 #endif
 import SwiftUI
 
-/// Two lanes over the review list: groups Chronoframe can accept together
-/// ("safe") and groups that need a look ("check"). A pure view over the store's
-/// clusters; it decides nothing about what is accepted.
+/// Three lanes over the review list: groups that are identical copies,
+/// groups that are nearly identical (both "safe"), and groups that need a
+/// look ("check"). A pure view over the store's clusters; it decides nothing
+/// about what is accepted.
 ///
 /// A group counts as safe only when `DeduplicationPlanner.isAutomaticCommitEligible`
 /// says so, so a high-confidence group the planner refuses to auto-select
 /// (for example a perceptual video match) lands in the check lane.
 struct DeduplicateReviewLanes: Equatable {
-    /// Eligible and not yet reviewed.
+    /// Eligible and not yet reviewed: `identicalGroupCount + nearlyIdenticalGroupCount`.
     let safeGroupCount: Int
     /// Not eligible and not yet reviewed.
     let checkGroupCount: Int
     let reviewedGroupCount: Int
+    /// Eligible, not yet reviewed, and every member is the same file byte for byte.
+    let identicalGroupCount: Int
+    /// Eligible, not yet reviewed, and the files differ.
+    let nearlyIdenticalGroupCount: Int
+    /// True for the three-lane initializer, whose compact text names the lanes.
+    private let namesLanes: Bool
 
     init(
         clusters: [DuplicateCluster],
@@ -37,6 +47,75 @@ struct DeduplicateReviewLanes: Equatable {
         safeGroupCount = safe
         checkGroupCount = check
         reviewedGroupCount = reviewed
+        // Without a lane the files are not known to be identical, so a safe group is
+        // counted as nearly identical (fail closed).
+        identicalGroupCount = 0
+        nearlyIdenticalGroupCount = safe
+        namesLanes = false
+    }
+
+    /// The three-lane initializer. A group is safe only if the planner would auto-select
+    /// it and `lane` places it in a safe lane; anything else is a group to check.
+    init(
+        clusters: [DuplicateCluster],
+        reviewedIDs: Set<DuplicateCluster.ID>,
+        lane: (DuplicateCluster) -> DeduplicateReviewLane
+    ) {
+        var identical = 0
+        var nearlyIdentical = 0
+        var check = 0
+        var reviewed = 0
+        for cluster in clusters {
+            if reviewedIDs.contains(cluster.id) {
+                reviewed += 1
+            } else if !DeduplicationPlanner.isAutomaticCommitEligible(cluster) {
+                check += 1
+            } else {
+                switch lane(cluster) {
+                case .identical: identical += 1
+                case .nearlyIdentical: nearlyIdentical += 1
+                case .lookAtEach: check += 1
+                }
+            }
+        }
+        identicalGroupCount = identical
+        nearlyIdenticalGroupCount = nearlyIdentical
+        safeGroupCount = identical + nearlyIdentical
+        checkGroupCount = check
+        reviewedGroupCount = reviewed
+        namesLanes = true
+    }
+
+    /// The promise under the rows. Worded as what is certainly true (D-FRX-11).
+    static let promiseLine = "Chronoframe always suggests keeping one photo in every group."
+
+    /// First row. Carries what accepting it would move, from the store's lane summary.
+    func identicalText(files: Int, bytes: Int64) -> String? {
+        guard identicalGroupCount > 0 else { return nil }
+        let fileText = files == 1
+            ? String(localized: "1 file", bundle: .module)
+            : String(localized: "\(files.formatted()) files", bundle: .module)
+        let byteText = Self.byteCountFormatter.string(fromByteCount: bytes)
+        if identicalGroupCount == 1 {
+            return String(localized: "1 safe group is identical copies. Accept it now: \(fileText), \(byteText).", bundle: .module)
+        }
+        return String(localized: "\(identicalGroupCount.formatted()) safe groups are identical copies. Accept them together: \(fileText), \(byteText).", bundle: .module)
+    }
+
+    /// Second row.
+    var nearlyIdenticalText: String? {
+        switch nearlyIdenticalGroupCount {
+        case ..<1: return nil
+        case 1: return String(localized: "1 safe group is nearly identical. Look through it quickly.", bundle: .module)
+        default: return String(localized: "\(nearlyIdenticalGroupCount.formatted()) safe groups are nearly identical. Look through them quickly.", bundle: .module)
+        }
+    }
+
+    private static var byteCountFormatter: ByteCountFormatter {
+        let formatter = ByteCountFormatter()
+        formatter.allowedUnits = [.useMB, .useGB]
+        formatter.countStyle = .file
+        return formatter
     }
 
     var safeText: String? {
@@ -63,6 +142,7 @@ struct DeduplicateReviewLanes: Equatable {
     /// One line for the stacked (narrow) layout, where a two-row bar with
     /// buttons would take the height the photo preview needs.
     var compactText: String? {
+        if namesLanes { return laneCompactText }
         var parts: [String] = []
         if safeGroupCount == 1 {
             parts.append(String(localized: "1 safe match", bundle: .module))
@@ -80,19 +160,42 @@ struct DeduplicateReviewLanes: Equatable {
         }
         return parts.joined(separator: " · ")
     }
+
+    /// `{n} identical · {m} nearly identical · {k} to check`, parts with 0 omitted.
+    private var laneCompactText: String? {
+        var parts: [String] = []
+        if identicalGroupCount > 0 {
+            parts.append(String(localized: "\(identicalGroupCount.formatted()) identical", bundle: .module))
+        }
+        if nearlyIdenticalGroupCount > 0 {
+            parts.append(String(localized: "\(nearlyIdenticalGroupCount.formatted()) nearly identical", bundle: .module))
+        }
+        if checkGroupCount > 0 {
+            parts.append(String(localized: "\(checkGroupCount.formatted()) to check", bundle: .module))
+        }
+        if parts.isEmpty {
+            return doneText == nil ? nil : String(localized: "Every group has been reviewed", bundle: .module)
+        }
+        return parts.joined(separator: " · ")
+    }
 }
 
-/// Single-row band above the review body. The buttons only forward to the
-/// caller: "Accept All Safe" is the store's `acceptAllSuggestions()` and
-/// "Quick Review" opens the existing Quick Review sheet.
+/// Band above the review body: one row per lane that has groups, and the keep
+/// promise under them. The buttons only forward to the caller: "Accept Identical
+/// Copies" is the store's `acceptSuggestions(in: .identical)`, and the two
+/// "Quick Review" buttons open Quick Review over their lane.
 ///
 /// In the stacked layout the bar is one line of text with no buttons: the
-/// commit footer already has Accept Safe and the Options menu has Quick Review.
+/// commit footer already has Accept Identical and the Options menu has Quick Review.
 struct DeduplicateReviewLanesBar: View {
     let lanes: DeduplicateReviewLanes
+    /// Files and bytes the identical lane would move, from the store's lane summary.
+    var identicalFiles = 0
+    var identicalBytes: Int64 = 0
     var isCompact = false
-    let onAcceptSafe: () -> Void
-    let onQuickReview: () -> Void
+    let onAcceptIdentical: () -> Void
+    let onQuickReviewNearlyIdentical: () -> Void
+    let onQuickReviewLookAtEach: () -> Void
 
     var body: some View {
         if isCompact {
@@ -118,19 +221,14 @@ struct DeduplicateReviewLanesBar: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier(AccessibilityIdentifiers.dedupeLanes)
             }
-        } else if lanes.safeText != nil || lanes.checkText != nil || lanes.doneText != nil {
+        } else if lanes.safeGroupCount > 0 || lanes.checkGroupCount > 0 || lanes.doneText != nil {
             VStack(spacing: 0) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .center, spacing: DesignTokens.Spacing.lg) {
-                        safeLane
-                        checkLane
-                        doneLane
-                    }
-                    VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-                        safeLane
-                        checkLane
-                        doneLane
-                    }
+                VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+                    identicalLane
+                    nearlyIdenticalLane
+                    checkLane
+                    doneLane
+                    promiseLine
                 }
                 .padding(.horizontal, DesignTokens.Spacing.md)
                 .padding(.vertical, DesignTokens.Spacing.sm)
@@ -144,19 +242,37 @@ struct DeduplicateReviewLanesBar: View {
     }
 
     @ViewBuilder
-    private var safeLane: some View {
-        if let text = lanes.safeText {
+    private var identicalLane: some View {
+        if let text = lanes.identicalText(files: identicalFiles, bytes: identicalBytes) {
             HStack(spacing: DesignTokens.Spacing.sm) {
                 Text(verbatim: text)
                     .scaledFont(.label)
                     .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
                     .fixedSize(horizontal: false, vertical: true)
-                Button("Accept All Safe") {
-                    onAcceptSafe()
+                Button("Accept Identical Copies") {
+                    onAcceptIdentical()
                 }
                 .buttonStyle(.borderedMicroDelight)
                 .fixedSize()
                 .accessibilityIdentifier(AccessibilityIdentifiers.dedupeLanesAcceptSafe)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var nearlyIdenticalLane: some View {
+        if let text = lanes.nearlyIdenticalText {
+            HStack(spacing: DesignTokens.Spacing.sm) {
+                Text(verbatim: text)
+                    .scaledFont(.label)
+                    .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button("Quick Review") {
+                    onQuickReviewNearlyIdentical()
+                }
+                .buttonStyle(.borderedMicroDelight)
+                .fixedSize()
+                .accessibilityIdentifier(AccessibilityIdentifiers.dedupeLanesQuickReviewNearlyIdentical)
             }
         }
     }
@@ -170,7 +286,7 @@ struct DeduplicateReviewLanesBar: View {
                     .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 Button("Quick Review") {
-                    onQuickReview()
+                    onQuickReviewLookAtEach()
                 }
                 .buttonStyle(.borderedMicroDelight)
                 .fixedSize()
@@ -186,5 +302,88 @@ struct DeduplicateReviewLanesBar: View {
                 .scaledFont(.label)
                 .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
         }
+    }
+
+    @ViewBuilder
+    private var promiseLine: some View {
+        if lanes.safeGroupCount > 0 || lanes.checkGroupCount > 0 {
+            Text(LocalizedStringKey(DeduplicateReviewLanes.promiseLine), bundle: .module)
+                .scaledFont(.label)
+                .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// Copy and small decisions for the commit footer and Quick Review, kept out of
+/// the views so they can be tested (FRX C-13).
+enum DeduplicateFooterCopy {
+    static let acceptIdenticalHelp = "Keeps one file in every group of identical copies and marks the rest for the Trash"
+
+    static func acceptIdenticalMenuTitle(groupCount: Int) -> String {
+        String(localized: "Accept Identical Copies (\(groupCount.formatted()))", bundle: .module)
+    }
+
+    /// The single place the footer, the lanes bar and the Options menu accept identical copies.
+    @MainActor
+    static func acceptIdenticalCopies(in store: DeduplicateSessionStore) {
+        store.acceptSuggestions(in: .identical)
+    }
+
+    /// Reviewed groups whose every file is marked Delete are skipped by the planner.
+    static func fullyMarkedNotice(groupCount: Int) -> String? {
+        switch groupCount {
+        case ..<1:
+            return nil
+        case 1:
+            return String(localized: "1 group has every photo marked Delete. Chronoframe skips a group when nothing in it is kept. Mark one Keep in it to include it.", bundle: .module)
+        default:
+            return String(localized: "\(groupCount.formatted()) groups have every photo marked Delete. Chronoframe skips a group when nothing in it is kept. Mark one Keep in each to include them.", bundle: .module)
+        }
+    }
+
+    /// The notice as a suffix of a confirmation dialog's message.
+    static func dialogMessage(_ message: String, fullyMarkedGroupCount: Int) -> String {
+        guard let notice = fullyMarkedNotice(groupCount: fullyMarkedGroupCount) else { return message }
+        return message + " " + notice
+    }
+
+    /// Whether the footer says the free allowance is short of the reviewed plan.
+    /// `remaining` is nil when the allowance does not apply or is not known.
+    static func showsFreeRemoval(remaining: Int?, reviewedCount: Int) -> Bool {
+        guard let remaining else { return false }
+        return reviewedCount > remaining
+    }
+
+    static func freeRemovalLine(remaining: Int, reviewedCount: Int) -> String {
+        if remaining <= 0 {
+            return String(localized: "Your free removals are used up.", bundle: .module)
+        }
+        let removable = remaining == 1
+            ? String(localized: "1 duplicate", bundle: .module)
+            : String(localized: "\(remaining.formatted()) duplicates", bundle: .module)
+        return String(localized: "You can remove \(removable) free. Your reviewed groups hold \(reviewedCount.formatted()).", bundle: .module)
+    }
+
+    static func freeBatchCommitTitle(fileCount: Int) -> String {
+        fileCount == 1
+            ? String(localized: "Move 1 File to Trash Free", bundle: .module)
+            : String(localized: "Move \(fileCount.formatted()) Files to Trash Free", bundle: .module)
+    }
+
+    static func unlockAllTitle(count: Int) -> String {
+        String(localized: "Unlock to Remove All \(count.formatted())", bundle: .module)
+    }
+
+    /// Added to the summary after a free removal: what is still waiting.
+    static func waitingLine(deferredFileCount: Int) -> String {
+        String(localized: "\(deferredFileCount.formatted()) more are waiting. Your choices are saved; scan again to continue.", bundle: .module)
+    }
+
+    /// The count both confirmation dialogs show: the frozen plan when one is
+    /// prepared (a free batch), otherwise what the reviewed groups would move.
+    @MainActor
+    static func confirmationFileCount(for store: DeduplicateSessionStore) -> Int {
+        store.preparedCommitCount ?? store.reviewedDeletionPlan().count
     }
 }

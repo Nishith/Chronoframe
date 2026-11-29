@@ -51,6 +51,24 @@ final class UITestWindowFitTests: XCTestCase {
         XCTAssertEqual(pinned.maxY, visible.maxY)
     }
 
+    func testDeduplicateReviewLanesScenarioIsMeteredAndSizedLikeTheWideReview() {
+        let scenario = UITestScenario.deduplicateReviewLanes
+        XCTAssertEqual(UITestScenario(rawValue: "deduplicateReviewLanes"), scenario)
+        XCTAssertTrue(scenario.usesMeteredTrialUI)
+        XCTAssertFalse(scenario.opensSettingsOnLaunch)
+        XCTAssertEqual(scenario.preferredMainWindowSize, UITestScenario.deduplicateReviewWide.preferredMainWindowSize)
+        XCTAssertEqual(scenario.preferredMainWindowSize, NSSize(width: 1180, height: 820))
+
+        // On a small runner display it shrinks to fit like every other main-window scenario.
+        let size = UITestScenario.fittedContentSize(
+            preferred: scenario.preferredMainWindowSize, chrome: chrome,
+            visible: NSSize(width: 1024, height: 690), minimum: minimum
+        )
+        XCTAssertLessThanOrEqual(size.width, 1024 - chrome.width)
+        XCTAssertLessThanOrEqual(size.height, 690 - chrome.height)
+        XCTAssertGreaterThanOrEqual(size.height, minimum.height)
+    }
+
     func testOverAllowancePreviewScenarioIsMeteredAndSizedLikeThePreviewScenario() {
         let scenario = UITestScenario.runPreviewOverAllowance
         XCTAssertEqual(UITestScenario(rawValue: "runPreviewOverAllowance"), scenario)

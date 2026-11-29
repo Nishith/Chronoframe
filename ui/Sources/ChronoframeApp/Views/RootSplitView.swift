@@ -117,6 +117,8 @@ struct RootSplitView: View {
                     offeredBatch: appState.offeredFreeTestBatch,
                     onUnlocked: { Task { await appState.retryAfterUnlock() } },
                     onRunFreeTestBatch: { Task { await appState.runOfferedFreeTestBatch() } },
+                    offeredDedupeBatch: appState.offeredFreeDedupeBatch,
+                    onRunFreeDedupeBatch: { appState.runOfferedFreeDedupeBatch() },
                     onDismiss: { appState.dismissUnlockSheet() }
                 )
             }

@@ -223,4 +223,119 @@ final class DeduplicateReviewLanesTests: XCTestCase {
         XCTAssertEqual(AccessibilityIdentifiers.dedupeLanesAcceptSafe, "dedupe.lanes.acceptSafe")
         XCTAssertEqual(AccessibilityIdentifiers.dedupeLanesQuickReview, "dedupe.lanes.quickReview")
     }
+
+    // MARK: - Three lanes (FRX C-13)
+
+    /// Reviewed groups first, then the lane each remaining group belongs to.
+    private func threeLaneFixture() -> (clusters: [DuplicateCluster], reviewed: Set<DuplicateCluster.ID>, lane: (DuplicateCluster) -> DeduplicateReviewLane) {
+        let identical = [eligible("i1"), eligible("i2")]
+        let nearly = [eligible("n1"), eligible("n2"), eligible("n3")]
+        let look = [uncertain("l1"), uncertain("l2"), uncertain("l3"), uncertain("l4")]
+        let reviewedIdentical = eligible("ri")
+        var laneByID: [DuplicateCluster.ID: DeduplicateReviewLane] = [reviewedIdentical.id: .identical]
+        identical.forEach { laneByID[$0.id] = .identical }
+        nearly.forEach { laneByID[$0.id] = .nearlyIdentical }
+        look.forEach { laneByID[$0.id] = .lookAtEach }
+        return (
+            identical + nearly + look + [reviewedIdentical],
+            [reviewedIdentical.id],
+            { laneByID[$0.id] ?? .lookAtEach }
+        )
+    }
+
+    func testIdenticalAndNearlyIdenticalCountsSumToSafe() {
+        let fixture = threeLaneFixture()
+        let lanes = DeduplicateReviewLanes(clusters: fixture.clusters, reviewedIDs: fixture.reviewed, lane: fixture.lane)
+
+        XCTAssertEqual(lanes.identicalGroupCount, 2, "A reviewed group leaves its lane")
+        XCTAssertEqual(lanes.nearlyIdenticalGroupCount, 3)
+        XCTAssertEqual(lanes.safeGroupCount, lanes.identicalGroupCount + lanes.nearlyIdenticalGroupCount)
+        XCTAssertEqual(lanes.checkGroupCount, 4)
+        XCTAssertEqual(lanes.reviewedGroupCount, 1)
+
+        // A group the planner refuses to auto-select is never counted in a safe lane,
+        // even if the lane closure were to claim it.
+        let trap = highButNotEligible("trap")
+        let guarded = DeduplicateReviewLanes(clusters: [trap], reviewedIDs: []) { _ in .identical }
+        XCTAssertEqual(guarded.safeGroupCount, 0)
+        XCTAssertEqual(guarded.identicalGroupCount, 0)
+        XCTAssertEqual(guarded.checkGroupCount, 1)
+    }
+
+    func testIdenticalSentenceCarriesFilesAndBytes() {
+        let fixture = threeLaneFixture()
+        let lanes = DeduplicateReviewLanes(clusters: fixture.clusters, reviewedIDs: fixture.reviewed, lane: fixture.lane)
+        let formatter = ByteCountFormatter()
+        formatter.allowedUnits = [.useMB, .useGB]
+        formatter.countStyle = .file
+        let bytes: Int64 = 5_000_000
+
+        XCTAssertEqual(
+            lanes.identicalText(files: 6, bytes: bytes),
+            "2 safe groups are identical copies. Accept them together: 6 files, \(formatter.string(fromByteCount: bytes))."
+        )
+        XCTAssertEqual(
+            lanes.nearlyIdenticalText,
+            "3 safe groups are nearly identical. Look through them quickly."
+        )
+
+        let one = DeduplicateReviewLanes(clusters: [eligible("a")], reviewedIDs: []) { _ in .identical }
+        XCTAssertEqual(
+            one.identicalText(files: 1, bytes: bytes),
+            "1 safe group is identical copies. Accept it now: 1 file, \(formatter.string(fromByteCount: bytes))."
+        )
+        let oneNearly = DeduplicateReviewLanes(clusters: [eligible("a")], reviewedIDs: []) { _ in .nearlyIdentical }
+        XCTAssertEqual(oneNearly.nearlyIdenticalText, "1 safe group is nearly identical. Look through it quickly.")
+
+        let thousands = DeduplicateReviewLanes(
+            clusters: (0..<1_200).map { eligible("g\($0)") },
+            reviewedIDs: []
+        ) { _ in .identical }
+        XCTAssertEqual(
+            thousands.identicalText(files: 2_400, bytes: bytes),
+            "\(1_200.formatted()) safe groups are identical copies. Accept them together: \(2_400.formatted()) files, \(formatter.string(fromByteCount: bytes))."
+        )
+
+        // The identical-lane sentence still says "safe", the word the Safe tier uses (D-FRX-12).
+        XCTAssertTrue(lanes.identicalText(files: 6, bytes: bytes)?.localizedCaseInsensitiveContains("safe") == true)
+    }
+
+    func testRowsWithZeroGroupsAreOmitted() {
+        let onlyLook = DeduplicateReviewLanes(clusters: [uncertain("a"), uncertain("b")], reviewedIDs: []) { _ in .lookAtEach }
+        XCTAssertNil(onlyLook.identicalText(files: 0, bytes: 0))
+        XCTAssertNil(onlyLook.nearlyIdenticalText)
+        XCTAssertEqual(onlyLook.checkText, "2 groups are look-alikes or less certain. Look at each one.")
+
+        let onlyIdentical = DeduplicateReviewLanes(clusters: [eligible("a")], reviewedIDs: []) { _ in .identical }
+        XCTAssertNotNil(onlyIdentical.identicalText(files: 1, bytes: 10_000_000))
+        XCTAssertNil(onlyIdentical.nearlyIdenticalText)
+        XCTAssertNil(onlyIdentical.checkText)
+
+        let reviewedOne = eligible("r")
+        let everythingReviewed = DeduplicateReviewLanes(clusters: [reviewedOne], reviewedIDs: [reviewedOne.id]) { _ in .identical }
+        XCTAssertNil(everythingReviewed.identicalText(files: 0, bytes: 0))
+
+        XCTAssertEqual(
+            DeduplicateReviewLanes.promiseLine,
+            "Chronoframe always suggests keeping one photo in every group."
+        )
+    }
+
+    func testCompactTextListsThreeLanes() {
+        let fixture = threeLaneFixture()
+        let all = DeduplicateReviewLanes(clusters: fixture.clusters, reviewedIDs: fixture.reviewed, lane: fixture.lane)
+        XCTAssertEqual(all.compactText, "\(2.formatted()) identical · \(3.formatted()) nearly identical · \(4.formatted()) to check")
+
+        let noNearly = DeduplicateReviewLanes(
+            clusters: [eligible("a"), uncertain("b")], reviewedIDs: []
+        ) { $0.members.first?.path.contains("/dest/a") == true ? .identical : .lookAtEach }
+        XCTAssertEqual(noNearly.compactText, "1 identical · 1 to check")
+
+        let onlyNearly = DeduplicateReviewLanes(clusters: [eligible("a")], reviewedIDs: []) { _ in .nearlyIdentical }
+        XCTAssertEqual(onlyNearly.compactText, "1 nearly identical")
+
+        let finished = eligible("f")
+        let done = DeduplicateReviewLanes(clusters: [finished], reviewedIDs: [finished.id]) { _ in .identical }
+        XCTAssertEqual(done.compactText, "Every group has been reviewed")
+    }
 }

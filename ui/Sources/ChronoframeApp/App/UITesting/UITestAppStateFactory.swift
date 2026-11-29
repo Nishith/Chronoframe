@@ -56,6 +56,8 @@ enum UITestAppStateFactory {
         let engine: MockOrganizerEngine
         let route: AppRoute
         var deduplicateSessionStore: DeduplicateSessionStore? = nil
+        /// Groups the scenario accepts once its scan has finished (the lanes fixture only).
+        var acceptedAfterScan: [DuplicateCluster] = []
         var watchedSourcesStore: WatchedSourcesStore? = nil
         var photosImportStore: PhotosImportStore? = nil
 
@@ -189,21 +191,26 @@ enum UITestAppStateFactory {
             engine = previewReviewEngine(sourcePath: setupStore.sourcePath, destinationPath: setupStore.destinationPath)
             route = .organize(.setup)
 
-        case .deduplicateReviewWide, .deduplicateReviewCompact:
+        case .deduplicateReviewWide, .deduplicateReviewCompact, .deduplicateReviewLanes:
             setupStore.destinationPath = "/Volumes/Archive/Chronoframe Library"
             historyStore = HistoryStore(destinationRoot: setupStore.destinationPath)
             engine = previewReviewEngine(sourcePath: "/Volumes/Card/April Session", destinationPath: setupStore.destinationPath)
             route = .deduplicate
-            let clusters = sampleDeduplicateClusters()
+            let lanesFixture = scenario == .deduplicateReviewLanes ? sampleDeduplicateLanesFixture() : nil
+            let clusters = lanesFixture?.clusters ?? sampleDeduplicateClusters()
             let deduplicateEngine = MockDeduplicateEngine(
                 clusters: clusters,
                 summary: DeduplicateSummary(
-                    clusterCounts: [.burst: clusters.count],
+                    clusterCounts: lanesFixture == nil
+                        ? [.burst: clusters.count]
+                        : [.exactDuplicate: 6, .nearDuplicate: 8],
                     totalRecoverableBytes: clusters.reduce(Int64(0)) { $0 + $1.bytesIfPruned },
                     totalCandidatesScanned: clusters.reduce(0) { $0 + $1.members.count },
                     scanDuration: 4.2
-                )
+                ),
+                identityOverride: lanesFixture.map { fixture in { fixture.identitiesByPath[$0.path] } }
             )
+            acceptedAfterScan = lanesFixture?.acceptedClusters ?? []
             if ProcessInfo.processInfo.environment["CHRONOFRAME_UI_TEST_DEDUPE_REFUSAL"] == "1" {
                 deduplicateEngine.commitErrorForPlan = { plan in
                     TrialAuthorizationError(refusal: .allowanceSpent(
@@ -285,6 +292,20 @@ enum UITestAppStateFactory {
             deduplicateSessionStore.startScan(configuration: preferencesStore.makeDeduplicateConfiguration(
                 destinationPath: setupStore.destinationPath
             ))
+            if !acceptedAfterScan.isEmpty {
+                // Clusters arrive on the scan stream, so the acceptance waits for the review.
+                let accepted = acceptedAfterScan
+                Task { @MainActor in
+                    var attempts = 0
+                    while deduplicateSessionStore.status != .readyToReview, attempts < 400 {
+                        try? await Task.sleep(nanoseconds: 25_000_000)
+                        attempts += 1
+                    }
+                    for cluster in accepted {
+                        deduplicateSessionStore.acceptSuggestionsForCluster(cluster)
+                    }
+                }
+            }
         }
 
         return appState
@@ -315,7 +336,9 @@ enum UITestAppStateFactory {
             )
         }
         seedCharge(
-            ProcessInfo.processInfo.environment["CHRONOFRAME_UI_TEST_DEDUPE_REFUSAL"] == "1" ? 100 : 4,
+            scenario == .deduplicateReviewLanes
+                ? 98
+                : (ProcessInfo.processInfo.environment["CHRONOFRAME_UI_TEST_DEDUPE_REFUSAL"] == "1" ? 100 : 4),
             meter: .dedupe,
             runID: "00000000-0000-0000-0000-000000000502",
             ledger: ledger,
@@ -723,6 +746,56 @@ enum UITestAppStateFactory {
         store.applyCompleteScan(id: downloads.id, pendingEstimate: 0, capturedAt: Date())
         store.setAvailability(id: sdCard.id, .unavailable)
         return store
+    }
+
+    /// FRX C-14: six exact groups of three files that share one identity (the first two
+    /// are accepted once the scan is in), three high-confidence near-duplicate groups and
+    /// five medium ones. With 98 of 100 free removals used, the two reviewed groups hold four
+    /// files against two remaining.
+    private static func sampleDeduplicateLanesFixture() -> (
+        clusters: [DuplicateCluster],
+        identitiesByPath: [String: FileIdentity],
+        acceptedClusters: [DuplicateCluster]
+    ) {
+        var clusters: [DuplicateCluster] = []
+        var identities: [String: FileIdentity] = [:]
+        let groups: [(name: String, kind: ClusterKind, confidence: ConfidenceLevel)] =
+            (1...6).map { ("exact-\($0)", .exactDuplicate, .high) }
+            + (1...3).map { ("nearly-\($0)", .nearDuplicate, .high) }
+            + (1...5).map { ("check-\($0)", .nearDuplicate, .medium) }
+        for (index, group) in groups.enumerated() {
+            let captureDate = Date(timeIntervalSinceReferenceDate: 763_948_800 + TimeInterval(index * 3_600))
+            var members: [PhotoCandidate] = []
+            for memberIndex in 0..<3 {
+                let size = group.kind == .exactDuplicate
+                    ? Int64(2_400_000)
+                    : Int64(memberIndex + 1) * 1_024_000
+                let path = "/Volumes/Archive/Chronoframe Library/2012-08-\(String(format: "%02d", index + 1))_\(group.name)_\(memberIndex + 1).jpg"
+                members.append(PhotoCandidate(
+                    path: path,
+                    size: size,
+                    modificationTime: 763_948_800,
+                    captureDate: captureDate,
+                    pixelWidth: 4032,
+                    pixelHeight: 3024,
+                    qualityScore: memberIndex == 0 ? 0.95 : 0.72 - Double(memberIndex) * 0.08,
+                    sharpness: memberIndex == 0 ? 0.88 : 0.62,
+                    faceScore: memberIndex == 0 ? 0.8 : 0.4
+                ))
+                if group.kind == .exactDuplicate {
+                    identities[path] = FileIdentity(size: size, digest: "lanes-fixture-\(group.name)")
+                }
+            }
+            clusters.append(DuplicateCluster(
+                id: UUID(uuidString: "00000000-0000-0000-0001-\(String(format: "%012d", index + 1))") ?? UUID(),
+                kind: group.kind,
+                members: members,
+                suggestedKeeperIDs: [members[0].id],
+                bytesIfPruned: members.dropFirst().reduce(Int64(0)) { $0 + $1.size },
+                annotation: ClusterAnnotation(confidence: group.confidence, matchReason: MatchReason(kind: group.kind))
+            ))
+        }
+        return (clusters, identities, Array(clusters.prefix(2)))
     }
 
     private static func sampleDeduplicateClusters() -> [DuplicateCluster] {

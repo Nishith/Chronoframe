@@ -235,8 +235,8 @@ final class DeduplicateStatusViewTests: XCTestCase {
     }
 
     func testBulkAcceptLabelMatchesHighConfidenceOnlyBehavior() {
-        XCTAssertEqual(CommitFooterButtonDensity.full.acceptAllTitle, "Accept All Safe")
-        XCTAssertEqual(CommitFooterButtonDensity.compact.acceptAllTitle, "Accept Safe")
+        XCTAssertEqual(CommitFooterButtonDensity.full.acceptAllTitle, "Accept Identical Copies")
+        XCTAssertEqual(CommitFooterButtonDensity.compact.acceptAllTitle, "Accept Identical")
     }
 
     /// One confidence vocabulary across the review surface: the filter tabs
@@ -252,8 +252,25 @@ final class DeduplicateStatusViewTests: XCTestCase {
         XCTAssertEqual(MatchReasonFormatter.confidenceLabel(.medium), DedupeClusterConfidenceFilter.medium.label)
         XCTAssertEqual(MatchReasonFormatter.confidenceLabel(.low), DedupeClusterConfidenceFilter.low.label)
 
+        // FRX C-13: the button now says "Identical", so the sentence beside it
+        // carries the Safe word that links it to the Safe tab.
+        let identicalLane = DeduplicateReviewLanes(
+            clusters: [DuplicateCluster(
+                kind: .exactDuplicate,
+                members: [
+                    PhotoCandidate(path: "/dest/a.jpg", size: 1, modificationTime: 0),
+                    PhotoCandidate(path: "/dest/b.jpg", size: 1, modificationTime: 0),
+                ],
+                suggestedKeeperIDs: [],
+                bytesIfPruned: 1,
+                annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .exactDuplicate))
+            )],
+            reviewedIDs: []
+        ) { _ in .identical }
+        let identicalSentence = identicalLane.identicalText(files: 1, bytes: 1_000_000) ?? ""
         XCTAssertTrue(
-            CommitFooterButtonDensity.full.acceptAllTitle.contains(DedupeClusterConfidenceFilter.high.label)
+            identicalSentence.localizedCaseInsensitiveContains(DedupeClusterConfidenceFilter.high.label),
+            identicalSentence
         )
     }
 
