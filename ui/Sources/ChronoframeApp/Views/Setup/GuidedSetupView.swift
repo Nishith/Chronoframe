@@ -16,6 +16,9 @@ struct GuidedSetupView: View {
     @ObservedObject private var setupStore: SetupStore
     @State private var model: GuidedSetupModel
     @State private var isChoosingSource = false
+    /// The source the store held when the screen last moved to the second question, so a later
+    /// change to it can only have come from outside the screen.
+    @State private var acknowledgedSourcePath = ""
     @State private var isStarting = false
     /// A fixed starting state for renders. While it is set nothing is measured, so the screen shows
     /// exactly the estimate and free space it was given.
@@ -61,11 +64,12 @@ struct GuidedSetupView: View {
         .task(id: measurementRoot) { await measureFolder() }
         .task(id: freeSpaceKey) { await refreshFreeSpace() }
         .onChange(of: setupStore.sourcePath) { _, path in
-            // A source added from the menu ends guided setup, the same as a drop (SetupView's onDrop).
+            // A source added from the menu ends guided setup on either question, the same as a drop (SetupView's onDrop).
             if GuidedSetupModel.sourceAddedElsewhereEndsGuidedSetup(
                 step: model.step,
                 isChoosingSource: isChoosingSource,
-                sourcePath: path
+                sourcePath: path,
+                acknowledgedSourcePath: acknowledgedSourcePath
             ) {
                 didOnboard = true
             }
@@ -234,6 +238,7 @@ struct GuidedSetupView: View {
 
     private func enterDestinationStep(sourceKind: GuidedSourceKind) {
         model.sourceKind = sourceKind
+        acknowledgedSourcePath = setupStore.sourcePath
         model.estimate = nil
         model.clearDestinationFreeBytes()
         model.isMeasuring = sourceKind == .folder

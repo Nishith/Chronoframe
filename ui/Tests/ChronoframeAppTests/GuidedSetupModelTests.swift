@@ -222,22 +222,39 @@ final class GuidedSetupModelTests: XCTestCase {
 
     func testASourceAddedFromTheMenuOnTheFirstQuestionEndsGuidedSetup() {
         XCTAssertTrue(GuidedSetupModel.sourceAddedElsewhereEndsGuidedSetup(
-            step: .source, isChoosingSource: false, sourcePath: "/Photos"
+            step: .source, isChoosingSource: false, sourcePath: "/Photos", acknowledgedSourcePath: ""
+        ))
+    }
+
+    /// A drop on the second question sets `didOnboard` (SetupView's onDrop), so a source added from
+    /// the menu there ends guided setup too.
+    func testASourceAddedFromTheMenuOnTheSecondQuestionEndsGuidedSetup() {
+        // The screen moved on with /Photos; the menu then added /Other.
+        XCTAssertTrue(GuidedSetupModel.sourceAddedElsewhereEndsGuidedSetup(
+            step: .destination, isChoosingSource: false, sourcePath: "/Other", acknowledgedSourcePath: "/Photos"
+        ))
+        // The screen moved on with Apple Photos (no folder); the menu then added a folder.
+        XCTAssertTrue(GuidedSetupModel.sourceAddedElsewhereEndsGuidedSetup(
+            step: .destination, isChoosingSource: false, sourcePath: "/Photos", acknowledgedSourcePath: ""
         ))
     }
 
     func testGuidedSetupKeepsGoingForItsOwnChoiceOrNoSource() {
         // The screen's own picker is advancing the step itself.
         XCTAssertFalse(GuidedSetupModel.sourceAddedElsewhereEndsGuidedSetup(
-            step: .source, isChoosingSource: true, sourcePath: "/Photos"
+            step: .source, isChoosingSource: true, sourcePath: "/Photos", acknowledgedSourcePath: ""
         ))
-        // On the second question a source change is not the first answer.
+        // On the second question the source the screen itself chose is not an outside change, even if
+        // the store's update is seen after the step has moved on.
         XCTAssertFalse(GuidedSetupModel.sourceAddedElsewhereEndsGuidedSetup(
-            step: .destination, isChoosingSource: false, sourcePath: "/Photos"
+            step: .destination, isChoosingSource: false, sourcePath: "/Photos", acknowledgedSourcePath: "/Photos"
         ))
         // A source being cleared is not an answer either.
         XCTAssertFalse(GuidedSetupModel.sourceAddedElsewhereEndsGuidedSetup(
-            step: .source, isChoosingSource: false, sourcePath: ""
+            step: .source, isChoosingSource: false, sourcePath: "", acknowledgedSourcePath: ""
+        ))
+        XCTAssertFalse(GuidedSetupModel.sourceAddedElsewhereEndsGuidedSetup(
+            step: .destination, isChoosingSource: false, sourcePath: "", acknowledgedSourcePath: "/Photos"
         ))
     }
 
