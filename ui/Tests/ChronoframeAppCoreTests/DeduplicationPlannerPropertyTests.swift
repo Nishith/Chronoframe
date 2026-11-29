@@ -115,6 +115,33 @@ final class DeduplicationPlannerPropertyTests: XCTestCase {
         }
     }
 
+    /// The same property when pairs cross clusters (the RAW halves in one
+    /// cluster, the JPEG halves in another) and when a cluster lists files
+    /// another cluster also lists.
+    // AGENTS-INVARIANT: 32
+    func testPropertyNoClusterIsEmptiedWithCrossClusterPairsAndOverlap() {
+        var prng = SeededPRNG(seed: 0x0C12_055C_1A57_E125)
+        for iteration in 0..<(Self.iterations * 4) {
+            let scenario = randomScenario(prng: &prng, crossClusterStructure: true)
+            let plan = DeduplicationPlanner.plan(
+                decisions: scenario.decisions,
+                clusters: scenario.clusters,
+                configuration: scenario.configuration,
+                snapshot: testScanSnapshot(for: scenario.clusters)
+            )
+            let deletedPaths = Set(plan.items.map(\.path))
+            for cluster in scenario.clusters {
+                let memberPaths = Set(cluster.members.map(\.path))
+                let survivors = memberPaths.subtracting(deletedPaths)
+                XCTAssertFalse(
+                    survivors.isEmpty,
+                    "iteration \(iteration): cluster \(cluster.id) was completely emptied. " +
+                    "members=\(memberPaths) deleted=\(deletedPaths)"
+                )
+            }
+        }
+    }
+
     /// Per-pair-kind toggles are independent.
     /// AGENTS.md: "disabling RAW pairing must not affect Live Photo
     /// behaviour and vice versa."
@@ -255,7 +282,8 @@ private func scenarioPairKind(
 
 private func randomScenario(
     prng: inout SeededPRNG,
-    forbidExplicitDecisions: Bool = false
+    forbidExplicitDecisions: Bool = false,
+    crossClusterStructure: Bool = false
 ) -> GeneratedScenario {
     let clusterCount = prng.intInRange(1...4)
     var clusters: [DuplicateCluster] = []
@@ -265,6 +293,9 @@ private func randomScenario(
     var autoSuggestedKeepers: [UUID: Set<String>] = [:]
 
     var counter = 0
+    var memberLists: [[PhotoCandidate]] = []
+    var confidences: [ConfidenceLevel] = []
+    var kinds: [ClusterKind] = []
     for _ in 0..<clusterCount {
         let memberCount = prng.intInRange(2...4)
         let conf: ConfidenceLevel = [.high, .medium, .low][prng.intInRange(0...2)]
@@ -273,7 +304,7 @@ private func randomScenario(
         for _ in 0..<memberCount {
             let pathIndex = counter
             counter += 1
-            let path = "/test/c\(clusters.count)/m\(pathIndex).jpg"
+            let path = "/test/c\(memberLists.count)/m\(pathIndex).jpg"
             let isRaw = prng.bool()
             members.append(
                 PhotoCandidate(
@@ -298,7 +329,48 @@ private func randomScenario(
             pairKinds[a] = kind
             pairKinds[b] = kind
         }
+        memberLists.append(members)
+        confidences.append(conf)
+        kinds.append(kind)
+    }
 
+    if crossClusterStructure {
+        // Pair still-unpaired members of neighbouring clusters, index by index.
+        for index in 0..<(memberLists.count - 1) {
+            for position in 0..<min(memberLists[index].count, memberLists[index + 1].count) where prng.bool() {
+                let a = memberLists[index][position]
+                let b = memberLists[index + 1][position]
+                guard a.pairedPath == nil, b.pairedPath == nil else { continue }
+                let kind: DeduplicatePairDetector.Pair.Kind = prng.bool() ? .rawJpeg : .livePhoto
+                memberLists[index][position] = withPairedPath(a, partner: b.path, isLivePhoto: kind == .livePhoto)
+                memberLists[index + 1][position] = withPairedPath(b, partner: a.path, isLivePhoto: kind == .livePhoto)
+                pairPartners[a.path] = b.path
+                pairPartners[b.path] = a.path
+                pairKinds[a.path] = kind
+                pairKinds[b.path] = kind
+            }
+        }
+        // Sometimes add a cluster that lists another cluster's members
+        // again, plus one file of its own.
+        if prng.bool() {
+            let source = prng.intInRange(0...(memberLists.count - 1))
+            let extra = PhotoCandidate(
+                path: "/test/overlap/m\(counter).jpg",
+                size: 1_000,
+                modificationTime: 0,
+                isRaw: false
+            )
+            let conf: ConfidenceLevel = [.high, .medium, .low][prng.intInRange(0...2)]
+            clusterConfidence[extra.path] = conf
+            memberLists.append([extra] + memberLists[source])
+            confidences.append(conf)
+            kinds.append(.nearDuplicate)
+        }
+    }
+
+    for (index, members) in memberLists.enumerated() {
+        let conf = confidences[index]
+        let kind = kinds[index]
         let id = UUID()
         let suggestedKeeperID = members.first?.id ?? ""
         let clusterMembers = members
