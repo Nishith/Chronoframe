@@ -1381,6 +1381,31 @@ final class ChronoframeUITests: XCTestCase {
         }
     }
 
+    /// #302: the footer's Accept Identical Copies is enabled while an identical
+    /// group waits, and disabled once there is none left to accept.
+    @MainActor
+    func testDeduplicateAcceptIdenticalCopiesIsEnabledOnlyWhileIdenticalGroupsWait() {
+        // Six identical groups, two of them already accepted. This scenario has
+        // no case in `Scenario`, which would add it to the accessibility audit.
+        let app = Self.launchApp(scenarioNamed: "deduplicateReviewLanes")
+        defer { app.terminate() }
+
+        let footer = Self.element(identifier: "dedupeCommitFooter", in: app)
+        XCTAssertTrue(footer.waitForExistence(timeout: 10), "Commit footer should render")
+        let acceptIdentical = Self.button(identifier: "dedupeAcceptAllSuggestionsButton", in: app)
+        XCTAssertTrue(acceptIdentical.waitForExistence(timeout: 5), "Accept Identical Copies should be in the footer")
+        XCTAssertTrue(
+            Self.waitUntilEnabled(acceptIdentical),
+            "Accept Identical Copies should be enabled while identical groups wait. \(app.debugDescription)"
+        )
+
+        Self.coordinateClick(acceptIdentical)
+        XCTAssertTrue(
+            Self.waitUntilDisabled(acceptIdentical),
+            "Accept Identical Copies should be disabled once every identical group is accepted. \(app.debugDescription)"
+        )
+    }
+
     func testDeduplicateReviewKeepsActionsVisibleAtWideAndCompactSizes() async {
         await MainActor.run {
             for scenario in [Scenario.deduplicateReviewWide, .deduplicateReviewCompact] {
@@ -1398,8 +1423,12 @@ final class ChronoframeUITests: XCTestCase {
 
                 XCTAssertTrue(acceptCluster.isHittable, "Accept Suggestion should stay hittable for \(scenario.rawValue)")
                 Self.coordinateClick(acceptCluster)
-                XCTAssertTrue(acceptAll.waitForExistence(timeout: 5), "Accept All Suggestions should stay visible for \(scenario.rawValue)")
-                XCTAssertTrue(acceptAll.isEnabled, "Accept All Suggestions should stay enabled for \(scenario.rawValue)")
+                XCTAssertTrue(acceptAll.waitForExistence(timeout: 5), "Accept Identical Copies should stay visible for \(scenario.rawValue)")
+                // These fixtures hold near-duplicate and burst groups only, so no
+                // identical group waits and the button has nothing to do (#302).
+                // testDeduplicateAcceptIdenticalCopiesIsEnabledOnlyWhileIdenticalGroupsWait
+                // covers a library that has some.
+                XCTAssertFalse(acceptAll.isEnabled, "Accept Identical Copies should be disabled with no identical group waiting for \(scenario.rawValue)")
                 XCTAssertTrue(commit.waitForExistence(timeout: 5), "Commit should stay visible for \(scenario.rawValue)")
                 XCTAssertTrue(Self.waitUntilEnabled(commit), "Commit should become enabled after accepting a suggestion for \(scenario.rawValue)")
 
@@ -1495,8 +1524,19 @@ final class ChronoframeUITests: XCTestCase {
 
     @MainActor
     private static func launchApp(_ scenario: Scenario, additionalEnvironment: [String: String] = [:]) -> XCUIApplication {
+        let app = launchApp(scenarioNamed: scenario.rawValue, additionalEnvironment: additionalEnvironment)
+        if scenario.opensSettingsOnLaunch {
+            ensureSettingsWindowExists(in: app)
+        }
+        return app
+    }
+
+    /// Launches a scenario by the app's own name for it. For a scenario that
+    /// has no case in `Scenario`, and so is not part of the accessibility audit.
+    @MainActor
+    private static func launchApp(scenarioNamed scenarioName: String, additionalEnvironment: [String: String] = [:]) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchEnvironment["CHRONOFRAME_UI_TEST_SCENARIO"] = scenario.rawValue
+        app.launchEnvironment["CHRONOFRAME_UI_TEST_SCENARIO"] = scenarioName
         app.launchEnvironment["CHRONOFRAME_UI_TEST_DISABLE_NOTIFICATIONS"] = "1"
         app.launchEnvironment["TZ"] = "UTC"
         // Lets a large development display reproduce a small runner's visible area:
@@ -1508,13 +1548,10 @@ final class ChronoframeUITests: XCTestCase {
             app.launchEnvironment["CHRONOFRAME_UI_TEST_APPEARANCE"] = appearance
         }
         app.launchEnvironment.merge(additionalEnvironment) { _, new in new }
-        app.launchArguments += ["--chronoframe-ui-test-scenario", scenario.rawValue, "-AppleTimeZone", "UTC", "-TZ", "UTC", "-ApplePersistenceIgnoreState", "YES"]
+        app.launchArguments += ["--chronoframe-ui-test-scenario", scenarioName, "-AppleTimeZone", "UTC", "-TZ", "UTC", "-ApplePersistenceIgnoreState", "YES"]
         app.launch()
         app.activate()
         ensurePrimaryWindowExists(in: app)
-        if scenario.opensSettingsOnLaunch {
-            ensureSettingsWindowExists(in: app)
-        }
         return app
     }
 
@@ -2126,6 +2163,18 @@ final class ChronoframeUITests: XCTestCase {
     @MainActor
     private static func button(identifier: String, in app: XCUIApplication) -> XCUIElement {
         app.buttons.matching(identifier: identifier).firstMatch
+    }
+
+    @MainActor
+    private static func waitUntilDisabled(_ element: XCUIElement, timeout: TimeInterval = 5) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if element.exists && !element.isEnabled {
+                return true
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        return element.exists && !element.isEnabled
     }
 
     @MainActor
