@@ -2,9 +2,12 @@
 
 ## Release 2.1 bug sweep (2026-11-29)
 
-- Pair fan-out and unreviewed groups (INV-14, approved by the sweep brief, not yet read by the owner): the commit plan is built from reviewed groups only, so a RAW or Live Photo partner sitting in an unreviewed group had no decision and was added to the plan while its own group showed it as kept. The planner now takes `fanoutProtectedPaths`; the store passes the members of unreviewed groups for the reviewed plan, the free removal batch and the lane summaries. A held-back partner stays until its own group is reviewed, which can leave a RAW without its JPEG. Planning over all groups is unchanged.
+- Pair fan-out and unreviewed groups (INV-14; decided by the agent during the sweep, the owner has not reviewed it): the commit plan is built from reviewed groups only, so a RAW or Live Photo partner sitting in an unreviewed group had no decision and was added to the plan while its own group showed it as kept. The planner now takes `fanoutProtectedPaths`; the store passes the members of unreviewed groups for the reviewed plan, the free removal batch and the lane summaries. A held-back partner stays until its own group is reviewed, which can leave a RAW without its JPEG. Planning over all groups is unchanged.
 - Undo history in Deduplicate is discarded when a scan starts, on reset, and when a commit completes, so an Undo from an earlier scan cannot rewrite a restored review.
 - The unlock sheet's Return key takes the free action whenever one is offered, even where the action list puts Buy first.
+- Dedupe review panes show Keep for a member with no decision in a group the planner will not auto-select, because that is what the plan does (edit preservation B-3).
+- Companion owner lookup is indexed per folder; a seeded equivalence test pins it to the per-pair rules in `nameForm`.
+- Closing a refusal sheet after a copy requested from a finished preview restores that preview. This also covers a refused plain Start Copying, not only the free-month proposal.
 - A count of 1 on the dedupe unlock button reads "Unlock to Remove 1 Duplicate" (implementer's wording).
 - Not built, needs a design decision: skipping a companion whose owner failed verification (edit preservation B-2, item 3). Copy jobs carry no owner link and owner and companion can be prepared in the same concurrent batch.
 
