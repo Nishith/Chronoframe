@@ -13,9 +13,9 @@ Prefix `FRX`. Status values: todo, in-progress, review, done, blocked. "Compiled
 | WP | Title | Status | Compiled | Tested | Reviewer | Commit | Notes |
 |---|---|---|---|---|---|---|---|
 | WP-00 | Branch, plan folder, baseline | done | build exit 0 | suite exit 0 (2513 passed) | n/a | a09eca6, aa56f84 | INV-31 on main: 1 |
-| WP-01 | Render evidence harness | done | build exit 0 | `test ScreenRenderEvidenceTests` exit 0 (3 skipped without marker; 3 run, 3 PNGs with marker) | approve (round 1) | (this commit) | rendered: harness produces non-blank PNGs; D-FRX-101 |
-| WP-02 | Core: accounting, free month, model fields | in-progress | | | | | |
-| WP-03 | AppCore: engine, offer, unlock presentation | todo | | | | | D-FRX-04 files only |
+| WP-01 | Render evidence harness | done | build exit 0 | `test ScreenRenderEvidenceTests` exit 0 (3 skipped without marker; 3 run, 3 PNGs with marker) | approve (round 1) | fb09f36 | rendered: harness produces non-blank PNGs; D-FRX-101 |
+| WP-02 | Core: accounting, free month, model fields | done | build exit 0 | RunAccounting 8, FreeMonthBatchPlanner 14, FreeTestBatchPlanner 19 tests, all exit 0 | approve (round 1) | (WP-02 commit) | orchestrator read the FreeTestBatchPlanner.swift and RunModels.swift diffs: additions only; D-FRX-102 |
+| WP-03 | AppCore: engine, offer, unlock presentation | in-progress | | | | | D-FRX-04 files only |
 | WP-04 | App: preview free limit and free month | todo | | | | | |
 | WP-05 | App: accounted-for line, Undo, add folder | todo | | | | | INV-8 tag on the undo test |
 | WP-06 | Docs and strings, M1 | todo | | | | | |
@@ -43,3 +43,4 @@ Prefix `FRX`. Status values: todo, in-progress, review, done, blocked. "Compiled
 
 ## Log
 - 2026-11-28 WP-01 Done-when (orchestrator): `cf_swift.sh test ScreenRenderEvidenceTests` exit 0 without marker (3 skipped); with `.tmp/frx-evidence/.enabled` exit 0, 3 PNGs (`m1-copy-complete`, `m1-unlock-organize`, `m1-unlock-dedupe`); `cf_swift.sh build` exit 0; `git diff --check` exit 0. Marker removed afterwards.
+- 2026-11-28 WP-02 Done-when (orchestrator): `cf_swift.sh test ChronoframeCoreRunAccountingTests` exit 0 (8 tests); `cf_swift.sh test ChronoframeCoreFreeMonthBatchPlannerTests` exit 0 (14); `cf_swift.sh test FreeTestBatchPlannerTests` exit 0 (19); `cf_swift.sh build` exit 0; `git diff --check` exit 0. No user-facing strings, no existing assertions changed.

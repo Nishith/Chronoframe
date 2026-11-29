@@ -192,6 +192,73 @@ final class FreeTestBatchPlannerTests: XCTestCase {
 
         XCTAssertEqual(applied.map(\.sourcePath), batch.included.map(\.sourcePath))
     }
+
+    // MARK: - Month requests (FRX C-05)
+
+    /// A request confirms nothing, so if the engine branch for it were ever
+    /// missed the outcome is "nothing copied", never "everything copied".
+    func testMonthRequestSelectionAppliesToNothing() {
+        let request = FreeMonthRequest(key: "2026-03", limit: 100)
+        let selection = FreeTestBatchSelection(requestingMonth: request)
+
+        XCTAssertEqual(selection.monthRequest, request)
+        XCTAssertEqual(request.key, "2026-03")
+        XCTAssertEqual(request.limit, 100)
+        XCTAssertTrue(selection.confirmedIdentities.isEmpty)
+        XCTAssertTrue(selection.isEmpty)
+        XCTAssertEqual(selection.count, 0)
+        XCTAssertTrue(selection.apply(to: plan()).isEmpty)
+    }
+
+    func testReducedToMonthRequestKeepsNothing() {
+        let transfers = plan()
+        let result = DryRunPlanningResult(
+            discoveredSourceCount: 4,
+            destinationIndexedCount: 0,
+            sourceHashedCount: 4,
+            copyPlan: CopyPlanResult(
+                transfers: transfers,
+                counts: CopyPlanCounts(newCount: 4),
+                warningMessages: [],
+                sequenceState: SequenceCounterState()
+            )
+        )
+
+        let reduced = result.reduced(
+            to: FreeTestBatchSelection(requestingMonth: FreeMonthRequest(key: "2026-03", limit: 100))
+        )
+
+        XCTAssertEqual(reduced.transferCount, 0)
+        XCTAssertEqual(reduced.counts.newCount, 0)
+    }
+
+    func testBatchDefaultsHaveNoMonthAndAreNotRequested() {
+        let batch = FreeTestBatch(included: plan(), deferredCount: 0)
+
+        XCTAssertNil(batch.monthKey)
+        XCTAssertFalse(batch.wasRequested)
+        XCTAssertNil(batch.selection.monthRequest)
+
+        let month = FreeTestBatch(included: plan(), deferredCount: 2, monthKey: "2026-03", wasRequested: true)
+        XCTAssertEqual(month.monthKey, "2026-03")
+        XCTAssertTrue(month.wasRequested)
+    }
+
+    /// The identity selection is what actually runs a confirmed batch, and it
+    /// behaves exactly as before the month fields existed.
+    func testIdentitySelectionBehaviourUnchanged() {
+        let batch = FreeTestBatchPlanner.batch(from: plan(), limit: 2)
+        let selection = batch.selection
+
+        XCTAssertNil(selection.monthRequest)
+        XCTAssertEqual(selection.count, 2)
+        XCTAssertEqual(selection.apply(to: plan()), batch.included)
+        XCTAssertEqual(selection, FreeTestBatchSelection(confirmedIdentities: selection.confirmedIdentities))
+        XCTAssertNotEqual(
+            selection,
+            FreeTestBatchSelection(requestingMonth: FreeMonthRequest(key: "2026-01", limit: 2))
+        )
+    }
 }
 
 /// Covers reducing a whole planning result to a confirmed batch (T15).

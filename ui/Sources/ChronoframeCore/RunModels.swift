@@ -210,6 +210,9 @@ public struct RunMetrics: Equatable, Codable, Sendable {
     public var copiedCompanionCount: Int
     /// Companions the plan did not copy (no single owner, name taken, unreadable).
     public var unresolvedCompanionCount: Int
+    /// New photos and videos (with their sidecars) per `"yyyy-MM"` month; exact
+    /// copies and undated files are not counted. Empty when not computed.
+    public var newFilesByMonth: [String: Int]
 
     public init(
         discoveredCount: Int = 0,
@@ -231,7 +234,8 @@ public struct RunMetrics: Equatable, Codable, Sendable {
         dateHistogram: [DateHistogramBucket] = [],
         plannedCompanionCount: Int = 0,
         copiedCompanionCount: Int = 0,
-        unresolvedCompanionCount: Int = 0
+        unresolvedCompanionCount: Int = 0,
+        newFilesByMonth: [String: Int] = [:]
     ) {
         self.discoveredCount = discoveredCount
         self.plannedCount = plannedCount
@@ -253,6 +257,7 @@ public struct RunMetrics: Equatable, Codable, Sendable {
         self.plannedCompanionCount = plannedCompanionCount
         self.copiedCompanionCount = copiedCompanionCount
         self.unresolvedCompanionCount = unresolvedCompanionCount
+        self.newFilesByMonth = newFilesByMonth
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -261,7 +266,8 @@ public struct RunMetrics: Equatable, Codable, Sendable {
              speedMBps, etaSeconds,
              revertedCount, skippedCount, missingCount, movedCount,
              dateHistogram,
-             plannedCompanionCount, copiedCompanionCount, unresolvedCompanionCount
+             plannedCompanionCount, copiedCompanionCount, unresolvedCompanionCount,
+             newFilesByMonth
     }
 
     public init(from decoder: Decoder) throws {
@@ -286,6 +292,7 @@ public struct RunMetrics: Equatable, Codable, Sendable {
         self.plannedCompanionCount = try c.decodeIfPresent(Int.self, forKey: .plannedCompanionCount) ?? 0
         self.copiedCompanionCount = try c.decodeIfPresent(Int.self, forKey: .copiedCompanionCount) ?? 0
         self.unresolvedCompanionCount = try c.decodeIfPresent(Int.self, forKey: .unresolvedCompanionCount) ?? 0
+        self.newFilesByMonth = try c.decodeIfPresent([String: Int].self, forKey: .newFilesByMonth) ?? [:]
     }
 }
 
@@ -295,19 +302,22 @@ public struct RunArtifactPaths: Equatable, Codable, Sendable {
     public var previewReviewPath: String?
     public var logFilePath: String?
     public var logsDirectoryPath: String?
+    public var receiptPath: String?
 
     public init(
         destinationRoot: String = "",
         reportPath: String? = nil,
         previewReviewPath: String? = nil,
         logFilePath: String? = nil,
-        logsDirectoryPath: String? = nil
+        logsDirectoryPath: String? = nil,
+        receiptPath: String? = nil
     ) {
         self.destinationRoot = destinationRoot
         self.reportPath = reportPath
         self.previewReviewPath = previewReviewPath
         self.logFilePath = logFilePath
         self.logsDirectoryPath = logsDirectoryPath
+        self.receiptPath = receiptPath
     }
 }
 
