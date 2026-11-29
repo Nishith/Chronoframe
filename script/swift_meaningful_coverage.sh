@@ -75,6 +75,8 @@ MEANINGFUL_BASENAMES=(
     BLAKE2bHasher
     RunAccounting
     FreeMonthBatchPlanner
+    DeduplicateReviewLane
+    FreeDedupeBatchPlanner
     CopyPlanBuilder
     DryRunPlanner
     EditedVariantDestinations
