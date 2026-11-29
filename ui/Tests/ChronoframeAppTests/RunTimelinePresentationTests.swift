@@ -133,14 +133,12 @@ final class RunTimelinePresentationTests: XCTestCase {
             view.accessibilityValue(selectedKey: "2021-04"),
             "Selected month: 2021-04. 1 planned file across 1 month. 0 copied so far for the run as a whole."
         )
-        XCTAssertEqual(TimelinePlurals.filesToCopy(1), "1 file to copy")
     }
 
     func testOtherCountsKeepThePluralPhrases() {
         XCTAssertEqual(TimelinePlurals.plannedFiles(0), "0 planned files")
         XCTAssertEqual(TimelinePlurals.plannedFiles(2), "2 planned files")
         XCTAssertEqual(TimelinePlurals.acrossMonths(3), "across 3 months")
-        XCTAssertEqual(TimelinePlurals.filesToCopy(40), "40 files to copy")
     }
 
     func testPhasesCompleteUsesTheSingularForOnePhase() throws {
@@ -161,7 +159,6 @@ final class RunTimelinePresentationTests: XCTestCase {
         XCTAssertEqual(TimelinePlurals.ofPlannedFiles(12, bundle: german), "von 12 geplanten Dateien")
         XCTAssertEqual(TimelinePlurals.acrossMonths(1, bundle: german), "in 1 Monat")
         XCTAssertEqual(TimelinePlurals.acrossMonths(3, bundle: german), "in 3 Monaten")
-        XCTAssertEqual(TimelinePlurals.filesToCopy(1, bundle: german), "1 Datei zu kopieren")
     }
 
     // MARK: - Photos on arrival (C-25)

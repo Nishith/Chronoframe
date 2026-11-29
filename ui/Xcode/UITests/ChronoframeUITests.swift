@@ -1028,10 +1028,21 @@ final class ChronoframeUITests: XCTestCase {
 
             // A click lands on the timeline's centre, so it has to be on screen.
             XCTAssertTrue(Self.scrollIntoView(timeline, in: app), "Timeline should be scrollable into view")
-            Self.selectTimelineBucket(timeline, atNormalizedX: 0.9)
+
+            // The preview selects its newest month on arrival, so the first step is
+            // to see that month, and the second to choose a different one.
+            XCTAssertTrue(
+                Self.timelineValue(timeline, contains: "Selected month: 2026-04"),
+                "The newest month should be selected by default; value was \(String(describing: timeline.value))"
+            )
+            Self.selectTimelineBucket(timeline, atNormalizedX: 0.1)
+            XCTAssertTrue(
+                Self.timelineValue(timeline, contains: "Selected month: 2026-03"),
+                "Choosing an earlier month should change the selection; value was \(String(describing: timeline.value))"
+            )
 
             let clearButton = Self.button(identifier: "ClearTimelineSelectionButton", in: app)
-            XCTAssertTrue(clearButton.waitForExistence(timeout: 5), "Clear Selection button should appear after selecting a bucket")
+            XCTAssertTrue(clearButton.waitForExistence(timeout: 5), "Clear Selection button should be present while a month is selected")
 
             // The selection drawer opens below the timeline, which can sit at
             // the bottom of the window; scroll it into view as a user would.
@@ -1041,6 +1052,10 @@ final class ChronoframeUITests: XCTestCase {
             )
             Self.coordinateClick(clearButton)
             XCTAssertFalse(clearButton.exists, "Clear Selection button should disappear after clearing selection")
+            XCTAssertTrue(
+                Self.timelineValue(timeline, contains: "Unselected"),
+                "Clearing should leave nothing selected; value was \(String(describing: timeline.value))"
+            )
 
             app.terminate()
         }
@@ -1975,6 +1990,17 @@ final class ChronoframeUITests: XCTestCase {
         } else {
             element.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).click()
         }
+    }
+
+    /// True once the timeline's accessibility value contains `text`.
+    @MainActor
+    private static func timelineValue(_ timeline: XCUIElement, contains text: String, timeout: TimeInterval = 5) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        repeat {
+            if let value = timeline.value as? String, value.contains(text) { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        } while Date() < deadline
+        return false
     }
 
     /// Selects the timeline bucket under a point with a click. The timeline's

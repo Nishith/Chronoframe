@@ -483,28 +483,61 @@ enum UITestAppStateFactory {
         )
     }
 
+    /// One month of the over-allowance plan: new files, and extra copies of files
+    /// already in the plan. The month's histogram bar is the two together; the
+    /// free-month card counts only the new ones (FRX C-08).
+    private struct OverAllowanceMonth {
+        let key: String
+        let newFiles: Int
+        let extraCopies: Int
+    }
+
+    /// 14 months ending 2026-10. Every figure on the preview comes from this one
+    /// table, so the Timeline header, the selected month and the free-month card
+    /// cannot disagree: 17,208 new files plus 1,204 extra copies is the plan's
+    /// 18,412. The newest three months have no extra copies, so for them the bar
+    /// and the card read the same number.
+    private static let overAllowanceMonths: [OverAllowanceMonth] = [
+        OverAllowanceMonth(key: "2025-09", newFiles: 1_180, extraCopies: 90),
+        OverAllowanceMonth(key: "2025-10", newFiles: 1_290, extraCopies: 100),
+        OverAllowanceMonth(key: "2025-11", newFiles: 1_350, extraCopies: 110),
+        OverAllowanceMonth(key: "2025-12", newFiles: 1_520, extraCopies: 120),
+        OverAllowanceMonth(key: "2026-01", newFiles: 1_410, extraCopies: 105),
+        OverAllowanceMonth(key: "2026-02", newFiles: 1_330, extraCopies: 95),
+        OverAllowanceMonth(key: "2026-03", newFiles: 1_560, extraCopies: 115),
+        OverAllowanceMonth(key: "2026-04", newFiles: 1_620, extraCopies: 120),
+        OverAllowanceMonth(key: "2026-05", newFiles: 1_740, extraCopies: 130),
+        OverAllowanceMonth(key: "2026-06", newFiles: 1_850, extraCopies: 140),
+        OverAllowanceMonth(key: "2026-07", newFiles: 1_264, extraCopies: 79),
+        OverAllowanceMonth(key: "2026-08", newFiles: 734, extraCopies: 0),
+        OverAllowanceMonth(key: "2026-09", newFiles: 148, extraCopies: 0),
+        OverAllowanceMonth(key: "2026-10", newFiles: 212, extraCopies: 0),
+    ]
+
     /// The over-allowance preview: 18,475 found = 18,412 to copy + 63 already
-    /// there, a 14-month histogram ending 2026-10, and three months of new
-    /// files to offer for free (FRX C-08).
+    /// there, a 14-month histogram ending 2026-10, and the new files of every
+    /// month to offer for free (FRX C-08).
     private static func overAllowanceEngine(preflight: RunPreflight, destinationPath: String) -> MockOrganizerEngine {
-        let months = [
-            "2025-09", "2025-10", "2025-11", "2025-12", "2026-01", "2026-02", "2026-03",
-            "2026-04", "2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10",
-        ]
-        let histogram = months.enumerated().map { index, key in
+        let months = overAllowanceMonths
+        let histogram = months.map { month in
             DateHistogramBucket(
-                key: key,
-                plannedCount: 600 + index * 140,
-                samplePaths: ["/Volumes/Card/April Session/\(key)/IMG_0001.jpg"]
+                key: month.key,
+                plannedCount: month.newFiles + month.extraCopies,
+                samplePaths: ["/Volumes/Card/April Session/\(month.key)/IMG_0001.jpg"]
             )
         }
+        let newFiles = months.reduce(0) { $0 + $1.newFiles }
+        let extraCopies = months.reduce(0) { $0 + $1.extraCopies }
+        let alreadyThere = 63
+        let planned = newFiles + extraCopies
+        let found = planned + alreadyThere
         let metrics = RunMetrics(
-            discoveredCount: 18_475,
-            plannedCount: 18_412,
-            alreadyInDestinationCount: 63,
-            duplicateCount: 1_204,
+            discoveredCount: found,
+            plannedCount: planned,
+            alreadyInDestinationCount: alreadyThere,
+            duplicateCount: extraCopies,
             dateHistogram: histogram,
-            newFilesByMonth: ["2026-10": 212, "2026-09": 148, "2026-08": 734]
+            newFilesByMonth: Dictionary(uniqueKeysWithValues: months.map { ($0.key, $0.newFiles) })
         )
         let summary = RunSummary(
             status: .dryRunFinished,
@@ -522,13 +555,13 @@ enum UITestAppStateFactory {
             startMode: .events([
                 .startup,
                 .dateHistogram(buckets: histogram),
-                .phaseStarted(phase: .discovery, total: 18_475),
-                .phaseCompleted(phase: .sourceHashing, result: RunPhaseResult(found: 18_475)),
+                .phaseStarted(phase: .discovery, total: found),
+                .phaseCompleted(phase: .sourceHashing, result: RunPhaseResult(found: found)),
                 .phaseCompleted(
                     phase: .classification,
-                    result: RunPhaseResult(newCount: 17_208, alreadyInDestinationCount: 63, duplicateCount: 1_204)
+                    result: RunPhaseResult(newCount: newFiles, alreadyInDestinationCount: alreadyThere, duplicateCount: extraCopies)
                 ),
-                .copyPlanReady(count: 18_412),
+                .copyPlanReady(count: planned),
                 .complete(summary),
             ])
         )
@@ -550,8 +583,11 @@ enum UITestAppStateFactory {
             return overAllowanceEngine(preflight: preflight, destinationPath: destinationPath)
         }
 
+        // Two months, so a person (and the UI tests) can choose a month other than
+        // the newest one that is selected on arrival. They sum to the plan's 42.
         let sampleHistogram = [
-            DateHistogramBucket(key: "2026-04", plannedCount: 42, samplePaths: ["/Volumes/Card/April Session/pic1.jpg"])
+            DateHistogramBucket(key: "2026-03", plannedCount: 18, samplePaths: ["/Volumes/Card/April Session/pic0.jpg"]),
+            DateHistogramBucket(key: "2026-04", plannedCount: 24, samplePaths: ["/Volumes/Card/April Session/pic1.jpg"]),
         ]
 
         let reviewPath: String?

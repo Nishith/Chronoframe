@@ -511,50 +511,11 @@ final class DeduplicateSessionStoreTests: XCTestCase {
         XCTAssertEqual(store.triageBuckets[.medium]?.map(\.id), [unannotated.id])
     }
 
+    /// Defense-in-depth: a non-exact *video* cluster annotated high confidence
+    /// must stay review-only in every lane, because perceptual video matching is
+    /// never auto-accepted. The exact video cluster is still accepted.
     @MainActor
-    func testAcceptAllHighConfidenceOnlyAppliesHighBucketSuggestions() async throws {
-        let high = DuplicateCluster(
-            kind: .exactDuplicate,
-            members: [
-                PhotoCandidate(path: "/dest/high-a.jpg", size: 100, modificationTime: 0, qualityScore: 0.9),
-                PhotoCandidate(path: "/dest/high-b.jpg", size: 100, modificationTime: 0, qualityScore: 0.4),
-            ],
-            suggestedKeeperIDs: ["/dest/high-a.jpg"],
-            bytesIfPruned: 100,
-            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .exactDuplicate))
-        )
-        let medium = DuplicateCluster(
-            kind: .nearDuplicate,
-            members: [
-                PhotoCandidate(path: "/dest/medium-a.jpg", size: 100, modificationTime: 0, qualityScore: 0.9),
-                PhotoCandidate(path: "/dest/medium-b.jpg", size: 100, modificationTime: 0, qualityScore: 0.4),
-            ],
-            suggestedKeeperIDs: ["/dest/medium-a.jpg"],
-            bytesIfPruned: 100,
-            annotation: ClusterAnnotation(confidence: .medium, matchReason: MatchReason(kind: .nearDuplicate))
-        )
-        let store = DeduplicateSessionStore(engine: MockDeduplicateEngine(clusters: [high, medium]))
-
-        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
-        _ = await waitForCondition { store.status == .readyToReview }
-        store.setDecision(.keep, forPath: "/dest/high-b.jpg")
-        store.setDecision(.keep, forPath: "/dest/medium-b.jpg")
-
-        store.acceptAllHighConfidence()
-
-        XCTAssertEqual(store.decisions.byPath["/dest/high-a.jpg"], .keep)
-        // D-CLP-123: the high group was reviewed above (setDecision), so bulk accept leaves it alone.
-        XCTAssertEqual(store.decisions.byPath["/dest/high-b.jpg"], .keep)
-        XCTAssertEqual(store.decisions.byPath["/dest/medium-a.jpg"], .keep)
-        XCTAssertEqual(store.decisions.byPath["/dest/medium-b.jpg"], .keep)
-    }
-
-    /// Defense-in-depth: even if a non-exact *video* cluster is (incorrectly)
-    /// annotated high confidence, bulk "Accept all high confidence" must not
-    /// turn it into delete decisions — perceptual video stays review-only. The
-    /// exact video cluster in the same bucket is still accepted.
-    @MainActor
-    func testAcceptAllHighConfidenceSkipsNonExactVideoCluster() async throws {
+    func testAcceptInLaneSkipsNonExactVideoCluster() async throws {
         let exactVideo = DuplicateCluster(
             kind: .exactDuplicate,
             members: [
@@ -575,154 +536,32 @@ final class DeduplicateSessionStoreTests: XCTestCase {
             bytesIfPruned: 100,
             annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .nearDuplicate))
         )
-        let store = DeduplicateSessionStore(engine: MockDeduplicateEngine(clusters: [exactVideo, perceptualVideo]))
+        let (store, _) = await scannedLaneStore([exactVideo, perceptualVideo])
 
-        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
-        _ = await waitForCondition { store.status == .readyToReview }
-        store.acceptAllHighConfidence()
+        for lane in DeduplicateReviewLane.allCases {
+            store.acceptSuggestions(in: lane)
+        }
 
-        // The exact video cluster is approved by the bulk action; the
-        // non-exact video cluster is not — so it never enters the reviewed set
-        // the executor commits, regardless of its (here, deliberately wrong)
-        // high annotation. Suggested decisions are pre-populated for every
-        // cluster as a plan preview, so the safety signal is approval, not the
-        // raw decision map.
+        // Suggested decisions are pre-populated for every cluster as a plan
+        // preview, so the safety signal is approval, not the raw decision map.
         XCTAssertTrue(store.approvedClusterIDs.contains(exactVideo.id))
         XCTAssertFalse(store.approvedClusterIDs.contains(perceptualVideo.id))
     }
 
-    /// Phase 1 finding #10 regression: `acceptAllSuggestions` used to
-    /// approve every cluster regardless of confidence, so a user
-    /// clicking this single button would commit low/medium-confidence
-    /// preselects on commit — violating the AGENTS.md invariant that
-    /// non-exact / weak matches stay review-only until the user
-    /// explicitly approves them. The fix scopes "Accept all" to the
-    /// high-confidence bucket only.
     @MainActor
-    func testAcceptAllSuggestionsOnlyApprovesHighConfidenceClusters() async throws {
-        let high = DuplicateCluster(
-            kind: .exactDuplicate,
-            members: [
-                PhotoCandidate(path: "/dest/auto-a.jpg", size: 100, modificationTime: 0, qualityScore: 0.9),
-                PhotoCandidate(path: "/dest/auto-b.jpg", size: 100, modificationTime: 0, qualityScore: 0.4),
-            ],
-            suggestedKeeperIDs: ["/dest/auto-a.jpg"],
-            bytesIfPruned: 100,
-            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .exactDuplicate))
-        )
-        let medium = DuplicateCluster(
-            kind: .nearDuplicate,
-            members: [
-                PhotoCandidate(path: "/dest/weak-a.jpg", size: 100, modificationTime: 0, qualityScore: 0.9),
-                PhotoCandidate(path: "/dest/weak-b.jpg", size: 100, modificationTime: 0, qualityScore: 0.4),
-            ],
-            suggestedKeeperIDs: ["/dest/weak-a.jpg"],
-            bytesIfPruned: 100,
-            annotation: ClusterAnnotation(confidence: .medium, matchReason: MatchReason(kind: .nearDuplicate))
-        )
-        let store = DeduplicateSessionStore(engine: MockDeduplicateEngine(clusters: [high, medium]))
-        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
-        _ = await waitForCondition { store.status == .readyToReview }
-
-        store.acceptAllSuggestions()
-
-        XCTAssertTrue(store.approvedClusterIDs.contains(high.id),
-            "High-confidence cluster should be approved by Accept All.")
-        XCTAssertFalse(store.approvedClusterIDs.contains(medium.id),
-            "Medium-confidence cluster must stay review-only after Accept All.")
-        XCTAssertEqual(store.decisions.byPath["/dest/auto-b.jpg"], .delete,
-            "High-confidence non-keeper should be marked Delete.")
-        // The weak cluster's preselects exist in `decisions.byPath`
-        // (set at scan completion by `suggestedDecisions`) but the
-        // cluster is NOT approved, so the *reviewed* deletion plan —
-        // which is what the executor actually consumes — must not
-        // include weak-cluster items.
-        let reviewedPaths = Set(store.reviewedDeletionPlan().items.map(\.path))
-        XCTAssertTrue(reviewedPaths.contains("/dest/auto-b.jpg"))
-        XCTAssertFalse(reviewedPaths.contains("/dest/weak-a.jpg"),
-            "Weak cluster member must NOT be in the reviewed deletion plan.")
-        XCTAssertFalse(reviewedPaths.contains("/dest/weak-b.jpg"),
-            "Weak cluster member must NOT be in the reviewed deletion plan.")
-    }
-
-    private func eligibleExactCluster(_ name: String) -> DuplicateCluster {
-        DuplicateCluster(
-            kind: .exactDuplicate,
-            members: [
-                PhotoCandidate(path: "/dest/\(name)-a.jpg", size: 100, modificationTime: 0, qualityScore: 0.9),
-                PhotoCandidate(path: "/dest/\(name)-b.jpg", size: 100, modificationTime: 0, qualityScore: 0.4),
-            ],
-            suggestedKeeperIDs: ["/dest/\(name)-a.jpg"],
-            bytesIfPruned: 100,
-            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .exactDuplicate))
-        )
-    }
-
-    /// Flips the suggested keeper so the group is reviewed with custom choices.
-    @MainActor
-    private func reviewWithFlippedKeeper(_ store: DeduplicateSessionStore, name: String) {
-        store.setDecision(.delete, forPath: "/dest/\(name)-a.jpg")
-        store.setDecision(.keep, forPath: "/dest/\(name)-b.jpg")
-    }
-
-    @MainActor
-    func testAcceptAllSuggestionsKeepsChoicesInReviewedGroups() async throws {
-        let first = eligibleExactCluster("first")
-        let second = eligibleExactCluster("second")
-        let store = DeduplicateSessionStore(engine: MockDeduplicateEngine(clusters: [first, second]))
-        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
-        _ = await waitForCondition { store.status == .readyToReview }
-        reviewWithFlippedKeeper(store, name: "first")
-        XCTAssertEqual(store.approvedClusterIDs, [first.id])
-
-        store.acceptAllSuggestions()
-
-        XCTAssertEqual(store.decisions.byPath["/dest/first-a.jpg"], .delete,
-            "A reviewed group's custom choice must survive Accept All.")
-        XCTAssertEqual(store.decisions.byPath["/dest/first-b.jpg"], .keep,
-            "A reviewed group's custom choice must survive Accept All.")
-        XCTAssertTrue(store.approvedClusterIDs.contains(first.id))
-        XCTAssertTrue(store.approvedClusterIDs.contains(second.id))
-        XCTAssertEqual(store.decisions.byPath["/dest/second-a.jpg"], .keep)
-        XCTAssertEqual(store.decisions.byPath["/dest/second-b.jpg"], .delete)
-    }
-
-    @MainActor
-    func testAcceptAllHighConfidenceKeepsChoicesInReviewedGroups() async throws {
-        let first = eligibleExactCluster("first")
-        let second = eligibleExactCluster("second")
-        let store = DeduplicateSessionStore(engine: MockDeduplicateEngine(clusters: [first, second]))
-        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
-        _ = await waitForCondition { store.status == .readyToReview }
-        reviewWithFlippedKeeper(store, name: "first")
-        XCTAssertEqual(store.approvedClusterIDs, [first.id])
-
-        store.acceptAllHighConfidence()
-
-        XCTAssertEqual(store.decisions.byPath["/dest/first-a.jpg"], .delete,
-            "A reviewed group's custom choice must survive Accept All Safe.")
-        XCTAssertEqual(store.decisions.byPath["/dest/first-b.jpg"], .keep,
-            "A reviewed group's custom choice must survive Accept All Safe.")
-        XCTAssertTrue(store.approvedClusterIDs.contains(first.id))
-        XCTAssertTrue(store.approvedClusterIDs.contains(second.id))
-        XCTAssertEqual(store.decisions.byPath["/dest/second-a.jpg"], .keep)
-        XCTAssertEqual(store.decisions.byPath["/dest/second-b.jpg"], .delete)
-    }
-
-    @MainActor
-    func testAcceptAllSuggestionsDoesNothingWhenEveryEligibleGroupIsReviewed() async throws {
-        let first = eligibleExactCluster("first")
-        let second = eligibleExactCluster("second")
-        let store = DeduplicateSessionStore(engine: MockDeduplicateEngine(clusters: [first, second]))
-        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
-        _ = await waitForCondition { store.status == .readyToReview }
-        reviewWithFlippedKeeper(store, name: "first")
-        reviewWithFlippedKeeper(store, name: "second")
+    func testAcceptInLaneDoesNothingWhenEveryGroupInTheLaneIsReviewed() async throws {
+        let first = laneCluster("first", lane: .identical, deletes: 1)
+        let second = laneCluster("second", lane: .identical, deletes: 1)
+        let (store, _) = await scannedLaneStore([first, second])
+        store.setDecision(.delete, forPath: "/dest/first/keep.jpg")
+        store.setDecision(.keep, forPath: "/dest/first/d1.jpg")
+        store.setDecision(.delete, forPath: "/dest/second/keep.jpg")
+        store.setDecision(.keep, forPath: "/dest/second/d1.jpg")
         let decisionsBefore = store.decisions
         let approvedBefore = store.approvedClusterIDs
         XCTAssertEqual(approvedBefore, [first.id, second.id])
 
-        store.acceptAllSuggestions()
+        store.acceptSuggestions(in: .identical)
 
         XCTAssertEqual(store.decisions, decisionsBefore)
         XCTAssertEqual(store.approvedClusterIDs, approvedBefore)

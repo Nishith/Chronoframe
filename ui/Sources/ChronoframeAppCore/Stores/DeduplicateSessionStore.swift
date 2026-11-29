@@ -555,42 +555,12 @@ public final class DeduplicateSessionStore: ObservableObject {
         scheduleSave()
     }
 
-    public func acceptAllSuggestions() {
-        // Phase 1 finding #10: scope this to *automatically eligible*
-        // clusters (high-confidence) only, matching the AGENTS.md
-        // invariant that non-exact / weak matches stay review-only
-        // until the user explicitly approves them. The previous
-        // implementation approved every cluster regardless of
-        // confidence, so a user clicking "Accept all suggestions"
-        // would silently commit low/medium-confidence preselects on
-        // commit.
-        // Groups the user already reviewed keep their own choices (D-CLP-123).
-        let eligibleClusters = clusters.filter {
-            DeduplicationPlanner.isAutomaticCommitEligible($0) && !approvedClusterIDs.contains($0.id)
-        }
-        guard !eligibleClusters.isEmpty else { return }
-        let oldDecisions = decisions
-        let oldApproved = approvedClusterIDs
-        var byPath = decisions.byPath
-        for (path, decision) in suggestedDecisions(for: eligibleClusters).byPath {
-            byPath[path] = decision
-        }
-        decisions = DedupeDecisions(byPath: byPath)
-        approvedClusterIDs.formUnion(eligibleClusters.map(\.id))
-        registerUndo(
-            oldDecisions: oldDecisions,
-            oldApproved: oldApproved,
-            actionName: String(localized: "Accept All Suggestions", bundle: Bundle.module)
-        )
-        scheduleSave()
-    }
-
     public func lane(for cluster: DuplicateCluster) -> DeduplicateReviewLane {
         DeduplicateReviewLane.lane(for: cluster, snapshot: summary?.scanSnapshot ?? DeduplicateScanSnapshot())
     }
 
-    /// Accepts the suggestions for the unreviewed groups of one lane, the way
-    /// `acceptAllSuggestions()` does for every eligible group. Look at each does nothing.
+    /// Accepts the suggestions for the unreviewed, automatically eligible groups
+    /// of one lane. Look at each does nothing.
     public func acceptSuggestions(in lane: DeduplicateReviewLane) {
         let actionName: String
         switch lane {
@@ -642,31 +612,6 @@ public final class DeduplicateSessionStore: ObservableObject {
             buckets[level, default: []].append(cluster)
         }
         return buckets
-    }
-
-    public func acceptAllHighConfidence() {
-        // Filter through the same eligibility gate as the auto-accept path so a
-        // non-exact video cluster (which must stay review-only) can never be
-        // bulk-accepted into explicit delete decisions the planner can't undo.
-        // Groups the user already reviewed keep their own choices (D-CLP-123).
-        let highClusters = (triageBuckets[.high] ?? []).filter {
-            DeduplicationPlanner.isAutomaticCommitEligible($0) && !approvedClusterIDs.contains($0.id)
-        }
-        guard !highClusters.isEmpty else { return }
-        let oldDecisions = decisions
-        let oldApproved = approvedClusterIDs
-        var byPath = decisions.byPath
-        for (path, decision) in suggestedDecisions(for: highClusters).byPath {
-            byPath[path] = decision
-        }
-        decisions = DedupeDecisions(byPath: byPath)
-        approvedClusterIDs.formUnion(highClusters.map(\.id))
-        registerUndo(
-            oldDecisions: oldDecisions,
-            oldApproved: oldApproved,
-            actionName: String(localized: "Accept All Safe", bundle: Bundle.module)
-        )
-        scheduleSave()
     }
 
     public func pauseReview() {

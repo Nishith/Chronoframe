@@ -19,10 +19,6 @@ enum TimelinePlurals {
         phrase(count, one: "across 1 month", other: "across %@ months", bundle: bundle)
     }
 
-    static func filesToCopy(_ count: Int, bundle: Bundle = .module) -> String {
-        phrase(count, one: "1 file to copy", other: "%@ files to copy", bundle: bundle)
-    }
-
     /// "2 of 5 phases complete"; the noun follows the total, so only a total of 1 is singular.
     static func phasesComplete(_ completed: Int, of total: Int, bundle: Bundle = .module) -> String {
         total == 1
