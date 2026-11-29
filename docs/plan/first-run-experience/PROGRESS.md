@@ -1,17 +1,19 @@
 # First-run experience — progress
 
-Status: not started. Every work package is `todo`.
+Status: in progress (M1).
 
 Prefix `FRX`. Status values: todo, in-progress, review, done, blocked. "Compiled", "Tested" and "Rendered" are recorded separately; "Verified in the running app" is never claimed here (owner rows).
 
 ## Baseline
-(WP-00: branch point, test count, anchors that moved)
+- Branch `feature/first-run-trust` cut from `origin/main` 3ca134a (#299 merged; `git show origin/main:AGENTS.md | grep -c "INV-31"` printed 1).
+- M1 anchor refresh (Explore, haiku, 2026-11-28): every fact 1–16 still true. Moved: fact 13 `FolderStructure.default` is at `EngineDomainModels.swift:332` (cited :325). Notes: the `"audit_receipt_"` literal is `auditReceiptPrefix` at `EngineDomainModels.swift:321` (stem helper still `TransferExecutor.swift:1425`); `"Unknown_Date"` is `namingRules.unknownDateDirectoryName` at `EngineDomainModels.swift:359`; `acceptAllHighConfidence()` is at `DeduplicateView.swift:717`. All WP-01 to WP-05 ranges resolve. CONTRACTS not edited.
+- Baseline on aa56f84: `cf_swift.sh build` exit 0; `cf_swift.sh suite` exit 0, 2513 test cases passed, 0 failed, 1 skipped.
 
 ## Work packages
 | WP | Title | Status | Compiled | Tested | Reviewer | Commit | Notes |
 |---|---|---|---|---|---|---|---|
-| WP-00 | Branch, plan folder, baseline | todo | | | n/a | | stops if INV-31 is not on main |
-| WP-01 | Render evidence harness | todo | | | | | |
+| WP-00 | Branch, plan folder, baseline | done | build exit 0 | suite exit 0 (2513 passed) | n/a | a09eca6, aa56f84 | INV-31 on main: 1 |
+| WP-01 | Render evidence harness | in-progress | | | | | |
 | WP-02 | Core: accounting, free month, model fields | todo | | | | | |
 | WP-03 | AppCore: engine, offer, unlock presentation | todo | | | | | D-FRX-04 files only |
 | WP-04 | App: preview free limit and free month | todo | | | | | |
