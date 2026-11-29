@@ -576,6 +576,9 @@ final class AppState: ObservableObject {
         guard offeredFreeDedupeBatch != nil else { return }
         deduplicateSessionStore.dismissRefusal()
         requestedUnlockRefusal = nil
+        // A refused commit paused the review, and the dialog lives on the
+        // review footer. Does nothing when the review is already on screen.
+        deduplicateSessionStore.resumePausedReview()
         deduplicateSessionStore.wantsFreeBatchConfirmation = true
     }
 

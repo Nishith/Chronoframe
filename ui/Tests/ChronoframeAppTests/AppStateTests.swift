@@ -1381,6 +1381,34 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(state.offeredFreeDedupeBatch?.plan.count, 2)
     }
 
+    /// A refused commit leaves the review paused, and the confirmation dialog
+    /// lives on the review footer. The sheet's free removal has to bring the
+    /// review back, or the button would close the sheet onto an idle screen.
+    @MainActor
+    func testRunOfferedFreeDedupeBatchResumesAReviewTheRefusalPaused() async throws {
+        let harness = AppStateHarness()
+        harness.deduplicateEngine.commitError = TrialAuthorizationError(refusal: .allowanceSpent(
+            TrialRefusal(meter: .dedupe, requested: 4, remaining: 2)
+        ))
+        let store = try await scannedDedupeStore(twoExactGroups(), engine: harness.deduplicateEngine)
+        store.acceptSuggestions(in: .identical)
+        let state = makeMeteredState(harness: harness, deduplicateSessionStore: store)
+        store.commitReviewed(configuration: DeduplicateConfiguration(destinationPath: "/tmp/destination"))
+        let refused = await waitForCondition { store.lastRefusal != nil }
+        XCTAssertTrue(refused)
+        XCTAssertEqual(store.status, .idle, "premise: the refusal paused the review")
+        let commitsSoFar = harness.deduplicateEngine.commitCallCount
+
+        state.runOfferedFreeDedupeBatch()
+
+        XCTAssertEqual(store.status, .readyToReview, "The review, and its confirmation dialog, are back on screen")
+        XCTAssertTrue(store.wantsFreeBatchConfirmation)
+        XCTAssertNil(state.unlockRefusal, "The sheet closes")
+        XCTAssertEqual(harness.deduplicateEngine.commitCallCount, commitsSoFar, "Nothing is committed without that dialog")
+        XCTAssertNil(store.preparedCommitPlan)
+        XCTAssertEqual(store.reviewedDeletionPlan().count, 4, "The reviewed choices are untouched")
+    }
+
     @MainActor
     func testRunOfferedFreeDedupeBatchAsksForConfirmationOnly() async throws {
         let harness = AppStateHarness()

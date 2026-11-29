@@ -441,4 +441,12 @@ final class DeduplicateReviewViewsTests: XCTestCase {
         XCTAssertEqual(AccessibilityIdentifiers.dedupeLanesAcceptSafe, "dedupe.lanes.acceptSafe")
         XCTAssertEqual(AccessibilityIdentifiers.dedupeLanesQuickReview, "dedupe.lanes.quickReview")
     }
+
+    /// With the lanes bar compact the Options menu is the only way into Quick
+    /// Review, so it must not open a lane with nothing waiting while another has groups.
+    func testMenuQuickReviewOpensNearlyIdenticalWhileThatLaneHasGroups() {
+        XCTAssertEqual(DeduplicateFooterCopy.menuQuickReviewLane(nearlyIdenticalGroups: 3), .nearlyIdentical)
+        XCTAssertEqual(DeduplicateFooterCopy.menuQuickReviewLane(nearlyIdenticalGroups: 1), .nearlyIdentical)
+        XCTAssertEqual(DeduplicateFooterCopy.menuQuickReviewLane(nearlyIdenticalGroups: 0), .lookAtEach)
+    }
 }
