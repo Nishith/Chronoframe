@@ -27,8 +27,6 @@ struct DeduplicateView: View {
     @State private var showingRapidTriage = false
     /// The lane Quick Review opens over; set by whichever control opened it.
     @State private var quickReviewLane: DeduplicateReviewLane = .lookAtEach
-    /// Files a free removal leaves for later, remembered from the confirmed batch for the summary.
-    @State private var freeBatchDeferredCount: Int?
     @AppStorage("didOnboardDeduplicate") private var didOnboardDeduplicate = false
     @State private var selectedDedupeItemURL: URL? = nil
     /// `savedAt` of the restored review whose banner the user dismissed. The store
@@ -577,7 +575,6 @@ struct DeduplicateView: View {
             }
             Button("Cancel", role: .cancel) {
                 sessionStore.discardPreparedCommitPlan()
-                freeBatchDeferredCount = nil
             }
         } message: {
             Text(DeduplicateFooterCopy.dialogMessage(
@@ -597,7 +594,6 @@ struct DeduplicateView: View {
             }
             Button("Cancel", role: .cancel) {
                 sessionStore.discardPreparedCommitPlan()
-                freeBatchDeferredCount = nil
             }
         } message: {
             Text(DeduplicateFooterCopy.dialogMessage(
@@ -629,13 +625,10 @@ struct DeduplicateView: View {
     }
 
     /// Freezes the free batch and opens the first confirmation dialog. Nothing is
-    /// moved to the Trash until that dialog is confirmed. Never prepares while a
-    /// commit is running: the store reads its free-batch flag when that commit ends.
+    /// moved to the Trash until that dialog is confirmed. The store refuses to prepare
+    /// while a commit is running, and remembers the deferred count for the summary.
     private func openFreeBatchConfirmation(remaining: Int) {
-        guard sessionStore.status != .committing,
-              let batch = sessionStore.freeBatchOffer(remaining: remaining),
-              sessionStore.prepareFreeBatchCommitPlan(remaining: remaining) != nil else { return }
-        freeBatchDeferredCount = batch.deferredFileCount
+        guard sessionStore.prepareFreeBatchCommitPlan(remaining: remaining) != nil else { return }
         showingCommitConfirmation = true
     }
 
@@ -702,8 +695,14 @@ struct DeduplicateView: View {
     private func commitFooterStatus(toDelete: Int, bytes: Int64, hardDelete: Bool, editedVersionsKept: Int) -> some View {
         let reviewedCount = sessionStore.reviewedClusters.count
         let suggestedCount = max(0, sessionStore.clusters.count - reviewedCount)
-        let title = Self.commitFooterTitle(fileCount: toDelete, hardDelete: hardDelete)
-        let detail = Self.commitFooterDetail(byteCount: bytes, hardDelete: hardDelete)
+        // Beside a free-batch button the status counts that batch, not the whole reviewed plan.
+        let counts = DeduplicateFooterCopy.statusCounts(
+            reviewedFileCount: toDelete,
+            reviewedBytes: bytes,
+            freeBatch: freeBatchFooterOffer(toDelete: toDelete)?.batch
+        )
+        let title = Self.commitFooterTitle(fileCount: counts.files, hardDelete: hardDelete)
+        let detail = Self.commitFooterDetail(byteCount: counts.bytes, hardDelete: hardDelete)
         let reviewed = reviewedCount == 1
             ? String(localized: "1 group reviewed", bundle: .module)
             : String(localized: "\(reviewedCount) groups reviewed", bundle: .module)
@@ -813,7 +812,6 @@ struct DeduplicateView: View {
                     ? String(localized: "Move Reviewed to Trash (1 group)", bundle: .module)
                     : String(localized: "Move Reviewed to Trash (\(String(reviewedCount)) groups)", bundle: .module)) {
                     sessionStore.prepareReviewedCommitPlan()
-                    freeBatchDeferredCount = nil
                     showingCommitReviewedConfirmation = true
                 }
                 .accessibilityIdentifier(AccessibilityIdentifiers.dedupeCommitReviewedButton)
@@ -853,6 +851,7 @@ struct DeduplicateView: View {
         .keyboardShortcut(.return, modifiers: [.command, .shift])
         .buttonStyle(.borderedMicroDelight)
         .fixedSize()
+        .disabled(!DeduplicateFooterCopy.hasIdenticalCopiesToAccept(in: sessionStore))
         .help(Text(LocalizedStringKey(DeduplicateFooterCopy.acceptIdenticalHelp), bundle: .module))
         .accessibilityLabel("Accept identical copies")
         .accessibilityIdentifier(AccessibilityIdentifiers.dedupeAcceptAllSuggestionsButton)
@@ -881,7 +880,6 @@ struct DeduplicateView: View {
         } else {
             Button(density.commitTitle(fileCount: toDelete), role: .destructive) {
                 sessionStore.prepareReviewedCommitPlan()
-                freeBatchDeferredCount = nil
                 showingCommitConfirmation = true
             }
             .keyboardShortcut(.return, modifiers: .command)
@@ -896,7 +894,7 @@ struct DeduplicateView: View {
     // MARK: - Completed
 
     private var completedView: some View {
-        let copy = Self.completedStatusCopy(for: sessionStore.commitSummary, deferredFileCount: freeBatchDeferredCount)
+        let copy = Self.completedStatusCopy(for: sessionStore.commitSummary, deferredFileCount: sessionStore.freeBatchDeferredFileCount)
         return DeduplicateStatusView(
             style: .success,
             title: "Deduplicate complete",

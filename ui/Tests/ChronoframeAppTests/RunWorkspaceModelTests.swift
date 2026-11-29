@@ -206,7 +206,7 @@ final class RunWorkspaceModelTests: XCTestCase {
                     badge: "Preparing"),
             HeroRow(label: "running preview", status: .running, mode: .preview, canStart: true,
                     title: "Building the preview",
-                    message: "Chronoframe is only reading. Nothing is copied yet, and you can keep using your Mac.",
+                    message: "Your originals are never changed and nothing is copied yet. You can keep using your Mac.",
                     badge: "Previewing"),
             HeroRow(label: "running transfer", status: .running, mode: .transfer, canStart: true,
                     title: "Copying your photos",
@@ -272,9 +272,11 @@ final class RunWorkspaceModelTests: XCTestCase {
         )
     }
 
-    func testRunningPreviewMessageSaysOnlyReading() {
+    func testRunningPreviewMessageDoesNotClaimItOnlyReads() {
         let message = heroModel(status: .running, mode: .preview).heroState.message
-        XCTAssertEqual(message, "Chronoframe is only reading. Nothing is copied yet, and you can keep using your Mac.")
+        XCTAssertEqual(message, "Your originals are never changed and nothing is copied yet. You can keep using your Mac.")
+        // The preview writes its own report, log and cache into the destination.
+        XCTAssertFalse(message.contains("only reading"))
 
         // The running transfer message is unchanged.
         XCTAssertEqual(
@@ -654,33 +656,42 @@ final class RunWorkspaceModelTests: XCTestCase {
         )
         XCTAssertEqual(
             fitting.freeCopyLine,
-            "You can copy \(500.formatted()) files free. This plan has \(18_412.formatted()). "
+            "You can copy \(500.formatted()) files free. This plan has \(18_412.formatted()) files. "
                 + "The newest month that fits is \(monthYear("2026-10")): \(212.formatted()) files."
         )
 
         // A single file in the suggested month takes the file's singular form.
         XCTAssertEqual(
             freeCopyModel(planned: 900, remaining: 500, newFilesByMonth: ["2026-10": 1]).freeCopyLine,
-            "You can copy \(500.formatted()) files free. This plan has \(900.formatted()). "
+            "You can copy \(500.formatted()) files free. This plan has \(900.formatted()) files. "
                 + "The newest month that fits is \(monthYear("2026-10")): 1 file."
         )
 
         // Every month is bigger than what is left: the free copy takes its first days.
         XCTAssertEqual(
             freeCopyModel(planned: 18_412, remaining: 500, newFilesByMonth: ["2026-10": 900, "2026-09": 700]).freeCopyLine,
-            "You can copy \(500.formatted()) files free. This plan has \(18_412.formatted()). "
+            "You can copy \(500.formatted()) files free. This plan has \(18_412.formatted()) files. "
                 + "\(monthYear("2026-10")) is larger than that, so the free copy takes its first days."
         )
 
         // No options: the numbers alone.
         XCTAssertEqual(
             freeCopyModel(planned: 18_412, remaining: 500).freeCopyLine,
-            "You can copy \(500.formatted()) files free. This plan has \(18_412.formatted())."
+            "You can copy \(500.formatted()) files free. This plan has \(18_412.formatted()) files."
         )
         XCTAssertEqual(
             freeCopyModel(planned: 18_412, remaining: 1).freeCopyLine,
-            "You can copy 1 file free. This plan has \(18_412.formatted())."
+            "You can copy 1 file free. This plan has \(18_412.formatted()) files."
         )
+    }
+
+    func testOverAllowanceLineSaysFilesWithTheirOwnSingularAndPlural() {
+        func line(planned: Int) -> String? {
+            RunFreeCopyText.line(for: .overAllowance(remaining: 0, planned: planned, options: [], suggested: nil))
+        }
+        XCTAssertEqual(line(planned: 2), "You can copy 0 files free. This plan has 2 files.")
+        XCTAssertEqual(line(planned: 1), "You can copy 0 files free. This plan has 1 file.")
+        XCTAssertEqual(line(planned: 18_412), "You can copy 0 files free. This plan has \(18_412.formatted()) files.")
     }
 
     func testFreeMonthButtonAndMenuTitles() {

@@ -801,7 +801,7 @@ final class AppStateTests: XCTestCase {
 
         // User approves only the high-confidence cluster; the weak cluster is
         // left unreviewed (its non-keeper sits at a scan-time Delete preselect).
-        harness.deduplicateSessionStore.acceptAllHighConfidence()
+        harness.deduplicateSessionStore.acceptSuggestionsForCluster(highCluster)
         XCTAssertTrue(harness.deduplicateSessionStore.approvedClusterIDs.contains(highCluster.id))
         XCTAssertFalse(harness.deduplicateSessionStore.approvedClusterIDs.contains(weakCluster.id))
 
@@ -1209,12 +1209,54 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(metrics.plannedCount, 18_412)
         XCTAssertEqual(metrics.alreadyInDestinationCount, 63)
         XCTAssertEqual(metrics.duplicateCount, 1_204)
-        XCTAssertEqual(metrics.newFilesByMonth, ["2026-10": 212, "2026-09": 148, "2026-08": 734])
+        XCTAssertEqual(metrics.newFilesByMonth["2026-10"], 212)
+        XCTAssertEqual(metrics.newFilesByMonth["2026-09"], 148)
+        XCTAssertEqual(metrics.newFilesByMonth["2026-08"], 734)
         XCTAssertGreaterThanOrEqual(metrics.dateHistogram.count, 14)
         XCTAssertEqual(metrics.dateHistogram.last?.key, "2026-10")
         XCTAssertTrue(appState.isAppStoreChannel)
         await appState.refreshTrialStatus()
         XCTAssertEqual(appState.organizeAllowanceRemaining, 500)
+    }
+
+    /// #305: the Timeline header, the selected month and the free-month card all
+    /// read from one set of numbers, so they cannot disagree about the plan.
+    @MainActor
+    func testOverAllowanceFixtureIsInternallyConsistent() async throws {
+        let appState = UITestAppStateFactory.make(scenario: .runPreviewOverAllowance)
+        let finished = await waitForCondition(timeoutNanoseconds: 2_000_000_000) {
+            appState.runSessionStore.summary?.status == .dryRunFinished
+        }
+        XCTAssertTrue(finished)
+        let metrics = try XCTUnwrap(appState.runSessionStore.summary?.metrics)
+
+        // The Timeline header sums the histogram: it must be the plan.
+        XCTAssertEqual(metrics.dateHistogram.reduce(0) { $0 + $1.plannedCount }, metrics.plannedCount)
+        // New files by month are the plan minus its extra copies.
+        XCTAssertEqual(
+            metrics.newFilesByMonth.values.reduce(0, +),
+            metrics.plannedCount - metrics.duplicateCount
+        )
+        // Found = plan + already there.
+        XCTAssertEqual(metrics.discoveredCount, metrics.plannedCount + metrics.alreadyInDestinationCount)
+
+        // A month's new files can never exceed the month's bar, and every month
+        // with a bar has new files listed (a month can be all new).
+        let barsByMonth = Dictionary(uniqueKeysWithValues: metrics.dateHistogram.map { ($0.key, $0.plannedCount) })
+        XCTAssertEqual(Set(metrics.newFilesByMonth.keys), Set(barsByMonth.keys))
+        for (key, newFiles) in metrics.newFilesByMonth {
+            let bar = try XCTUnwrap(barsByMonth[key], key)
+            XCTAssertLessThanOrEqual(newFiles, bar, key)
+        }
+
+        // The newest month is selected on arrival, and the card offers that same
+        // number: no extra copies fall in it.
+        let newest = try XCTUnwrap(metrics.dateHistogram.last)
+        XCTAssertEqual(newest.plannedCount, metrics.newFilesByMonth[newest.key])
+        XCTAssertEqual(newest.plannedCount, 212)
+        let options = FreeMonthBatchPlanner.options(newFilesByMonth: metrics.newFilesByMonth, remaining: 500)
+        XCTAssertEqual(options.first?.key, newest.key)
+        XCTAssertEqual(options.first?.fileCount, newest.plannedCount)
     }
 
     @MainActor

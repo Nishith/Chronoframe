@@ -42,9 +42,15 @@ final class GermanLocalizationTests: XCTestCase {
         for key in [
             "Add Folders", "Choose Destination Folder", "Watch Folder", "Choose Watched Folder",
             "Choose Deduplicate Folder", "Reconnect Archive Folder", "Choose Mirror Folder",
+            "Choose This Folder",
         ] {
             XCTAssertNotEqual(CoreL10n.text(String.LocalizationValue(key), bundle: bundle), key, key)
         }
+    }
+
+    func testGuidedSetupFolderPickerPromptIsGerman() throws {
+        let bundle = try germanBundle()
+        XCTAssertEqual(CoreL10n.text(String.LocalizationValue("Choose This Folder"), bundle: bundle), "Diesen Ordner wählen")
     }
 
     func testGermanCountPhrasesUseSingularAndPluralWithoutEnglishSuffixes() throws {

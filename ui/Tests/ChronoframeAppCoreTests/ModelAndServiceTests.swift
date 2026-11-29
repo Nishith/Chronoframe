@@ -151,6 +151,23 @@ final class ModelAndServiceTests: XCTestCase {
     }
 
     @MainActor
+    func testOpeningAtProtectedMediaLibraryFallsBackToTheStartingPlace() throws {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let fallback = FolderAccessService.initialPanelDirectoryURL(startingAt: nil).path
+        var checkedAnExistingLibrary = false
+        for name in ["Music", "Movies"] {
+            let library = home.appendingPathComponent(name, isDirectory: true)
+            XCTAssertEqual(FolderAccessService.panelDirectoryURL(openingAt: library.appendingPathComponent("Archive")).path, fallback)
+            var isDirectory: ObjCBool = false
+            if FileManager.default.fileExists(atPath: library.path, isDirectory: &isDirectory), isDirectory.boolValue {
+                checkedAnExistingLibrary = true
+                XCTAssertEqual(FolderAccessService.panelDirectoryURL(openingAt: library).path, fallback, name)
+            }
+        }
+        try XCTSkipUnless(checkedAnExistingLibrary, "No ~/Music or ~/Movies folder on this machine to open inside.")
+    }
+
+    @MainActor
     func testOpeningAtMissingFolderFallsBack() throws {
         let missing = FileManager.default.temporaryDirectory
             .appendingPathComponent("FolderAccessMissing-\(UUID().uuidString)", isDirectory: true)

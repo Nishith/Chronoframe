@@ -360,7 +360,7 @@ struct RunWorkspaceModel {
             return RunHeroState(
                 title: mode == .preview ? String(localized: "Building the preview", bundle: .module) : String(localized: "Copying your photos", bundle: .module),
                 message: mode == .preview
-                    ? String(localized: "Chronoframe is only reading. Nothing is copied yet, and you can keep using your Mac.", bundle: .module)
+                    ? String(localized: "Your originals are never changed and nothing is copied yet. You can keep using your Mac.", bundle: .module)
                     : String(localized: "You can keep using your Mac. Originals are only read, never changed.", bundle: .module),
                 badgeTitle: mode == .preview ? String(localized: "Previewing", bundle: .module) : String(localized: "Copying", bundle: .module),
                 badgeSymbol: "arrow.triangle.2.circlepath",
@@ -956,7 +956,7 @@ enum RunFreeCopyText {
             let counts = String(
                 format: AppLocalization.string("You can copy %1$@ free. This plan has %2$@."),
                 PluralPhrases.files(remaining),
-                planned.formatted()
+                PluralPhrases.files(planned)
             )
             guard let suggested else { return counts }
             let month = monthYearName(forKey: suggested.key)

@@ -64,11 +64,7 @@ public enum FolderSizeEstimator {
             }
             entriesSeen += 1
 
-            guard let url = next as? URL else {
-                sawUnreadableEntry = true
-                continue
-            }
-            guard let values = try? url.resourceValues(forKeys: Set(keys)) else {
+            guard let url = next as? URL, let values = try? url.resourceValues(forKeys: Set(keys)) else {
                 sawUnreadableEntry = true
                 continue
             }

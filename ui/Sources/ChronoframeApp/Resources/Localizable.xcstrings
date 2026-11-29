@@ -435,6 +435,23 @@
         }
       }
     },
+    "1 more is waiting. Your choices are saved; scan again to continue." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 weitere Datei wartet. Deine Auswahl ist gespeichert; scanne erneut, um fortzufahren."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 more is waiting. Your choices are saved; scan again to continue."
+          }
+        }
+      }
+    },
     "%@ nearly identical" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3179,6 +3196,40 @@
         }
       }
     },
+    "Chronoframe found %1$@, but this copy handled %2$@ more. Open History for the full record." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe hat %1$@ gefunden, aber diese Kopie hat %2$@ mehr verarbeitet. Öffne den Verlauf für die vollständige Aufzeichnung."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe found %1$@, but this copy handled %2$@ more. Open History for the full record."
+          }
+        }
+      }
+    },
+    "Chronoframe found %1$@, but this plan lists %2$@ more. Rebuild the preview before copying." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe hat %1$@ gefunden, aber dieser Plan führt %2$@ mehr auf. Erstelle die Vorschau vor dem Kopieren neu."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe found %1$@, but this plan lists %2$@ more. Rebuild the preview before copying."
+          }
+        }
+      }
+    },
     "Chronoframe found %1$@, and %2$@. Rebuild the preview before copying." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3250,6 +3301,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chronoframe prüft deine Ordner, bevor es beginnt."
+          }
+        }
+      }
+    },
+    "Your originals are never changed and nothing is copied yet. You can keep using your Mac." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Originale werden nie verändert, und es wird noch nichts kopiert. Du kannst deinen Mac weiterverwenden."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your originals are never changed and nothing is copied yet. You can keep using your Mac."
           }
         }
       }
@@ -4337,6 +4405,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zielordner"
+          }
+        }
+      }
+    },
+    "Status, reports and logs" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Status, Berichte und Protokolle"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Status, reports and logs"
           }
         }
       }
@@ -14806,6 +14891,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mögliche Duplikate vergleichen"
+          }
+        }
+      }
+    },
+    "Open comparison in Quick Review" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vergleich in der Schnellprüfung öffnen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open comparison in Quick Review"
           }
         }
       }
@@ -28656,6 +28758,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Jeder Balken steht für einen Monat geplanter Kopien. Der Fortschritt wird für den gesamten Vorgang gezählt."
+          }
+        }
+      }
+    },
+    "Each bar is one month of files this plan is copying." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeder Balken steht für einen Monat an Dateien, die dieser Plan gerade kopiert."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each bar is one month of files this plan is copying."
+          }
+        }
+      }
+    },
+    "Quick Review progress" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fortschritt der Schnellprüfung"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quick Review progress"
+          }
+        }
+      }
+    },
+    "Each bar is one month of files this plan will copy." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeder Balken steht für einen Monat an Dateien, die dieser Plan kopiert."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each bar is one month of files this plan will copy."
           }
         }
       }

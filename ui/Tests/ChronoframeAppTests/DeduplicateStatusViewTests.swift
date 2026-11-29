@@ -356,8 +356,11 @@ final class DeduplicateStatusViewTests: XCTestCase {
         XCTAssertTrue(DeduplicateReviewLayout.usesCondensedTrustSummary(forAvailableHeight: 648, mode: .wide))
         XCTAssertTrue(DeduplicateReviewLayout.usesCondensedTrustSummary(forAvailableHeight: threshold - 1, mode: .wide))
         XCTAssertFalse(DeduplicateReviewLayout.usesCondensedTrustSummary(forAvailableHeight: threshold, mode: .wide))
-        // Default window (820pt) keeps the full cards.
-        XCTAssertFalse(DeduplicateReviewLayout.usesCondensedTrustSummary(forAvailableHeight: 768, mode: .wide))
+        // Default window (820pt, about 768pt of review area): one line each, so the
+        // group list keeps its room (#302). The cards come back on a taller window.
+        XCTAssertTrue(DeduplicateReviewLayout.usesCondensedTrustSummary(forAvailableHeight: 768, mode: .wide))
+        XCTAssertFalse(DeduplicateReviewLayout.usesCondensedTrustSummary(forAvailableHeight: 900, mode: .wide))
+        XCTAssertEqual(threshold, 780)
     }
 
     func testCompactTrustSummaryDoesNotReturnToCardsWhilePreviewIsStillShort() {

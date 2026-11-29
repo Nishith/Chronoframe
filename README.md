@@ -56,7 +56,7 @@ When you open Chronoframe with nothing set up, **Choose Folders** asks two quest
 1. Open **Organize → Choose Folders**.
 2. Click **Add Folders…** and pick the folders with your unsorted photos and videos.
 3. Click **Choose Destination…** and pick where organized copies should go.
-4. Click **Preview Plan**. Chronoframe scans the source, resolves dates, and builds a transfer plan. While it works, the screen says Chronoframe is only reading and nothing is copied yet. A new install organizes into **Year / Month** folders by default; if Chronoframe finds folders saved from earlier use, the default stays **Year / Month / Day**, and a layout you chose is never changed.
+4. Click **Preview Plan**. Chronoframe scans the source, resolves dates, and builds a transfer plan. While it works, the screen says your originals are never changed and nothing is copied yet. A new install organizes into **Year / Month** folders by default; if Chronoframe finds folders saved from earlier use, the default stays **Year / Month / Day**, and a layout you chose is never changed.
 
 ![Preview Ready for Review — a timeline of the library by month, with discovered, planned, and issue counts.](docs/screenshots/preview-timeline.jpg)
 

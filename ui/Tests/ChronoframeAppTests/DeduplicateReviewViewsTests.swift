@@ -377,6 +377,72 @@ final class DeduplicateReviewViewsTests: XCTestCase {
         XCTAssertNil(DeduplicateView.completedStatusCopy(for: summary, deferredFileCount: 0).message?.range(of: "waiting"))
     }
 
+    func testWaitingLineHasASingularForm() throws {
+        XCTAssertEqual(
+            DeduplicateFooterCopy.waitingLine(deferredFileCount: 1),
+            "1 more is waiting. Your choices are saved; scan again to continue."
+        )
+        XCTAssertEqual(
+            DeduplicateFooterCopy.waitingLine(deferredFileCount: 2),
+            "2 more are waiting. Your choices are saved; scan again to continue."
+        )
+        let summary = DeduplicateCommitSummary(deletedCount: 1, failedCount: 0, bytesReclaimed: 10_000_000, receiptPath: nil, hardDelete: false)
+        XCTAssertTrue(
+            (DeduplicateView.completedStatusCopy(for: summary, deferredFileCount: 1).message ?? "")
+                .hasSuffix("\n1 more is waiting. Your choices are saved; scan again to continue.")
+        )
+
+        let german = try germanAppBundle()
+        XCTAssertEqual(
+            german.localizedString(forKey: "1 more is waiting. Your choices are saved; scan again to continue.", value: nil, table: nil),
+            "1 weitere Datei wartet. Deine Auswahl ist gespeichert; scanne erneut, um fortzufahren."
+        )
+        XCTAssertEqual(
+            german.localizedString(forKey: "%@ more are waiting. Your choices are saved; scan again to continue.", value: nil, table: nil),
+            "%@ weitere warten. Deine Auswahl ist gespeichert; scanne erneut, um fortzufahren."
+        )
+    }
+
+    func testFooterStatusCountsFollowTheFreeBatchButton() async throws {
+        let first = laneCluster("first", lane: .identical, deletes: 2)
+        let second = laneCluster("second", lane: .identical, deletes: 2)
+        let store = try await scannedStore([first, second])
+        store.acceptSuggestions(in: .identical)
+        let reviewed = store.reviewedDeletionPlan()
+        XCTAssertEqual(reviewed.count, 4)
+        let batch = try XCTUnwrap(store.freeBatchOffer(remaining: 2))
+
+        // Beside "Move 2 Files to Trash Free" the status says 2 files, not 4;
+        // the free line above it carries the rest.
+        let free = DeduplicateFooterCopy.statusCounts(
+            reviewedFileCount: reviewed.count, reviewedBytes: reviewed.totalBytes, freeBatch: batch
+        )
+        XCTAssertEqual(free.files, 2)
+        XCTAssertEqual(free.bytes, batch.plan.totalBytes)
+        XCTAssertLessThan(free.bytes, reviewed.totalBytes)
+
+        let ordinary = DeduplicateFooterCopy.statusCounts(
+            reviewedFileCount: reviewed.count, reviewedBytes: reviewed.totalBytes, freeBatch: nil
+        )
+        XCTAssertEqual(ordinary.files, 4)
+        XCTAssertEqual(ordinary.bytes, reviewed.totalBytes)
+    }
+
+    func testFooterAcceptIsDisabledWhenNoIdenticalGroupIsWaiting() async throws {
+        let nearly = laneCluster("nearly", lane: .nearlyIdentical)
+        let identical = laneCluster("identical", lane: .identical)
+        let store = try await scannedStore([nearly, identical])
+        XCTAssertTrue(DeduplicateFooterCopy.hasIdenticalCopiesToAccept(in: store))
+
+        DeduplicateFooterCopy.acceptIdenticalCopies(in: store)
+        XCTAssertFalse(DeduplicateFooterCopy.hasIdenticalCopiesToAccept(in: store), "Accepted: nothing identical left")
+
+        let onlyNearly = try await scannedStore([laneCluster("only", lane: .nearlyIdentical)])
+        XCTAssertFalse(DeduplicateFooterCopy.hasIdenticalCopiesToAccept(in: onlyNearly))
+        let empty = try await scannedStore([])
+        XCTAssertFalse(DeduplicateFooterCopy.hasIdenticalCopiesToAccept(in: empty))
+    }
+
     func testFooterAcceptCallsIdenticalLaneOnly() async throws {
         let identicalOne = laneCluster("identicalOne", lane: .identical)
         let identicalTwo = laneCluster("identicalTwo", lane: .identical)

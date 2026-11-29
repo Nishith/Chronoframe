@@ -27,10 +27,21 @@ enum RunAccountingText {
                 )
         }
 
+        // A positive remainder is files the plan is missing; a negative one is
+        // a plan that lists more than was found. Each direction has its own
+        // sentence so neither claims the other's gap.
+        if accounting.remainder < 0 {
+            return String(
+                format: AppLocalization.string("Chronoframe found %1$@, but this plan lists %2$@ more. Rebuild the preview before copying."),
+                PluralPhrases.photosAndVideos(accounting.found),
+                (-accounting.remainder).formatted()
+            )
+        }
+
         return String(
             format: AppLocalization.string("Chronoframe found %1$@, and %2$@. Rebuild the preview before copying."),
             PluralPhrases.photosAndVideos(accounting.found),
-            notInPlanPhrase(abs(accounting.remainder))
+            notInPlanPhrase(accounting.remainder)
         )
     }
 
@@ -70,10 +81,20 @@ enum RunAccountingText {
             )
         }
 
+        // A negative remainder is a copy that handled more than was found; it
+        // gets its own sentence so it never claims files are "not accounted for".
+        if accounting.remainder < 0 {
+            return String(
+                format: AppLocalization.string("Chronoframe found %1$@, but this copy handled %2$@ more. Open History for the full record."),
+                PluralPhrases.photosAndVideos(accounting.found),
+                (-accounting.remainder).formatted()
+            )
+        }
+
         return String(
             format: AppLocalization.string("Chronoframe found %1$@, and %2$@. Open History for the full record."),
             PluralPhrases.photosAndVideos(accounting.found),
-            notAccountedForPhrase(abs(accounting.remainder))
+            notAccountedForPhrase(accounting.remainder)
         )
     }
 

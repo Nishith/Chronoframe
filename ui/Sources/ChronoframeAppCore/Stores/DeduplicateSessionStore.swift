@@ -55,6 +55,10 @@ public final class DeduplicateSessionStore: ObservableObject {
     }
     @Published public private(set) var laneSummaries: [DeduplicateReviewLane: DeduplicateLaneSummary] = [:]
     @Published public var wantsFreeBatchConfirmation: Bool = false
+    /// Files a free removal left for later, set when that batch is prepared and kept
+    /// until the next scan or an ordinary prepare. The summary reads it, so it survives
+    /// the Deduplicate view being rebuilt while the commit runs.
+    @Published public private(set) var freeBatchDeferredFileCount: Int?
     /// Set when a saved review was restored after a scan; cleared by `reset()` and `startScan`.
     @Published public private(set) var restoredReview: DeduplicateReviewRestoration?
     /// The saved review for the idle card; refreshed by `refreshSavedReview(folderPath:)`.
@@ -196,17 +200,28 @@ public final class DeduplicateSessionStore: ObservableObject {
 
     /// Freezes the exact plan shown by the destructive confirmation dialog.
     /// The same value is later passed to the engine without recomputation.
+    ///
+    /// While a commit is running this freezes nothing and returns the current plan:
+    /// the commit reads the free-batch flag when it completes, so a prepare then
+    /// would change what that commit does to the saved review.
     @discardableResult
     public func prepareReviewedCommitPlan() -> DeduplicationPlan {
+        guard status != .committing else { return reviewedDeletionPlan() }
+        return freezeReviewedCommitPlan()
+    }
+
+    private func freezeReviewedCommitPlan() -> DeduplicationPlan {
         let plan = reviewedDeletionPlan()
         preparedCommitPlan = plan
         preparedPlanIsFreeBatch = false
+        freeBatchDeferredFileCount = nil
         return plan
     }
 
     public func discardPreparedCommitPlan() {
         preparedCommitPlan = nil
         preparedPlanIsFreeBatch = false
+        freeBatchDeferredFileCount = nil
     }
 
     /// File count of the frozen plan the confirmation dialog shows.
@@ -237,12 +252,14 @@ public final class DeduplicateSessionStore: ObservableObject {
     }
 
     /// Freezes the free removal batch as the prepared commit plan. Nil, and no
-    /// change, when there is no offer.
+    /// change, when there is no offer or a commit is running.
     @discardableResult
     public func prepareFreeBatchCommitPlan(remaining: Int) -> DeduplicationPlan? {
-        guard let offer = freeBatchOffer(remaining: remaining) else { return nil }
+        guard status != .committing,
+              let offer = freeBatchOffer(remaining: remaining) else { return nil }
         preparedCommitPlan = offer.plan
         preparedPlanIsFreeBatch = true
+        freeBatchDeferredFileCount = offer.deferredFileCount
         return offer.plan
     }
 
@@ -268,7 +285,7 @@ public final class DeduplicateSessionStore: ObservableObject {
         status = .committing
         let commitConfiguration = lastScanConfiguration ?? configuration
         activeCommitConfiguration = commitConfiguration
-        let plan = preparedCommitPlan ?? prepareReviewedCommitPlan()
+        let plan = preparedCommitPlan ?? freezeReviewedCommitPlan()
         preparedCommitPlan = nil
         do {
             let stream = try engine.commit(
@@ -363,6 +380,7 @@ public final class DeduplicateSessionStore: ObservableObject {
         clusters = []
         summary = nil
         preparedCommitPlan = nil
+        freeBatchDeferredFileCount = nil
         commitSummary = nil
         issues = []
         lastErrorMessage = nil
@@ -491,7 +509,8 @@ public final class DeduplicateSessionStore: ObservableObject {
         for (path, decision) in suggestedDecisions(for: [cluster]).byPath {
             byPath[path] = decision
         }
-        decisions = DedupeDecisions(byPath: byPath)
+        // #301: keep the person's pair keep-overrides; only the per-path choices change.
+        decisions = DedupeDecisions(byPath: byPath, pairKeepOverrides: decisions.pairKeepOverrides)
         approvedClusterIDs.insert(cluster.id)
         registerUndo(
             oldDecisions: oldDecisions,
@@ -536,42 +555,12 @@ public final class DeduplicateSessionStore: ObservableObject {
         scheduleSave()
     }
 
-    public func acceptAllSuggestions() {
-        // Phase 1 finding #10: scope this to *automatically eligible*
-        // clusters (high-confidence) only, matching the AGENTS.md
-        // invariant that non-exact / weak matches stay review-only
-        // until the user explicitly approves them. The previous
-        // implementation approved every cluster regardless of
-        // confidence, so a user clicking "Accept all suggestions"
-        // would silently commit low/medium-confidence preselects on
-        // commit.
-        // Groups the user already reviewed keep their own choices (D-CLP-123).
-        let eligibleClusters = clusters.filter {
-            DeduplicationPlanner.isAutomaticCommitEligible($0) && !approvedClusterIDs.contains($0.id)
-        }
-        guard !eligibleClusters.isEmpty else { return }
-        let oldDecisions = decisions
-        let oldApproved = approvedClusterIDs
-        var byPath = decisions.byPath
-        for (path, decision) in suggestedDecisions(for: eligibleClusters).byPath {
-            byPath[path] = decision
-        }
-        decisions = DedupeDecisions(byPath: byPath)
-        approvedClusterIDs.formUnion(eligibleClusters.map(\.id))
-        registerUndo(
-            oldDecisions: oldDecisions,
-            oldApproved: oldApproved,
-            actionName: String(localized: "Accept All Suggestions", bundle: Bundle.module)
-        )
-        scheduleSave()
-    }
-
     public func lane(for cluster: DuplicateCluster) -> DeduplicateReviewLane {
         DeduplicateReviewLane.lane(for: cluster, snapshot: summary?.scanSnapshot ?? DeduplicateScanSnapshot())
     }
 
-    /// Accepts the suggestions for the unreviewed groups of one lane, the way
-    /// `acceptAllSuggestions()` does for every eligible group. Look at each does nothing.
+    /// Accepts the suggestions for the unreviewed, automatically eligible groups
+    /// of one lane. Look at each does nothing.
     public func acceptSuggestions(in lane: DeduplicateReviewLane) {
         let actionName: String
         switch lane {
@@ -594,7 +583,8 @@ public final class DeduplicateSessionStore: ObservableObject {
         for (path, decision) in suggestedDecisions(for: laneClusters).byPath {
             byPath[path] = decision
         }
-        decisions = DedupeDecisions(byPath: byPath)
+        // #301: keep the person's pair keep-overrides; only the per-path choices change.
+        decisions = DedupeDecisions(byPath: byPath, pairKeepOverrides: decisions.pairKeepOverrides)
         approvedClusterIDs.formUnion(laneClusters.map(\.id))
         registerUndo(
             oldDecisions: oldDecisions,
@@ -622,31 +612,6 @@ public final class DeduplicateSessionStore: ObservableObject {
             buckets[level, default: []].append(cluster)
         }
         return buckets
-    }
-
-    public func acceptAllHighConfidence() {
-        // Filter through the same eligibility gate as the auto-accept path so a
-        // non-exact video cluster (which must stay review-only) can never be
-        // bulk-accepted into explicit delete decisions the planner can't undo.
-        // Groups the user already reviewed keep their own choices (D-CLP-123).
-        let highClusters = (triageBuckets[.high] ?? []).filter {
-            DeduplicationPlanner.isAutomaticCommitEligible($0) && !approvedClusterIDs.contains($0.id)
-        }
-        guard !highClusters.isEmpty else { return }
-        let oldDecisions = decisions
-        let oldApproved = approvedClusterIDs
-        var byPath = decisions.byPath
-        for (path, decision) in suggestedDecisions(for: highClusters).byPath {
-            byPath[path] = decision
-        }
-        decisions = DedupeDecisions(byPath: byPath)
-        approvedClusterIDs.formUnion(highClusters.map(\.id))
-        registerUndo(
-            oldDecisions: oldDecisions,
-            oldApproved: oldApproved,
-            actionName: String(localized: "Accept All Safe", bundle: Bundle.module)
-        )
-        scheduleSave()
     }
 
     public func pauseReview() {
@@ -678,6 +643,7 @@ public final class DeduplicateSessionStore: ObservableObject {
         clusters = []
         summary = nil
         preparedCommitPlan = nil
+        freeBatchDeferredFileCount = nil
         commitSummary = nil
         issues = []
         lastErrorMessage = nil

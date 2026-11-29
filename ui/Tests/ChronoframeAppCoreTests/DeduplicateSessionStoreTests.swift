@@ -511,50 +511,11 @@ final class DeduplicateSessionStoreTests: XCTestCase {
         XCTAssertEqual(store.triageBuckets[.medium]?.map(\.id), [unannotated.id])
     }
 
+    /// Defense-in-depth: a non-exact *video* cluster annotated high confidence
+    /// must stay review-only in every lane, because perceptual video matching is
+    /// never auto-accepted. The exact video cluster is still accepted.
     @MainActor
-    func testAcceptAllHighConfidenceOnlyAppliesHighBucketSuggestions() async throws {
-        let high = DuplicateCluster(
-            kind: .exactDuplicate,
-            members: [
-                PhotoCandidate(path: "/dest/high-a.jpg", size: 100, modificationTime: 0, qualityScore: 0.9),
-                PhotoCandidate(path: "/dest/high-b.jpg", size: 100, modificationTime: 0, qualityScore: 0.4),
-            ],
-            suggestedKeeperIDs: ["/dest/high-a.jpg"],
-            bytesIfPruned: 100,
-            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .exactDuplicate))
-        )
-        let medium = DuplicateCluster(
-            kind: .nearDuplicate,
-            members: [
-                PhotoCandidate(path: "/dest/medium-a.jpg", size: 100, modificationTime: 0, qualityScore: 0.9),
-                PhotoCandidate(path: "/dest/medium-b.jpg", size: 100, modificationTime: 0, qualityScore: 0.4),
-            ],
-            suggestedKeeperIDs: ["/dest/medium-a.jpg"],
-            bytesIfPruned: 100,
-            annotation: ClusterAnnotation(confidence: .medium, matchReason: MatchReason(kind: .nearDuplicate))
-        )
-        let store = DeduplicateSessionStore(engine: MockDeduplicateEngine(clusters: [high, medium]))
-
-        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
-        _ = await waitForCondition { store.status == .readyToReview }
-        store.setDecision(.keep, forPath: "/dest/high-b.jpg")
-        store.setDecision(.keep, forPath: "/dest/medium-b.jpg")
-
-        store.acceptAllHighConfidence()
-
-        XCTAssertEqual(store.decisions.byPath["/dest/high-a.jpg"], .keep)
-        // D-CLP-123: the high group was reviewed above (setDecision), so bulk accept leaves it alone.
-        XCTAssertEqual(store.decisions.byPath["/dest/high-b.jpg"], .keep)
-        XCTAssertEqual(store.decisions.byPath["/dest/medium-a.jpg"], .keep)
-        XCTAssertEqual(store.decisions.byPath["/dest/medium-b.jpg"], .keep)
-    }
-
-    /// Defense-in-depth: even if a non-exact *video* cluster is (incorrectly)
-    /// annotated high confidence, bulk "Accept all high confidence" must not
-    /// turn it into delete decisions — perceptual video stays review-only. The
-    /// exact video cluster in the same bucket is still accepted.
-    @MainActor
-    func testAcceptAllHighConfidenceSkipsNonExactVideoCluster() async throws {
+    func testAcceptInLaneSkipsNonExactVideoCluster() async throws {
         let exactVideo = DuplicateCluster(
             kind: .exactDuplicate,
             members: [
@@ -575,154 +536,32 @@ final class DeduplicateSessionStoreTests: XCTestCase {
             bytesIfPruned: 100,
             annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .nearDuplicate))
         )
-        let store = DeduplicateSessionStore(engine: MockDeduplicateEngine(clusters: [exactVideo, perceptualVideo]))
+        let (store, _) = await scannedLaneStore([exactVideo, perceptualVideo])
 
-        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
-        _ = await waitForCondition { store.status == .readyToReview }
-        store.acceptAllHighConfidence()
+        for lane in DeduplicateReviewLane.allCases {
+            store.acceptSuggestions(in: lane)
+        }
 
-        // The exact video cluster is approved by the bulk action; the
-        // non-exact video cluster is not — so it never enters the reviewed set
-        // the executor commits, regardless of its (here, deliberately wrong)
-        // high annotation. Suggested decisions are pre-populated for every
-        // cluster as a plan preview, so the safety signal is approval, not the
-        // raw decision map.
+        // Suggested decisions are pre-populated for every cluster as a plan
+        // preview, so the safety signal is approval, not the raw decision map.
         XCTAssertTrue(store.approvedClusterIDs.contains(exactVideo.id))
         XCTAssertFalse(store.approvedClusterIDs.contains(perceptualVideo.id))
     }
 
-    /// Phase 1 finding #10 regression: `acceptAllSuggestions` used to
-    /// approve every cluster regardless of confidence, so a user
-    /// clicking this single button would commit low/medium-confidence
-    /// preselects on commit — violating the AGENTS.md invariant that
-    /// non-exact / weak matches stay review-only until the user
-    /// explicitly approves them. The fix scopes "Accept all" to the
-    /// high-confidence bucket only.
     @MainActor
-    func testAcceptAllSuggestionsOnlyApprovesHighConfidenceClusters() async throws {
-        let high = DuplicateCluster(
-            kind: .exactDuplicate,
-            members: [
-                PhotoCandidate(path: "/dest/auto-a.jpg", size: 100, modificationTime: 0, qualityScore: 0.9),
-                PhotoCandidate(path: "/dest/auto-b.jpg", size: 100, modificationTime: 0, qualityScore: 0.4),
-            ],
-            suggestedKeeperIDs: ["/dest/auto-a.jpg"],
-            bytesIfPruned: 100,
-            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .exactDuplicate))
-        )
-        let medium = DuplicateCluster(
-            kind: .nearDuplicate,
-            members: [
-                PhotoCandidate(path: "/dest/weak-a.jpg", size: 100, modificationTime: 0, qualityScore: 0.9),
-                PhotoCandidate(path: "/dest/weak-b.jpg", size: 100, modificationTime: 0, qualityScore: 0.4),
-            ],
-            suggestedKeeperIDs: ["/dest/weak-a.jpg"],
-            bytesIfPruned: 100,
-            annotation: ClusterAnnotation(confidence: .medium, matchReason: MatchReason(kind: .nearDuplicate))
-        )
-        let store = DeduplicateSessionStore(engine: MockDeduplicateEngine(clusters: [high, medium]))
-        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
-        _ = await waitForCondition { store.status == .readyToReview }
-
-        store.acceptAllSuggestions()
-
-        XCTAssertTrue(store.approvedClusterIDs.contains(high.id),
-            "High-confidence cluster should be approved by Accept All.")
-        XCTAssertFalse(store.approvedClusterIDs.contains(medium.id),
-            "Medium-confidence cluster must stay review-only after Accept All.")
-        XCTAssertEqual(store.decisions.byPath["/dest/auto-b.jpg"], .delete,
-            "High-confidence non-keeper should be marked Delete.")
-        // The weak cluster's preselects exist in `decisions.byPath`
-        // (set at scan completion by `suggestedDecisions`) but the
-        // cluster is NOT approved, so the *reviewed* deletion plan —
-        // which is what the executor actually consumes — must not
-        // include weak-cluster items.
-        let reviewedPaths = Set(store.reviewedDeletionPlan().items.map(\.path))
-        XCTAssertTrue(reviewedPaths.contains("/dest/auto-b.jpg"))
-        XCTAssertFalse(reviewedPaths.contains("/dest/weak-a.jpg"),
-            "Weak cluster member must NOT be in the reviewed deletion plan.")
-        XCTAssertFalse(reviewedPaths.contains("/dest/weak-b.jpg"),
-            "Weak cluster member must NOT be in the reviewed deletion plan.")
-    }
-
-    private func eligibleExactCluster(_ name: String) -> DuplicateCluster {
-        DuplicateCluster(
-            kind: .exactDuplicate,
-            members: [
-                PhotoCandidate(path: "/dest/\(name)-a.jpg", size: 100, modificationTime: 0, qualityScore: 0.9),
-                PhotoCandidate(path: "/dest/\(name)-b.jpg", size: 100, modificationTime: 0, qualityScore: 0.4),
-            ],
-            suggestedKeeperIDs: ["/dest/\(name)-a.jpg"],
-            bytesIfPruned: 100,
-            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .exactDuplicate))
-        )
-    }
-
-    /// Flips the suggested keeper so the group is reviewed with custom choices.
-    @MainActor
-    private func reviewWithFlippedKeeper(_ store: DeduplicateSessionStore, name: String) {
-        store.setDecision(.delete, forPath: "/dest/\(name)-a.jpg")
-        store.setDecision(.keep, forPath: "/dest/\(name)-b.jpg")
-    }
-
-    @MainActor
-    func testAcceptAllSuggestionsKeepsChoicesInReviewedGroups() async throws {
-        let first = eligibleExactCluster("first")
-        let second = eligibleExactCluster("second")
-        let store = DeduplicateSessionStore(engine: MockDeduplicateEngine(clusters: [first, second]))
-        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
-        _ = await waitForCondition { store.status == .readyToReview }
-        reviewWithFlippedKeeper(store, name: "first")
-        XCTAssertEqual(store.approvedClusterIDs, [first.id])
-
-        store.acceptAllSuggestions()
-
-        XCTAssertEqual(store.decisions.byPath["/dest/first-a.jpg"], .delete,
-            "A reviewed group's custom choice must survive Accept All.")
-        XCTAssertEqual(store.decisions.byPath["/dest/first-b.jpg"], .keep,
-            "A reviewed group's custom choice must survive Accept All.")
-        XCTAssertTrue(store.approvedClusterIDs.contains(first.id))
-        XCTAssertTrue(store.approvedClusterIDs.contains(second.id))
-        XCTAssertEqual(store.decisions.byPath["/dest/second-a.jpg"], .keep)
-        XCTAssertEqual(store.decisions.byPath["/dest/second-b.jpg"], .delete)
-    }
-
-    @MainActor
-    func testAcceptAllHighConfidenceKeepsChoicesInReviewedGroups() async throws {
-        let first = eligibleExactCluster("first")
-        let second = eligibleExactCluster("second")
-        let store = DeduplicateSessionStore(engine: MockDeduplicateEngine(clusters: [first, second]))
-        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
-        _ = await waitForCondition { store.status == .readyToReview }
-        reviewWithFlippedKeeper(store, name: "first")
-        XCTAssertEqual(store.approvedClusterIDs, [first.id])
-
-        store.acceptAllHighConfidence()
-
-        XCTAssertEqual(store.decisions.byPath["/dest/first-a.jpg"], .delete,
-            "A reviewed group's custom choice must survive Accept All Safe.")
-        XCTAssertEqual(store.decisions.byPath["/dest/first-b.jpg"], .keep,
-            "A reviewed group's custom choice must survive Accept All Safe.")
-        XCTAssertTrue(store.approvedClusterIDs.contains(first.id))
-        XCTAssertTrue(store.approvedClusterIDs.contains(second.id))
-        XCTAssertEqual(store.decisions.byPath["/dest/second-a.jpg"], .keep)
-        XCTAssertEqual(store.decisions.byPath["/dest/second-b.jpg"], .delete)
-    }
-
-    @MainActor
-    func testAcceptAllSuggestionsDoesNothingWhenEveryEligibleGroupIsReviewed() async throws {
-        let first = eligibleExactCluster("first")
-        let second = eligibleExactCluster("second")
-        let store = DeduplicateSessionStore(engine: MockDeduplicateEngine(clusters: [first, second]))
-        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
-        _ = await waitForCondition { store.status == .readyToReview }
-        reviewWithFlippedKeeper(store, name: "first")
-        reviewWithFlippedKeeper(store, name: "second")
+    func testAcceptInLaneDoesNothingWhenEveryGroupInTheLaneIsReviewed() async throws {
+        let first = laneCluster("first", lane: .identical, deletes: 1)
+        let second = laneCluster("second", lane: .identical, deletes: 1)
+        let (store, _) = await scannedLaneStore([first, second])
+        store.setDecision(.delete, forPath: "/dest/first/keep.jpg")
+        store.setDecision(.keep, forPath: "/dest/first/d1.jpg")
+        store.setDecision(.delete, forPath: "/dest/second/keep.jpg")
+        store.setDecision(.keep, forPath: "/dest/second/d1.jpg")
         let decisionsBefore = store.decisions
         let approvedBefore = store.approvedClusterIDs
         XCTAssertEqual(approvedBefore, [first.id, second.id])
 
-        store.acceptAllSuggestions()
+        store.acceptSuggestions(in: .identical)
 
         XCTAssertEqual(store.decisions, decisionsBefore)
         XCTAssertEqual(store.approvedClusterIDs, approvedBefore)
@@ -1796,6 +1635,173 @@ final class DeduplicateSessionStoreTests: XCTestCase {
         XCTAssertNil(store.preparedCommitCount)
         XCTAssertFalse(store.wantsFreeBatchConfirmation)
         XCTAssertEqual(engine.lastCommitPlan, commitCallsBefore, "Restoring committed nothing")
+    }
+
+    /// #301: accepting a lane rebuilt `decisions` from the paths alone and dropped
+    /// the person's pair keep-overrides.
+    @MainActor
+    // AGENTS-INVARIANT: 14
+    func testAcceptLanePreservesPairKeepOverrides() async throws {
+        var still = PhotoCandidate(path: "/dest/live/d1.heic", size: 100, modificationTime: 0)
+        still.pairedPath = "/dest/live/d1.mov"
+        still.isLivePhotoStill = true
+        let members = [PhotoCandidate(path: "/dest/live/keep.heic", size: 100, modificationTime: 0), still]
+        let cluster = DuplicateCluster(
+            kind: .exactDuplicate,
+            members: members,
+            suggestedKeeperIDs: [members[0].id],
+            bytesIfPruned: 100,
+            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .exactDuplicate))
+        )
+        let engine = laneEngine([cluster])
+        engine.summary = DeduplicateSummary(scanSnapshot: laneSnapshot([cluster], overriding: [
+            "/dest/live/d1.mov": FileIdentity(size: 100, digest: "live-movie"),
+        ]))
+        let store = laneStore(engine: engine)
+        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
+        let ready = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(ready)
+        // The person chose to keep the movie half of the Live Photo.
+        store.decisions = DedupeDecisions(byPath: store.decisions.byPath, pairKeepOverrides: ["/dest/live/d1.mov"])
+
+        store.acceptSuggestions(in: .identical)
+
+        XCTAssertEqual(store.approvedClusterIDs, [cluster.id])
+        XCTAssertEqual(store.decisions.pairKeepOverrides, ["/dest/live/d1.mov"], "Accepting a lane keeps the person's override")
+        let plan = store.reviewedDeletionPlan()
+        XCTAssertTrue(plan.items.contains { $0.path == "/dest/live/d1.heic" })
+        XCTAssertFalse(plan.items.contains { $0.path == "/dest/live/d1.mov" }, "The plan honours the override")
+
+        // Premise: without the override the movie follows its still into the plan.
+        var withoutOverride = store.decisions
+        withoutOverride.pairKeepOverrides = []
+        let unprotected = DeduplicationPlanner.plan(
+            decisions: withoutOverride,
+            clusters: [cluster],
+            configuration: DeduplicateConfiguration(destinationPath: "/dest"),
+            snapshot: engine.summary.scanSnapshot
+        )
+        XCTAssertTrue(unprotected.items.contains { $0.path == "/dest/live/d1.mov" })
+    }
+
+    /// #302: "more are waiting" was view state, lost if the view was rebuilt mid-commit.
+    @MainActor
+    func testFreeBatchDeferredCountLivesInTheStoreThroughTheCommit() async throws {
+        let snapshotStore = InMemoryDeduplicateReviewSnapshotStore()
+        let (store, engine, _, _) = try await commitFreeBatchThenRescan(snapshotStore: snapshotStore, free: true)
+
+        XCTAssertEqual(store.status, .completed)
+        XCTAssertEqual(store.freeBatchDeferredFileCount, 3, "Still there after the commit; no view had to remember it")
+
+        // A new scan, a discarded prepare, an ordinary prepare and a reset each clear it.
+        let next = laneCluster("next", lane: .identical, deletes: 2)
+        let later = laneCluster("later", lane: .identical, deletes: 2)
+        engine.clustersToEmit = [next, later]
+        engine.summary = DeduplicateSummary(scanSnapshot: laneSnapshot([next, later]))
+        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
+        XCTAssertNil(store.freeBatchDeferredFileCount, "A new scan starts clean")
+        let ready = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(ready)
+        store.acceptSuggestions(in: .identical)
+        XCTAssertNotNil(store.prepareFreeBatchCommitPlan(remaining: 2))
+        XCTAssertEqual(store.freeBatchDeferredFileCount, 2)
+        store.discardPreparedCommitPlan()
+        XCTAssertNil(store.freeBatchDeferredFileCount, "Cancelling the dialog forgets the batch")
+        store.prepareFreeBatchCommitPlan(remaining: 2)
+        store.prepareReviewedCommitPlan()
+        XCTAssertNil(store.freeBatchDeferredFileCount, "An ordinary prepare replaces the batch")
+        store.prepareFreeBatchCommitPlan(remaining: 2)
+        XCTAssertEqual(store.freeBatchDeferredFileCount, 2)
+        store.reset()
+        XCTAssertNil(store.freeBatchDeferredFileCount)
+    }
+
+    /// #302: the free-batch flag is read when a commit completes. An ordinary commit
+    /// that follows on the same store must not inherit it.
+    @MainActor
+    func testOrdinaryCommitAfterFreeBatchCommitOnSameStoreRemovesSavedReview() async throws {
+        let snapshotStore = InMemoryDeduplicateReviewSnapshotStore()
+        let (store, engine, deferred, changed) = try await commitFreeBatchThenRescan(snapshotStore: snapshotStore, free: true)
+        XCTAssertTrue(snapshotStore.removals.isEmpty, "The free batch kept the saved review")
+        XCTAssertEqual(engine.lastCommitPlan?.count, 2)
+
+        engine.clustersToEmit = [deferred, changed]
+        engine.summary = DeduplicateSummary(scanSnapshot: laneSnapshot([deferred, changed]))
+        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
+        let ready = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(ready)
+        store.acceptSuggestions(in: .identical)
+        store.acceptSuggestions(in: .nearlyIdentical)
+        store.prepareReviewedCommitPlan()
+        store.commitReviewed(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
+        let completed = await waitForCondition { store.status == .completed && engine.lastCommitPlan?.count == 3 }
+        XCTAssertTrue(completed)
+
+        XCTAssertEqual(engine.lastCommitPlan?.count, 3, "The ordinary commit moves everything reviewed, not a batch")
+        XCTAssertEqual(snapshotStore.removals, ["/dest"], "An ordinary commit removes the saved review")
+        XCTAssertNil(store.savedReviewForCurrentFolder)
+        XCTAssertNil(store.freeBatchDeferredFileCount)
+    }
+
+    /// #302: a prepare during a commit would flip the free-batch flag the commit reads
+    /// when it completes, so the store refuses it rather than trusting the view.
+    @MainActor
+    func testPrepareIsRefusedWhileACommitIsRunning() async throws {
+        let first = laneCluster("first", lane: .identical, deletes: 2)
+        let second = laneCluster("second", lane: .identical, deletes: 2)
+        let summary = DeduplicateCommitSummary(deletedCount: 4, failedCount: 0, bytesReclaimed: 400, receiptPath: nil, hardDelete: false)
+        let snapshotStore = InMemoryDeduplicateReviewSnapshotStore()
+        let (store, _) = await scannedLaneStore([first, second], commitEvents: [.complete(summary)], snapshotStore: snapshotStore)
+        store.acceptSuggestions(in: .identical)
+        store.prepareReviewedCommitPlan()
+        store.commitReviewed(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
+        XCTAssertEqual(store.status, .committing)
+
+        XCTAssertNil(store.prepareFreeBatchCommitPlan(remaining: 2), "No free batch while a commit runs")
+        XCTAssertNil(store.preparedCommitPlan)
+        XCTAssertNil(store.freeBatchDeferredFileCount)
+        store.prepareReviewedCommitPlan()
+        XCTAssertNil(store.preparedCommitPlan, "No plan is frozen while a commit runs")
+
+        let completed = await waitForCondition { store.status == .completed }
+        XCTAssertTrue(completed)
+        XCTAssertEqual(snapshotStore.removals, ["/dest"], "The running commit stayed an ordinary one")
+    }
+
+    /// #301: accepting one group's suggestions rebuilt `decisions` from the paths
+    /// alone and dropped the person's pair keep-overrides.
+    @MainActor
+    // AGENTS-INVARIANT: 14
+    func testAcceptClusterSuggestionsPreservesPairKeepOverrides() async throws {
+        var still = PhotoCandidate(path: "/dest/live/d1.heic", size: 100, modificationTime: 0)
+        still.pairedPath = "/dest/live/d1.mov"
+        still.isLivePhotoStill = true
+        let members = [PhotoCandidate(path: "/dest/live/keep.heic", size: 100, modificationTime: 0), still]
+        let cluster = DuplicateCluster(
+            kind: .exactDuplicate,
+            members: members,
+            suggestedKeeperIDs: [members[0].id],
+            bytesIfPruned: 100,
+            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .exactDuplicate))
+        )
+        let engine = laneEngine([cluster])
+        engine.summary = DeduplicateSummary(scanSnapshot: laneSnapshot([cluster], overriding: [
+            "/dest/live/d1.mov": FileIdentity(size: 100, digest: "live-movie"),
+        ]))
+        let store = laneStore(engine: engine)
+        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
+        let ready = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(ready)
+        // The person chose to keep the movie half of the Live Photo.
+        store.decisions = DedupeDecisions(byPath: store.decisions.byPath, pairKeepOverrides: ["/dest/live/d1.mov"])
+
+        store.acceptSuggestionsForCluster(cluster)
+
+        XCTAssertEqual(store.approvedClusterIDs, [cluster.id])
+        XCTAssertEqual(store.decisions.pairKeepOverrides, ["/dest/live/d1.mov"], "Accepting a group keeps the person's override")
+        let plan = store.reviewedDeletionPlan()
+        XCTAssertTrue(plan.items.contains { $0.path == "/dest/live/d1.heic" })
+        XCTAssertFalse(plan.items.contains { $0.path == "/dest/live/d1.mov" }, "The plan honours the override")
     }
 
     @MainActor

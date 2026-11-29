@@ -941,6 +941,11 @@ final class ChronoframeUITests: XCTestCase {
             XCTAssertTrue(details.waitForExistence(timeout: 5))
             let detailsTriangle = details.disclosureTriangles.firstMatch
             XCTAssertTrue(detailsTriangle.waitForExistence(timeout: 5))
+            // The disclosure sits under the photos and the folder picture, which
+            // lay out after the window appears and can leave it below the fold or
+            // still moving. Bring it on screen and let it settle before clicking.
+            XCTAssertTrue(Self.scrollIntoView(detailsTriangle, in: app), "Details disclosure should be scrollable into view")
+            XCTAssertTrue(Self.waitUntilFrameSettles(detailsTriangle), "Details disclosure should stop moving")
             detailsTriangle.click()
             XCTAssertTrue(Self.button(identifier: "openDestinationButton", in: app).waitForExistence(timeout: 5))
             XCTAssertTrue(app.buttons["openDestinationButton"].exists)
@@ -1025,10 +1030,31 @@ final class ChronoframeUITests: XCTestCase {
 
             // A click lands on the timeline's centre, so it has to be on screen.
             XCTAssertTrue(Self.scrollIntoView(timeline, in: app), "Timeline should be scrollable into view")
-            Self.selectTimelineBucket(timeline, atNormalizedX: 0.9)
+
+            // The preview selects its newest month on arrival, so the first step is
+            // to see that month, and the second to choose a different one.
+            //
+            // The selected month is read from the drawer under the timeline, which
+            // is the preview a person sees. The timeline's own accessibility value
+            // says the same, but SwiftUI publishes it as the element's value
+            // description, which XCTest cannot read (`value` comes back empty).
+            let newestMonth = Self.timelineSelectionTitle("April 2026: 24 photos and videos", in: app)
+            let earlierMonth = Self.timelineSelectionTitle("March 2026: 18 photos and videos", in: app)
+            XCTAssertTrue(
+                newestMonth.waitForExistence(timeout: 5),
+                "The newest month should be selected by default. \(app.debugDescription)"
+            )
+            XCTAssertFalse(earlierMonth.exists, "Only the newest month should be shown on arrival")
+
+            Self.selectTimelineBucket(timeline, atNormalizedX: 0.25)
+            XCTAssertTrue(
+                earlierMonth.waitForExistence(timeout: 5),
+                "Choosing the earlier month should show that month. \(app.debugDescription)"
+            )
+            XCTAssertFalse(newestMonth.exists, "The newest month should no longer be shown once another is chosen")
 
             let clearButton = Self.button(identifier: "ClearTimelineSelectionButton", in: app)
-            XCTAssertTrue(clearButton.waitForExistence(timeout: 5), "Clear Selection button should appear after selecting a bucket")
+            XCTAssertTrue(clearButton.waitForExistence(timeout: 5), "Clear Selection button should be present while a month is selected")
 
             // The selection drawer opens below the timeline, which can sit at
             // the bottom of the window; scroll it into view as a user would.
@@ -1038,6 +1064,10 @@ final class ChronoframeUITests: XCTestCase {
             )
             Self.coordinateClick(clearButton)
             XCTAssertFalse(clearButton.exists, "Clear Selection button should disappear after clearing selection")
+            XCTAssertFalse(
+                newestMonth.exists || earlierMonth.exists,
+                "Clearing should leave no month selected"
+            )
 
             app.terminate()
         }
@@ -1356,6 +1386,31 @@ final class ChronoframeUITests: XCTestCase {
         }
     }
 
+    /// #302: the footer's Accept Identical Copies is enabled while an identical
+    /// group waits, and disabled once there is none left to accept.
+    @MainActor
+    func testDeduplicateAcceptIdenticalCopiesIsEnabledOnlyWhileIdenticalGroupsWait() {
+        // Six identical groups, two of them already accepted. This scenario has
+        // no case in `Scenario`, which would add it to the accessibility audit.
+        let app = Self.launchApp(scenarioNamed: "deduplicateReviewLanes")
+        defer { app.terminate() }
+
+        let footer = Self.element(identifier: "dedupeCommitFooter", in: app)
+        XCTAssertTrue(footer.waitForExistence(timeout: 10), "Commit footer should render")
+        let acceptIdentical = Self.button(identifier: "dedupeAcceptAllSuggestionsButton", in: app)
+        XCTAssertTrue(acceptIdentical.waitForExistence(timeout: 5), "Accept Identical Copies should be in the footer")
+        XCTAssertTrue(
+            Self.waitUntilEnabled(acceptIdentical),
+            "Accept Identical Copies should be enabled while identical groups wait. \(app.debugDescription)"
+        )
+
+        Self.coordinateClick(acceptIdentical)
+        XCTAssertTrue(
+            Self.waitUntilDisabled(acceptIdentical),
+            "Accept Identical Copies should be disabled once every identical group is accepted. \(app.debugDescription)"
+        )
+    }
+
     func testDeduplicateReviewKeepsActionsVisibleAtWideAndCompactSizes() async {
         await MainActor.run {
             for scenario in [Scenario.deduplicateReviewWide, .deduplicateReviewCompact] {
@@ -1373,8 +1428,12 @@ final class ChronoframeUITests: XCTestCase {
 
                 XCTAssertTrue(acceptCluster.isHittable, "Accept Suggestion should stay hittable for \(scenario.rawValue)")
                 Self.coordinateClick(acceptCluster)
-                XCTAssertTrue(acceptAll.waitForExistence(timeout: 5), "Accept All Suggestions should stay visible for \(scenario.rawValue)")
-                XCTAssertTrue(acceptAll.isEnabled, "Accept All Suggestions should stay enabled for \(scenario.rawValue)")
+                XCTAssertTrue(acceptAll.waitForExistence(timeout: 5), "Accept Identical Copies should stay visible for \(scenario.rawValue)")
+                // These fixtures hold near-duplicate and burst groups only, so no
+                // identical group waits and the button has nothing to do (#302).
+                // testDeduplicateAcceptIdenticalCopiesIsEnabledOnlyWhileIdenticalGroupsWait
+                // covers a library that has some.
+                XCTAssertFalse(acceptAll.isEnabled, "Accept Identical Copies should be disabled with no identical group waiting for \(scenario.rawValue)")
                 XCTAssertTrue(commit.waitForExistence(timeout: 5), "Commit should stay visible for \(scenario.rawValue)")
                 XCTAssertTrue(Self.waitUntilEnabled(commit), "Commit should become enabled after accepting a suggestion for \(scenario.rawValue)")
 
@@ -1470,8 +1529,19 @@ final class ChronoframeUITests: XCTestCase {
 
     @MainActor
     private static func launchApp(_ scenario: Scenario, additionalEnvironment: [String: String] = [:]) -> XCUIApplication {
+        let app = launchApp(scenarioNamed: scenario.rawValue, additionalEnvironment: additionalEnvironment)
+        if scenario.opensSettingsOnLaunch {
+            ensureSettingsWindowExists(in: app)
+        }
+        return app
+    }
+
+    /// Launches a scenario by the app's own name for it. For a scenario that
+    /// has no case in `Scenario`, and so is not part of the accessibility audit.
+    @MainActor
+    private static func launchApp(scenarioNamed scenarioName: String, additionalEnvironment: [String: String] = [:]) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchEnvironment["CHRONOFRAME_UI_TEST_SCENARIO"] = scenario.rawValue
+        app.launchEnvironment["CHRONOFRAME_UI_TEST_SCENARIO"] = scenarioName
         app.launchEnvironment["CHRONOFRAME_UI_TEST_DISABLE_NOTIFICATIONS"] = "1"
         app.launchEnvironment["TZ"] = "UTC"
         // Lets a large development display reproduce a small runner's visible area:
@@ -1483,13 +1553,10 @@ final class ChronoframeUITests: XCTestCase {
             app.launchEnvironment["CHRONOFRAME_UI_TEST_APPEARANCE"] = appearance
         }
         app.launchEnvironment.merge(additionalEnvironment) { _, new in new }
-        app.launchArguments += ["--chronoframe-ui-test-scenario", scenario.rawValue, "-AppleTimeZone", "UTC", "-TZ", "UTC", "-ApplePersistenceIgnoreState", "YES"]
+        app.launchArguments += ["--chronoframe-ui-test-scenario", scenarioName, "-AppleTimeZone", "UTC", "-TZ", "UTC", "-ApplePersistenceIgnoreState", "YES"]
         app.launch()
         app.activate()
         ensurePrimaryWindowExists(in: app)
-        if scenario.opensSettingsOnLaunch {
-            ensureSettingsWindowExists(in: app)
-        }
         return app
     }
 
@@ -1974,6 +2041,13 @@ final class ChronoframeUITests: XCTestCase {
         }
     }
 
+    /// The title of the drawer under the run timeline, which names the selected
+    /// month and its count ("April 2026: 24 photos and videos").
+    @MainActor
+    private static func timelineSelectionTitle(_ title: String, in app: XCUIApplication) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label == %@ OR value == %@", title, title)).firstMatch
+    }
+
     /// Selects the timeline bucket under a point with a click. The timeline's
     /// `DragGesture(minimumDistance: 0)` selects on press, so a click drives
     /// the same selection path as a scrub. XCTest's synthesized
@@ -2097,6 +2171,18 @@ final class ChronoframeUITests: XCTestCase {
     }
 
     @MainActor
+    private static func waitUntilDisabled(_ element: XCUIElement, timeout: TimeInterval = 5) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if element.exists && !element.isEnabled {
+                return true
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        return element.exists && !element.isEnabled
+    }
+
+    @MainActor
     private static func waitUntilEnabled(_ element: XCUIElement, timeout: TimeInterval = 5) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
@@ -2106,6 +2192,22 @@ final class ChronoframeUITests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.05))
         }
         return element.exists && element.isEnabled
+    }
+
+    /// True once the element's frame is the same across three samples 0.2s apart.
+    @MainActor
+    private static func waitUntilFrameSettles(_ element: XCUIElement, timeout: TimeInterval = 5) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        var last = element.frame
+        var stableSamples = 0
+        while Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+            let frame = element.frame
+            stableSamples = (frame == last && !frame.isEmpty) ? stableSamples + 1 : 0
+            if stableSamples >= 2 { return true }
+            last = frame
+        }
+        return false
     }
 
     private static func contentAnchorLabel(for scenario: Scenario) -> String? {

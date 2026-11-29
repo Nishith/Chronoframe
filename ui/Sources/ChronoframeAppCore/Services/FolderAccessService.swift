@@ -153,10 +153,12 @@ public final class FolderAccessService: FolderAccessServicing {
     }
 
     /// `directory` itself when it is an existing folder on a local volume, otherwise the place
-    /// `initialPanelDirectoryURL` uses when it is given no path.
+    /// `initialPanelDirectoryURL` uses when it is given no path. Like `initialPanelDirectoryURL`, it
+    /// never opens inside a protected media library (Music, Movies), and checks that before touching disk.
     static func panelDirectoryURL(openingAt directory: URL) -> URL {
         var isDirectory: ObjCBool = false
-        if FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory),
+        if !isProtectedMediaLibraryPath(directory.standardizedFileURL),
+           FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory),
            isDirectory.boolValue,
            let values = try? directory.resourceValues(forKeys: [.volumeIsLocalKey]),
            values.volumeIsLocal == true {

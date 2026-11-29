@@ -379,13 +379,30 @@ enum DeduplicateFooterCopy {
             : String(localized: "Move \(fileCount.formatted()) Files to Trash Free", bundle: .module)
     }
 
+    /// What the footer status line counts. Beside "Move N Files to Trash Free" it counts
+    /// that batch, so the status and the button agree; the free line above them says
+    /// how many more the reviewed groups hold.
+    static func statusCounts(reviewedFileCount: Int, reviewedBytes: Int64, freeBatch: FreeDedupeBatch?) -> (files: Int, bytes: Int64) {
+        guard let freeBatch else { return (reviewedFileCount, reviewedBytes) }
+        return (freeBatch.plan.count, freeBatch.plan.totalBytes)
+    }
+
+    /// The footer's Accept Identical Copies has nothing to do when no identical group is waiting.
+    @MainActor
+    static func hasIdenticalCopiesToAccept(in store: DeduplicateSessionStore) -> Bool {
+        (store.laneSummaries[.identical]?.groups ?? 0) > 0
+    }
+
     static func unlockAllTitle(count: Int) -> String {
         String(localized: "Unlock to Remove All \(count.formatted())", bundle: .module)
     }
 
     /// Added to the summary after a free removal: what is still waiting.
     static func waitingLine(deferredFileCount: Int) -> String {
-        String(localized: "\(deferredFileCount.formatted()) more are waiting. Your choices are saved; scan again to continue.", bundle: .module)
+        if deferredFileCount == 1 {
+            return String(localized: "1 more is waiting. Your choices are saved; scan again to continue.", bundle: .module)
+        }
+        return String(localized: "\(deferredFileCount.formatted()) more are waiting. Your choices are saved; scan again to continue.", bundle: .module)
     }
 
     /// The count both confirmation dialogs show: the frozen plan when one is

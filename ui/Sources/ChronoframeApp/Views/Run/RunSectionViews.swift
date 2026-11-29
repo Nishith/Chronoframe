@@ -507,7 +507,7 @@ struct RunWorkspaceShell: View {
                             .padding(.top, DesignTokens.Spacing.sm)
                     } label: {
                         // The whole row opens it, not only the small triangle.
-                        Text("Details")
+                        Text("Status, reports and logs")
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
                             .onTapGesture { showsOverviewDetails.toggle() }
