@@ -3196,6 +3196,23 @@
         }
       }
     },
+    "Chronoframe found %1$@, but this copy handled %2$@ more. Open History for the full record." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe hat %1$@ gefunden, aber diese Kopie hat %2$@ mehr verarbeitet. Öffne den Verlauf für die vollständige Aufzeichnung."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe found %1$@, but this copy handled %2$@ more. Open History for the full record."
+          }
+        }
+      }
+    },
     "Chronoframe found %1$@, but this plan lists %2$@ more. Rebuild the preview before copying." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -28741,6 +28758,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Jeder Balken steht für einen Monat geplanter Kopien. Der Fortschritt wird für den gesamten Vorgang gezählt."
+          }
+        }
+      }
+    },
+    "Each bar is one month of files this plan is copying." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeder Balken steht für einen Monat an Dateien, die dieser Plan gerade kopiert."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Each bar is one month of files this plan is copying."
+          }
+        }
+      }
+    },
+    "Quick Review progress" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fortschritt der Schnellprüfung"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quick Review progress"
           }
         }
       }

@@ -142,6 +142,31 @@ final class GermanLocalizationTests: XCTestCase {
         }
     }
 
+    /// Issue #304 follow-ups: the finished line has its own sentence for a copy
+    /// that handled more than was found, the running timeline caption is plain,
+    /// and the Quick Review progress label no longer uses the old screen name.
+    func testFirstRunCopyFollowUpsAreTranslated() throws {
+        let german = try germanAppBundle()
+        XCTAssertEqual(
+            String(
+                format: AppLocalization.string(
+                    "Chronoframe found %1$@, but this copy handled %2$@ more. Open History for the full record.",
+                    bundle: german
+                ),
+                "100 Fotos und Videos", "10"
+            ),
+            "Chronoframe hat 100 Fotos und Videos gefunden, aber diese Kopie hat 10 mehr verarbeitet. Öffne den Verlauf für die vollständige Aufzeichnung."
+        )
+        let expected = [
+            "Each bar is one month of files this plan is copying.":
+                "Jeder Balken steht für einen Monat an Dateien, die dieser Plan gerade kopiert.",
+            "Quick Review progress": "Fortschritt der Schnellprüfung",
+        ]
+        for (key, value) in expected {
+            XCTAssertEqual(AppLocalization.string(key, bundle: german), value, key)
+        }
+    }
+
     /// The Setup tab is now "Choose Folders" ("Ordner wählen"); two hints still
     /// sent people to "Organize › Setup".
     func testDestinationHintsNameTheCurrentTab() throws {

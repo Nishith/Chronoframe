@@ -268,7 +268,7 @@ struct RunTimelineView: View {
         switch model.context.status {
         case .running:
             if model.context.currentPhase == .copy {
-                return String(localized: "Every bar is a month of planned transfers. Progress is counted for the run as a whole.", bundle: .module)
+                return String(localized: "Each bar is one month of files this plan is copying.", bundle: .module)
             }
             return String(localized: "Reading dates from your folders.", bundle: .module)
         case .dryRunFinished:

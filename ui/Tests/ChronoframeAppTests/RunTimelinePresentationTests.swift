@@ -91,6 +91,9 @@ final class RunTimelinePresentationTests: XCTestCase {
         XCTAssertFalse(preview.subtitle.contains("your source"))
         XCTAssertEqual(preview.subtitle, "Each bar is one month of files this plan will copy.")
 
+        let running = makeView(status: .running, phase: .copy, planned: 100, copied: 55, buckets: sampleBuckets)
+        XCTAssertEqual(running.subtitle, "Each bar is one month of files this plan is copying.")
+
         let single = makeView(
             status: .dryRunFinished,
             planned: 40,

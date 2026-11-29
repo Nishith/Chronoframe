@@ -81,10 +81,20 @@ enum RunAccountingText {
             )
         }
 
+        // A negative remainder is a copy that handled more than was found; it
+        // gets its own sentence so it never claims files are "not accounted for".
+        if accounting.remainder < 0 {
+            return String(
+                format: AppLocalization.string("Chronoframe found %1$@, but this copy handled %2$@ more. Open History for the full record."),
+                PluralPhrases.photosAndVideos(accounting.found),
+                (-accounting.remainder).formatted()
+            )
+        }
+
         return String(
             format: AppLocalization.string("Chronoframe found %1$@, and %2$@. Open History for the full record."),
             PluralPhrases.photosAndVideos(accounting.found),
-            notAccountedForPhrase(abs(accounting.remainder))
+            notAccountedForPhrase(accounting.remainder)
         )
     }
 

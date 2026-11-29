@@ -183,12 +183,20 @@ final class RunAccountingTextTests: XCTestCase {
             "Chronoframe found \(100.formatted()) photos and videos, and \(10.formatted()) are not accounted for in this copy. Open History for the full record."
         )
 
-        // Negative remainder: listed more than found.
+        // Negative remainder: the copy handled more than was found, so it must
+        // not say anything is "not accounted for".
         let over = finished(RunMetrics(discoveredCount: 100, plannedCount: 70, alreadyInDestinationCount: 40, copiedCount: 70))
         XCTAssertEqual(over.remainder, -10)
+        let overLine = "Chronoframe found \(100.formatted()) photos and videos, but this copy handled \(10.formatted()) more. Open History for the full record."
+        XCTAssertEqual(RunAccountingText.finishedLine(over, isFreeBatch: true), overLine)
+        XCTAssertEqual(RunAccountingText.finishedLine(over, isFreeBatch: false), overLine)
+
+        // One more than found reads as one, and the singular found phrase agrees.
+        let overByOne = finished(RunMetrics(discoveredCount: 1, plannedCount: 2, copiedCount: 2))
+        XCTAssertEqual(overByOne.remainder, -1)
         XCTAssertEqual(
-            RunAccountingText.finishedLine(over, isFreeBatch: true),
-            "Chronoframe found \(100.formatted()) photos and videos, and \(10.formatted()) are not accounted for in this copy. Open History for the full record."
+            RunAccountingText.finishedLine(overByOne, isFreeBatch: false),
+            "Chronoframe found 1 photo or video, but this copy handled 1 more. Open History for the full record."
         )
     }
 

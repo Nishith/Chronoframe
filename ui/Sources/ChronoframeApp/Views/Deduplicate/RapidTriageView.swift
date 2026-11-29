@@ -120,7 +120,7 @@ struct RapidTriageView: View {
             }
             ProgressView(value: progress)
                 .tint(DesignTokens.ColorSystem.accentAction)
-                .accessibilityLabel("Rapid triage progress")
+                .accessibilityLabel("Quick Review progress")
                 .accessibilityValue(PluralPhrases.triageProgress(current: currentIndex, total: clustersToReview.count))
         }
         .padding(DesignTokens.Spacing.md)
