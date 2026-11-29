@@ -542,9 +542,9 @@ final class ChronoframeUITests: XCTestCase {
             role: "staticText",
             identifier: "",
             label: "",
-            value: "discovered: 84, planned: 42, copied: 0, already there: 29, duplicates: 7, issues: 1",
+            value: "discovered: 72, planned: 42, copied: 0, already there: 29, duplicates: 7, issues: 1",
             compactDescription: "Contrast failed",
-            detailedDescription: "Contrast failed for discovered: 84, planned: 42, copied: 0, already there: 29, duplicates: 7, issues: 1"
+            detailedDescription: "Contrast failed for discovered: 72, planned: 42, copied: 0, already there: 29, duplicates: 7, issues: 1"
         )
         XCTAssertFalse(Self.isAllowedAccessibilityAuditIssue(
             tickerIssue,

@@ -45,9 +45,9 @@
     "role": "staticText",
     "identifier": "",
     "label": "",
-    "value": "84, FOUND",
+    "value": "72, FOUND",
     "compactDescription": "Contrast failed",
-    "detailedDescription": "Contrast failed for 84, FOUND"
+    "detailedDescription": "Contrast failed for 72, FOUND"
   },
   {
     "scenario": "runPreviewReview",

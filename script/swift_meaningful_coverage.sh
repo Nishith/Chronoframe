@@ -73,6 +73,8 @@ fi
 # can't silently shrink when a file is renamed or removed.
 MEANINGFUL_BASENAMES=(
     BLAKE2bHasher
+    RunAccounting
+    FreeMonthBatchPlanner
     CopyPlanBuilder
     DryRunPlanner
     EditedVariantDestinations
