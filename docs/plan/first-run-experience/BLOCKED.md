@@ -1,6 +1,6 @@
 # First-run experience — blocked items
 
-Status: one open item (B-1). It does not block any work package; it needs an owner decision before M2 is merged.
+Status: B-1 has a fix built (see its Status line); only Nishith marks it resolved.
 
 Entry format: see "Blocked items" in `docs/plan/next-half/AGENT_RULES.md`. Only Nishith marks an item resolved.
 
@@ -13,4 +13,4 @@ Entry format: see "Blocked items" in `docs/plan/next-half/AGENT_RULES.md`. Only 
 - **Tried:** nothing in the planner. `DeduplicationPlanner.swift` is safety-critical and no contract names an edit to it (kickoff rule 5, D-FRX-11). The free removal batch cannot add to this: every batch item must be in the full plan with the same identity (C-11 step 4), so it can only repeat an emptying the full plan already contains.
 - **Options:** 1) A separate, explicit planner change: in step 5, never fan out to a partner whose own cluster was skipped by the all-Delete rail (or re-run the rail after fan-out and drop the fan-out that empties a group), with a new tagged test and a cross-group-pair generator in the property test. 2) Leave the planner and change the C-13 notice so it does not promise the skip ("…Chronoframe skips a group when nothing in it is kept, unless its photos are paired with photos you are removing from another group"). 3) Leave both as they are.
 - **Recommendation:** option 1 before `feature/first-run-duplicates` is merged, because the C-13 notice ("Chronoframe skips a group when nothing in it is kept") is untrue in this shape and the files do go to the Trash (recoverable, but not what the screen says).
-- **Status:** open
+- **Status:** fix built, awaiting the owner's mark. Option 1 done on `fix/dedupe-planner-rail-protects-fanout` (`2f8954f`, INV-32, issue #300) and merged into `feature/first-run-duplicates`; the second path reproduced at planner level and is fixed in the same commit. Evidence: `cf_swift.sh coverage` exit 0 (2518 passed, 0 failed; 96.17%), `guards origin/main` exit 0 (14), `xcode` exit 0, `git diff --check` exit 0; the new property test fails 44 times with the two guard lines switched off.

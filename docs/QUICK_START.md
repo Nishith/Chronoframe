@@ -121,7 +121,7 @@ Review sorts the groups into three lanes:
 
 Accepting only marks the files. Nothing moves to the Trash until you click **Move to Trash** and confirm.
 
-Chronoframe always suggests keeping one photo in every group. If a group you have accepted has every photo marked Delete, the screen says so and normally skips that group until you mark one photo Keep. This is not a guarantee: a group whose RAW+JPEG or Live Photo partners are being removed along with another group can still lose every photo. Check pairs before you confirm.
+Chronoframe always suggests keeping one photo in every group. If a group you have accepted has every photo marked Delete, the screen says so and skips that group until you mark one photo Keep. Its photos stay even when their RAW+JPEG or Live Photo partners are being removed in another group.
 
 Chronoframe does not permanently delete files from Deduplicate. It sends selected files to the macOS Trash. Similar-photo, burst, RAW+JPEG, and Live Photo analysis applies to photos. Exact video copies are always detected, and an off-by-default setting can surface visually similar transcodes and re-exports for review; visual video matches are never auto-accepted.
 

@@ -91,7 +91,7 @@ The **History** tab keeps every run's reports and receipts. Reuse a past source,
 
 Exact photo and video duplicates are matched by file content, and groups of identical copies can be accepted in one step. Similar-photo groups, bursts, RAW+JPEG pairs, and Live Photo pairs stay reviewable so you can make the final call. Visual matching for video transcodes and re-exports is available as an off-by-default option in **Settings → Deduplicate**; those video matches are always review-only. Before Trash, Chronoframe rechecks each planned file and preserves pair units when anything changed after the scan.
 
-Chronoframe always suggests keeping one photo in every group. If a group you have accepted has every photo marked Delete, the screen says so and normally skips that group until you mark one Keep. This is not a guarantee: a group whose RAW+JPEG or Live Photo partners are being removed along with another group can still lose every photo. Check pairs before you confirm. In the Mac App Store build, [what the free allowance covers in Deduplicate](docs/QUICK_START.md#if-your-reviewed-groups-are-more-than-the-free-allowance) is described in the Quick Start.
+Chronoframe always suggests keeping one photo in every group. If a group you have accepted has every photo marked Delete, the screen says so and skips that group until you mark one Keep. Its photos stay even when their RAW+JPEG or Live Photo partners are being removed in another group. In the Mac App Store build, [what the free allowance covers in Deduplicate](docs/QUICK_START.md#if-your-reviewed-groups-are-more-than-the-free-allowance) is described in the Quick Start.
 
 ## Helpful Guides
 
