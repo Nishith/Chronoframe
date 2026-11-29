@@ -98,6 +98,9 @@ public protocol FolderAccessServicing: AnyObject, Sendable {
     @MainActor func chooseFolder(startingAt path: String?, prompt: String, allowNetworkStart: Bool) -> URL?
     /// One panel, several folders. Returns an empty array when the user cancels.
     @MainActor func chooseFolders(startingAt path: String?, prompt: String) -> [URL]
+    /// Opens the panel inside `directory` itself (not at its parent). Falls back to the usual
+    /// start place when `directory` does not exist on a local volume.
+    @MainActor func chooseFolder(openingAt directory: URL, prompt: String) -> URL?
     func makeBookmark(for url: URL, key: String) throws -> FolderBookmark
     @MainActor func resolveBookmark(_ bookmark: FolderBookmark) -> ResolvedFolderBookmark?
     @MainActor func scopedAccess(for bookmarks: [FolderBookmark]) -> SecurityScopedFolderAccess
@@ -112,6 +115,10 @@ public protocol FolderAccessServicing: AnyObject, Sendable {
 public extension FolderAccessServicing {
     @MainActor func chooseFolder(startingAt path: String?, prompt: String, allowNetworkStart: Bool) -> URL? {
         chooseFolder(startingAt: path, prompt: prompt)
+    }
+
+    @MainActor func chooseFolder(openingAt directory: URL, prompt: String) -> URL? {
+        chooseFolder(startingAt: directory.path, prompt: prompt)
     }
 }
 
@@ -132,6 +139,40 @@ public final class FolderAccessService: FolderAccessServicing {
         panel.directoryURL = Self.initialPanelDirectoryURL(startingAt: path, allowNetworkStart: allowNetworkStart)
 
         return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    public func chooseFolder(openingAt directory: URL, prompt: String) -> URL? {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = CoreL10n.text(String.LocalizationValue(prompt))
+        panel.directoryURL = Self.panelDirectoryURL(openingAt: directory)
+
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
+    /// `directory` itself when it is an existing folder on a local volume, otherwise the place
+    /// `initialPanelDirectoryURL` uses when it is given no path.
+    static func panelDirectoryURL(openingAt directory: URL) -> URL {
+        var isDirectory: ObjCBool = false
+        if FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory),
+           isDirectory.boolValue,
+           let values = try? directory.resourceValues(forKeys: [.volumeIsLocalKey]),
+           values.volumeIsLocal == true {
+            return directory
+        }
+        return initialPanelDirectoryURL(startingAt: nil)
+    }
+
+    /// The person's real home folder from the password database. In a sandboxed build
+    /// `FileManager.homeDirectoryForCurrentUser` is the app's container, which is never
+    /// where the person keeps Pictures, Desktop or Downloads.
+    public nonisolated static func realHomeDirectoryURL() -> URL {
+        if let entry = getpwuid(getuid()), let directory = entry.pointee.pw_dir {
+            return URL(fileURLWithPath: String(cString: directory), isDirectory: true)
+        }
+        return FileManager.default.homeDirectoryForCurrentUser
     }
 
     public func chooseFolders(startingAt path: String?, prompt: String) -> [URL] {

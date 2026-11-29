@@ -194,7 +194,24 @@ public final class PreferencesStore: ObservableObject {
         self.lastDeduplicateDestinationPath = defaults.string(forKey: "lastDeduplicateDestinationPath") ?? ""
         self.lastSelectedProfileName = defaults.string(forKey: "lastSelectedProfileName") ?? ""
         let storedStructure = defaults.string(forKey: "folderStructure").flatMap(FolderStructure.init(rawValue:))
-        self.folderStructure = storedStructure ?? .yyyyMMDD
+        if let storedStructure {
+            self.folderStructure = storedStructure
+        } else if defaults.object(forKey: "folderStructure") != nil {
+            // A value is stored but is not a layout this build knows: keep the old default, write nothing.
+            self.folderStructure = .yyyyMMDD
+        } else {
+            // Prior use: a saved folder path, or any folder bookmark (`bookmark.` prefix) or
+            // archive-destination bookmark (`history.destination.` prefix).
+            let hasSavedPath = !(defaults.string(forKey: "lastManualDestinationPath") ?? "").isEmpty
+                || !(defaults.string(forKey: "lastManualSourcePath") ?? "").isEmpty
+                || !(defaults.stringArray(forKey: "manualSourceItemPaths") ?? []).isEmpty
+            let hasBookmark = defaults.dictionaryRepresentation().keys.contains {
+                $0.hasPrefix("bookmark.") || $0.hasPrefix("history.destination.")
+            }
+            let resolved: FolderStructure = hasSavedPath || hasBookmark ? .yyyyMMDD : .yyyyMM
+            defaults.set(resolved.rawValue, forKey: "folderStructure")
+            self.folderStructure = resolved
+        }
         self.smartEventSuggestionsEnabled = defaults.object(forKey: "smartEventSuggestionsEnabled") as? Bool ?? false
         self.dedupeTimeWindowSeconds = defaults.object(forKey: "dedupeTimeWindowSeconds") as? Int ?? 30
         self.dedupeBurstModeEnabled = defaults.object(forKey: "dedupeBurstModeEnabled") as? Bool ?? true

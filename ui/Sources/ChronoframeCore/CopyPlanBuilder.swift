@@ -271,17 +271,24 @@ public enum CopyPlanBuilder {
         from transfers: [PlannedTransfer],
         namingRules: PlannerNamingRules
     ) -> [DateHistogramBucket] {
-        // Cap on how many source paths each bucket carries forward. Four
-        // is enough for the UI's hover peek (a small grid) without bloating
-        // the receipt/snapshot — even a 50K-file run with 200 buckets only
-        // adds ~800 path strings to the histogram.
-        let samplePathLimit = 4
+        // Cap on how many source paths each bucket carries forward. Twelve
+        // fills the timeline's sample grid without bloating the
+        // receipt/snapshot — even a 50K-file run with 200 buckets only
+        // adds ~2,400 path strings to the histogram.
+        let samplePathLimit = 12
         var countsByBucket: [String: Int] = [:]
         var samplesByBucket: [String: [String]] = [:]
+        // Exact copies are kept apart so they only top up a bucket that has
+        // fewer than `samplePathLimit` new files.
+        var duplicateSamplesByBucket: [String: [String]] = [:]
         for transfer in transfers {
             let key = histogramKey(for: transfer.dateBucket, namingRules: namingRules)
             countsByBucket[key, default: 0] += 1
-            if (samplesByBucket[key]?.count ?? 0) < samplePathLimit {
+            if transfer.isDuplicate {
+                if (duplicateSamplesByBucket[key]?.count ?? 0) < samplePathLimit {
+                    duplicateSamplesByBucket[key, default: []].append(transfer.sourcePath)
+                }
+            } else if (samplesByBucket[key]?.count ?? 0) < samplePathLimit {
                 samplesByBucket[key, default: []].append(transfer.sourcePath)
             }
         }
@@ -290,7 +297,11 @@ public enum CopyPlanBuilder {
             DateHistogramBucket(
                 key: key,
                 plannedCount: countsByBucket[key] ?? 0,
-                samplePaths: samplesByBucket[key] ?? []
+                samplePaths: {
+                    let newFiles = samplesByBucket[key] ?? []
+                    let exactCopies = duplicateSamplesByBucket[key] ?? []
+                    return newFiles + exactCopies.prefix(max(0, samplePathLimit - newFiles.count))
+                }()
             )
         }
     }

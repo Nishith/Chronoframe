@@ -33,6 +33,8 @@ enum UITestAppStateFactory {
         defaults.removePersistentDomain(forName: suiteName)
 
         let preferencesStore = PreferencesStore(defaults: defaults)
+        // New installs default to Year/Month; every existing scenario keeps the layout its screens were built with.
+        preferencesStore.folderStructure = .yyyyMMDD
         let setupStore = SetupStore()
         let runLogStore = RunLogStore(capacity: 500)
         let repository = MockProfilesRepository()
