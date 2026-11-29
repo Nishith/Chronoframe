@@ -602,19 +602,6 @@ public final class DeduplicateSessionStore: ObservableObject {
         }.map(\.id))
     }
 
-    // MARK: - Confidence Triage
-
-    public var triageBuckets: [ConfidenceLevel: [DuplicateCluster]] {
-        var buckets: [ConfidenceLevel: [DuplicateCluster]] = [
-            .high: [], .medium: [], .low: [],
-        ]
-        for cluster in clusters {
-            let level = cluster.annotation?.confidence ?? .medium
-            buckets[level, default: []].append(cluster)
-        }
-        return buckets
-    }
-
     public func pauseReview() {
         guard status == .readyToReview, !clusters.isEmpty else { return }
         saveNow()
