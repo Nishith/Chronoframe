@@ -879,6 +879,78 @@ final class DeduplicateSessionStoreTests: XCTestCase {
         XCTAssertEqual(store.currentDeletionPlan().pathsToDelete, ["/dest/x.jpg"])
     }
 
+    // Review-pane fallback (BLOCKED B-3): with no explicit decision the panes
+    // must show what the planner will do, never "Suggested for removal" for a
+    // protected edited variant.
+    // AGENTS-INVARIANT: 31
+    @MainActor
+    func testEffectiveDecisionForProtectedVariantWithNoExplicitDecisionIsKeep() async throws {
+        let fixture = editedVariantStoreCluster()
+        let store = DeduplicateSessionStore(engine: MockDeduplicateEngine(clusters: [fixture.cluster]))
+        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
+        _ = await waitForCondition { store.status == .readyToReview }
+        let cluster = store.clusters[0]
+        let byPath = Dictionary(uniqueKeysWithValues: cluster.members.map { ($0.path, $0) })
+
+        // Reset the review: no explicit decisions at all.
+        store.decisions = DedupeDecisions()
+
+        XCTAssertEqual(store.decisions.effectiveDecision(for: byPath[fixture.variantPath]!, in: cluster), .keep)
+        XCTAssertEqual(store.decisions.effectiveDecision(for: byPath["/dest/x.jpg"]!, in: cluster), .delete)
+        XCTAssertEqual(store.decisions.effectiveDecision(for: byPath["/dest/other.jpg"]!, in: cluster), .keep)
+
+        // The screen and the plan agree: only the file shown as Delete is trashed.
+        XCTAssertEqual(store.currentDeletionPlan().pathsToDelete, ["/dest/x.jpg"])
+
+        // An explicit decision always wins over the fallback.
+        store.setDecision(.delete, forPath: fixture.variantPath)
+        XCTAssertEqual(store.decisions.effectiveDecision(for: byPath[fixture.variantPath]!, in: cluster), .delete)
+    }
+
+    // AGENTS-INVARIANT: 31
+    @MainActor
+    func testEffectiveDecisionInReviewOnlyClusterMatchesPlannerKeep() async throws {
+        // A cluster the planner will not auto-select (medium confidence): with
+        // no explicit decision every member is kept, so none may read Delete.
+        let keeper = PhotoCandidate(path: "/dest/a.jpg", size: 100, modificationTime: 0, qualityScore: 0.9)
+        let other = PhotoCandidate(path: "/dest/b.jpg", size: 50, modificationTime: 0, qualityScore: 0.4)
+        let cluster = DuplicateCluster(
+            kind: .nearDuplicate,
+            members: [keeper, other],
+            suggestedKeeperIDs: [keeper.path],
+            bytesIfPruned: 50,
+            annotation: ClusterAnnotation(confidence: .medium, matchReason: MatchReason(kind: .exactDuplicate))
+        )
+        let store = DeduplicateSessionStore(engine: MockDeduplicateEngine(clusters: [cluster]))
+        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
+        _ = await waitForCondition { store.status == .readyToReview }
+        store.decisions = DedupeDecisions()
+
+        XCTAssertEqual(store.decisions.effectiveDecision(for: keeper, in: cluster), .keep)
+        XCTAssertEqual(store.decisions.effectiveDecision(for: other, in: cluster), .keep)
+        XCTAssertEqual(store.currentDeletionPlan().count, 0)
+    }
+
+    // AGENTS-INVARIANT: 31
+    @MainActor
+    func testSuggestedDecisionForTriageKeepsProtectedVariant() async throws {
+        let fixture = editedVariantStoreCluster()
+        let store = DeduplicateSessionStore(engine: MockDeduplicateEngine(clusters: [fixture.cluster]))
+        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
+        _ = await waitForCondition { store.status == .readyToReview }
+        let cluster = store.clusters[0]
+        let byPath = Dictionary(uniqueKeysWithValues: cluster.members.map { ($0.path, $0) })
+
+        // What Quick Review shows must be what Accept stores.
+        XCTAssertEqual(store.suggestedDecision(for: byPath[fixture.variantPath]!, in: cluster), .keep)
+        XCTAssertEqual(store.suggestedDecision(for: byPath["/dest/x.jpg"]!, in: cluster), .delete)
+        XCTAssertEqual(store.suggestedDecision(for: byPath["/dest/other.jpg"]!, in: cluster), .keep)
+        store.acceptSuggestionsForCluster(cluster)
+        for member in cluster.members {
+            XCTAssertEqual(store.decisions.byPath[member.path], store.suggestedDecision(for: member, in: cluster))
+        }
+    }
+
     // MARK: - reviewedClusters / reviewedDeletionPlan / commitReviewed
 
     /// A cluster is reviewed when every member has an explicit decision in

@@ -884,6 +884,11 @@ public final class DeduplicateSessionStore: ObservableObject {
         )
     }
 
+    /// The decision "Accept" will store for `member`; Quick Review shows this.
+    public func suggestedDecision(for member: PhotoCandidate, in cluster: DuplicateCluster) -> DedupeDecision {
+        suggestedDecisions(for: [cluster]).byPath[member.path] ?? .keep
+    }
+
     private func automaticDecisions(for clusters: [DuplicateCluster]) -> DedupeDecisions {
         guard let configuration = lastScanConfiguration else {
             return DedupeDecisions(byPath: [:])
@@ -900,16 +905,22 @@ extension DedupeDecisions {
     /// falling back to the cluster's suggested keepers for any member with
     /// no explicit decision.
     public func keepersForCluster(_ cluster: DuplicateCluster) -> [String] {
+        cluster.members.compactMap { member in
+            effectiveDecision(for: member, in: cluster) == .keep ? member.path : nil
+        }
+    }
+
+    /// What the plan does with `member`: its explicit decision, else the
+    /// planner's default. Review panes use this for any member with no
+    /// explicit decision so the screen never contradicts the plan.
+    public func effectiveDecision(for member: PhotoCandidate, in cluster: DuplicateCluster) -> DedupeDecision {
         let suggestedKeepers = Set(cluster.suggestedKeeperIDs.prefix(1))
         let autoSelectable = DeduplicationPlanner.isAutomaticCommitEligible(cluster)
-        return cluster.members.compactMap { member in
-            // INV-31: without an explicit decision a protected variant is Keep.
-            let decision = byPath[member.path]
-                ?? (autoSelectable && !member.isProtectedEditedVariant
-                    ? (suggestedKeepers.contains(member.id) ? .keep : .delete)
-                    : .keep)
-            return decision == .keep ? member.path : nil
-        }
+        // INV-31: without an explicit decision a protected variant is Keep.
+        return byPath[member.path]
+            ?? (autoSelectable && !member.isProtectedEditedVariant
+                ? (suggestedKeepers.contains(member.id) ? .keep : .delete)
+                : .keep)
     }
 }
 
