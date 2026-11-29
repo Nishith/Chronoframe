@@ -1,6 +1,6 @@
 # First ten minutes — evidence ledger (owner rows)
 
-Status: not started (verified 2026-11-22 on main 8308aac: `git grep` finds no `RunPreflightAssessment`, `PreflightService`, `FirstRunTestBatch` or `RunProofModel` in `ui/`). No row is run.
+Status: superseded 2026-11-28 by docs/plan/first-run-experience (D-FRX-08). Not built.
 
 | Row | What to run | Pass when | Status | Evidence |
 |---|---|---|---|---|

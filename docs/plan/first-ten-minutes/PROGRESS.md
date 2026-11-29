@@ -1,6 +1,6 @@
 # First ten minutes — progress
 
-Status: not started (verified 2026-11-22 on main 8308aac: `git grep` finds no `RunPreflightAssessment`, `PreflightService`, `FirstRunTestBatch` or `RunProofModel` in `ui/`). Every WP is `todo`.
+Status: superseded 2026-11-28 by docs/plan/first-run-experience (D-FRX-08). Not built.
 
 Prefix `FTM`. Status values: todo, in-progress, review, done, blocked.
 

@@ -1,6 +1,6 @@
 # First ten minutes — contracts
 
-Status: not started (verified 2026-11-22 on main 8308aac: `git grep` finds no `RunPreflightAssessment`, `PreflightService`, `FirstRunTestBatch` or `RunProofModel` in `ui/`). References and UI names below were refreshed against that commit after clear-path (#269, #274), free-space reservation (#265), run-outcome accuracy (#282) and presentation accuracy (#281); the contracts themselves are unchanged except where a `Stale since` note says so. UI names: the Setup tab is now Choose Folders, the Run tab is Preview & Copy, the copy button is "Start Copying" (was "Start Transfer") and the preview button "Preview Plan".
+Status: superseded 2026-11-28 by docs/plan/first-run-experience (D-FRX-08). Not built.
 
 Plan prefix `FTM`. Read `docs/plan/next-half/AGENT_RULES.md` first. Line numbers were refreshed against `main` at 8308aac (2026-11-22); if a line moved, search for the quoted declaration.
 

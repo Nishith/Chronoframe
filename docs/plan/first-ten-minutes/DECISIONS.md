@@ -1,6 +1,6 @@
 # First ten minutes — decisions
 
-Status: not started (verified 2026-11-22 on main 8308aac: `git grep` finds no `RunPreflightAssessment`, `PreflightService`, `FirstRunTestBatch` or `RunProofModel` in `ui/`). Intact. D-FTM-01 names the base branch; edit it before running (see its note).
+Status: superseded 2026-11-28 by docs/plan/first-run-experience (D-FRX-08). Not built.
 
 Prefix `FTM`. Runtime decisions appended as `D-FTM-1NN`.
 
