@@ -6,6 +6,7 @@ enum UITestScenario: String, CaseIterable {
     case setupReady
     case setupMultiFolder
     case runPreviewReview
+    case runPreviewOverAllowance
     case runCopyComplete
     case previewDateConflict
     case healthDashboard
@@ -60,18 +61,18 @@ enum UITestScenario: String, CaseIterable {
     /// the audit never depends on StoreKit, signing, or a test account.
     var usesMeteredTrialUI: Bool {
         switch self {
-        case .runPreviewReview, .settingsLicense, .deduplicateReviewWide, .deduplicateReviewCompact:
+        case .runPreviewReview, .runPreviewOverAllowance, .settingsLicense, .deduplicateReviewWide, .deduplicateReviewCompact:
             return true
         default:
             return false
         }
     }
 
-    private var preferredMainWindowSize: NSSize {
+    var preferredMainWindowSize: NSSize {
         switch self {
         case .historyPopulated:
             return NSSize(width: 1360, height: 1200)
-        case .setupIncompleteRun, .setupReady, .setupMultiFolder, .runPreviewReview, .runCopyComplete, .previewDateConflict, .healthDashboard, .watchedSources, .photosImport, .profilesPopulated:
+        case .setupIncompleteRun, .setupReady, .setupMultiFolder, .runPreviewReview, .runPreviewOverAllowance, .runCopyComplete, .previewDateConflict, .healthDashboard, .watchedSources, .photosImport, .profilesPopulated:
             return NSSize(width: 1360, height: 920)
         case .settingsSections, .settingsLayout, .settingsPerformance, .settingsDeduplicate, .settingsLicense, .settingsDiagnostics:
             return NSSize(width: 1360, height: 920)

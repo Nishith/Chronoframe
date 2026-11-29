@@ -10,6 +10,8 @@ struct CurrentRunView: View {
     @ObservedObject private var runLogStore: RunLogStore
     @ObservedObject private var historyStore: HistoryStore
     @ObservedObject private var previewReviewStore: PreviewReviewStore
+    /// Observed so the free-limit lines follow the allowance as it is read and spent.
+    @ObservedObject private var trialStatusStore: TrialStatusStore
     @State private var workspaceTab: RunWorkspaceTab = .overview
     @Environment(\.undoManager) private var undoManager
 
@@ -19,6 +21,7 @@ struct CurrentRunView: View {
         self._runLogStore = ObservedObject(wrappedValue: appState.runLogStore)
         self._historyStore = ObservedObject(wrappedValue: appState.historyStore)
         self._previewReviewStore = ObservedObject(wrappedValue: appState.previewReviewStore)
+        self._trialStatusStore = ObservedObject(wrappedValue: appState.trialStatusStore)
     }
 
     private var model: RunWorkspaceModel {
@@ -28,7 +31,12 @@ struct CurrentRunView: View {
             historyStore: historyStore,
             canStartRun: appState.canStartRun,
             previewReviewStore: previewReviewStore,
-            photosEditedVersionCounts: appState.photosImportEditedVersionCounts
+            photosEditedVersionCounts: appState.photosImportEditedVersionCounts,
+            organizeAllowanceRemaining: TrialRemaining.value(
+                status: trialStatusStore.status,
+                meter: .organize,
+                isAppStoreChannel: appState.isAppStoreChannel
+            )
         )
     }
 

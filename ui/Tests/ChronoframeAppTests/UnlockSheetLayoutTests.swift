@@ -103,6 +103,41 @@ final class UnlockSheetLayoutTests: XCTestCase {
             }
         }
     }
+
+    /// The terms line is the sheet's own wiring of `UnlockSheetModel.purchaseTermsLine`
+    /// (FRX C-06), so this reads what the sheet will draw rather than pixels.
+    func testPurchaseTermsLineIsShown() async {
+        let store = EntitlementStore(
+            storeKit: LayoutStore(displayName: "Chronoframe Unlock", displayPrice: "$14.99"),
+            appTransactionClient: LayoutTransaction(),
+            defaults: .standard
+        )
+        await store.loadProduct()
+        let terms = "One-time purchase with Family Sharing. No subscription."
+
+        let spent = UnlockSheet(
+            refusal: .allowanceSpent(TrialRefusal(meter: .organize, requested: 18_412, remaining: 0)),
+            entitlementStore: store, onUnlocked: {}, onDismiss: {}
+        )
+        XCTAssertEqual(spent.termsLine, terms)
+
+        let requiresUnlock = UnlockSheet(
+            refusal: .requiresUnlock,
+            entitlementStore: store, onUnlocked: {}, onDismiss: {}
+        )
+        XCTAssertEqual(requiresUnlock.termsLine, terms)
+
+        // Could not confirm a purchase that may already exist: no sales line.
+        let unconfirmed = UnlockSheet(
+            refusal: .purchaseUnconfirmed(TrialRefusal(meter: .organize, requested: 5, remaining: 0)),
+            entitlementStore: store, onUnlocked: {}, onDismiss: {}
+        )
+        XCTAssertNil(unconfirmed.termsLine)
+
+        // The voluntary sheet's message already says it.
+        let voluntary = UnlockSheet(refusal: nil, entitlementStore: store, onUnlocked: {}, onDismiss: {})
+        XCTAssertNil(voluntary.termsLine)
+    }
 }
 
 private struct LayoutStore: StoreKitClient {

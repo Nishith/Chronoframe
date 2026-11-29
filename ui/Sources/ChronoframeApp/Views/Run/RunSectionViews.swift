@@ -5,6 +5,9 @@ import AppKit
 #if canImport(ChronoframeAppCore)
 import ChronoframeAppCore
 #endif
+#if canImport(ChronoframeCore)
+import ChronoframeCore
+#endif
 
 #if canImport(AppKit)
 private extension RunAnnouncementPlanner.Priority {
@@ -70,6 +73,13 @@ struct RunHeroSection: View {
             systemImage: model.heroState.heroSymbol
         ) {
             VStack(alignment: .leading, spacing: 12) {
+                if let freeCopyLine = model.freeCopyLine {
+                    Text(verbatim: freeCopyLine)
+                        .scaledFont(.body)
+                        .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
                 if model.showsProgressSurface {
                     RunProgressSurface(model: model)
                 }
@@ -118,6 +128,57 @@ struct RunHeroSection: View {
         }
     }
 
+    /// Over the free limit: the newest month that fits as the primary action, the
+    /// other months in a menu, and the unlock beside them. "Start Copying" is
+    /// not offered here (FRX C-07, D-FRX-14).
+    @ViewBuilder
+    private var freeMonthButtons: some View {
+        if case let .overAllowance(_, _, options, suggested) = model.freeCopyState, let suggested {
+            VStack(alignment: .leading, spacing: 8) {
+                Button {
+                    Task { await appState.startFreeMonthCopy(suggested) }
+                } label: {
+                    Label(RunFreeCopyText.copyButtonTitle(for: suggested), systemImage: "calendar.badge.checkmark")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(!model.context.canStartRun)
+                .accessibilityIdentifier(AccessibilityIdentifiers.runFreeMonthCopy)
+                .accessibilityHint("Shows the files first. Nothing is copied until you confirm")
+
+                Menu {
+                    ForEach(options) { option in
+                        Button(RunFreeCopyText.menuTitle(for: option)) {
+                            Task { await appState.startFreeMonthCopy(option) }
+                        }
+                        .disabled(!RunFreeCopyText.isMenuOptionEnabled(option, suggested: suggested))
+                    }
+                } label: {
+                    Label("Choose Another Month", systemImage: "calendar")
+                        .frame(maxWidth: .infinity)
+                }
+                .menuStyle(.borderedButton)
+                .disabled(!model.context.canStartRun)
+                .accessibilityIdentifier(AccessibilityIdentifiers.runFreeMonthMenu)
+
+                unlockEverythingButton
+            }
+        } else {
+            unlockEverythingButton
+        }
+    }
+
+    private var unlockEverythingButton: some View {
+        Button {
+            appState.requestUnlockForPlan()
+        } label: {
+            Label("Unlock to Copy Everything", systemImage: "lock.open")
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.bordered)
+        .accessibilityIdentifier(AccessibilityIdentifiers.runUnlockEverything)
+    }
+
     @ViewBuilder
     private func heroPrimaryButton(for action: RunHeroPrimaryAction) -> some View {
         switch action {
@@ -154,6 +215,12 @@ struct RunHeroSection: View {
             .accessibilityLabel("Start copying")
             .accessibilityIdentifier(AccessibilityIdentifiers.startTransferFromPreviewButton)
             .accessibilityHint(model.canStartTransferFromPreview ? "Copies the planned files after you confirm" : "Preview first")
+
+        case .freeMonthCopy:
+            freeMonthButtons
+
+        case .unlockEverything:
+            unlockEverythingButton
 
         case .cancel:
             Button(role: .destructive) {

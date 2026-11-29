@@ -1,6 +1,9 @@
 #if canImport(ChronoframeAppCore)
 import ChronoframeAppCore
 #endif
+#if canImport(ChronoframeCore)
+import ChronoframeCore
+#endif
 import Combine
 import Foundation
 import XCTest
@@ -1101,6 +1104,192 @@ final class AppStateTests: XCTestCase {
 
         await appState.removeSourceItem(listed)
         XCTAssertFalse(appState.hasActiveWatchedImport, "Removing a folder drops the pending import")
+    }
+
+    // MARK: - Free limit on the preview (FRX C-07)
+
+    /// An App Store-channel state with nothing used from the organize allowance,
+    /// built on the harness's stores so its mock engine records what is asked.
+    @MainActor
+    private func makeMeteredState(
+        harness: AppStateHarness,
+        organizeUsed: Int = 0
+    ) -> AppState {
+        let accountKey = "frx-wp04-account"
+        let ledger = InMemoryTrialLedger()
+        if organizeUsed > 0 {
+            _ = try? ledger.reserve(
+                runID: UUID(), accountKey: accountKey, meter: .organize,
+                count: organizeUsed, destinationRoot: "/tmp/destination"
+            )
+        }
+        let trialStore = TrialStatusStore(ledger: ledger)
+        trialStore.refresh(entitlement: .locked, accountKey: accountKey)
+        harness.setupStore.sourcePath = "/tmp/source"
+        harness.setupStore.destinationPath = "/tmp/destination"
+        return AppState(
+            preferencesStore: harness.preferencesStore,
+            setupStore: harness.setupStore,
+            runLogStore: harness.runLogStore,
+            historyStore: harness.historyStore,
+            runSessionStore: harness.runSessionStore,
+            deduplicateSessionStore: harness.deduplicateSessionStore,
+            photosImportStore: PhotosImportStore(
+                access: AppStatePhotosAccessStub(),
+                catalog: AppStatePhotosCatalogStub(),
+                exporter: AppStatePhotosExporterStub(),
+                stagingParentURL: harness.photosStagingParent
+            ),
+            folderAccessService: harness.folderAccessService,
+            finderService: harness.finderService,
+            profilesRepository: harness.repository,
+            performInitialBootstrap: false,
+            restoreBookmarksDuringBootstrap: false,
+            trialStatusStore: trialStore,
+            isAppStoreChannel: true,
+            volumeClassifier: AppStateHarness.localClassifier
+        )
+    }
+
+    @MainActor
+    func testStartFreeMonthCopyRequestsAProposalForThatMonth() async throws {
+        let harness = AppStateHarness()
+        let state = makeMeteredState(harness: harness, organizeUsed: 120)
+        let options = FreeMonthBatchPlanner.options(newFilesByMonth: ["2026-10": 212, "2026-09": 148], remaining: 380)
+        let september = try XCTUnwrap(options.first { $0.key == "2026-09" })
+
+        await state.startFreeMonthCopy(september)
+        let started = await waitForCondition { harness.engine.startBatches.count == 1 }
+
+        XCTAssertTrue(started)
+        XCTAssertEqual(harness.engine.startBatches.count, 1)
+        let batch = try XCTUnwrap(harness.engine.startBatches.first)
+        XCTAssertEqual(batch.monthRequest, FreeMonthRequest(key: "2026-09", limit: 380))
+        XCTAssertTrue(batch.isEmpty, "A request confirms no file; the sheet that follows lists them")
+        XCTAssertEqual(harness.engine.startConfigurations.count, 1)
+    }
+
+    @MainActor
+    func testOverAllowanceScenarioPreviewMatchesTheFixtureContract() async throws {
+        let appState = UITestAppStateFactory.make(scenario: .runPreviewOverAllowance)
+        let finished = await waitForCondition(timeoutNanoseconds: 2_000_000_000) {
+            appState.runSessionStore.summary?.status == .dryRunFinished
+        }
+        XCTAssertTrue(finished)
+        let metrics = try XCTUnwrap(appState.runSessionStore.summary?.metrics)
+        XCTAssertEqual(metrics.discoveredCount, 18_475)
+        XCTAssertEqual(metrics.plannedCount, 18_412)
+        XCTAssertEqual(metrics.alreadyInDestinationCount, 63)
+        XCTAssertEqual(metrics.duplicateCount, 1_204)
+        XCTAssertEqual(metrics.newFilesByMonth, ["2026-10": 212, "2026-09": 148, "2026-08": 734])
+        XCTAssertGreaterThanOrEqual(metrics.dateHistogram.count, 14)
+        XCTAssertEqual(metrics.dateHistogram.last?.key, "2026-10")
+        XCTAssertTrue(appState.isAppStoreChannel)
+        await appState.refreshTrialStatus()
+        XCTAssertEqual(appState.organizeAllowanceRemaining, 500)
+    }
+
+    @MainActor
+    func testStartFreeMonthCopyDoesNothingWithoutAKnownAllowance() async throws {
+        let harness = AppStateHarness()
+        harness.setupStore.sourcePath = "/tmp/source"
+        harness.setupStore.destinationPath = "/tmp/destination"
+        // The default test channel is not the App Store build: nothing is metered.
+        let state = harness.makeAppState(performInitialBootstrap: false)
+        let option = try XCTUnwrap(
+            FreeMonthBatchPlanner.options(newFilesByMonth: ["2026-10": 10], remaining: 500).first
+        )
+
+        await state.startFreeMonthCopy(option)
+
+        XCTAssertTrue(harness.engine.startBatches.isEmpty)
+        XCTAssertTrue(harness.engine.startConfigurations.isEmpty)
+        state.requestUnlockForPlan(requested: 600)
+        XCTAssertNil(state.requestedUnlockRefusal)
+        XCTAssertNil(state.unlockRefusal)
+    }
+
+    @MainActor
+    func testRequestUnlockForPlanPresentsOrganizeRefusal() async {
+        let harness = AppStateHarness()
+        let state = makeMeteredState(harness: harness, organizeUsed: 120)
+        harness.engine.startMode = .events([
+            .complete(RunSummary(
+                status: .dryRunFinished,
+                title: "Preview complete",
+                metrics: RunMetrics(plannedCount: 18_412),
+                artifacts: RunArtifactPaths(destinationRoot: "/tmp/destination")
+            ))
+        ])
+        await state.startPreview()
+        let previewed = await waitForCondition { harness.runSessionStore.summary?.status == .dryRunFinished }
+        XCTAssertTrue(previewed)
+        XCTAssertNil(state.unlockRefusal)
+
+        state.requestUnlockForPlan()
+
+        let expected = TrialAuthorizationRefusal.allowanceSpent(
+            TrialRefusal(meter: .organize, requested: 18_412, remaining: 380)
+        )
+        XCTAssertEqual(state.requestedUnlockRefusal, expected)
+        XCTAssertEqual(state.unlockRefusal, expected)
+
+        state.requestUnlockForPlan(requested: 77)
+        XCTAssertEqual(
+            state.unlockRefusal,
+            .allowanceSpent(TrialRefusal(meter: .organize, requested: 77, remaining: 380))
+        )
+    }
+
+    @MainActor
+    func testDismissUnlockSheetClearsRequestedRefusal() {
+        let harness = AppStateHarness()
+        let state = makeMeteredState(harness: harness)
+        state.requestUnlockForPlan(requested: 600)
+        XCTAssertNotNil(state.unlockRefusal)
+
+        state.dismissUnlockSheet()
+
+        XCTAssertNil(state.requestedUnlockRefusal)
+        XCTAssertNil(state.unlockRefusal)
+    }
+
+    @MainActor
+    func testRetryAfterUnlockWithRequestedRefusalStartsNothing() async {
+        let harness = AppStateHarness()
+        let state = makeMeteredState(harness: harness)
+        state.requestUnlockForPlan(requested: 600)
+        XCTAssertNotNil(state.unlockRefusal)
+
+        await state.retryAfterUnlock()
+
+        XCTAssertNil(state.requestedUnlockRefusal)
+        XCTAssertNil(state.unlockRefusal, "The sheet must not reopen for an unlocked customer")
+        XCTAssertTrue(harness.engine.preflightConfigurations.isEmpty)
+        XCTAssertTrue(harness.engine.startConfigurations.isEmpty)
+        XCTAssertTrue(harness.engine.startBatches.isEmpty)
+        XCTAssertNil(harness.runSessionStore.prompt)
+        XCTAssertNil(harness.runSessionStore.summary)
+        XCTAssertFalse(harness.deduplicateSessionStore.isWorking)
+    }
+
+    @MainActor
+    func testRetryAfterUnlockClearsAStaleRequestedRefusalBehindARunRefusal() async {
+        let harness = AppStateHarness()
+        let state = makeMeteredState(harness: harness)
+        state.requestUnlockForPlan(requested: 600)
+        harness.engine.startMode = .fails(TrialAuthorizationError(refusal: .allowanceSpent(
+            TrialRefusal(meter: .organize, requested: 600, remaining: 0)
+        )))
+        await state.startPreview()
+        let refused = await waitForCondition { harness.runSessionStore.lastRefusal != nil }
+        XCTAssertTrue(refused)
+        harness.engine.startMode = .events([])
+
+        await state.retryAfterUnlock()
+
+        XCTAssertNil(state.requestedUnlockRefusal)
+        XCTAssertNil(state.unlockRefusal)
     }
 }
 

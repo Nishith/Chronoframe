@@ -59,6 +59,9 @@ struct UnlockSheet: View {
         model.actions.filter { if case .runFreeTestBatch = $0 { return false } else { return true } }
     }
 
+    /// The one-line purchase terms the model chose for this refusal, if any.
+    var termsLine: String? { model.purchaseTermsLine }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(model.title)
@@ -66,6 +69,14 @@ struct UnlockSheet: View {
 
             Text(model.message)
                 .fixedSize(horizontal: false, vertical: true)
+
+            if let termsLine {
+                Text(termsLine)
+                    .font(.callout)
+                    .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("unlockSheet.termsLine")
+            }
 
             if let statusMessage = entitlementStore.statusMessage {
                 Text(statusMessage)

@@ -50,6 +50,13 @@ final class ScreenRenderEvidenceTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: path), "Expected \(path) to be written", file: file, line: line)
     }
 
+    func testRenderPreviewOverAllowance() async throws {
+        try requireEvidenceMarker()
+        let appState = UITestAppStateFactory.make(scenario: .runPreviewOverAllowance)
+        try await render(RootSplitView(appState: appState), name: "m1-preview-over-allowance")
+        assertWritten("m1-preview-over-allowance")
+    }
+
     func testRenderCopyComplete() async throws {
         try requireEvidenceMarker()
         let appState = UITestAppStateFactory.make(scenario: .runCopyComplete)

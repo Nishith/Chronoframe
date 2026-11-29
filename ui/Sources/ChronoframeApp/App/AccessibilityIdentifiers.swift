@@ -38,6 +38,9 @@ enum AccessibilityIdentifiers {
     static let openReportButton = "openReportButton"
     static let openLogsButton = "openLogsButton"
     static let startTransferFromPreviewButton = "startTransferFromPreviewButton"
+    static let runFreeMonthCopy = "runFreeMonthCopy"
+    static let runFreeMonthMenu = "runFreeMonthMenu"
+    static let runUnlockEverything = "runUnlockEverything"
     static let runWorkspaceTabs = "runWorkspaceTabs"
     static let runIdleOnboardingCard = "runIdleOnboardingCard"
     static let runOutcomeSummaryCard = "runOutcomeSummaryCard"
@@ -178,7 +181,8 @@ enum AccessibilityIdentifiers {
         profilePicker, previewButton, transferButton, setupPreflightChecklist,
         setupSafetyDetailsDisclosure, setupHeroTitle, setupSourceItems,
         consoleScrollView, openDestinationButton, openReportButton, openLogsButton,
-        startTransferFromPreviewButton, runWorkspaceTabs, runIdleOnboardingCard,
+        startTransferFromPreviewButton, runFreeMonthCopy, runFreeMonthMenu, runUnlockEverything,
+        runWorkspaceTabs, runIdleOnboardingCard,
         runOutcomeSummaryCard, runPreviewSummary, previewReviewFilter,
         refreshLibraryHealthButton, reorganizeDestinationButton,
         dedupeAcceptAllSuggestionsButton, dedupeAcceptClusterSuggestionButton,

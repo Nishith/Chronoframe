@@ -94,6 +94,19 @@ enum UITestAppStateFactory {
             engine = previewReviewEngine(sourcePath: setupStore.sourcePath, destinationPath: setupStore.destinationPath)
             route = .organize(.run)
 
+        case .runPreviewOverAllowance:
+            // A large plan against an untouched free allowance, so the preview
+            // offers a free month and the unlock instead of "Start Copying".
+            setupStore.sourcePath = "/Volumes/Card/April Session"
+            setupStore.destinationPath = "/Volumes/Archive/Chronoframe Library"
+            historyStore = HistoryStore(destinationRoot: setupStore.destinationPath)
+            engine = previewReviewEngine(
+                sourcePath: setupStore.sourcePath,
+                destinationPath: setupStore.destinationPath,
+                overAllowance: true
+            )
+            route = .organize(.run)
+
         case .runCopyComplete:
             // The destination is a scenario-owned temp folder because a finished
             // run records its source in the destination's transferred-sources log.
@@ -251,7 +264,7 @@ enum UITestAppStateFactory {
             break
         }
 
-        if scenario == .runPreviewReview || scenario == .runCopyComplete || scenario == .previewDateConflict {
+        if scenario == .runPreviewReview || scenario == .runPreviewOverAllowance || scenario == .runCopyComplete || scenario == .previewDateConflict {
             Task { @MainActor in
                 await appState.startPreview()
             }
@@ -279,13 +292,16 @@ enum UITestAppStateFactory {
 
         let accountKey = "chronoframe-ui-test-account"
         let ledger = InMemoryTrialLedger()
-        seedCharge(
-            120,
-            meter: .organize,
-            runID: "00000000-0000-0000-0000-000000000501",
-            ledger: ledger,
-            accountKey: accountKey
-        )
+        // The over-allowance preview starts from an untouched organize allowance.
+        if scenario != .runPreviewOverAllowance {
+            seedCharge(
+                120,
+                meter: .organize,
+                runID: "00000000-0000-0000-0000-000000000501",
+                ledger: ledger,
+                accountKey: accountKey
+            )
+        }
         seedCharge(
             ProcessInfo.processInfo.environment["CHRONOFRAME_UI_TEST_DEDUPE_REFUSAL"] == "1" ? 100 : 4,
             meter: .dedupe,
@@ -385,16 +401,72 @@ enum UITestAppStateFactory {
         )
     }
 
+    /// The over-allowance preview: 18,475 found = 18,412 to copy + 63 already
+    /// there, a 14-month histogram ending 2026-10, and three months of new
+    /// files to offer for free (FRX C-08).
+    private static func overAllowanceEngine(preflight: RunPreflight, destinationPath: String) -> MockOrganizerEngine {
+        let months = [
+            "2025-09", "2025-10", "2025-11", "2025-12", "2026-01", "2026-02", "2026-03",
+            "2026-04", "2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10",
+        ]
+        let histogram = months.enumerated().map { index, key in
+            DateHistogramBucket(
+                key: key,
+                plannedCount: 600 + index * 140,
+                samplePaths: ["/Volumes/Card/April Session/\(key)/IMG_0001.jpg"]
+            )
+        }
+        let metrics = RunMetrics(
+            discoveredCount: 18_475,
+            plannedCount: 18_412,
+            alreadyInDestinationCount: 63,
+            duplicateCount: 1_204,
+            dateHistogram: histogram,
+            newFilesByMonth: ["2026-10": 212, "2026-09": 148, "2026-08": 734]
+        )
+        let summary = RunSummary(
+            status: .dryRunFinished,
+            title: "Preview complete",
+            metrics: metrics,
+            artifacts: RunArtifactPaths(
+                destinationRoot: destinationPath,
+                reportPath: "\(destinationPath)/.organize_logs/dry_run_report.csv",
+                logFilePath: "\(destinationPath)/.organize_log.txt",
+                logsDirectoryPath: "\(destinationPath)/.organize_logs"
+            )
+        )
+        return MockOrganizerEngine(
+            preflightResult: .success(preflight),
+            startMode: .events([
+                .startup,
+                .dateHistogram(buckets: histogram),
+                .phaseStarted(phase: .discovery, total: 18_475),
+                .phaseCompleted(phase: .sourceHashing, result: RunPhaseResult(found: 18_475)),
+                .phaseCompleted(
+                    phase: .classification,
+                    result: RunPhaseResult(newCount: 17_208, alreadyInDestinationCount: 63, duplicateCount: 1_204)
+                ),
+                .copyPlanReady(count: 18_412),
+                .complete(summary),
+            ])
+        )
+    }
+
     private static func previewReviewEngine(
         sourcePath: String,
         destinationPath: String,
-        includeDateConflict: Bool = false
+        includeDateConflict: Bool = false,
+        overAllowance: Bool = false
     ) -> MockOrganizerEngine {
         let preflight = RunPreflight(
             configuration: RunConfiguration(mode: .preview, sourcePath: sourcePath, destinationPath: destinationPath),
             resolvedSourcePath: sourcePath,
             resolvedDestinationPath: destinationPath
         )
+
+        if overAllowance {
+            return overAllowanceEngine(preflight: preflight, destinationPath: destinationPath)
+        }
 
         let sampleHistogram = [
             DateHistogramBucket(key: "2026-04", plannedCount: 42, samplePaths: ["/Volumes/Card/April Session/pic1.jpg"])

@@ -3,6 +3,9 @@ import SwiftUI
 #if canImport(ChronoframeAppCore)
 import ChronoframeAppCore
 #endif
+#if canImport(ChronoframeCore)
+import ChronoframeCore
+#endif
 
 enum RunWorkspaceTab: String, CaseIterable, Identifiable {
     case overview
@@ -49,6 +52,11 @@ enum RunHeroPrimaryAction: Equatable {
     case setup
     case preview
     case transfer
+    /// Over the free allowance with a month to offer: copy that month free,
+    /// choose another, or unlock (FRX C-07).
+    case freeMonthCopy
+    /// The free copies are spent, or nothing dated can be offered: unlock only.
+    case unlockEverything
     case cancel
     case openDestination
     case showIssues
@@ -123,6 +131,9 @@ struct RunWorkspaceContext {
     /// Edited-version counts when this run belongs to a Photos import that ran
     /// with "Include edited versions"; nil for every other run.
     var photosEditedVersionCounts: PhotosImportEditedVersionCounts?
+    /// Free organize copies left on this device's allowance; nil when the
+    /// allowance does not apply or is not known (FRX C-07).
+    var organizeAllowanceRemaining: Int?
 
     init(
         status: RunStatus,
@@ -145,7 +156,8 @@ struct RunWorkspaceContext {
         previewReviewPath: String? = nil,
         currentFileURL: URL? = nil,
         isCancelling: Bool = false,
-        photosEditedVersionCounts: PhotosImportEditedVersionCounts? = nil
+        photosEditedVersionCounts: PhotosImportEditedVersionCounts? = nil,
+        organizeAllowanceRemaining: Int? = nil
     ) {
         self.status = status
         self.currentMode = currentMode
@@ -168,7 +180,16 @@ struct RunWorkspaceContext {
         self.currentFileURL = currentFileURL
         self.isCancelling = isCancelling
         self.photosEditedVersionCounts = photosEditedVersionCounts
+        self.organizeAllowanceRemaining = organizeAllowanceRemaining
     }
+}
+
+/// What the preview says about the free limit (FRX C-07).
+enum RunFreeCopyState: Equatable {
+    case notMetered
+    case fits(remaining: Int)
+    case overAllowance(remaining: Int, planned: Int, options: [FreeMonthOption], suggested: FreeMonthOption?)
+    case spent(planned: Int)
 }
 
 enum RunNextStep: Equatable {
@@ -185,7 +206,8 @@ struct RunWorkspaceModel {
         historyStore: HistoryStore,
         canStartRun: Bool,
         previewReviewStore: PreviewReviewStore? = nil,
-        photosEditedVersionCounts: PhotosImportEditedVersionCounts? = nil
+        photosEditedVersionCounts: PhotosImportEditedVersionCounts? = nil,
+        organizeAllowanceRemaining: Int? = nil
     ) {
         self.init(
             context: RunWorkspaceContext(
@@ -213,7 +235,8 @@ struct RunWorkspaceModel {
                 previewReviewPath: runSessionStore.summary?.artifacts.previewReviewPath,
                 currentFileURL: runSessionStore.currentFileURL,
                 isCancelling: runSessionStore.isCancelling,
-                photosEditedVersionCounts: photosEditedVersionCounts
+                photosEditedVersionCounts: photosEditedVersionCounts,
+                organizeAllowanceRemaining: organizeAllowanceRemaining
             )
         )
     }
@@ -251,6 +274,48 @@ struct RunWorkspaceModel {
     var hasOutcomeIssues: Bool {
         outcomeMetrics.failedCount > 0 || outcomeMetrics.errorCount > 0
             || outcomeMetrics.hashErrorCount > 0 || context.issueCount > 0
+    }
+
+    /// Evaluated only for a ready, current preview with something to copy; every
+    /// other situation is `.notMetered` so the hero stays as it was.
+    var freeCopyState: RunFreeCopyState {
+        guard context.status == .dryRunFinished,
+              context.metrics.plannedCount > 0,
+              !context.previewReviewIsStale,
+              let remaining = context.organizeAllowanceRemaining
+        else { return .notMetered }
+
+        let planned = context.metrics.plannedCount
+        if remaining <= 0 { return .spent(planned: planned) }
+        if planned <= remaining { return .fits(remaining: remaining) }
+
+        let options = FreeMonthBatchPlanner.options(
+            newFilesByMonth: context.metrics.newFilesByMonth,
+            remaining: remaining
+        )
+        return .overAllowance(
+            remaining: remaining,
+            planned: planned,
+            options: options,
+            suggested: FreeMonthBatchPlanner.suggestedOption(options)
+        )
+    }
+
+    /// The extra line under the preview headline when the plan is over the free
+    /// limit; nil when the limit is not in play.
+    var freeCopyLine: String? {
+        RunFreeCopyText.line(for: freeCopyState)
+    }
+
+    private var previewPrimaryAction: RunHeroPrimaryAction {
+        switch freeCopyState {
+        case .notMetered, .fits:
+            return .transfer
+        case let .overAllowance(_, _, _, suggested):
+            return suggested == nil ? .unlockEverything : .freeMonthCopy
+        case .spent:
+            return .unlockEverything
+        }
     }
 
     var heroState: RunHeroState {
@@ -312,7 +377,7 @@ struct RunWorkspaceModel {
                 badgeSymbol: "checkmark.circle.fill",
                 heroSymbol: "doc.text.magnifyingglass",
                 tone: .ready,
-                primaryAction: .transfer
+                primaryAction: previewPrimaryAction
             )
 
         case .finished where hasOutcomeIssues:
@@ -873,5 +938,76 @@ struct RunWorkspaceModel {
 
     private func formattedBytes(_ bytes: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+}
+
+/// The words of the free-limit line and buttons, as pure functions so they can
+/// be tested without a view (FRX C-07).
+///
+/// Every sentence is a `%@` template looked up whole and filled in afterwards,
+/// never an interpolated sentence looked up.
+enum RunFreeCopyText {
+    static func line(for state: RunFreeCopyState) -> String? {
+        switch state {
+        case .notMetered, .fits:
+            return nil
+
+        case let .overAllowance(remaining, planned, _, suggested):
+            let counts = String(
+                format: AppLocalization.string("You can copy %1$@ free. This plan has %2$@."),
+                PluralPhrases.files(remaining),
+                planned.formatted()
+            )
+            guard let suggested else { return counts }
+            let month = monthYearName(forKey: suggested.key)
+            let advice = suggested.fits
+                ? String(
+                    format: AppLocalization.string("The newest month that fits is %1$@: %2$@."),
+                    month,
+                    PluralPhrases.files(suggested.fileCount)
+                )
+                : AppLocalization.format("%@ is larger than that, so the free copy takes its first days.", month)
+            return counts + " " + advice
+
+        case let .spent(planned):
+            return AppLocalization.format(
+                "Your free copies are used up. This plan has %@.",
+                PluralPhrases.files(planned)
+            )
+        }
+    }
+
+    /// `Copy {Month Year} Free…`
+    static func copyButtonTitle(for option: FreeMonthOption) -> String {
+        AppLocalization.format("Copy %@ Free…", monthYearName(forKey: option.key))
+    }
+
+    /// `{Month Year} · {fileCount} files`
+    static func menuTitle(for option: FreeMonthOption) -> String {
+        "\(monthYearName(forKey: option.key)) · \(PluralPhrases.files(option.fileCount))"
+    }
+
+    /// A month that does not fit is disabled unless it is the suggested one.
+    static func isMenuOptionEnabled(_ option: FreeMonthOption, suggested: FreeMonthOption?) -> Bool {
+        option.fits || option.key == suggested?.key
+    }
+
+    /// `"2026-10"` as "October 2026" in the current locale; a key that is not
+    /// `yyyy-MM` is shown as it is.
+    static func monthYearName(forKey key: String) -> String {
+        let parts = key.split(separator: "-")
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? calendar.timeZone
+        guard parts.count == 2,
+              let year = Int(parts[0]), let month = Int(parts[1]),
+              let date = calendar.date(from: DateComponents(year: year, month: month, day: 1))
+        else { return key }
+
+        let formatter = DateFormatter()
+        formatter.locale = .current
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.setLocalizedDateFormatFromTemplate("MMMMyyyy")
+        return formatter.string(from: date)
     }
 }

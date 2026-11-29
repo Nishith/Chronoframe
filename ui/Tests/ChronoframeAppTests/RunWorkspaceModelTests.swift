@@ -1,6 +1,9 @@
 #if canImport(ChronoframeAppCore)
 import ChronoframeAppCore
 #endif
+#if canImport(ChronoframeCore)
+import ChronoframeCore
+#endif
 import XCTest
 @testable import ChronoframeApp
 
@@ -494,6 +497,192 @@ final class RunWorkspaceModelTests: XCTestCase {
                 canStartRun: false
             )
         )
+    }
+
+    // MARK: - Free limit on the preview (FRX C-07)
+
+    private func freeCopyModel(
+        status: RunStatus = .dryRunFinished,
+        planned: Int,
+        remaining: Int?,
+        newFilesByMonth: [String: Int] = [:],
+        stale: Bool = false
+    ) -> RunWorkspaceModel {
+        RunWorkspaceModel(
+            context: RunWorkspaceContext(
+                status: status,
+                currentMode: .preview,
+                currentTaskTitle: "",
+                currentPhase: nil,
+                progress: 1,
+                metrics: RunMetrics(plannedCount: planned, newFilesByMonth: newFilesByMonth),
+                summary: nil,
+                lastErrorMessage: nil,
+                warningCount: 0,
+                errorCount: 0,
+                issueCount: 0,
+                logEntries: [],
+                historyDestinationRoot: "/Volumes/Archive",
+                currentSourceRoot: "/Volumes/Ingest",
+                canStartRun: true,
+                previewReviewIsStale: stale,
+                organizeAllowanceRemaining: remaining
+            )
+        )
+    }
+
+    private func monthYear(_ key: String) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? calendar.timeZone
+        let parts = key.split(separator: "-").compactMap { Int($0) }
+        let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: 1)) ?? Date()
+        let formatter = DateFormatter()
+        formatter.locale = .current
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.setLocalizedDateFormatFromTemplate("MMMMyyyy")
+        return formatter.string(from: date)
+    }
+
+    func testFreeCopyStateNotMeteredWithoutAllowance() {
+        XCTAssertEqual(freeCopyModel(planned: 18_412, remaining: nil).freeCopyState, .notMetered)
+        XCTAssertNil(freeCopyModel(planned: 18_412, remaining: nil).freeCopyLine)
+        XCTAssertEqual(freeCopyModel(planned: 18_412, remaining: nil).heroState.primaryAction, .transfer)
+        // Not a ready preview: nothing to evaluate even with a balance.
+        XCTAssertEqual(freeCopyModel(status: .running, planned: 18_412, remaining: 500).freeCopyState, .notMetered)
+        XCTAssertEqual(freeCopyModel(status: .finished, planned: 18_412, remaining: 500).freeCopyState, .notMetered)
+        XCTAssertEqual(freeCopyModel(planned: 0, remaining: 500).freeCopyState, .notMetered)
+    }
+
+    func testFreeCopyStateFitsWhenPlanWithinAllowance() {
+        XCTAssertEqual(freeCopyModel(planned: 40, remaining: 500).freeCopyState, .fits(remaining: 500))
+        XCTAssertEqual(freeCopyModel(planned: 500, remaining: 500).freeCopyState, .fits(remaining: 500))
+        let model = freeCopyModel(planned: 40, remaining: 500)
+        XCTAssertEqual(model.heroState.primaryAction, .transfer)
+        XCTAssertNil(model.freeCopyLine)
+    }
+
+    func testFreeCopyStateOverAllowanceSuggestsNewestFittingMonth() {
+        // 2026-10 is the newest month but does not fit; 2026-09 is the newest that does.
+        let byMonth = ["2026-10": 900, "2026-09": 148, "2026-08": 40]
+        let state = freeCopyModel(planned: 18_412, remaining: 500, newFilesByMonth: byMonth).freeCopyState
+        let options = FreeMonthBatchPlanner.options(newFilesByMonth: byMonth, remaining: 500)
+        XCTAssertEqual(
+            state,
+            .overAllowance(
+                remaining: 500, planned: 18_412, options: options,
+                suggested: FreeMonthBatchPlanner.suggestedOption(options)
+            )
+        )
+        guard case let .overAllowance(_, _, listed, suggested) = state else {
+            return XCTFail("Expected overAllowance, got \(state)")
+        }
+        XCTAssertEqual(listed.map(\.key), ["2026-10", "2026-09", "2026-08"])
+        XCTAssertEqual(suggested?.key, "2026-09")
+        XCTAssertEqual(suggested?.fileCount, 148)
+
+        // Nothing dated and new: still over, but nothing to offer.
+        guard case let .overAllowance(_, _, noOptions, noSuggestion) = freeCopyModel(planned: 90, remaining: 50).freeCopyState else {
+            return XCTFail("Expected overAllowance without options")
+        }
+        XCTAssertTrue(noOptions.isEmpty)
+        XCTAssertNil(noSuggestion)
+    }
+
+    func testFreeCopyStateSpentWhenNothingRemains() {
+        XCTAssertEqual(freeCopyModel(planned: 300, remaining: 0).freeCopyState, .spent(planned: 300))
+        XCTAssertEqual(freeCopyModel(planned: 300, remaining: -3).freeCopyState, .spent(planned: 300))
+        let model = freeCopyModel(planned: 300, remaining: 0, newFilesByMonth: ["2026-10": 10])
+        XCTAssertEqual(model.heroState.primaryAction, .unlockEverything)
+        XCTAssertEqual(
+            model.freeCopyLine,
+            "Your free copies are used up. This plan has \(300.formatted()) files."
+        )
+        XCTAssertEqual(
+            freeCopyModel(planned: 1, remaining: 0).freeCopyLine,
+            "Your free copies are used up. This plan has 1 file."
+        )
+    }
+
+    func testFreeCopyStateNotOfferedForStalePreview() {
+        let byMonth = ["2026-10": 212]
+        XCTAssertEqual(
+            freeCopyModel(planned: 18_412, remaining: 500, newFilesByMonth: byMonth, stale: true).freeCopyState,
+            .notMetered
+        )
+        XCTAssertEqual(
+            freeCopyModel(planned: 18_412, remaining: 0, newFilesByMonth: byMonth, stale: true).freeCopyState,
+            .notMetered
+        )
+        // Stale previews keep the existing disabled Start Copying.
+        XCTAssertEqual(
+            freeCopyModel(planned: 18_412, remaining: 500, newFilesByMonth: byMonth, stale: true).heroState.primaryAction,
+            .transfer
+        )
+    }
+
+    func testOverAllowanceHeroHidesStartCopying() {
+        let withMonths = freeCopyModel(planned: 18_412, remaining: 500, newFilesByMonth: ["2026-10": 212])
+        XCTAssertEqual(withMonths.heroState.primaryAction, .freeMonthCopy)
+        XCTAssertNotEqual(withMonths.heroState.primaryAction, .transfer)
+
+        // No dated new files: only "Unlock to Copy Everything" is offered.
+        let noMonths = freeCopyModel(planned: 18_412, remaining: 500)
+        XCTAssertEqual(noMonths.heroState.primaryAction, .unlockEverything)
+        XCTAssertNotEqual(noMonths.heroState.primaryAction, .transfer)
+
+        // The rest of the hero is untouched.
+        XCTAssertEqual(withMonths.heroState.title, "Preview ready")
+        XCTAssertEqual(withMonths.heroState.badgeTitle, "Preview ready")
+    }
+
+    func testOverAllowanceLineNamesBothNumbersAndTheSuggestedMonth() {
+        let fitting = freeCopyModel(
+            planned: 18_412, remaining: 500,
+            newFilesByMonth: ["2026-10": 212, "2026-09": 148, "2026-08": 734]
+        )
+        XCTAssertEqual(
+            fitting.freeCopyLine,
+            "You can copy \(500.formatted()) files free. This plan has \(18_412.formatted()). "
+                + "The newest month that fits is \(monthYear("2026-10")): \(212.formatted()) files."
+        )
+
+        // A single file in the suggested month takes the file's singular form.
+        XCTAssertEqual(
+            freeCopyModel(planned: 900, remaining: 500, newFilesByMonth: ["2026-10": 1]).freeCopyLine,
+            "You can copy \(500.formatted()) files free. This plan has \(900.formatted()). "
+                + "The newest month that fits is \(monthYear("2026-10")): 1 file."
+        )
+
+        // Every month is bigger than what is left: the free copy takes its first days.
+        XCTAssertEqual(
+            freeCopyModel(planned: 18_412, remaining: 500, newFilesByMonth: ["2026-10": 900, "2026-09": 700]).freeCopyLine,
+            "You can copy \(500.formatted()) files free. This plan has \(18_412.formatted()). "
+                + "\(monthYear("2026-10")) is larger than that, so the free copy takes its first days."
+        )
+
+        // No options: the numbers alone.
+        XCTAssertEqual(
+            freeCopyModel(planned: 18_412, remaining: 500).freeCopyLine,
+            "You can copy \(500.formatted()) files free. This plan has \(18_412.formatted())."
+        )
+        XCTAssertEqual(
+            freeCopyModel(planned: 18_412, remaining: 1).freeCopyLine,
+            "You can copy 1 file free. This plan has \(18_412.formatted())."
+        )
+    }
+
+    func testFreeMonthButtonAndMenuTitles() {
+        let options = FreeMonthBatchPlanner.options(newFilesByMonth: ["2026-10": 212, "2026-08": 734], remaining: 500)
+        XCTAssertEqual(RunFreeCopyText.copyButtonTitle(for: options[0]), "Copy \(monthYear("2026-10")) Free…")
+        XCTAssertEqual(RunFreeCopyText.menuTitle(for: options[0]), "\(monthYear("2026-10")) · \(212.formatted()) files")
+        XCTAssertEqual(RunFreeCopyText.menuTitle(for: options[1]), "\(monthYear("2026-08")) · \(734.formatted()) files")
+        let suggested = FreeMonthBatchPlanner.suggestedOption(options)
+        // The suggested month is always enabled; one that does not fit is not.
+        XCTAssertTrue(RunFreeCopyText.isMenuOptionEnabled(options[0], suggested: suggested))
+        XCTAssertFalse(RunFreeCopyText.isMenuOptionEnabled(options[1], suggested: suggested))
+        let partial = FreeMonthBatchPlanner.options(newFilesByMonth: ["2026-10": 900], remaining: 500)
+        XCTAssertTrue(RunFreeCopyText.isMenuOptionEnabled(partial[0], suggested: FreeMonthBatchPlanner.suggestedOption(partial)))
     }
 
     // MARK: - Helpers
