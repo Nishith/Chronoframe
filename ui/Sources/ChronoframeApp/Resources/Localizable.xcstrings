@@ -435,6 +435,23 @@
         }
       }
     },
+    "1 more is waiting. Your choices are saved; scan again to continue." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 weitere Datei wartet. Deine Auswahl ist gespeichert; scanne erneut, um fortzufahren."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 more is waiting. Your choices are saved; scan again to continue."
+          }
+        }
+      }
+    },
     "%@ nearly identical" : {
       "extractionState" : "manual",
       "localizations" : {

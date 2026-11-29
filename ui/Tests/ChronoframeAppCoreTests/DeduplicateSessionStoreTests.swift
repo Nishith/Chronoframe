@@ -1845,6 +1845,90 @@ final class DeduplicateSessionStoreTests: XCTestCase {
         XCTAssertTrue(unprotected.items.contains { $0.path == "/dest/live/d1.mov" })
     }
 
+    /// #302: "more are waiting" was view state, lost if the view was rebuilt mid-commit.
+    @MainActor
+    func testFreeBatchDeferredCountLivesInTheStoreThroughTheCommit() async throws {
+        let snapshotStore = InMemoryDeduplicateReviewSnapshotStore()
+        let (store, engine, _, _) = try await commitFreeBatchThenRescan(snapshotStore: snapshotStore, free: true)
+
+        XCTAssertEqual(store.status, .completed)
+        XCTAssertEqual(store.freeBatchDeferredFileCount, 3, "Still there after the commit; no view had to remember it")
+
+        // A new scan, a discarded prepare, an ordinary prepare and a reset each clear it.
+        let next = laneCluster("next", lane: .identical, deletes: 2)
+        let later = laneCluster("later", lane: .identical, deletes: 2)
+        engine.clustersToEmit = [next, later]
+        engine.summary = DeduplicateSummary(scanSnapshot: laneSnapshot([next, later]))
+        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
+        XCTAssertNil(store.freeBatchDeferredFileCount, "A new scan starts clean")
+        let ready = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(ready)
+        store.acceptSuggestions(in: .identical)
+        XCTAssertNotNil(store.prepareFreeBatchCommitPlan(remaining: 2))
+        XCTAssertEqual(store.freeBatchDeferredFileCount, 2)
+        store.discardPreparedCommitPlan()
+        XCTAssertNil(store.freeBatchDeferredFileCount, "Cancelling the dialog forgets the batch")
+        store.prepareFreeBatchCommitPlan(remaining: 2)
+        store.prepareReviewedCommitPlan()
+        XCTAssertNil(store.freeBatchDeferredFileCount, "An ordinary prepare replaces the batch")
+        store.prepareFreeBatchCommitPlan(remaining: 2)
+        XCTAssertEqual(store.freeBatchDeferredFileCount, 2)
+        store.reset()
+        XCTAssertNil(store.freeBatchDeferredFileCount)
+    }
+
+    /// #302: the free-batch flag is read when a commit completes. An ordinary commit
+    /// that follows on the same store must not inherit it.
+    @MainActor
+    func testOrdinaryCommitAfterFreeBatchCommitOnSameStoreRemovesSavedReview() async throws {
+        let snapshotStore = InMemoryDeduplicateReviewSnapshotStore()
+        let (store, engine, deferred, changed) = try await commitFreeBatchThenRescan(snapshotStore: snapshotStore, free: true)
+        XCTAssertTrue(snapshotStore.removals.isEmpty, "The free batch kept the saved review")
+        XCTAssertEqual(engine.lastCommitPlan?.count, 2)
+
+        engine.clustersToEmit = [deferred, changed]
+        engine.summary = DeduplicateSummary(scanSnapshot: laneSnapshot([deferred, changed]))
+        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
+        let ready = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(ready)
+        store.acceptSuggestions(in: .identical)
+        store.acceptSuggestions(in: .nearlyIdentical)
+        store.prepareReviewedCommitPlan()
+        store.commitReviewed(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
+        let completed = await waitForCondition { store.status == .completed && engine.lastCommitPlan?.count == 3 }
+        XCTAssertTrue(completed)
+
+        XCTAssertEqual(engine.lastCommitPlan?.count, 3, "The ordinary commit moves everything reviewed, not a batch")
+        XCTAssertEqual(snapshotStore.removals, ["/dest"], "An ordinary commit removes the saved review")
+        XCTAssertNil(store.savedReviewForCurrentFolder)
+        XCTAssertNil(store.freeBatchDeferredFileCount)
+    }
+
+    /// #302: a prepare during a commit would flip the free-batch flag the commit reads
+    /// when it completes, so the store refuses it rather than trusting the view.
+    @MainActor
+    func testPrepareIsRefusedWhileACommitIsRunning() async throws {
+        let first = laneCluster("first", lane: .identical, deletes: 2)
+        let second = laneCluster("second", lane: .identical, deletes: 2)
+        let summary = DeduplicateCommitSummary(deletedCount: 4, failedCount: 0, bytesReclaimed: 400, receiptPath: nil, hardDelete: false)
+        let snapshotStore = InMemoryDeduplicateReviewSnapshotStore()
+        let (store, _) = await scannedLaneStore([first, second], commitEvents: [.complete(summary)], snapshotStore: snapshotStore)
+        store.acceptSuggestions(in: .identical)
+        store.prepareReviewedCommitPlan()
+        store.commitReviewed(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
+        XCTAssertEqual(store.status, .committing)
+
+        XCTAssertNil(store.prepareFreeBatchCommitPlan(remaining: 2), "No free batch while a commit runs")
+        XCTAssertNil(store.preparedCommitPlan)
+        XCTAssertNil(store.freeBatchDeferredFileCount)
+        store.prepareReviewedCommitPlan()
+        XCTAssertNil(store.preparedCommitPlan, "No plan is frozen while a commit runs")
+
+        let completed = await waitForCondition { store.status == .completed }
+        XCTAssertTrue(completed)
+        XCTAssertEqual(snapshotStore.removals, ["/dest"], "The running commit stayed an ordinary one")
+    }
+
     @MainActor
     func testOrdinaryCommitStillRemovesSavedReview() async throws {
         let snapshotStore = InMemoryDeduplicateReviewSnapshotStore()
