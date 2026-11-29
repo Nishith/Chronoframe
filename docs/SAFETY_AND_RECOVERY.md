@@ -49,6 +49,31 @@ important library, especially before a large first run or filesystem migration.
   planned files were not copied, it says how many, that your originals were not
   changed, and points to Problems. After a free copy it says how many are waiting
   for the next copy. The line counts files; it never changes a file.
+- **While the preview is built.** The screen says Chronoframe is only reading
+  and nothing is copied yet. Building a preview never changes your source
+  folders, and nothing is copied. It writes only its own report, log, review data and cache in the destination.
+- **First-time setup and free space.** The two-question first-time setup
+  measures the folder you chose by listing it and reading file attributes. It
+  never opens, changes or follows anything: it counts regular files, and skips
+  hidden files, package contents and symbolic links. The result is an estimate,
+  worded "about" or "at least", and it counts every file, not only photos. It
+  compares that with the free space on the destination drive. If the folder may
+  not fit, the screen warns you but does not block you, and says the copy pauses
+  safely if space runs out. When there is room, it says space is checked again
+  when the copy starts. **Look at My Photos** builds a preview and copies
+  nothing.
+- **Choosing a layout on a ready preview.** **How your library will be
+  arranged** shows the newest folders and the number of new files in each for
+  **Year / Month**, **Year / Month / Day** and **Year**. Choosing another one
+  changes only the folder-layout setting and, when the preview can be rebuilt,
+  rebuilds it; nothing is copied and your source is not written. While a copy or
+  Deduplicate is running, or when the preview cannot be rebuilt, the layouts
+  cannot be changed. On a watched-folder or Apple Photos import preview, or when
+  you use **Year / Month / Event** or **One folder**, it shows the layout on one
+  line, and you change it in Settings. The default layout is **Year / Month** on
+  a new install and stays **Year / Month / Day** where Chronoframe finds folders
+  saved from earlier use; a layout you chose is never changed. Changing the
+  layout of files you have already copied is Reorganize, which needs the unlock.
 - **Undo This Copy….** The completion summary offers it for the copy that just
   finished, once History has found that copy's receipt. It asks for confirmation
   and then runs the same revert History runs for that receipt, with the same

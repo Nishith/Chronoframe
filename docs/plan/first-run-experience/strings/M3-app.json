@@ -1,0 +1,158 @@
+[
+  {
+    "key": "Where are most of your photos?",
+    "de": "Wo liegen die meisten deiner Fotos?"
+  },
+  {
+    "key": "Pick one place to start. You can add more later. Chronoframe only reads this place: nothing in it is moved, renamed or deleted.",
+    "de": "Wähle einen Ort für den Anfang. Weitere kannst du später hinzufügen. Chronoframe liest diesen Ort nur: Nichts darin wird verschoben, umbenannt oder gelöscht."
+  },
+  {
+    "key": "Pictures Folder",
+    "de": "Ordner „Bilder“"
+  },
+  {
+    "key": "Desktop",
+    "de": "Schreibtisch"
+  },
+  {
+    "key": "Downloads",
+    "de": "Downloads"
+  },
+  {
+    "key": "An External Drive",
+    "de": "Ein externes Laufwerk"
+  },
+  {
+    "key": "Somewhere Else…",
+    "de": "Woanders…"
+  },
+  {
+    "key": "My photos are in the Apple Photos app",
+    "de": "Meine Fotos sind in Apple Fotos"
+  },
+  {
+    "key": "Where should the organized copy go?",
+    "de": "Wohin soll die organisierte Kopie kommen?"
+  },
+  {
+    "key": "Chronoframe builds a new, organized copy there. Your originals stay exactly where they are.",
+    "de": "Chronoframe erstellt dort eine neue, organisierte Kopie. Deine Originale bleiben genau dort, wo sie sind."
+  },
+  {
+    "key": "Chronoframe copies your photos out of Apple Photos into this folder. Your Photos library is never changed.",
+    "de": "Chronoframe kopiert deine Fotos aus Apple Fotos in diesen Ordner. Deine Fotos-Mediathek wird nie verändert."
+  },
+  {
+    "key": "Measuring your folder…",
+    "de": "Die Größe deines Ordners wird ermittelt…"
+  },
+  {
+    "key": "Your folder holds about %@ in %@.",
+    "de": "Dein Ordner enthält etwa %1$@ in %2$@."
+  },
+  {
+    "key": "Your folder holds at least %@.",
+    "de": "Dein Ordner enthält mindestens %@."
+  },
+  {
+    "key": "Chronoframe could not measure this folder. Space is checked again before copying.",
+    "de": "Chronoframe konnte die Größe dieses Ordners nicht ermitteln. Der Speicherplatz wird vor dem Kopieren erneut geprüft."
+  },
+  {
+    "key": "Choose a Folder…",
+    "de": "Ordner wählen…"
+  },
+  {
+    "key": "Free space on this drive is unknown.",
+    "de": "Der freie Speicherplatz auf diesem Laufwerk ist unbekannt."
+  },
+  {
+    "key": "%@ free here, and your folder holds about %@. It may not all fit. Pick a bigger drive, or continue: the copy pauses safely if space runs out.",
+    "de": "Hier sind %1$@ frei, und dein Ordner enthält etwa %2$@. Möglicherweise passt nicht alles. Wähle ein größeres Laufwerk oder fahre fort: Der Kopiervorgang pausiert sicher, wenn der Speicherplatz ausgeht."
+  },
+  {
+    "key": "%@ free here. That is enough for about %@ (estimate, checked again when the copy starts).",
+    "de": "Hier sind %1$@ frei. Das reicht für etwa %2$@ (Schätzung, wird beim Start des Kopiervorgangs erneut geprüft)."
+  },
+  {
+    "key": "%@ free here.",
+    "de": "Hier sind %@ frei."
+  },
+  {
+    "key": "Look at My Photos",
+    "de": "Meine Fotos ansehen"
+  },
+  {
+    "key": "Nothing is copied in this step. A very large collection can take 5 to 15 minutes to read.",
+    "de": "In diesem Schritt wird nichts kopiert. Das Einlesen einer sehr großen Sammlung kann 5 bis 15 Minuten dauern."
+  },
+  {
+    "key": "Choose Photos to Copy",
+    "de": "Fotos zum Kopieren auswählen"
+  },
+  {
+    "key": "Back",
+    "de": "Zurück"
+  },
+  {
+    "key": "Use the full setup screen",
+    "de": "Vollständige Einrichtung verwenden"
+  },
+  {
+    "key": "Chronoframe is only reading. Nothing is copied yet, and you can keep using your Mac.",
+    "de": "Chronoframe liest nur. Es wird noch nichts kopiert, und du kannst deinen Mac weiterverwenden."
+  },
+  {
+    "key": "%@: %@ photos and videos",
+    "de": "%1$@: %2$@ Fotos und Videos"
+  },
+  {
+    "key": "%@: 1 photo or video",
+    "de": "%@: 1 Foto oder Video"
+  },
+  {
+    "key": "A sample from this month.",
+    "de": "Eine Auswahl aus diesem Monat."
+  },
+  {
+    "key": "How your library will be arranged",
+    "de": "So wird deine Mediathek angeordnet"
+  },
+  {
+    "key": "You can change this later with Reorganize, which needs the unlock.",
+    "de": "Du kannst das später mit „Neu strukturieren“ ändern. Dafür ist die Freischaltung nötig."
+  },
+  {
+    "key": "%@ exact copies go to a separate Duplicate folder.",
+    "de": "%@ identische Kopien kommen in einen separaten Ordner Duplicate."
+  },
+  {
+    "key": "1 exact copy goes to a separate Duplicate folder.",
+    "de": "1 identische Kopie kommt in einen separaten Ordner Duplicate."
+  },
+  {
+    "key": "Layout: %@. Change it in Settings.",
+    "de": "Struktur: %@. Ändere sie in den Einstellungen."
+  },
+  {
+    "key": "One folder for each day",
+    "de": "Ein Ordner für jeden Tag"
+  },
+  {
+    "key": "one folder per day",
+    "de": "ein Ordner pro Tag"
+  },
+  {
+    "key": "%@ folders",
+    "de": "%@ Ordner"
+  },
+  {
+    "key": "1 folder",
+    "de": "1 Ordner"
+  },
+  {
+    "key": "Details",
+    "de": "Details"
+  }
+]
