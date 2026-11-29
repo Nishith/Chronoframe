@@ -1028,15 +1028,25 @@ final class ChronoframeUITests: XCTestCase {
 
             // The preview selects its newest month on arrival, so the first step is
             // to see that month, and the second to choose a different one.
+            //
+            // The selected month is read from the drawer under the timeline, which
+            // is the preview a person sees. The timeline's own accessibility value
+            // says the same, but SwiftUI publishes it as the element's value
+            // description, which XCTest cannot read (`value` comes back empty).
+            let newestMonth = Self.timelineSelectionTitle("April 2026: 24 photos and videos", in: app)
+            let earlierMonth = Self.timelineSelectionTitle("March 2026: 18 photos and videos", in: app)
             XCTAssertTrue(
-                Self.timelineValue(timeline, contains: "Selected month: 2026-04"),
-                "The newest month should be selected by default; value was \(String(describing: timeline.value))"
+                newestMonth.waitForExistence(timeout: 5),
+                "The newest month should be selected by default. \(app.debugDescription)"
             )
-            Self.selectTimelineBucket(timeline, atNormalizedX: 0.1)
+            XCTAssertFalse(earlierMonth.exists, "Only the newest month should be shown on arrival")
+
+            Self.selectTimelineBucket(timeline, atNormalizedX: 0.25)
             XCTAssertTrue(
-                Self.timelineValue(timeline, contains: "Selected month: 2026-03"),
-                "Choosing an earlier month should change the selection; value was \(String(describing: timeline.value))"
+                earlierMonth.waitForExistence(timeout: 5),
+                "Choosing the earlier month should show that month. \(app.debugDescription)"
             )
+            XCTAssertFalse(newestMonth.exists, "The newest month should no longer be shown once another is chosen")
 
             let clearButton = Self.button(identifier: "ClearTimelineSelectionButton", in: app)
             XCTAssertTrue(clearButton.waitForExistence(timeout: 5), "Clear Selection button should be present while a month is selected")
@@ -1049,9 +1059,9 @@ final class ChronoframeUITests: XCTestCase {
             )
             Self.coordinateClick(clearButton)
             XCTAssertFalse(clearButton.exists, "Clear Selection button should disappear after clearing selection")
-            XCTAssertTrue(
-                Self.timelineValue(timeline, contains: "Unselected"),
-                "Clearing should leave nothing selected; value was \(String(describing: timeline.value))"
+            XCTAssertFalse(
+                newestMonth.exists || earlierMonth.exists,
+                "Clearing should leave no month selected"
             )
 
             app.terminate()
@@ -1989,15 +1999,11 @@ final class ChronoframeUITests: XCTestCase {
         }
     }
 
-    /// True once the timeline's accessibility value contains `text`.
+    /// The title of the drawer under the run timeline, which names the selected
+    /// month and its count ("April 2026: 24 photos and videos").
     @MainActor
-    private static func timelineValue(_ timeline: XCUIElement, contains text: String, timeout: TimeInterval = 5) -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        repeat {
-            if let value = timeline.value as? String, value.contains(text) { return true }
-            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
-        } while Date() < deadline
-        return false
+    private static func timelineSelectionTitle(_ title: String, in app: XCUIApplication) -> XCUIElement {
+        app.staticTexts.matching(NSPredicate(format: "label == %@ OR value == %@", title, title)).firstMatch
     }
 
     /// Selects the timeline bucket under a point with a click. The timeline's
