@@ -4,6 +4,14 @@ import ChronoframeCore
 import Combine
 import Foundation
 
+/// What is still waiting in one review lane: unreviewed groups, and the files
+/// and bytes the planner would remove if the suggestions were accepted.
+public struct DeduplicateLaneSummary: Equatable, Sendable {
+    public let groups: Int
+    public let files: Int
+    public let bytes: Int64
+}
+
 @MainActor
 public final class DeduplicateSessionStore: ObservableObject {
     public enum Status: Sendable, Equatable {
@@ -42,7 +50,11 @@ public final class DeduplicateSessionStore: ObservableObject {
     @Published public private(set) var preparedCommitPlan: DeduplicationPlan?
     @Published public private(set) var runHistory: [DeduplicateFolderHistoryRecord]
     @Published public var decisions: DedupeDecisions = DedupeDecisions()
-    @Published public var approvedClusterIDs: Set<DuplicateCluster.ID> = []
+    @Published public var approvedClusterIDs: Set<DuplicateCluster.ID> = [] {
+        didSet { recomputeLaneSummaries() }
+    }
+    @Published public private(set) var laneSummaries: [DeduplicateReviewLane: DeduplicateLaneSummary] = [:]
+    @Published public var wantsFreeBatchConfirmation: Bool = false
     /// Set when a saved review was restored after a scan; cleared by `reset()` and `startScan`.
     @Published public private(set) var restoredReview: DeduplicateReviewRestoration?
     /// The saved review for the idle card; refreshed by `refreshSavedReview(folderPath:)`.
@@ -85,6 +97,16 @@ public final class DeduplicateSessionStore: ObservableObject {
     /// agree on which pair-as-unit toggles + similarity thresholds were
     /// in effect when the clusters were produced.
     private var lastScanConfiguration: DeduplicateConfiguration?
+    /// True while the prepared commit plan is a free removal batch.
+    private var preparedPlanIsFreeBatch = false
+    private var freeBatchOfferCache: (
+        decisions: DedupeDecisions,
+        approvedClusterIDs: Set<DuplicateCluster.ID>,
+        remaining: Int,
+        offer: FreeDedupeBatch?
+    )?
+    /// Counts planner runs behind `freeBatchOffer(remaining:)`; lets tests see the cache hold.
+    private(set) var freeBatchOfferComputationCount = 0
     /// True while an `engine.revert(...)` stream is being consumed.
     /// `consumeCommit`'s `.complete` arm uses this to land in
     /// `.reverted` instead of `.completed`.
@@ -178,11 +200,50 @@ public final class DeduplicateSessionStore: ObservableObject {
     public func prepareReviewedCommitPlan() -> DeduplicationPlan {
         let plan = reviewedDeletionPlan()
         preparedCommitPlan = plan
+        preparedPlanIsFreeBatch = false
         return plan
     }
 
     public func discardPreparedCommitPlan() {
         preparedCommitPlan = nil
+        preparedPlanIsFreeBatch = false
+    }
+
+    /// File count of the frozen plan the confirmation dialog shows.
+    public var preparedCommitCount: Int? {
+        preparedCommitPlan?.count
+    }
+
+    /// The free removal batch for the reviewed groups, or nil when the whole
+    /// reviewed plan fits in `remaining`. Cached: the footer asks on every render.
+    public func freeBatchOffer(remaining: Int) -> FreeDedupeBatch? {
+        guard let configuration = lastScanConfiguration else { return nil }
+        if let cache = freeBatchOfferCache,
+           cache.remaining == remaining,
+           cache.decisions == decisions,
+           cache.approvedClusterIDs == approvedClusterIDs {
+            return cache.offer
+        }
+        freeBatchOfferComputationCount += 1
+        let offer = FreeDedupeBatchPlanner.batch(
+            decisions: decisions,
+            reviewedClusters: reviewedClusters,
+            configuration: configuration,
+            snapshot: summary?.scanSnapshot ?? DeduplicateScanSnapshot(),
+            limit: remaining
+        )
+        freeBatchOfferCache = (decisions, approvedClusterIDs, remaining, offer)
+        return offer
+    }
+
+    /// Freezes the free removal batch as the prepared commit plan. Nil, and no
+    /// change, when there is no offer.
+    @discardableResult
+    public func prepareFreeBatchCommitPlan(remaining: Int) -> DeduplicationPlan? {
+        guard let offer = freeBatchOffer(remaining: remaining) else { return nil }
+        preparedCommitPlan = offer.plan
+        preparedPlanIsFreeBatch = true
+        return offer.plan
     }
 
     /// Commits delete decisions for reviewed clusters only; unreviewed clusters
@@ -505,6 +566,51 @@ public final class DeduplicateSessionStore: ObservableObject {
         scheduleSave()
     }
 
+    public func lane(for cluster: DuplicateCluster) -> DeduplicateReviewLane {
+        DeduplicateReviewLane.lane(for: cluster, snapshot: summary?.scanSnapshot ?? DeduplicateScanSnapshot())
+    }
+
+    /// Accepts the suggestions for the unreviewed groups of one lane, the way
+    /// `acceptAllSuggestions()` does for every eligible group. Look at each does nothing.
+    public func acceptSuggestions(in lane: DeduplicateReviewLane) {
+        let actionName: String
+        switch lane {
+        case .lookAtEach:
+            return
+        case .identical:
+            actionName = String(localized: "Accept Identical Copies", bundle: Bundle.module)
+        case .nearlyIdentical:
+            actionName = String(localized: "Accept Nearly Identical", bundle: Bundle.module)
+        }
+        let laneClusters = clusters.filter {
+            DeduplicationPlanner.isAutomaticCommitEligible($0)
+                && !approvedClusterIDs.contains($0.id)
+                && self.lane(for: $0) == lane
+        }
+        guard !laneClusters.isEmpty else { return }
+        let oldDecisions = decisions
+        let oldApproved = approvedClusterIDs
+        var byPath = decisions.byPath
+        for (path, decision) in suggestedDecisions(for: laneClusters).byPath {
+            byPath[path] = decision
+        }
+        decisions = DedupeDecisions(byPath: byPath)
+        approvedClusterIDs.formUnion(laneClusters.map(\.id))
+        registerUndo(
+            oldDecisions: oldDecisions,
+            oldApproved: oldApproved,
+            actionName: actionName
+        )
+        scheduleSave()
+    }
+
+    /// Reviewed groups in which every member is marked Delete.
+    public var fullyMarkedClusterIDs: Set<DuplicateCluster.ID> {
+        Set(reviewedClusters.filter { cluster in
+            !cluster.members.isEmpty && cluster.members.allSatisfy { decisions.byPath[$0.path] == .delete }
+        }.map(\.id))
+    }
+
     // MARK: - Confidence Triage
 
     public var triageBuckets: [ConfidenceLevel: [DuplicateCluster]] {
@@ -760,9 +866,11 @@ public final class DeduplicateSessionStore: ObservableObject {
                     summary: summary,
                     completedAt: Date()
                 )
-                reviewSnapshotStore.remove(folderPath: destinationPath)
-                restoredReview = nil
-                savedReviewForCurrentFolder = nil
+                if !preparedPlanIsFreeBatch {
+                    reviewSnapshotStore.remove(folderPath: destinationPath)
+                    restoredReview = nil
+                    savedReviewForCurrentFolder = nil
+                }
             }
             status = isHandlingRevert ? .reverted : .completed
             isHandlingRevert = false
@@ -770,6 +878,30 @@ public final class DeduplicateSessionStore: ObservableObject {
             reviewHasUserChanges = false
             closeSecurityScope()
         }
+    }
+
+    private func recomputeLaneSummaries() {
+        guard let configuration = lastScanConfiguration else {
+            laneSummaries = [:]
+            return
+        }
+        let snapshot = summary?.scanSnapshot ?? DeduplicateScanSnapshot()
+        var unreviewedByLane: [DeduplicateReviewLane: [DuplicateCluster]] = [:]
+        for cluster in clusters where !approvedClusterIDs.contains(cluster.id) {
+            unreviewedByLane[DeduplicateReviewLane.lane(for: cluster, snapshot: snapshot), default: []].append(cluster)
+        }
+        var result: [DeduplicateReviewLane: DeduplicateLaneSummary] = [:]
+        for lane in DeduplicateReviewLane.allCases {
+            let laneClusters = unreviewedByLane[lane] ?? []
+            let plan = DeduplicationPlanner.plan(
+                decisions: suggestedDecisions(for: laneClusters),
+                clusters: laneClusters,
+                configuration: configuration,
+                snapshot: snapshot
+            )
+            result[lane] = DeduplicateLaneSummary(groups: laneClusters.count, files: plan.count, bytes: plan.totalBytes)
+        }
+        laneSummaries = result
     }
 
     private func applySuggestionsToDecisions() -> DedupeDecisions {
