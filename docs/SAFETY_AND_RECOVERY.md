@@ -270,11 +270,10 @@ before anything moves to the Trash are unchanged.
 
 Chronoframe always suggests keeping one photo in every group. When every photo
 in a reviewed group is marked Delete, the footer shows a notice and the planner
-normally skips that group until one is marked Keep. This is not a guarantee.
-Pair expansion runs after that check, so a group whose files are paired with
-files being removed from another group can still end up with nothing kept.
-Check RAW+JPEG and Live Photo pairs, and the file count in the confirmation,
-before you confirm.
+skips that group until one is marked Keep. The members of a skipped group stay
+whichever route would remove them: pair expansion from another group does not
+add them, and neither does a second group that lists the same files (INV-32).
+Check the file count in the confirmation before you confirm.
 
 **Free removal (Mac App Store build).** When the reviewed groups hold more
 files than the free allowance has left, the footer says how many duplicates can

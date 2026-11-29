@@ -116,7 +116,7 @@ The lanes bar at the top of review starts with identical copies. **Accept Identi
 
 **Q: Does Deduplicate guarantee that a photo is kept from every group?**
 
-A: No. Chronoframe always suggests keeping one photo in every group. If a group you have accepted has every photo marked Delete, the screen shows a notice and normally skips that group until you mark one Keep. That is not a guarantee. RAW+JPEG and Live Photo partners are removed together, so a group whose files are paired with files you are removing from another group can still lose every photo. Check paired files and the file count in the confirmation before you move anything to the Trash.
+A: Yes. Chronoframe always suggests keeping one photo in every group. If a group you have accepted has every photo marked Delete, the screen shows a notice and skips that group until you mark one Keep. Its photos stay even when their RAW+JPEG or Live Photo partners are being removed in another group. Check the file count in the confirmation before you move anything to the Trash.
 
 **Q: What can I remove free in Deduplicate in the Mac App Store build?**
 
