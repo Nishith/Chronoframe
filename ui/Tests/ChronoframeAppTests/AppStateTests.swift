@@ -85,6 +85,33 @@ final class AppStateTests: XCTestCase {
     }
 
     @MainActor
+    func testGuidedSetupEligibleDefaultsTrue() {
+        let harness = AppStateHarness()
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        XCTAssertTrue(appState.guidedSetupEligible)
+    }
+
+    @MainActor
+    func testEveryExistingScenarioDisablesGuidedSetup() {
+        for scenario in UITestScenario.allCases where scenario != .guidedFirstRun {
+            XCTAssertFalse(
+                UITestAppStateFactory.make(scenario: scenario).guidedSetupEligible,
+                "\(scenario.rawValue) must keep its existing screen"
+            )
+        }
+
+        let guided = UITestAppStateFactory.make(scenario: .guidedFirstRun)
+        XCTAssertTrue(guided.guidedSetupEligible)
+        XCTAssertEqual(guided.selection, .organize)
+        XCTAssertEqual(guided.organizeSubSelection, .setup)
+        XCTAssertTrue(guided.setupStore.sourcePath.isEmpty)
+        XCTAssertTrue(guided.setupStore.destinationPath.isEmpty)
+        XCTAssertTrue(guided.setupStore.sourceItems.isEmpty)
+        XCTAssertTrue(guided.setupStore.profiles.isEmpty)
+        XCTAssertTrue(guided.historyStore.entries.isEmpty)
+    }
+
+    @MainActor
     func testUITestAppStateFactorySeedsHistoryAndProfilesScenarios() {
         let historyState = UITestAppStateFactory.make(scenario: .historyPopulated)
 

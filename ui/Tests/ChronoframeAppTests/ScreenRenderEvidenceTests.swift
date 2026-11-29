@@ -101,6 +101,49 @@ final class ScreenRenderEvidenceTests: XCTestCase {
         assertWritten("m2-deduplicate-lanes")
     }
 
+    func testRenderGuidedSource() async throws {
+        try requireEvidenceMarker()
+        let appState = UITestAppStateFactory.make(scenario: .guidedFirstRun)
+        // A constant binding: the render must never read or write the real `didOnboard` default.
+        try await render(
+            SetupView(appState: appState, didOnboard: .constant(false)),
+            name: "m3-guided-source",
+            size: NSSize(width: 1180, height: 820)
+        )
+        assertWritten("m3-guided-source")
+    }
+
+    func testRenderGuidedDestination() async throws {
+        try requireEvidenceMarker()
+        let appState = UITestAppStateFactory.make(scenario: .guidedFirstRun)
+        // Temporary folders stand in for the person's: no panel opens and no real folder is read.
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("guided-render-\(UUID().uuidString)", isDirectory: true)
+        let source = root.appendingPathComponent("Pictures", isDirectory: true)
+        let destination = root.appendingPathComponent("Organized", isDirectory: true)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        appState.setupStore.sourcePath = source.path
+        appState.setupStore.destinationPath = destination.path
+
+        let model = GuidedSetupModel(
+            step: .destination,
+            sourceKind: .folder,
+            sourcePath: source.path,
+            destinationPath: destination.path,
+            isMeasuring: false,
+            estimate: FolderSizeEstimate(fileCount: 18_452, totalBytes: 96_400_000_000, isComplete: true),
+            destinationFreeBytes: 412_000_000_000
+        )
+        try await render(
+            GuidedSetupView(appState: appState, didOnboard: .constant(false), fixedModel: model).darkroom(),
+            name: "m3-guided-destination",
+            size: NSSize(width: 1180, height: 820)
+        )
+        assertWritten("m3-guided-destination")
+    }
+
     private func makeEntitlementStore() async -> EntitlementStore {
         let store = EntitlementStore(
             storeKit: EvidenceStore(),

@@ -148,6 +148,22 @@ enum AccessibilityIdentifiers {
         ]
     }
 
+    // MARK: - Guided setup
+
+    /// Identifiers for the guided first-run setup. The place buttons are keyed by
+    /// `GuidedSourcePlace.rawValue`.
+    enum Guided {
+        static func source(_ place: GuidedSourcePlace) -> String { "guided.source.\(place.rawValue)" }
+        static let sourceApplePhotos = "guided.source.applePhotos"
+        static let destinationChoose = "guided.destination.choose"
+        static let start = "guided.start"
+        static let useFullSetup = "guided.useFullSetup"
+
+        static let all: [String] = GuidedSourcePlace.allCases.map { source($0) } + [
+            sourceApplePhotos, destinationChoose, start, useFullSetup,
+        ]
+    }
+
     // MARK: - Free trial
 
     static let trialIndicatorOrganize = "trialIndicator.organize"
@@ -208,5 +224,5 @@ enum AccessibilityIdentifiers {
         activeProfileBadge,
         trialIndicatorOrganize, trialIndicatorDedupe,
         diagnosticsLogBufferStepper, smartEventSuggestionsToggle,
-    ] + NAS.all
+    ] + NAS.all + Guided.all
 }

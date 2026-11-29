@@ -80,6 +80,27 @@ final class SetupCoordinator {
         await addSourceItems(chosen)
     }
 
+    /// Guided setup's single-folder choice. The panel opens at `directory` (nil: the default start); a
+    /// chosen folder goes through the same validation and bookmark path as every other source and becomes
+    /// the one source folder. True only when that folder is now the source.
+    func chooseSourceFolder(openingAt directory: URL?) async -> Bool {
+        let prompt = "Choose This Folder"
+        let chosen: URL?
+        if let directory {
+            chosen = folderAccessService.chooseFolder(openingAt: directory, prompt: prompt)
+        } else {
+            chosen = folderAccessService.chooseFolder(startingAt: nil, prompt: prompt)
+        }
+        guard let chosen else {
+            return false
+        }
+
+        await selectSourceFolder(chosen)
+        let items = setupStore.sourceItems
+        return items.count == 1
+            && items[0].resolvingSymlinksInPath().path == chosen.resolvingSymlinksInPath().path
+    }
+
     func addSourceItems(_ urls: [URL]) async {
         _ = await addSourceItemsReportingApplied(urls)
     }
