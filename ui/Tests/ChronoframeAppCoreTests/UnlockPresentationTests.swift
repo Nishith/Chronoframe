@@ -166,6 +166,156 @@ final class UnlockPresentationTests: XCTestCase {
         XCTAssertFalse(message.localizedCaseInsensitiveContains("copied"), message)
     }
 
+    // MARK: - The title names the outcome (FRX C-06)
+
+    func testAllowanceSpentOrganizeTitleNamesFileCount() {
+        XCTAssertEqual(model(refusal: spent(remaining: 0, requested: 40), product: product).title, "Organize all 40 files")
+        XCTAssertEqual(model(refusal: spent(remaining: 12, requested: 1), product: product).title, "Organize all 1 file")
+        XCTAssertEqual(
+            model(refusal: spent(remaining: 0, requested: 12_345), product: product).title,
+            "Organize all \(12_345.formatted()) files",
+            "Numbers are formatted for the reader"
+        )
+        // The other titles are unchanged.
+        XCTAssertEqual(model(refusal: .requiresUnlock, product: product).title, "Unlock Chronoframe")
+        XCTAssertEqual(
+            model(refusal: .purchaseUnconfirmed(TrialRefusal(meter: .organize, requested: 5, remaining: 0)), product: product).title,
+            "Purchase Not Confirmed"
+        )
+    }
+
+    func testAllowanceSpentDedupeTitleNamesDuplicateCount() {
+        let dedupe = { (requested: Int) in
+            self.model(
+                refusal: .allowanceSpent(TrialRefusal(meter: .dedupe, requested: requested, remaining: 0)),
+                product: self.product
+            ).title
+        }
+
+        XCTAssertEqual(dedupe(25), "Remove all 25 duplicates")
+        XCTAssertEqual(dedupe(1), "Remove all 1 duplicate")
+    }
+
+    func testPurchaseTermsLineForAllowanceSpentAndRequiresUnlock() {
+        let line = "One-time purchase with Family Sharing. No subscription."
+
+        XCTAssertEqual(model(refusal: spent(), product: product).purchaseTermsLine, line)
+        XCTAssertEqual(model(refusal: spent(), product: nil, isLoadingProduct: true).purchaseTermsLine, line)
+        XCTAssertEqual(model(refusal: spent(), product: nil).purchaseTermsLine, line)
+        XCTAssertEqual(model(refusal: .requiresUnlock, product: product).purchaseTermsLine, line)
+    }
+
+    /// Someone whose purchase could not be confirmed may already own it, so the
+    /// sheet does not describe a purchase to them. The voluntary sheet's message
+    /// already says it.
+    func testNoPurchaseTermsLineForUnconfirmedPurchaseOrVoluntaryUnlock() {
+        let unconfirmed = model(
+            refusal: .purchaseUnconfirmed(TrialRefusal(meter: .organize, requested: 5, remaining: 0)),
+            product: product
+        )
+        XCTAssertNil(unconfirmed.purchaseTermsLine)
+
+        let voluntary = UnlockSheetModel.make(
+            product: product, isLoadingProduct: false, isPurchasing: false, isRestoring: false
+        )
+        XCTAssertNil(voluntary.purchaseTermsLine)
+    }
+
+    // MARK: - The person asked for the free month (FRX C-06)
+
+    private func requestedMonthBatch(included: Int = 3, deferred: Int = 897) -> FreeTestBatch {
+        let transfers = (0..<included).map {
+            PlannedTransfer(
+                sourcePath: "/Volumes/Card/file-\($0).jpg",
+                destinationPath: "/Volumes/Archive/2026-10-05/file-\($0).jpg",
+                identity: FileIdentity(size: Int64($0 + 1), digest: "digest-\($0)"),
+                dateBucket: "2026-10-05",
+                isDuplicate: false
+            )
+        }
+        return FreeTestBatch(included: transfers, deferredCount: deferred, monthKey: "2026-10", wasRequested: true)
+    }
+
+    private func requestedModel(
+        product: StoreProductInfo? = nil,
+        isLoadingProduct: Bool = false,
+        batch: FreeTestBatch? = nil
+    ) -> UnlockSheetModel {
+        UnlockSheetModel.make(
+            refusal: spent(remaining: 4, requested: 900),
+            product: product,
+            isLoadingProduct: isLoadingProduct,
+            isPurchasing: false,
+            isRestoring: false,
+            offeredBatch: batch ?? requestedMonthBatch()
+        )
+    }
+
+    func testRequestedMonthTitleAndMessage() {
+        let requested = requestedModel(product: product)
+
+        XCTAssertEqual(requested.title, "Copy October 2026 free")
+        XCTAssertEqual(
+            requested.message,
+            "These 3 new photos and videos will be copied into your library. Nothing else is copied, and your originals are not changed."
+        )
+        XCTAssertEqual(requested.purchaseTermsLine, "One-time purchase with Family Sharing. No subscription.")
+
+        // A suggested month (not requested) keeps the refusal's own title and message.
+        var suggestedBatch = requestedMonthBatch()
+        suggestedBatch = FreeTestBatch(
+            included: suggestedBatch.included,
+            deferredCount: suggestedBatch.deferredCount,
+            monthKey: "2026-10",
+            wasRequested: false
+        )
+        let suggested = requestedModel(product: product, batch: suggestedBatch)
+        XCTAssertEqual(suggested.title, "Organize all 900 files")
+        XCTAssertTrue(suggested.message.contains("4 files left"), suggested.message)
+
+        // A single file reads as one.
+        let one = requestedModel(product: product, batch: requestedMonthBatch(included: 1, deferred: 5))
+        XCTAssertFalse(one.message.contains("1 new photos"), one.message)
+        XCTAssertTrue(one.message.contains("1 new photo or video"), one.message)
+    }
+
+    func testRequestedMonthPutsFreeCopyFirst() {
+        let requested = requestedModel(product: product)
+        XCTAssertEqual(
+            requested.actions,
+            [
+                .runFreeTestBatch(fileCount: 3, deferredCount: 897),
+                .buy(displayName: product.displayName, displayPrice: "£14.99"),
+                .restore,
+                .dismiss,
+            ]
+        )
+
+        let loading = requestedModel(product: nil, isLoadingProduct: true)
+        XCTAssertEqual(loading.actions, [.runFreeTestBatch(fileCount: 3, deferredCount: 897), .dismiss])
+
+        let failed = requestedModel(product: nil)
+        XCTAssertEqual(
+            failed.actions,
+            [.runFreeTestBatch(fileCount: 3, deferredCount: 897), .retryProductLoad, .restore, .dismiss]
+        )
+
+        // Not requested: the order shipped in T15 is unchanged.
+        let notRequested = requestedModel(
+            product: product,
+            batch: FreeTestBatch(included: requestedMonthBatch().included, deferredCount: 897, monthKey: "2026-10")
+        )
+        XCTAssertEqual(
+            notRequested.actions,
+            [
+                .buy(displayName: product.displayName, displayPrice: "£14.99"),
+                .restore,
+                .runFreeTestBatch(fileCount: 3, deferredCount: 897),
+                .dismiss,
+            ]
+        )
+    }
+
     // MARK: - Busy
 
     /// While StoreKit is working the view disables its buttons from this flag
