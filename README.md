@@ -82,12 +82,14 @@ The **History** tab keeps every run's reports and receipts. Reuse a past source,
 
 ![Deduplicate setup — a scan folder, recent folders with files removed and space saved, and detection presets.](docs/screenshots/dedupe-setup.jpg)
 
-3. Review each group. Compare candidates side by side, choose what to **Keep**, and use **Accept & Next** to move through them. **Accept All Safe** clears the obvious exact copies for you.
+3. Review each group. Compare candidates side by side, choose what to **Keep**, and use **Accept & Next** to move through them. **Accept Identical Copies** accepts, in one step, only the groups whose files are the same file byte for byte. Nearly identical groups go through **Quick Review**, and look-alikes are reviewed one by one.
 4. Click **Move to Trash** to send the files you approved to the macOS Trash.
 
 ![Deduplicate review — two similar photos compared side by side, with keep and delete choices.](docs/screenshots/dedupe-compare.jpg)
 
-Exact photo and video duplicates are matched by file content and can be accepted automatically. Similar-photo groups, bursts, RAW+JPEG pairs, and Live Photo pairs stay reviewable so you can make the final call. Visual matching for video transcodes and re-exports is available as an off-by-default option in **Settings → Deduplicate**; those video matches are always review-only. Before Trash, Chronoframe rechecks each planned file and preserves pair units when anything changed after the scan.
+Exact photo and video duplicates are matched by file content, and groups of identical copies can be accepted in one step. Similar-photo groups, bursts, RAW+JPEG pairs, and Live Photo pairs stay reviewable so you can make the final call. Visual matching for video transcodes and re-exports is available as an off-by-default option in **Settings → Deduplicate**; those video matches are always review-only. Before Trash, Chronoframe rechecks each planned file and preserves pair units when anything changed after the scan.
+
+Chronoframe always suggests keeping one photo in every group. If a group you have accepted has every photo marked Delete, the screen says so and normally skips that group until you mark one Keep. This is not a guarantee: a group whose RAW+JPEG or Live Photo partners are being removed along with another group can still lose every photo. Check pairs before you confirm. In the Mac App Store build, [what the free allowance covers in Deduplicate](docs/QUICK_START.md#if-your-reviewed-groups-are-more-than-the-free-allowance) is described in the Quick Start.
 
 ## Helpful Guides
 

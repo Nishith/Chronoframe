@@ -1,0 +1,118 @@
+[
+  {
+    "key": "Accept Identical",
+    "de": "Identische akzeptieren"
+  },
+  {
+    "key": "Accept Identical Copies (%@)",
+    "de": "Identische Kopien akzeptieren (%@)"
+  },
+  {
+    "key": "Accept identical copies",
+    "de": "Identische Kopien akzeptieren"
+  },
+  {
+    "key": "Accept the Rest (%@)",
+    "de": "Rest akzeptieren (%@)"
+  },
+  {
+    "key": "%@ safe groups are identical copies. Accept them together: %@, %@.",
+    "de": "%1$@ sichere Gruppen bestehen aus identischen Kopien. Akzeptiere sie gemeinsam: %2$@, %3$@."
+  },
+  {
+    "key": "1 safe group is identical copies. Accept it now: %@, %@.",
+    "de": "1 sichere Gruppe besteht aus identischen Kopien. Du kannst sie jetzt akzeptieren: %1$@, %2$@."
+  },
+  {
+    "key": "%@ safe groups are nearly identical. Look through them quickly.",
+    "de": "%@ sichere Gruppen sind nahezu identisch. Sieh sie kurz durch."
+  },
+  {
+    "key": "1 safe group is nearly identical. Look through it quickly.",
+    "de": "1 sichere Gruppe ist nahezu identisch. Sieh sie kurz durch."
+  },
+  {
+    "key": "%@ identical",
+    "de": "%@ identisch"
+  },
+  {
+    "key": "%@ nearly identical",
+    "de": "%@ nahezu identisch"
+  },
+  {
+    "key": "%@ to check",
+    "de": "%@ zu prüfen"
+  },
+  {
+    "key": "Chronoframe always suggests keeping one photo in every group.",
+    "de": "Chronoframe schlägt immer vor, in jeder Gruppe ein Foto zu behalten."
+  },
+  {
+    "key": "Keeps one file in every group of identical copies and marks the rest for the Trash",
+    "de": "Behält in jeder Gruppe identischer Kopien eine Datei und markiert den Rest für den Papierkorb"
+  },
+  {
+    "key": "%@ groups have every photo marked Delete. Chronoframe skips a group when nothing in it is kept. Mark one Keep in each to include them.",
+    "de": "In %@ Gruppen ist jedes Foto mit „Löschen“ markiert. Chronoframe überspringt eine Gruppe, wenn darin nichts behalten wird. Markiere in jeder ein Foto mit „Behalten“, um sie einzubeziehen."
+  },
+  {
+    "key": "1 group has every photo marked Delete. Chronoframe skips a group when nothing in it is kept. Mark one Keep in it to include it.",
+    "de": "In 1 Gruppe ist jedes Foto mit „Löschen“ markiert. Chronoframe überspringt eine Gruppe, wenn darin nichts behalten wird. Markiere darin ein Foto mit „Behalten“, um sie einzubeziehen."
+  },
+  {
+    "key": "Your free removals are used up.",
+    "de": "Deine kostenlosen Entfernungen sind aufgebraucht."
+  },
+  {
+    "key": "You can remove %@ free. Your reviewed groups hold %@.",
+    "de": "Du kannst %1$@ kostenlos entfernen. Deine geprüften Gruppen enthalten %2$@."
+  },
+  {
+    "key": "1 duplicate",
+    "de": "1 Duplikat"
+  },
+  {
+    "key": "%@ duplicates",
+    "de": "%@ Duplikate"
+  },
+  {
+    "key": "Move %@ Files to Trash Free",
+    "de": "%@ Dateien kostenlos in den Papierkorb legen"
+  },
+  {
+    "key": "Move 1 File to Trash Free",
+    "de": "1 Datei kostenlos in den Papierkorb legen"
+  },
+  {
+    "key": "Unlock to Remove All %@",
+    "de": "Freischalten, um alle %@ zu entfernen"
+  },
+  {
+    "key": "%@ more are waiting. Your choices are saved; scan again to continue.",
+    "de": "%@ weitere warten. Deine Auswahl ist gespeichert; scanne erneut, um fortzufahren."
+  },
+  {
+    "key": "Moves the files from whole groups to the Trash after confirmation",
+    "de": "Legt die Dateien ganzer Gruppen nach Bestätigung in den Papierkorb"
+  },
+  {
+    "key": "Accept identical copies in one step",
+    "de": "Identische Kopien in einem Schritt akzeptieren"
+  },
+  {
+    "key": "Identical copies are the same file saved more than once. Accepting them keeps one and marks the rest for the Trash. Chronoframe never selects uncertain matches for you.",
+    "de": "Identische Kopien sind dieselbe Datei, die mehrfach gespeichert wurde. Wenn du sie akzeptierst, bleibt eine erhalten und der Rest wird für den Papierkorb markiert. Chronoframe wählt unsichere Treffer nie für dich aus."
+  },
+  {
+    "key": "Moves %@ from whole groups to the Trash now and leaves %@ for later.",
+    "de": "Legt jetzt %1$@ aus ganzen Gruppen in den Papierkorb und lässt %2$@ für später übrig."
+  },
+  {
+    "key": "Accept Identical Copies",
+    "de": "Identische Kopien akzeptieren"
+  },
+  {
+    "key": "Accept Nearly Identical",
+    "de": "Nahezu identische akzeptieren"
+  }
+]

@@ -214,6 +214,23 @@
         }
       }
     },
+    "%@ duplicates" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Duplikate"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ duplicates"
+          }
+        }
+      }
+    },
     "%@ edited photos will also be saved" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -265,6 +282,40 @@
         }
       }
     },
+    "%@ groups have every photo marked Delete. Chronoframe skips a group when nothing in it is kept. Mark one Keep in each to include them." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In %@ Gruppen ist jedes Foto mit „Löschen“ markiert. Chronoframe überspringt eine Gruppe, wenn darin nichts behalten wird. Markiere in jeder ein Foto mit „Behalten“, um sie einzubeziehen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ groups have every photo marked Delete. Chronoframe skips a group when nothing in it is kept. Mark one Keep in each to include them."
+          }
+        }
+      }
+    },
+    "%@ identical" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ identisch"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ identical"
+          }
+        }
+      }
+    },
     "%@ in identical extra copies (logical size, not space freed)" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -295,6 +346,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ is larger than that, so the free copy takes its first days."
+          }
+        }
+      }
+    },
+    "%@ more are waiting. Your choices are saved; scan again to continue." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ weitere warten. Deine Auswahl ist gespeichert; scanne erneut, um fortzufahren."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ more are waiting. Your choices are saved; scan again to continue."
+          }
+        }
+      }
+    },
+    "%@ nearly identical" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ nahezu identisch"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ nearly identical"
           }
         }
       }
@@ -376,6 +461,40 @@
         }
       }
     },
+    "%@ safe groups are identical copies. Accept them together: %@, %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ sichere Gruppen bestehen aus identischen Kopien. Akzeptiere sie gemeinsam: %2$@, %3$@."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ safe groups are identical copies. Accept them together: %@, %@."
+          }
+        }
+      }
+    },
+    "%@ safe groups are nearly identical. Look through them quickly." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ sichere Gruppen sind nahezu identisch. Sieh sie kurz durch."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ safe groups are nearly identical. Look through them quickly."
+          }
+        }
+      }
+    },
     "%@ sidecar files" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -406,6 +525,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ sidecar files not copied"
+          }
+        }
+      }
+    },
+    "%@ to check" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ zu prüfen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ to check"
           }
         }
       }
@@ -554,6 +690,23 @@
         }
       }
     },
+    "1 duplicate" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Duplikat"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 duplicate"
+          }
+        }
+      }
+    },
     "1 edited photo will also be saved" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -669,6 +822,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 Gruppe hat sich seitdem geändert und muss erneut geprüft werden."
+          }
+        }
+      }
+    },
+    "1 group has every photo marked Delete. Chronoframe skips a group when nothing in it is kept. Mark one Keep in it to include it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In 1 Gruppe ist jedes Foto mit „Löschen“ markiert. Chronoframe überspringt eine Gruppe, wenn darin nichts behalten wird. Markiere darin ein Foto mit „Behalten“, um sie einzubeziehen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 group has every photo marked Delete. Chronoframe skips a group when nothing in it is kept. Mark one Keep in it to include it."
           }
         }
       }
@@ -839,6 +1009,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 geprüfte Gruppe"
+          }
+        }
+      }
+    },
+    "1 safe group is identical copies. Accept it now: %@, %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 sichere Gruppe besteht aus identischen Kopien. Du kannst sie jetzt akzeptieren: %1$@, %2$@."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 safe group is identical copies. Accept it now: %@, %@."
+          }
+        }
+      }
+    },
+    "1 safe group is nearly identical. Look through it quickly." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 sichere Gruppe ist nahezu identisch. Sieh sie kurz durch."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 safe group is nearly identical. Look through it quickly."
           }
         }
       }
@@ -1163,6 +1367,107 @@
         }
       }
     },
+    "Accept Identical" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identische akzeptieren"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accept Identical"
+          }
+        }
+      }
+    },
+    "Accept identical copies" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identische Kopien akzeptieren"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accept identical copies"
+          }
+        }
+      }
+    },
+    "Accept Identical Copies" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identische Kopien akzeptieren"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accept Identical Copies"
+          }
+        }
+      }
+    },
+    "Accept Identical Copies (%@)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identische Kopien akzeptieren (%@)"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accept Identical Copies (%@)"
+          }
+        }
+      }
+    },
+    "Accept identical copies in one step" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identische Kopien in einem Schritt akzeptieren"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accept identical copies in one step"
+          }
+        }
+      }
+    },
+    "Accept Nearly Identical" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nahezu identische akzeptieren"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accept Nearly Identical"
+          }
+        }
+      }
+    },
     "Accept Safe" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1282,6 +1587,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Alle sicheren Gruppen akzeptieren"
+          }
+        }
+      }
+    },
+    "Accept the Rest (%@)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rest akzeptieren (%@)"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accept the Rest (%@)"
           }
         }
       }
@@ -2498,6 +2820,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chronoframe"
+          }
+        }
+      }
+    },
+    "Chronoframe always suggests keeping one photo in every group." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe schlägt immer vor, in jeder Gruppe ein Foto zu behalten."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe always suggests keeping one photo in every group."
           }
         }
       }
@@ -5127,6 +5466,23 @@
         }
       }
     },
+    "Identical copies are the same file saved more than once. Accepting them keeps one and marks the rest for the Trash. Chronoframe never selects uncertain matches for you." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identische Kopien sind dieselbe Datei, die mehrfach gespeichert wurde. Wenn du sie akzeptierst, bleibt eine erhalten und der Rest wird für den Papierkorb markiert. Chronoframe wählt unsichere Treffer nie für dich aus."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Identical copies are the same file saved more than once. Accepting them keeps one and marks the rest for the Trash. Chronoframe never selects uncertain matches for you."
+          }
+        }
+      }
+    },
     "Imports the original photo or video. Edits made in Photos, such as crops and filters, are not included." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5268,6 +5624,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lass die Überprüfung aktiviert und versuche es erneut. Chronoframe entfernt fehlerhafte Kopien, wenn die Überprüfung fehlschlägt."
+          }
+        }
+      }
+    },
+    "Keeps one file in every group of identical copies and marks the rest for the Trash" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Behält in jeder Gruppe identischer Kopien eine Datei und markiert den Rest für den Papierkorb"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keeps one file in every group of identical copies and marks the rest for the Trash"
           }
         }
       }
@@ -5587,6 +5960,40 @@
         }
       }
     },
+    "Move %@ Files to Trash Free" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Dateien kostenlos in den Papierkorb legen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move %@ Files to Trash Free"
+          }
+        }
+      }
+    },
+    "Move 1 File to Trash Free" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Datei kostenlos in den Papierkorb legen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move 1 File to Trash Free"
+          }
+        }
+      }
+    },
     "Move every file already in the destination into the layout selected above. Files are moved on the same volume (instant — no copy), originals are never deleted, and an existing file at the new location is never overwritten." : {
       "comment" : "A description of the reorganization process.",
       "isCommentAutoGenerated" : true,
@@ -5648,6 +6055,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "移至废纸篓"
+          }
+        }
+      }
+    },
+    "Moves %@ from whole groups to the Trash now and leaves %@ for later." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Legt jetzt %1$@ aus ganzen Gruppen in den Papierkorb und lässt %2$@ für später übrig."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moves %@ from whole groups to the Trash now and leaves %@ for later."
+          }
+        }
+      }
+    },
+    "Moves the files from whole groups to the Trash after confirmation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Legt die Dateien ganzer Gruppen nach Bestätigung in den Papierkorb"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moves the files from whole groups to the Trash after confirmation"
           }
         }
       }
@@ -9942,6 +10383,23 @@
         }
       }
     },
+    "Unlock to Remove All %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freischalten, um alle %@ zu entfernen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlock to Remove All %@"
+          }
+        }
+      }
+    },
     "Untested" : {
       "comment" : "A badge that indicates that a test has not yet been run.",
       "isCommentAutoGenerated" : true,
@@ -10571,6 +11029,23 @@
         }
       }
     },
+    "You can remove %@ free. Your reviewed groups hold %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du kannst %1$@ kostenlos entfernen. Deine geprüften Gruppen enthalten %2$@."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can remove %@ free. Your reviewed groups hold %@."
+          }
+        }
+      }
+    },
     "You changed some dates. Rebuild the preview so the copy matches your changes." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10720,6 +11195,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Your free copies are used up. This plan has %@."
+          }
+        }
+      }
+    },
+    "Your free removals are used up." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine kostenlosen Entfernungen sind aufgebraucht."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your free removals are used up."
           }
         }
       }

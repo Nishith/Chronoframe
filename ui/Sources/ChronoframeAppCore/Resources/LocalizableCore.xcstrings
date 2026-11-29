@@ -390,6 +390,40 @@
         }
       }
     },
+    "Accept Identical Copies": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Identische Kopien akzeptieren"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accept Identical Copies"
+          }
+        }
+      }
+    },
+    "Accept Nearly Identical": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nahezu identische akzeptieren"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Accept Nearly Identical"
+          }
+        }
+      }
+    },
     "Accept Suggestion": {
       "extractionState": "manual",
       "localizations": {
@@ -2293,6 +2327,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ähnliche Dateien"
+          }
+        }
+      }
+    },
+    "Moves %@ from whole groups to the Trash now and leaves %@ for later.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Legt jetzt %1$@ aus ganzen Gruppen in den Papierkorb und lässt %2$@ für später übrig."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moves %@ from whole groups to the Trash now and leaves %@ for later."
           }
         }
       }

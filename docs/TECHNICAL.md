@@ -350,7 +350,7 @@ mobile_backup:
 | `Cmd+,` | Open Settings |
 | `Cmd+?` | Open Chronoframe Help |
 
-In the Deduplicate review, `←`/`→` move between photos in a group, `Return` confirms the group, `C` compares candidates, and `Space` opens Rapid Triage.
+In the Deduplicate review, `←`/`→` move between photos in a group, `Return` confirms the group, `C` compares candidates, and `Space` previews the focused photo.
 
 ## Build From Source
 
