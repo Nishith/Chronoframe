@@ -509,7 +509,8 @@ public final class DeduplicateSessionStore: ObservableObject {
         for (path, decision) in suggestedDecisions(for: [cluster]).byPath {
             byPath[path] = decision
         }
-        decisions = DedupeDecisions(byPath: byPath)
+        // #301: keep the person's pair keep-overrides; only the per-path choices change.
+        decisions = DedupeDecisions(byPath: byPath, pairKeepOverrides: decisions.pairKeepOverrides)
         approvedClusterIDs.insert(cluster.id)
         registerUndo(
             oldDecisions: oldDecisions,
