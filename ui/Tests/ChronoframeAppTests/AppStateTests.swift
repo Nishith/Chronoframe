@@ -1,6 +1,9 @@
 #if canImport(ChronoframeAppCore)
 import ChronoframeAppCore
 #endif
+#if canImport(ChronoframeCore)
+import ChronoframeCore
+#endif
 import Combine
 import Foundation
 import XCTest
@@ -1101,6 +1104,482 @@ final class AppStateTests: XCTestCase {
 
         await appState.removeSourceItem(listed)
         XCTAssertFalse(appState.hasActiveWatchedImport, "Removing a folder drops the pending import")
+    }
+
+    // MARK: - Free limit on the preview (FRX C-07)
+
+    /// An App Store-channel state with nothing used from the organize allowance,
+    /// built on the harness's stores so its mock engine records what is asked.
+    @MainActor
+    private func makeMeteredState(
+        harness: AppStateHarness,
+        organizeUsed: Int = 0
+    ) -> AppState {
+        let accountKey = "frx-wp04-account"
+        let ledger = InMemoryTrialLedger()
+        if organizeUsed > 0 {
+            _ = try? ledger.reserve(
+                runID: UUID(), accountKey: accountKey, meter: .organize,
+                count: organizeUsed, destinationRoot: "/tmp/destination"
+            )
+        }
+        let trialStore = TrialStatusStore(ledger: ledger)
+        trialStore.refresh(entitlement: .locked, accountKey: accountKey)
+        harness.setupStore.sourcePath = "/tmp/source"
+        harness.setupStore.destinationPath = "/tmp/destination"
+        return AppState(
+            preferencesStore: harness.preferencesStore,
+            setupStore: harness.setupStore,
+            runLogStore: harness.runLogStore,
+            historyStore: harness.historyStore,
+            runSessionStore: harness.runSessionStore,
+            deduplicateSessionStore: harness.deduplicateSessionStore,
+            photosImportStore: PhotosImportStore(
+                access: AppStatePhotosAccessStub(),
+                catalog: AppStatePhotosCatalogStub(),
+                exporter: AppStatePhotosExporterStub(),
+                stagingParentURL: harness.photosStagingParent
+            ),
+            folderAccessService: harness.folderAccessService,
+            finderService: harness.finderService,
+            profilesRepository: harness.repository,
+            performInitialBootstrap: false,
+            restoreBookmarksDuringBootstrap: false,
+            trialStatusStore: trialStore,
+            isAppStoreChannel: true,
+            volumeClassifier: AppStateHarness.localClassifier
+        )
+    }
+
+    @MainActor
+    func testStartFreeMonthCopyRequestsAProposalForThatMonth() async throws {
+        let harness = AppStateHarness()
+        let state = makeMeteredState(harness: harness, organizeUsed: 120)
+        let options = FreeMonthBatchPlanner.options(newFilesByMonth: ["2026-10": 212, "2026-09": 148], remaining: 380)
+        let september = try XCTUnwrap(options.first { $0.key == "2026-09" })
+
+        await state.startFreeMonthCopy(september)
+        let started = await waitForCondition { harness.engine.startBatches.count == 1 }
+
+        XCTAssertTrue(started)
+        XCTAssertEqual(harness.engine.startBatches.count, 1)
+        let batch = try XCTUnwrap(harness.engine.startBatches.first)
+        XCTAssertEqual(batch.monthRequest, FreeMonthRequest(key: "2026-09", limit: 380))
+        XCTAssertTrue(batch.isEmpty, "A request confirms no file; the sheet that follows lists them")
+        XCTAssertEqual(harness.engine.startConfigurations.count, 1)
+    }
+
+    @MainActor
+    func testOverAllowanceScenarioPreviewMatchesTheFixtureContract() async throws {
+        let appState = UITestAppStateFactory.make(scenario: .runPreviewOverAllowance)
+        let finished = await waitForCondition(timeoutNanoseconds: 2_000_000_000) {
+            appState.runSessionStore.summary?.status == .dryRunFinished
+        }
+        XCTAssertTrue(finished)
+        let metrics = try XCTUnwrap(appState.runSessionStore.summary?.metrics)
+        XCTAssertEqual(metrics.discoveredCount, 18_475)
+        XCTAssertEqual(metrics.plannedCount, 18_412)
+        XCTAssertEqual(metrics.alreadyInDestinationCount, 63)
+        XCTAssertEqual(metrics.duplicateCount, 1_204)
+        XCTAssertEqual(metrics.newFilesByMonth, ["2026-10": 212, "2026-09": 148, "2026-08": 734])
+        XCTAssertGreaterThanOrEqual(metrics.dateHistogram.count, 14)
+        XCTAssertEqual(metrics.dateHistogram.last?.key, "2026-10")
+        XCTAssertTrue(appState.isAppStoreChannel)
+        await appState.refreshTrialStatus()
+        XCTAssertEqual(appState.organizeAllowanceRemaining, 500)
+    }
+
+    @MainActor
+    func testStartFreeMonthCopyDoesNothingWithoutAKnownAllowance() async throws {
+        let harness = AppStateHarness()
+        harness.setupStore.sourcePath = "/tmp/source"
+        harness.setupStore.destinationPath = "/tmp/destination"
+        // The default test channel is not the App Store build: nothing is metered.
+        let state = harness.makeAppState(performInitialBootstrap: false)
+        let option = try XCTUnwrap(
+            FreeMonthBatchPlanner.options(newFilesByMonth: ["2026-10": 10], remaining: 500).first
+        )
+
+        await state.startFreeMonthCopy(option)
+
+        XCTAssertTrue(harness.engine.startBatches.isEmpty)
+        XCTAssertTrue(harness.engine.startConfigurations.isEmpty)
+        state.requestUnlockForPlan(requested: 600)
+        XCTAssertNil(state.requestedUnlockRefusal)
+        XCTAssertNil(state.unlockRefusal)
+    }
+
+    @MainActor
+    func testRequestUnlockForPlanPresentsOrganizeRefusal() async {
+        let harness = AppStateHarness()
+        let state = makeMeteredState(harness: harness, organizeUsed: 120)
+        harness.engine.startMode = .events([
+            .complete(RunSummary(
+                status: .dryRunFinished,
+                title: "Preview complete",
+                metrics: RunMetrics(plannedCount: 18_412),
+                artifacts: RunArtifactPaths(destinationRoot: "/tmp/destination")
+            ))
+        ])
+        await state.startPreview()
+        let previewed = await waitForCondition { harness.runSessionStore.summary?.status == .dryRunFinished }
+        XCTAssertTrue(previewed)
+        XCTAssertNil(state.unlockRefusal)
+
+        state.requestUnlockForPlan()
+
+        let expected = TrialAuthorizationRefusal.allowanceSpent(
+            TrialRefusal(meter: .organize, requested: 18_412, remaining: 380)
+        )
+        XCTAssertEqual(state.requestedUnlockRefusal, expected)
+        XCTAssertEqual(state.unlockRefusal, expected)
+
+        state.requestUnlockForPlan(requested: 77)
+        XCTAssertEqual(
+            state.unlockRefusal,
+            .allowanceSpent(TrialRefusal(meter: .organize, requested: 77, remaining: 380))
+        )
+    }
+
+    @MainActor
+    func testDismissUnlockSheetClearsRequestedRefusal() {
+        let harness = AppStateHarness()
+        let state = makeMeteredState(harness: harness)
+        state.requestUnlockForPlan(requested: 600)
+        XCTAssertNotNil(state.unlockRefusal)
+
+        state.dismissUnlockSheet()
+
+        XCTAssertNil(state.requestedUnlockRefusal)
+        XCTAssertNil(state.unlockRefusal)
+    }
+
+    @MainActor
+    func testRetryAfterUnlockWithRequestedRefusalStartsNothing() async {
+        let harness = AppStateHarness()
+        let state = makeMeteredState(harness: harness)
+        state.requestUnlockForPlan(requested: 600)
+        XCTAssertNotNil(state.unlockRefusal)
+
+        await state.retryAfterUnlock()
+
+        XCTAssertNil(state.requestedUnlockRefusal)
+        XCTAssertNil(state.unlockRefusal, "The sheet must not reopen for an unlocked customer")
+        XCTAssertTrue(harness.engine.preflightConfigurations.isEmpty)
+        XCTAssertTrue(harness.engine.startConfigurations.isEmpty)
+        XCTAssertTrue(harness.engine.startBatches.isEmpty)
+        XCTAssertNil(harness.runSessionStore.prompt)
+        XCTAssertNil(harness.runSessionStore.summary)
+        XCTAssertFalse(harness.deduplicateSessionStore.isWorking)
+    }
+
+    @MainActor
+    func testRetryAfterUnlockClearsAStaleRequestedRefusalBehindARunRefusal() async {
+        let harness = AppStateHarness()
+        let state = makeMeteredState(harness: harness)
+        state.requestUnlockForPlan(requested: 600)
+        harness.engine.startMode = .fails(TrialAuthorizationError(refusal: .allowanceSpent(
+            TrialRefusal(meter: .organize, requested: 600, remaining: 0)
+        )))
+        await state.startPreview()
+        let refused = await waitForCondition { harness.runSessionStore.lastRefusal != nil }
+        XCTAssertTrue(refused)
+        harness.engine.startMode = .events([])
+
+        await state.retryAfterUnlock()
+
+        XCTAssertNil(state.requestedUnlockRefusal)
+        XCTAssertNil(state.unlockRefusal)
+    }
+
+    // MARK: - Undo this copy (FRX C-04)
+
+    /// A destination folder owned by the test, holding two organize receipts and
+    /// one copied photo, so a revert request can be checked against exactly one
+    /// receipt and nothing else can go missing.
+    private struct UndoFixture {
+        let destination: URL
+        let receipt: URL
+        let otherReceipt: URL
+        let photo: URL
+    }
+
+    private func resolved(_ path: String) -> String {
+        URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+    }
+
+    private func makeUndoFixture() throws -> UndoFixture {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("frx-undo-\(UUID().uuidString)", isDirectory: true)
+        let logs = root.appendingPathComponent(".organize_logs", isDirectory: true)
+        let month = root.appendingPathComponent("2026/10", isDirectory: true)
+        try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: month, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+
+        let receipt = logs.appendingPathComponent("audit_receipt_20261128_101500_\(UUID().uuidString).json")
+        let otherReceipt = logs.appendingPathComponent("audit_receipt_20261101_090000_\(UUID().uuidString).json")
+        let photo = month.appendingPathComponent("IMG_0001.jpg")
+        try Data("{}".utf8).write(to: receipt)
+        try Data("{}".utf8).write(to: otherReceipt)
+        try Data([0xFF, 0xD8]).write(to: photo)
+        return UndoFixture(destination: root, receipt: receipt, otherReceipt: otherReceipt, photo: photo)
+    }
+
+    /// An app state whose run session talks to a recording engine, because the
+    /// shared mock engine refuses to revert and so records nothing.
+    @MainActor
+    private func makeUndoState(
+        harness: AppStateHarness,
+        engine: UndoRecordingEngine
+    ) -> AppState {
+        let runSessionStore = RunSessionStore(
+            engine: engine,
+            logStore: harness.runLogStore,
+            historyStore: harness.historyStore
+        )
+        return AppState(
+            preferencesStore: harness.preferencesStore,
+            setupStore: harness.setupStore,
+            runLogStore: harness.runLogStore,
+            historyStore: harness.historyStore,
+            runSessionStore: runSessionStore,
+            deduplicateSessionStore: harness.deduplicateSessionStore,
+            photosImportStore: PhotosImportStore(
+                access: AppStatePhotosAccessStub(),
+                catalog: AppStatePhotosCatalogStub(),
+                exporter: AppStatePhotosExporterStub(),
+                stagingParentURL: harness.photosStagingParent
+            ),
+            folderAccessService: harness.folderAccessService,
+            finderService: harness.finderService,
+            profilesRepository: harness.repository,
+            performInitialBootstrap: false,
+            restoreBookmarksDuringBootstrap: false,
+            volumeClassifier: AppStateHarness.localClassifier
+        )
+    }
+
+    /// Runs one organize session to its end and waits for History to read the
+    /// destination, as the app does when a run finishes.
+    @MainActor
+    private func finishRun(
+        appState: AppState,
+        engine: UndoRecordingEngine,
+        fixture: UndoFixture,
+        mode: RunMode,
+        status: RunStatus,
+        receiptPath: String?
+    ) async {
+        let configuration = RunConfiguration(
+            mode: mode,
+            sourcePath: "/tmp/source",
+            destinationPath: fixture.destination.path
+        )
+        engine.preflightResult = RunPreflight(
+            configuration: configuration,
+            resolvedSourcePath: "/tmp/source",
+            resolvedDestinationPath: fixture.destination.path
+        )
+        let summary = RunSummary(
+            status: status,
+            title: "Done",
+            metrics: RunMetrics(discoveredCount: 3, plannedCount: 3, copiedCount: 3),
+            artifacts: RunArtifactPaths(
+                destinationRoot: fixture.destination.path,
+                logsDirectoryPath: fixture.destination.appendingPathComponent(".organize_logs").path,
+                receiptPath: receiptPath
+            )
+        )
+        engine.startEvents = [.complete(summary)]
+        engine.revertEvents = [.complete(summary)]
+
+        let store = appState.runSessionStore
+        if mode == .revert {
+            store.requestRevert(receiptURL: fixture.receipt, destinationRoot: fixture.destination.path)
+        } else {
+            await store.requestRun(mode: mode, configuration: configuration)
+            if mode == .transfer {
+                store.confirmPrompt()
+            }
+        }
+        _ = await waitForCondition(timeoutNanoseconds: 3_000_000_000) {
+            store.summary?.status == status
+        }
+        _ = await waitForCondition(timeoutNanoseconds: 3_000_000_000) {
+            appState.historyStore.entries.contains { $0.kind == .auditReceipt }
+        }
+    }
+
+    @MainActor
+    func testLastCopyUndoEntryMatchesReceiptPath() async throws {
+        let harness = AppStateHarness()
+        let fixture = try makeUndoFixture()
+        let engine = UndoRecordingEngine()
+        let appState = makeUndoState(harness: harness, engine: engine)
+
+        await finishRun(
+            appState: appState, engine: engine, fixture: fixture, mode: .transfer, status: .finished,
+            receiptPath: fixture.receipt.path
+        )
+
+        let entry = try XCTUnwrap(appState.lastCopyUndoEntry)
+        XCTAssertEqual(entry.kind, .auditReceipt)
+        // History lists the folder through its real location (/private/var for
+        // a temp folder), so the same file can carry a different spelling.
+        XCTAssertEqual(resolved(entry.path), resolved(fixture.receipt.path))
+        XCTAssertNotEqual(resolved(entry.path), resolved(fixture.otherReceipt.path))
+    }
+
+    @MainActor
+    func testNoUndoEntryWithoutReceiptPath() async throws {
+        let harness = AppStateHarness()
+        let fixture = try makeUndoFixture()
+        let engine = UndoRecordingEngine()
+        let appState = makeUndoState(harness: harness, engine: engine)
+
+        await finishRun(
+            appState: appState, engine: engine, fixture: fixture, mode: .transfer, status: .finished,
+            receiptPath: nil
+        )
+        XCTAssertFalse(appState.historyStore.entries.isEmpty, "History has the receipts, the summary just does not name one")
+        XCTAssertNil(appState.lastCopyUndoEntry)
+
+        // A receipt path History has not indexed is not an Undo target either.
+        let unindexed = fixture.destination
+            .appendingPathComponent(".organize_logs/audit_receipt_19990101_000000_\(UUID().uuidString).json").path
+        await finishRun(
+            appState: appState, engine: engine, fixture: fixture, mode: .transfer, status: .finished,
+            receiptPath: unindexed
+        )
+        XCTAssertNil(appState.lastCopyUndoEntry)
+    }
+
+    @MainActor
+    func testNoUndoEntryForPreviewOrRevertRuns() async throws {
+        let harness = AppStateHarness()
+        let fixture = try makeUndoFixture()
+        let engine = UndoRecordingEngine()
+        let appState = makeUndoState(harness: harness, engine: engine)
+
+        // Nothing has run yet.
+        XCTAssertNil(appState.lastCopyUndoEntry)
+
+        await finishRun(
+            appState: appState, engine: engine, fixture: fixture, mode: .preview, status: .dryRunFinished,
+            receiptPath: fixture.receipt.path
+        )
+        XCTAssertEqual(appState.runSessionStore.summary?.status, .dryRunFinished)
+        XCTAssertNil(appState.lastCopyUndoEntry, "A preview copied nothing, so there is nothing to undo")
+
+        await finishRun(
+            appState: appState, engine: engine, fixture: fixture, mode: .revert, status: .reverted,
+            receiptPath: fixture.receipt.path
+        )
+        XCTAssertEqual(appState.runSessionStore.summary?.status, .reverted)
+        XCTAssertNil(appState.lastCopyUndoEntry, "An undo is not itself offered for undoing")
+    }
+
+    @MainActor
+    func testCopyCompleteFixtureOffersUndo() async throws {
+        let appState = UITestAppStateFactory.make(scenario: .runCopyComplete)
+        let finished = await waitForCondition(timeoutNanoseconds: 3_000_000_000) {
+            appState.runSessionStore.summary?.status == .finished
+        }
+        XCTAssertTrue(finished)
+        let receiptPath = try XCTUnwrap(appState.runSessionStore.summary?.artifacts.receiptPath)
+        let offered = await waitForCondition(timeoutNanoseconds: 3_000_000_000) {
+            appState.lastCopyUndoEntry != nil
+        }
+
+        XCTAssertTrue(offered, "Undo must still be offered once the finished run has re-read History")
+        XCTAssertEqual(appState.lastCopyUndoEntry?.kind, .auditReceipt)
+        XCTAssertEqual(
+            appState.lastCopyUndoEntry.map { resolved($0.path) },
+            resolved(receiptPath)
+        )
+    }
+
+    // AGENTS-INVARIANT: 8
+    @MainActor
+    func testUndoLastCopyRevertsThatReceiptOnly() async throws {
+        let harness = AppStateHarness()
+        let fixture = try makeUndoFixture()
+        let engine = UndoRecordingEngine()
+        let appState = makeUndoState(harness: harness, engine: engine)
+
+        // Nothing to undo yet: the request is a no-op.
+        appState.undoLastCopy()
+        XCTAssertTrue(engine.revertRequests.isEmpty)
+
+        await finishRun(
+            appState: appState, engine: engine, fixture: fixture, mode: .transfer, status: .finished,
+            receiptPath: fixture.receipt.path
+        )
+        XCTAssertNotNil(appState.lastCopyUndoEntry)
+
+        appState.undoLastCopy()
+        let requested = await waitForCondition { engine.revertRequests.count == 1 }
+
+        XCTAssertTrue(requested)
+        XCTAssertEqual(engine.revertRequests.count, 1, "Exactly one revert is requested")
+        XCTAssertEqual(engine.revertRequests.first.map { resolved($0.receiptURL.path) }, resolved(fixture.receipt.path))
+        XCTAssertEqual(engine.revertRequests.first.map { resolved($0.destinationRoot) }, resolved(fixture.destination.path))
+        // The revert goes through the engine only: Undo itself removes nothing.
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.receipt.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.otherReceipt.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.photo.path))
+        XCTAssertEqual(appState.organizeSubSelection, .run)
+    }
+}
+
+/// Plays one canned run and records every revert it is asked for.
+@MainActor
+private final class UndoRecordingEngine: OrganizerEngine {
+    var preflightResult = RunPreflight(
+        configuration: RunConfiguration(mode: .transfer, sourcePath: "/tmp/source", destinationPath: "/tmp/destination"),
+        resolvedSourcePath: "/tmp/source",
+        resolvedDestinationPath: "/tmp/destination"
+    )
+    var startEvents: [RunEvent] = []
+    var revertEvents: [RunEvent] = []
+    private(set) var revertRequests: [(receiptURL: URL, destinationRoot: String)] = []
+    private let lockRoot = FileManager.default.temporaryDirectory
+        .appendingPathComponent("UndoRecordingEngine-\(UUID().uuidString)", isDirectory: true)
+
+    func preflight(_ configuration: RunConfiguration) async throws -> RunPreflight { preflightResult }
+
+    func prepare(_ configuration: RunConfiguration) async throws -> PreparedRun {
+        let lease = try DestinationOperationLock.acquire(
+            destinationRoot: lockRoot,
+            surface: "test",
+            operation: configuration.mode.rawValue
+        )
+        return PreparedRun(preflight: preflightResult, lease: lease)
+    }
+
+    func start(_ configuration: RunConfiguration) throws -> AsyncThrowingStream<RunEvent, Error> {
+        stream(startEvents)
+    }
+
+    func resume(_ configuration: RunConfiguration) throws -> AsyncThrowingStream<RunEvent, Error> {
+        stream(startEvents)
+    }
+
+    func cancelCurrentRun() {}
+
+    func revert(receiptURL: URL, destinationRoot: String) throws -> AsyncThrowingStream<RunEvent, Error> {
+        revertRequests.append((receiptURL: receiptURL, destinationRoot: destinationRoot))
+        return stream(revertEvents)
+    }
+
+    private func stream(_ events: [RunEvent]) -> AsyncThrowingStream<RunEvent, Error> {
+        AsyncThrowingStream { continuation in
+            Task { @MainActor in
+                for event in events { continuation.yield(event) }
+                continuation.finish()
+            }
+        }
     }
 }
 

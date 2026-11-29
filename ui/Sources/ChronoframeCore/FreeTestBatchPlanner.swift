@@ -30,9 +30,23 @@ public struct FreeTestBatch: Equatable, Sendable {
     /// again as new work.
     public let deferredCount: Int
 
-    public init(included: [PlannedTransfer], deferredCount: Int) {
+    /// `"yyyy-MM"` when the batch is a whole (or partial) month; nil otherwise.
+    public let monthKey: String?
+
+    /// True when the person asked for this month, as opposed to the batch being
+    /// the one suggested.
+    public let wasRequested: Bool
+
+    public init(
+        included: [PlannedTransfer],
+        deferredCount: Int,
+        monthKey: String? = nil,
+        wasRequested: Bool = false
+    ) {
         self.included = included
         self.deferredCount = deferredCount
+        self.monthKey = monthKey
+        self.wasRequested = wasRequested
     }
 
     public var includedCount: Int { included.count }
@@ -62,6 +76,19 @@ public struct FreeTestBatch: Equatable, Sendable {
     }
 }
 
+/// A person's request for one month, made before any file list is confirmed.
+public struct FreeMonthRequest: Equatable, Sendable {
+    /// `"yyyy-MM"`.
+    public let key: String
+    /// The remaining allowance the screen showed.
+    public let limit: Int
+
+    public init(key: String, limit: Int) {
+        self.key = key
+        self.limit = limit
+    }
+}
+
 /// Exactly which files a confirmed batch may copy.
 ///
 /// Keyed by source path **and** the content identity confirmed at that path, so
@@ -84,8 +111,20 @@ public struct FreeTestBatchSelection: Equatable, Sendable {
     /// Source path to the identity that path had when the batch was confirmed.
     public let confirmedIdentities: [String: FileIdentity]
 
+    /// Set only by `init(requestingMonth:)`; nil from the existing initializer.
+    public let monthRequest: FreeMonthRequest?
+
     public init(confirmedIdentities: [String: FileIdentity]) {
         self.confirmedIdentities = confirmedIdentities
+        self.monthRequest = nil
+    }
+
+    /// A request, not a confirmation. `confirmedIdentities` is empty, so
+    /// `apply(to:)` returns nothing and `reduced(to:)` keeps nothing: if the
+    /// engine branch that answers a request were ever missed, nothing is copied.
+    public init(requestingMonth request: FreeMonthRequest) {
+        self.confirmedIdentities = [:]
+        self.monthRequest = request
     }
 
     public var count: Int { confirmedIdentities.count }

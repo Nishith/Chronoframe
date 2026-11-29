@@ -1,6 +1,6 @@
 # First ten minutes — implementation plan
 
-Status: not started (verified 2026-11-22 on main 8308aac: `git grep` finds no `RunPreflightAssessment`, `PreflightService`, `FirstRunTestBatch` or `RunProofModel` in `ui/`). Line references and UI names refreshed 2026-11-22 after clear-path (#269, #274), #265, #282 and #281; `photos-import-resume` (#268, #270), `dedupe-persistence` (#267) and `nas-v1`/`nas-public` (#266) are on `main`. Proposal prepared 2026-11-07. Prefix `FTM`. Read first: `docs/plan/next-half/AGENT_RULES.md`, `CONTRACTS.md`, `DECISIONS.md`.
+Status: superseded 2026-11-28 by docs/plan/first-run-experience (D-FRX-08). Not built.
 
 ## Run order
 WP-00 → WP-01 → WP-02 → G1 → WP-03 → WP-04 → WP-05 → WP-06 → WP-07 → G2.

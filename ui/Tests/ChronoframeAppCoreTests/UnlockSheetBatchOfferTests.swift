@@ -98,6 +98,36 @@ final class UnlockSheetBatchOfferTests: XCTestCase {
         XCTAssertTrue(detail.contains("to"), "A multi-day batch names its span: \(detail)")
     }
 
+    /// A month batch names the month, not the earliest files (FRX C-06).
+    func testMonthBatchDetailNamesMonth() {
+        let monthBatch = FreeTestBatch(
+            included: batch(included: 3, deferred: 0, singleDate: true).included,
+            deferredCount: 897,
+            monthKey: "2026-10"
+        )
+
+        let detail = model(offeredBatch: monthBatch).batchDetail ?? ""
+
+        XCTAssertEqual(detail, "Copies October 2026 now, 3 files, and leaves 897 for later.")
+        XCTAssertFalse(detail.contains("earliest"), detail)
+
+        let one = FreeTestBatch(
+            included: Array(monthBatch.included.prefix(1)),
+            deferredCount: 1_200,
+            monthKey: "2026-02"
+        )
+        XCTAssertEqual(
+            model(offeredBatch: one).batchDetail,
+            "Copies February 2026 now, 1 file, and leaves \(1_200.formatted()) for later."
+        )
+
+        // A batch without a month keeps the earliest-first sentences.
+        XCTAssertTrue(
+            (model(offeredBatch: batch(included: 3, deferred: 897)).batchDetail ?? "").contains("the earliest"),
+            "Batches without a month are described as before"
+        )
+    }
+
     func testASingleDayBatchDoesNotNameARange() {
         let detail = model(offeredBatch: batch(included: 2, deferred: 5, singleDate: true)).batchDetail ?? ""
 

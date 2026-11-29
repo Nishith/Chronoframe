@@ -43,6 +43,8 @@ Chronoframe always shows you a plan before it changes anything. Your source fold
 
 [Download Chronoframe from the Mac App Store](https://apps.apple.com/us/app/chronoframe/id6771245052?mt=12). It is free to download: organize 500 files and move 100 duplicates to the Trash before you decide. Scanning, previews, duplicate review, and History are free and unlimited, and revert is never gated. A one-time $14.99 US lifetime unlock removes the limits and includes Reorganize, with Family Sharing. No subscription, account, analytics, or uploads.
 
+When a plan is larger than what is left of the free allowance, the preview says so before you click anything. **Start Copying** is replaced by a free copy of one whole month of new photos and videos (the newest month that fits, or the first days of the newest month when none fits) and an **Unlock to Copy Everything** button. A free month never includes exact copies or files with no date, and nothing is copied until you review the listed files and confirm.
+
 The current source targets **macOS 14.0 or later** on Apple Silicon and Intel Macs. Organizing also requires enough free space for a copy of the source library.
 
 ## Organize Photos
@@ -56,8 +58,8 @@ Organize has these tabs: **Choose Folders**, **Preview & Copy**, **History**, **
 
 ![Preview Ready for Review — a timeline of the library by month, with discovered, planned, and issue counts.](docs/screenshots/preview-timeline.jpg)
 
-5. On **Preview & Copy**, inspect the preview: the timeline shows your library by month, and the counts cover what's ready, what's already there, duplicates, and anything that needs attention. Open **Review** to fix uncertain dates.
-6. Click **Start Copying** when the preview looks right. Chronoframe copies files into the destination, verifies them, and writes a receipt — your source is never touched.
+5. On **Preview & Copy**, inspect the preview: the timeline shows your library by month, and the counts cover what's ready, what's already there, duplicates, and anything that needs attention. The first line of **What will happen** says whether every photo and video Chronoframe found is listed below; if the numbers do not add up, it says so and asks you to rebuild the preview. Open **Review** to fix uncertain dates.
+6. Click **Start Copying** when the preview looks right. Chronoframe copies files into the destination, verifies them, and writes a receipt — your source is never touched. The completion screen says whether every photo and video found is accounted for, and offers **Undo This Copy…** and **Add Another Folder**.
 
 ![Transfer Complete — every frame copied, with a run summary and links to open the destination, report, and logs.](docs/screenshots/transfer-complete.jpg)
 
@@ -69,7 +71,7 @@ The **Health** tab scans the destination on demand and surfaces cleanup opportun
 
 ### Review and undo from History
 
-The **History** tab keeps every run's reports and receipts. Reuse a past source, inspect logs, or open the **Undo Center** to revert a transfer, dedupe commit, or reorganize run when its files still match the receipt. If a run was interrupted, History distinguishes work that was recovered from work that needs a drive reconnected or manual attention.
+The **History** tab keeps every run's reports and receipts. Reuse a past source, inspect logs, or open the **Undo Center** to revert a transfer, dedupe commit, or reorganize run when its files still match the receipt. Right after a copy, **Undo This Copy…** on the completion screen does the same hash-checked undo. If a run was interrupted, History distinguishes work that was recovered from work that needs a drive reconnected or manual attention.
 
 ![Run History — archived frames, reusable sources, an undo center, and a list of run reports and receipts.](docs/screenshots/run-history.jpg)
 

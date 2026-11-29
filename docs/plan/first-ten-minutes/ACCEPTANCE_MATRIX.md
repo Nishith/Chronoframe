@@ -1,6 +1,6 @@
 # First ten minutes — acceptance matrix
 
-Status: not started (verified 2026-11-22 on main 8308aac: `git grep` finds no `RunPreflightAssessment`, `PreflightService`, `FirstRunTestBatch` or `RunProofModel` in `ui/`). No row is built.
+Status: superseded 2026-11-28 by docs/plan/first-run-experience (D-FRX-08). Not built.
 
 | ID | Requirement (Round 3 #5) | Automated coverage | Hardware row | Auto status | Hardware status |
 |---|---|---|---|---|---|

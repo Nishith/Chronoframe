@@ -95,6 +95,87 @@ public struct TrialAuthorizationError: LocalizedError, Sendable, Equatable {
         return TrialAuthorizationError(refusal: error.refusal, offeredBatch: batch)
     }
 
+    /// Refusal path. Same conditions as `offeringFreeTestBatch`; the batch is
+    /// the suggested month (FRX C-06).
+    static func offeringFreeMonthBatch(
+        _ error: TrialAuthorizationError,
+        result: DryRunPlanningResult
+    ) -> TrialAuthorizationError {
+        guard case let .allowanceSpent(details) = error.refusal,
+              details.meter == .organize,
+              details.remaining > 0 else { return error }
+
+        let options = FreeMonthBatchPlanner.options(
+            newFilesByMonth: FreeMonthBatchPlanner.newFilesByMonth(for: result),
+            remaining: details.remaining
+        )
+        guard let month = FreeMonthBatchPlanner.suggestedOption(options) else { return error }
+
+        let batch = monthBatch(
+            from: result,
+            monthKey: month.key,
+            limit: details.remaining,
+            wasRequested: false
+        )
+        guard !batch.included.isEmpty, !batch.coversWholePlan else { return error }
+
+        return TrialAuthorizationError(refusal: error.refusal, offeredBatch: batch)
+    }
+
+    /// Request path. The person asked to see a free copy of one month. Nothing
+    /// has been authorized or copied (FRX C-06).
+    ///
+    /// The batch is only a proposal for the sheet to list; what runs is what
+    /// the person confirms, through `FreeTestBatchSelection`.
+    static func proposingFreeMonth(
+        _ request: FreeMonthRequest,
+        result: DryRunPlanningResult
+    ) -> TrialAuthorizationError {
+        let refusal = TrialAuthorizationRefusal.allowanceSpent(
+            TrialRefusal(meter: .organize, requested: result.transferCount, remaining: request.limit)
+        )
+
+        var batch = monthBatch(
+            from: result,
+            monthKey: request.key,
+            limit: request.limit,
+            wasRequested: true
+        )
+        if batch.included.isEmpty {
+            let options = FreeMonthBatchPlanner.options(
+                newFilesByMonth: FreeMonthBatchPlanner.newFilesByMonth(for: result),
+                remaining: request.limit
+            )
+            guard let month = FreeMonthBatchPlanner.suggestedOption(options) else {
+                return TrialAuthorizationError(refusal: refusal)
+            }
+            batch = monthBatch(
+                from: result,
+                monthKey: month.key,
+                limit: request.limit,
+                wasRequested: true
+            )
+        }
+        guard !batch.included.isEmpty else { return TrialAuthorizationError(refusal: refusal) }
+
+        return TrialAuthorizationError(refusal: refusal, offeredBatch: batch)
+    }
+
+    private static func monthBatch(
+        from result: DryRunPlanningResult,
+        monthKey: String,
+        limit: Int,
+        wasRequested: Bool
+    ) -> FreeTestBatch {
+        let included = FreeMonthBatchPlanner.select(from: result, monthKey: monthKey, limit: limit)
+        return FreeTestBatch(
+            included: included,
+            deferredCount: result.transferCount - included.count,
+            monthKey: monthKey,
+            wasRequested: wasRequested
+        )
+    }
+
     public var errorDescription: String? {
         switch refusal {
         case let .allowanceSpent(details):

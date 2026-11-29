@@ -3,6 +3,9 @@ import Combine
 #if canImport(ChronoframeAppCore)
 import ChronoframeAppCore
 #endif
+#if canImport(ChronoframeCore)
+import ChronoframeCore
+#endif
 import Foundation
 
 @MainActor
@@ -510,7 +513,42 @@ final class AppState: ObservableObject {
     /// status. Checking only the first would leave a customer who exhausted
     /// the dedupe allowance looking at an error with no way to unlock.
     var unlockRefusal: TrialAuthorizationRefusal? {
-        runSessionStore.lastRefusal ?? deduplicateSessionStore.lastRefusal
+        runSessionStore.lastRefusal ?? deduplicateSessionStore.lastRefusal ?? requestedUnlockRefusal
+    }
+
+    /// An unlock the person asked for from the preview (Unlock to Copy
+    /// Everything), as opposed to one an operation was refused for. Nothing was
+    /// refused, so no store holds it; it lives here until the sheet closes.
+    @Published private(set) var requestedUnlockRefusal: TrialAuthorizationRefusal?
+
+    /// Free organize copies left, for the preview and the actions it offers; nil
+    /// when the allowance does not apply or is not known (FRX C-07).
+    var organizeAllowanceRemaining: Int? {
+        TrialRemaining.value(
+            status: trialStatusStore.status,
+            meter: .organize,
+            isAppStoreChannel: isAppStoreChannel
+        )
+    }
+
+    /// Ask the engine to propose a free copy of that month. Copies nothing: the
+    /// sheet that follows lists the files, and only its button copies them (C-06).
+    func startFreeMonthCopy(_ option: FreeMonthOption) async {
+        guard let remaining = organizeAllowanceRemaining, remaining > 0 else { return }
+        let request = FreeMonthRequest(key: option.key, limit: remaining)
+        await runCoordinator.startTransfer(batch: FreeTestBatchSelection(requestingMonth: request))
+    }
+
+    /// Open the unlock sheet for the plan on screen, without starting anything.
+    func requestUnlockForPlan(requested: Int? = nil) {
+        guard let remaining = organizeAllowanceRemaining else { return }
+        requestedUnlockRefusal = .allowanceSpent(
+            TrialRefusal(
+                meter: .organize,
+                requested: requested ?? runSessionStore.metrics.plannedCount,
+                remaining: remaining
+            )
+        )
     }
 
     /// A smaller run the remaining allowance covers, when one was offered
@@ -542,6 +580,7 @@ final class AppState: ObservableObject {
     func dismissUnlockSheet() {
         runSessionStore.dismissRefusal()
         deduplicateSessionStore.dismissRefusal()
+        requestedUnlockRefusal = nil
     }
 
     /// Start over after an unlock, from preflight.
@@ -561,6 +600,10 @@ final class AppState: ObservableObject {
         // customer dismisses the refusal. currentMode outlives that refusal
         // and must not by itself authorize starting another operation.
         guard unlockRefusal != nil else { return }
+
+        // A requested unlock started no operation, so there is nothing to
+        // retry: the person presses Start Copying, now shown again.
+        requestedUnlockRefusal = nil
 
         // The sheet shows the Organize refusal ahead of the Deduplicate one
         // (see `unlockRefusal`), so that is the one the customer just unlocked.
@@ -932,6 +975,37 @@ final class AppState: ObservableObject {
     /// Run workspace and streams progress + the final summary there.
     func revertHistoryEntry(_ entry: RunHistoryEntry) {
         historyCoordinator.revertHistoryEntry(entry)
+    }
+
+    /// The organize receipt of the copy that just finished, when History has
+    /// indexed it: a finished transfer whose summary names a receipt that is in
+    /// History's list (FRX C-04). Nil for a preview, an undo, a failed run or a
+    /// copy whose receipt is not in History.
+    var lastCopyUndoEntry: RunHistoryEntry? {
+        guard runSessionStore.status == .finished,
+              runSessionStore.currentMode == .transfer,
+              let receiptPath = runSessionStore.summary?.artifacts.receiptPath
+        else { return nil }
+        // History lists a folder through its real location, so the same receipt
+        // can be spelled differently (/var and /private/var, a symlinked
+        // Pictures folder). Match the file name first, then compare locations.
+        let receiptURL = URL(fileURLWithPath: receiptPath)
+        let receiptName = receiptURL.lastPathComponent
+        let resolvedReceiptPath = receiptURL.resolvingSymlinksInPath().path
+        return historyStore.entries.first { entry in
+            guard entry.kind == .auditReceipt,
+                  URL(fileURLWithPath: entry.path).lastPathComponent == receiptName
+            else { return false }
+            return entry.path == receiptPath
+                || URL(fileURLWithPath: entry.path).resolvingSymlinksInPath().path == resolvedReceiptPath
+        }
+    }
+
+    /// Undo the copy that just finished. This is `revertHistoryEntry` on that
+    /// receipt and nothing more: the same hash-checked revert History uses.
+    func undoLastCopy() {
+        guard let entry = lastCopyUndoEntry else { return }
+        revertHistoryEntry(entry)
     }
 
     /// Reorganize the current destination so its folder layout matches the

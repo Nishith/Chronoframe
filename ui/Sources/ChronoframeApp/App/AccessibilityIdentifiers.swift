@@ -38,9 +38,15 @@ enum AccessibilityIdentifiers {
     static let openReportButton = "openReportButton"
     static let openLogsButton = "openLogsButton"
     static let startTransferFromPreviewButton = "startTransferFromPreviewButton"
+    static let runFreeMonthCopy = "runFreeMonthCopy"
+    static let runFreeMonthMenu = "runFreeMonthMenu"
+    static let runUnlockEverything = "runUnlockEverything"
     static let runWorkspaceTabs = "runWorkspaceTabs"
     static let runIdleOnboardingCard = "runIdleOnboardingCard"
     static let runOutcomeSummaryCard = "runOutcomeSummaryCard"
+    static let runOutcomeUndoCopy = "runOutcomeUndoCopy"
+    static let runOutcomeAddFolder = "runOutcomeAddFolder"
+    static let runOutcomeUnlockRest = "runOutcomeUnlockRest"
     static let runPreviewSummary = "run.preview.summary"
     static let runNextStepCard = "run.nextStep.card"
     static let runNextStepFindDuplicates = "run.nextStep.findDuplicates"
@@ -178,8 +184,10 @@ enum AccessibilityIdentifiers {
         profilePicker, previewButton, transferButton, setupPreflightChecklist,
         setupSafetyDetailsDisclosure, setupHeroTitle, setupSourceItems,
         consoleScrollView, openDestinationButton, openReportButton, openLogsButton,
-        startTransferFromPreviewButton, runWorkspaceTabs, runIdleOnboardingCard,
-        runOutcomeSummaryCard, runPreviewSummary, previewReviewFilter,
+        startTransferFromPreviewButton, runFreeMonthCopy, runFreeMonthMenu, runUnlockEverything,
+        runWorkspaceTabs, runIdleOnboardingCard,
+        runOutcomeSummaryCard, runOutcomeUndoCopy, runOutcomeAddFolder, runOutcomeUnlockRest,
+        runPreviewSummary, previewReviewFilter,
         refreshLibraryHealthButton, reorganizeDestinationButton,
         dedupeAcceptAllSuggestionsButton, dedupeAcceptClusterSuggestionButton,
         dedupeAcceptHighConfidenceButton, dedupeCancelCommitButton, dedupeChangeFolderButton,

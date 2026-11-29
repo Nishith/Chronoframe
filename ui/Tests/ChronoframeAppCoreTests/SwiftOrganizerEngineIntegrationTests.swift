@@ -1312,6 +1312,265 @@ final class SwiftOrganizerEngineIntegrationTests: XCTestCase {
         XCTAssertEqual(summary.metrics.copiedCount, 3)
     }
 
+    // MARK: - Free whole month and the receipt path (FRX C-03, C-06)
+
+    /// Two new files in March 2024 and one in February 2024.
+    private func makeMonthSource() throws -> (source: URL, destination: URL) {
+        let sourceURL = temporaryDirectoryURL.appendingPathComponent("source", isDirectory: true)
+        let destinationURL = temporaryDirectoryURL.appendingPathComponent("dest", isDirectory: true)
+        try FileManager.default.createDirectory(at: sourceURL, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: destinationURL, withIntermediateDirectories: true)
+
+        for day in ["20240302", "20240303", "20240210"] {
+            let fileURL = sourceURL.appendingPathComponent("camera/IMG_\(day)_101010.jpg")
+            try FileManager.default.createDirectory(
+                at: fileURL.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try Data("month-payload-\(day)".utf8).write(to: fileURL)
+        }
+        return (sourceURL, destinationURL)
+    }
+
+    private func receiptURLs(in destinationURL: URL) -> [URL] {
+        let logs = destinationURL.appendingPathComponent(".organize_logs", isDirectory: true)
+        let contents = (try? FileManager.default.contentsOfDirectory(at: logs, includingPropertiesForKeys: nil)) ?? []
+        return contents.filter { $0.lastPathComponent.hasPrefix("audit_receipt_") }
+    }
+
+    @MainActor
+    func testPreviewMetricsCarryNewFilesByMonth() async throws {
+        let (sourceURL, destinationURL) = try makeMonthSource()
+        let engine = SwiftOrganizerEngine(
+            authorizer: UnrestrictedTrialAuthorizer(),
+            profilesRepository: TestProfilesRepository(
+                profiles: [],
+                profilesFileURL: temporaryDirectoryURL.appendingPathComponent("profiles.yaml")
+            )
+        )
+
+        let events = try await Self.collect(
+            try engine.start(
+                RunConfiguration(mode: .preview, sourcePath: sourceURL.path, destinationPath: destinationURL.path)
+            )
+        )
+
+        guard case let .complete(summary)? = events.last else {
+            return XCTFail("Expected complete event")
+        }
+        XCTAssertEqual(summary.status, .dryRunFinished)
+        XCTAssertEqual(summary.metrics.newFilesByMonth, ["2024-03": 2, "2024-02": 1])
+    }
+
+    @MainActor
+    func testTransferSummaryCarriesReceiptPath() async throws {
+        let (sourceURL, destinationURL) = try makeMonthSource()
+        let engine = SwiftOrganizerEngine(
+            authorizer: UnrestrictedTrialAuthorizer(),
+            profilesRepository: TestProfilesRepository(
+                profiles: [],
+                profilesFileURL: temporaryDirectoryURL.appendingPathComponent("profiles.yaml")
+            )
+        )
+
+        let events = try await Self.collect(
+            try engine.start(
+                RunConfiguration(mode: .transfer, sourcePath: sourceURL.path, destinationPath: destinationURL.path)
+            )
+        )
+
+        guard case let .complete(summary)? = events.last else {
+            return XCTFail("Expected completion summary")
+        }
+        XCTAssertEqual(summary.status, .finished)
+
+        let receiptPath = try XCTUnwrap(summary.artifacts.receiptPath, "A finished copy publishes its receipt")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: receiptPath))
+        let name = URL(fileURLWithPath: receiptPath).lastPathComponent
+        XCTAssertTrue(name.hasPrefix("audit_receipt_") && name.hasSuffix(".json"), name)
+        XCTAssertEqual(
+            URL(fileURLWithPath: receiptPath).deletingLastPathComponent().path,
+            summary.artifacts.logsDirectoryPath
+        )
+        XCTAssertEqual(receiptURLs(in: destinationURL).map(\.lastPathComponent), [name])
+        // The rest of the artifacts are exactly what the executor reported.
+        XCTAssertEqual(summary.artifacts.destinationRoot, destinationURL.path)
+        XCTAssertNotNil(summary.artifacts.logFilePath)
+    }
+
+    func testReceiptURLPicksTheLastReceiptNamingTheRun() throws {
+        let logs = temporaryDirectoryURL.appendingPathComponent("logs", isDirectory: true)
+        try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        let runID = UUID()
+        let otherRunID = UUID()
+        for name in [
+            "audit_receipt_20260101_000000_\(runID.uuidString).json",
+            "audit_receipt_20260102_000000_\(runID.uuidString).json",
+            "audit_receipt_20260103_000000_\(otherRunID.uuidString).json",
+            "audit_receipt_20260104_000000_\(runID.uuidString).json.spool",
+            "dedupe_audit_receipt_20260105_000000_\(runID.uuidString).json",
+        ] {
+            try Data("{}".utf8).write(to: logs.appendingPathComponent(name))
+        }
+
+        XCTAssertEqual(
+            SwiftOrganizerEngine.receiptURL(runID: runID, logsDirectoryPath: logs.path)?.lastPathComponent,
+            "audit_receipt_20260102_000000_\(runID.uuidString).json"
+        )
+        XCTAssertNil(SwiftOrganizerEngine.receiptURL(runID: UUID(), logsDirectoryPath: logs.path))
+        XCTAssertNil(SwiftOrganizerEngine.receiptURL(runID: runID, logsDirectoryPath: nil))
+    }
+
+    /// A month request is a question, not a run. It must answer with the month
+    /// batch and leave the destination exactly as a preview would.
+    @MainActor
+    func testMonthRequestCopiesNothingAndReservesNothing() async throws {
+        let (sourceURL, destinationURL) = try makeMonthSource()
+        let sourceDigests = try Self.mediaDigests(under: sourceURL)
+        let authorizer = RecordingAuthorizer()
+        let engine = SwiftOrganizerEngine(
+            authorizer: authorizer,
+            profilesRepository: TestProfilesRepository(
+                profiles: [],
+                profilesFileURL: temporaryDirectoryURL.appendingPathComponent("profiles.yaml")
+            )
+        )
+
+        let stream = try engine.start(
+            RunConfiguration(mode: .transfer, sourcePath: sourceURL.path, destinationPath: destinationURL.path),
+            batch: FreeTestBatchSelection(requestingMonth: FreeMonthRequest(key: "2024-03", limit: 2))
+        )
+
+        do {
+            _ = try await Self.collect(stream)
+            return XCTFail("A month request must answer with a proposal, never run to completion")
+        } catch let error as TrialAuthorizationError {
+            guard case let .allowanceSpent(refusal) = error.refusal else {
+                return XCTFail("Expected the proposal's refusal, got \(error.refusal)")
+            }
+            XCTAssertEqual(refusal.meter, .organize)
+            XCTAssertEqual(refusal.requested, 3)
+            XCTAssertEqual(refusal.remaining, 2)
+            XCTAssertEqual(error.offeredBatch?.monthKey, "2024-03")
+            XCTAssertEqual(error.offeredBatch?.wasRequested, true)
+            XCTAssertEqual(error.offeredBatch?.includedCount, 2)
+            XCTAssertEqual(error.offeredBatch?.deferredCount, 1)
+        }
+
+        XCTAssertTrue(Self.mediaURLs(under: destinationURL).isEmpty, "A request copies no media")
+        XCTAssertTrue(receiptURLs(in: destinationURL).isEmpty, "A request writes no receipt")
+        let queuedJobs = try Self.withDatabaseWhenReady(
+            at: destinationURL.appendingPathComponent(".organize_cache.db")
+        ) { try $0.loadQueuedJobs() }
+        XCTAssertTrue(queuedJobs.isEmpty, "A request enqueues nothing, got \(queuedJobs)")
+        XCTAssertEqual(authorizer.authorizeCallCount, 0, "A request never reaches the trial gate")
+        XCTAssertEqual(authorizer.finalizeCallCount + authorizer.releaseCallCount, 0)
+        XCTAssertEqual(try Self.mediaDigests(under: sourceURL), sourceDigests)
+    }
+
+    // AGENTS-INVARIANT: 1
+    @MainActor
+    func testConfirmedMonthBatchCopiesOnlyTheListedFiles() async throws {
+        let (sourceURL, destinationURL) = try makeMonthSource()
+        let sourceDigests = try Self.mediaDigests(under: sourceURL)
+        let ledger = InMemoryTrialLedger(caps: TrialAllowanceCaps(organizeFiles: 2, dedupeFiles: 1))
+        let engine = meteredEngine(ledger: ledger)
+        let configuration = RunConfiguration(
+            mode: .transfer, sourcePath: sourceURL.path, destinationPath: destinationURL.path
+        )
+
+        // The person asks for March; the engine answers with the files to list.
+        var proposed: FreeTestBatch?
+        do {
+            _ = try await Self.collect(
+                try engine.start(
+                    configuration,
+                    batch: FreeTestBatchSelection(requestingMonth: FreeMonthRequest(key: "2024-03", limit: 2))
+                )
+            )
+            return XCTFail("A request must answer with a proposal")
+        } catch let error as TrialAuthorizationError {
+            proposed = error.offeredBatch
+        }
+        let batch = try XCTUnwrap(proposed)
+        XCTAssertEqual(batch.includedCount, 2)
+        XCTAssertEqual(try ledger.balance(accountKey: Self.testAccountKey).usage.organizeUsed, 0)
+
+        // The confirmation runs exactly the listed files and nothing else.
+        let events = try await Self.collect(try engine.start(configuration, batch: batch.selection))
+
+        guard case let .complete(summary)? = events.last else {
+            return XCTFail("Expected completion summary")
+        }
+        XCTAssertEqual(summary.status, .finished)
+        XCTAssertEqual(summary.metrics.copiedCount, 2)
+        XCTAssertEqual(summary.copiedBatchSourcePaths, Set(batch.included.map(\.sourcePath)))
+
+        XCTAssertEqual(Self.mediaURLs(under: destinationURL).count, 2)
+        XCTAssertTrue(FileManager.default.fileExists(
+            atPath: destinationURL.appendingPathComponent("2024/03/02/2024-03-02_001.jpg").path
+        ))
+        XCTAssertTrue(FileManager.default.fileExists(
+            atPath: destinationURL.appendingPathComponent("2024/03/03/2024-03-03_001.jpg").path
+        ))
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: destinationURL.appendingPathComponent("2024/02").path),
+            "February was not in the confirmed batch"
+        )
+        XCTAssertEqual(try Self.mediaDigests(under: sourceURL), sourceDigests, "Every source file is byte-for-byte unchanged")
+        XCTAssertEqual(try ledger.balance(accountKey: Self.testAccountKey).usage.organizeUsed, 2)
+        XCTAssertTrue(try ledger.openReservations().isEmpty)
+    }
+
+    /// Confirming a batch does not bypass the gate: the real authorization runs
+    /// on the confirmed count, and a smaller allowance still refuses it.
+    @MainActor
+    func testConfirmedMonthBatchStillRefusedWhenAllowanceTooSmall() async throws {
+        let (sourceURL, destinationURL) = try makeMonthSource()
+        let sourceDigests = try Self.mediaDigests(under: sourceURL)
+        let ledger = InMemoryTrialLedger(caps: TrialAllowanceCaps(organizeFiles: 1, dedupeFiles: 1))
+        let engine = meteredEngine(ledger: ledger)
+        let configuration = RunConfiguration(
+            mode: .transfer, sourcePath: sourceURL.path, destinationPath: destinationURL.path
+        )
+
+        // A batch of two, as a screen that showed a limit of two would have proposed it.
+        var proposed: FreeTestBatch?
+        do {
+            _ = try await Self.collect(
+                try engine.start(
+                    configuration,
+                    batch: FreeTestBatchSelection(requestingMonth: FreeMonthRequest(key: "2024-03", limit: 2))
+                )
+            )
+            return XCTFail("A request must answer with a proposal")
+        } catch let error as TrialAuthorizationError {
+            proposed = error.offeredBatch
+        }
+        let batch = try XCTUnwrap(proposed)
+        XCTAssertEqual(batch.includedCount, 2)
+
+        do {
+            _ = try await Self.collect(try engine.start(configuration, batch: batch.selection))
+            XCTFail("Two files against one remaining must be refused")
+        } catch let error as TrialAuthorizationError {
+            guard case let .allowanceSpent(refusal) = error.refusal else {
+                return XCTFail("Expected a spent allowance, got \(error.refusal)")
+            }
+            XCTAssertEqual(refusal.requested, 2)
+            XCTAssertEqual(refusal.remaining, 1)
+            // The refusal still offers a month batch that does fit: never more than what is left.
+            XCTAssertLessThanOrEqual(error.offeredBatch?.includedCount ?? 0, 1)
+            XCTAssertEqual(error.offeredBatch?.wasRequested, false)
+        }
+
+        XCTAssertTrue(Self.mediaURLs(under: destinationURL).isEmpty, "A refused batch copies nothing")
+        XCTAssertTrue(receiptURLs(in: destinationURL).isEmpty, "A refused batch writes no receipt")
+        XCTAssertEqual(try Self.mediaDigests(under: sourceURL), sourceDigests)
+        XCTAssertEqual(try ledger.balance(accountKey: Self.testAccountKey).usage.organizeUsed, 0)
+        XCTAssertTrue(try ledger.openReservations().isEmpty)
+    }
+
     private static func mediaURLs(under root: URL) -> [URL] {
         FileManager.default
             .enumerator(at: root, includingPropertiesForKeys: nil)?
@@ -1823,6 +2082,42 @@ private final class SlowAuthorizer: TrialAuthorizing, @unchecked Sendable {
     }
 
     func authorizeUnlockOnlyWork() async -> TrialAuthorization { .permitted }
+}
+
+/// Permits everything and counts every call, so a test can prove the gate was
+/// never reached.
+private final class RecordingAuthorizer: TrialAuthorizing, @unchecked Sendable {
+    private let lock = NSLock()
+    private var authorized = 0
+    private var finalized = 0
+    private var released = 0
+
+    var authorizeCallCount: Int { lock.withLock { authorized } }
+    var finalizeCallCount: Int { lock.withLock { finalized } }
+    var releaseCallCount: Int { lock.withLock { released } }
+
+    func authorizeMeteredWork(
+        runID: UUID,
+        meter: TrialMeter,
+        count: Int,
+        destinationRoot: String?
+    ) async -> TrialAuthorization {
+        lock.withLock { authorized += 1 }
+        return .permitted
+    }
+
+    func finalizeMeteredWork(runID: UUID, actualCount: Int) async {
+        lock.withLock { finalized += 1 }
+    }
+
+    func releaseMeteredWork(runID: UUID) async {
+        lock.withLock { released += 1 }
+    }
+
+    func authorizeUnlockOnlyWork() async -> TrialAuthorization {
+        lock.withLock { authorized += 1 }
+        return .permitted
+    }
 }
 
 private final class TestProfilesRepository: ProfilesRepositorying {

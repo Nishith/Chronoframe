@@ -540,7 +540,8 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
                         hashErrorCount: result.counts.hashErrorCount,
                         dateHistogram: result.dateHistogram,
                         plannedCompanionCount: result.companionOwners.count,
-                        unresolvedCompanionCount: result.copyPlan.unresolvedCompanions.count
+                        unresolvedCompanionCount: result.copyPlan.unresolvedCompanions.count,
+                        newFilesByMonth: FreeMonthBatchPlanner.newFilesByMonth(for: result)
                     )
 
                     Self.emitPostPlanningEvents(for: result, into: continuation)
@@ -746,6 +747,15 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
             return
         }
 
+        // A request to see one free month is a question, not a run (FRX C-06).
+        // Answer it with the proposal and stop: nothing below this point is
+        // reached, so nothing is reserved, queued, copied or receipted. A plan
+        // with nothing in it falls through, where the request (which confirms
+        // no file) reduces to nothing and takes the no-copy branch below.
+        if let request = batch?.monthRequest, plan.transferCount > 0 {
+            throw TrialAuthorizationError.proposingFreeMonth(request, result: plan)
+        }
+
         // A confirmed free test batch narrows the plan before anything else
         // sees it (T15), so the events, the log line, the gate, and the queue
         // all describe the run that is actually about to happen. Reducing after
@@ -896,9 +906,9 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
             // A refusal that leaves allowance on the table carries the smaller
             // run that would fit, so the UI can offer it instead of sending
             // someone to Finder to build a smaller folder by hand (T15).
-            throw TrialAuthorizationError.offeringFreeTestBatch(
+            throw TrialAuthorizationError.offeringFreeMonthBatch(
                 error,
-                plannedTransfers: result.transfers
+                result: result
             )
         }
 
@@ -995,6 +1005,11 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
             completedStatus = .finished
             completedTitle = CoreL10n.text("Done")
         }
+        var summaryArtifacts = executionResult.artifacts
+        summaryArtifacts.receiptPath = receiptURL(
+            runID: runID,
+            logsDirectoryPath: summaryArtifacts.logsDirectoryPath
+        )?.path
         continuation.yield(
             .complete(
                 RunSummary(
@@ -1022,7 +1037,7 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
                         ),
                         unresolvedCompanionCount: result.copyPlan.unresolvedCompanions.count
                     ),
-                    artifacts: executionResult.artifacts,
+                    artifacts: summaryArtifacts,
                     failureMessage: completedStatus == .failed
                         ? CoreL10n.text("The transfer did not finish: \(executionResult.failedCount) failed and \(executionResult.skippedCount) were skipped. Originals were left untouched.")
                         : nil,
@@ -1354,21 +1369,31 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
     ) -> Int {
         guard plannedCompanionCount > 0 else { return 0 }
 
-        if let logsPath = executionResult.artifacts.logsDirectoryPath {
-            let logsURL = URL(fileURLWithPath: logsPath, isDirectory: true)
-            let prefix = EngineArtifactLayout.chronoframeDefault.auditReceiptPrefix
-            let names = (try? FileManager.default.contentsOfDirectory(atPath: logsURL.path)) ?? []
-            if let name = names.sorted().last(where: {
-                $0.hasPrefix(prefix) && $0.hasSuffix(".json") && $0.contains(runID.uuidString)
-            }),
-               let receipt = try? RevertExecutor().loadReceipt(at: logsURL.appendingPathComponent(name)) {
-                return receipt.transfers.filter { MediaLibraryRules.isCompanionFile(path: $0.dest) }.count
-            }
+        if let url = receiptURL(
+            runID: runID,
+            logsDirectoryPath: executionResult.artifacts.logsDirectoryPath
+        ),
+           let receipt = try? RevertExecutor().loadReceipt(at: url) {
+            return receipt.transfers.filter { MediaLibraryRules.isCompanionFile(path: $0.dest) }.count
         }
 
         return executionResult.failedCount == 0
             && executionResult.skippedCount == 0
             && executionResult.copiedCount == plannedTransferCount ? plannedCompanionCount : 0
+    }
+
+    /// The run's audit receipt in `logsDirectoryPath`: a name with the
+    /// audit-receipt prefix, ending `.json`, containing the run ID; the last
+    /// when sorted (FRX C-03).
+    nonisolated static func receiptURL(runID: UUID, logsDirectoryPath: String?) -> URL? {
+        guard let logsPath = logsDirectoryPath else { return nil }
+        let logsURL = URL(fileURLWithPath: logsPath, isDirectory: true)
+        let prefix = EngineArtifactLayout.chronoframeDefault.auditReceiptPrefix
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: logsURL.path)) ?? []
+        guard let name = names.sorted().last(where: {
+            $0.hasPrefix(prefix) && $0.hasSuffix(".json") && $0.contains(runID.uuidString)
+        }) else { return nil }
+        return logsURL.appendingPathComponent(name)
     }
 
     nonisolated private static func writeDryRunArtifacts(

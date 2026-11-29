@@ -1,0 +1,38 @@
+[
+  {
+    "key": "Copies %@ now, %@, and leaves %@ for later.",
+    "de": "Kopiert jetzt %1$@ (%2$@) und lässt %3$@ für später übrig."
+  },
+  {
+    "key": "Organize all %@ file",
+    "de": "Die %@ Datei organisieren"
+  },
+  {
+    "key": "Organize all %@ files",
+    "de": "Alle %@ Dateien organisieren"
+  },
+  {
+    "key": "Remove all %@ duplicate",
+    "de": "Das %@ Duplikat entfernen"
+  },
+  {
+    "key": "Remove all %@ duplicates",
+    "de": "Alle %@ Duplikate entfernen"
+  },
+  {
+    "key": "One-time purchase with Family Sharing. No subscription.",
+    "de": "Einmaliger Kauf mit Familienfreigabe. Kein Abo."
+  },
+  {
+    "key": "Copy %@ free",
+    "de": "%@ kostenlos kopieren"
+  },
+  {
+    "key": "This %@ new photo or video will be copied into your library. Nothing else is copied, and your originals are not changed.",
+    "de": "Dieses %@ neue Foto oder Video wird in deine Mediathek kopiert. Sonst wird nichts kopiert, und deine Originale werden nicht verändert."
+  },
+  {
+    "key": "These %@ new photos and videos will be copied into your library. Nothing else is copied, and your originals are not changed.",
+    "de": "Diese %@ neuen Fotos und Videos werden in deine Mediathek kopiert. Sonst wird nichts kopiert, und deine Originale werden nicht verändert."
+  }
+]

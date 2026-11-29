@@ -20,7 +20,7 @@ struct RootSplitView: View {
     // presenting view must observe both, including a dedupe commit that is
     // refused after its confirmation dialog has closed.
     private var unlockRefusal: TrialAuthorizationRefusal? {
-        runSessionStore.lastRefusal ?? deduplicateSessionStore.lastRefusal
+        runSessionStore.lastRefusal ?? deduplicateSessionStore.lastRefusal ?? appState.requestedUnlockRefusal
     }
 
     var body: some View {

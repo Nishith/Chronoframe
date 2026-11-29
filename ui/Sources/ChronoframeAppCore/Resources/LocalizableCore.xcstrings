@@ -1953,6 +1953,23 @@
         }
       }
     },
+    "Copies %@ now, %@, and leaves %@ for later.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopiert jetzt %1$@ (%2$@) und lässt %3$@ für später übrig."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copies %@ now, %@, and leaves %@ for later."
+          }
+        }
+      }
+    },
     "Copy": {
       "extractionState": "manual",
       "localizations": {
@@ -1966,6 +1983,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kopieren"
+          }
+        }
+      }
+    },
+    "Copy %@ free": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ kostenlos kopieren"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy %@ free"
           }
         }
       }
@@ -2433,6 +2467,57 @@
         }
       }
     },
+    "One-time purchase with Family Sharing. No subscription.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einmaliger Kauf mit Familienfreigabe. Kein Abo."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One-time purchase with Family Sharing. No subscription."
+          }
+        }
+      }
+    },
+    "Organize all %@ file": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die %@ Datei organisieren"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Organize all %@ file"
+          }
+        }
+      }
+    },
+    "Organize all %@ files": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle %@ Dateien organisieren"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Organize all %@ files"
+          }
+        }
+      }
+    },
     "Past copies, reports and undo": {
       "extractionState": "manual",
       "localizations": {
@@ -2480,6 +2565,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Für die letzten Kopiervorgänge werden Belege gespeichert, damit du sie rückgängig machen kannst."
+          }
+        }
+      }
+    },
+    "Remove all %@ duplicate": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das %@ Duplikat entfernen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove all %@ duplicate"
+          }
+        }
+      }
+    },
+    "Remove all %@ duplicates": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle %@ Duplikate entfernen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remove all %@ duplicates"
           }
         }
       }
@@ -2741,6 +2860,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "O recibo de reversão selecionado não pôde ser encontrado. Pode ter sido movido ou excluído. Recibo: %@."
+          }
+        }
+      }
+    },
+    "These %@ new photos and videos will be copied into your library. Nothing else is copied, and your originals are not changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese %@ neuen Fotos und Videos werden in deine Mediathek kopiert. Sonst wird nichts kopiert, und deine Originale werden nicht verändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These %@ new photos and videos will be copied into your library. Nothing else is copied, and your originals are not changed."
+          }
+        }
+      }
+    },
+    "This %@ new photo or video will be copied into your library. Nothing else is copied, and your originals are not changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieses %@ neue Foto oder Video wird in deine Mediathek kopiert. Sonst wird nichts kopiert, und deine Originale werden nicht verändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This %@ new photo or video will be copied into your library. Nothing else is copied, and your originals are not changed."
           }
         }
       }

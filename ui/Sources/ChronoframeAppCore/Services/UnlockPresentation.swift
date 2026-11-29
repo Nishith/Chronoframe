@@ -50,6 +50,12 @@ public struct UnlockSheetModel: Equatable, Sendable {
     /// Only an in-flight purchase or restore blocks it, because starting a run
     /// underneath either of those is a race.
     public let isBatchEnabled: Bool
+    /// The terms of the purchase in one line, shown under the message when the
+    /// sheet asks someone to buy (FRX C-06).
+    ///
+    /// Nil where it would be wrong or redundant: `purchaseUnconfirmed` may
+    /// already own the unlock, and the voluntary sheet's message says it.
+    public let purchaseTermsLine: String?
 
     public init(
         title: String,
@@ -57,7 +63,8 @@ public struct UnlockSheetModel: Equatable, Sendable {
         actions: [UnlockSheetAction],
         isBusy: Bool,
         batchDetail: String? = nil,
-        isBatchEnabled: Bool = true
+        isBatchEnabled: Bool = true,
+        purchaseTermsLine: String? = nil
     ) {
         self.title = title
         self.message = message
@@ -65,6 +72,7 @@ public struct UnlockSheetModel: Equatable, Sendable {
         self.isBusy = isBusy
         self.batchDetail = batchDetail
         self.isBatchEnabled = isBatchEnabled
+        self.purchaseTermsLine = purchaseTermsLine
     }
 
     /// Build the sheet's contents.
@@ -88,13 +96,24 @@ public struct UnlockSheetModel: Equatable, Sendable {
         offeredBatch: FreeTestBatch? = nil
     ) -> UnlockSheetModel {
         let busy = isPurchasing || isRestoring
-        let title = Self.title(for: refusal)
-        let message = Self.message(for: refusal)
         let batch = Self.offerableBatch(offeredBatch, refusal: refusal)
+        // The person pressed "copy this month free": the sheet is about that
+        // copy, so it says so and offers it first (FRX C-06).
+        let requestedMonth: (batch: FreeTestBatch, key: String)? = batch.flatMap { batch in
+            guard batch.wasRequested, let key = batch.monthKey else { return nil }
+            return (batch, key)
+        }
+        let title = requestedMonth.map { Self.requestedMonthTitle(monthKey: $0.key) }
+            ?? Self.title(for: refusal)
+        let message = requestedMonth.map { Self.requestedMonthMessage(includedCount: $0.batch.includedCount) }
+            ?? Self.message(for: refusal)
         let batchAction: [UnlockSheetAction] = batch.map {
             [.runFreeTestBatch(fileCount: $0.includedCount, deferredCount: $0.deferredCount)]
         } ?? []
-        let batchDetail = batch.flatMap(Self.batchDetail)
+        let leadingBatchAction = requestedMonth == nil ? [] : batchAction
+        let trailingBatchAction = requestedMonth == nil ? batchAction : []
+        let batchDetail = batch.flatMap { $0.coversWholePlan ? nil : Self.batchDetail($0) }
+        let purchaseTermsLine = Self.purchaseTermsLine(for: refusal)
 
         // Never offer a purchase this customer may not need. `purchaseUnconfirmed`
         // means Chronoframe could not verify an entitlement that may well exist,
@@ -112,13 +131,14 @@ public struct UnlockSheetModel: Equatable, Sendable {
             return UnlockSheetModel(
                 title: title,
                 message: message,
-                actions: [
+                actions: leadingBatchAction + [
                     .buy(displayName: product.displayName, displayPrice: product.displayPrice),
                     .restore,
-                ] + batchAction + [.dismiss],
+                ] + trailingBatchAction + [.dismiss],
                 isBusy: busy,
                 batchDetail: batchDetail,
-                isBatchEnabled: !busy
+                isBatchEnabled: !busy,
+                purchaseTermsLine: purchaseTermsLine
             )
         }
 
@@ -136,7 +156,8 @@ public struct UnlockSheetModel: Equatable, Sendable {
                 batchDetail: batchDetail,
                 // Not `!isBusy`: the spinner is for the price lookup, and the
                 // batch does not need a price.
-                isBatchEnabled: !busy
+                isBatchEnabled: !busy,
+                purchaseTermsLine: purchaseTermsLine
             )
         }
 
@@ -144,11 +165,14 @@ public struct UnlockSheetModel: Equatable, Sendable {
         // who already owns it and does not need the product at all.
         return UnlockSheetModel(
             title: title,
-            message: CoreL10n.text("Chronoframe could not reach the App Store to check the price. Check your internet connection and try again."),
-            actions: [.retryProductLoad, .restore] + batchAction + [.dismiss],
+            message: requestedMonth != nil
+                ? message
+                : CoreL10n.text("Chronoframe could not reach the App Store to check the price. Check your internet connection and try again."),
+            actions: leadingBatchAction + [.retryProductLoad, .restore] + trailingBatchAction + [.dismiss],
             isBusy: busy,
             batchDetail: batchDetail,
-            isBatchEnabled: !busy
+            isBatchEnabled: !busy,
+            purchaseTermsLine: purchaseTermsLine
         )
     }
 
@@ -165,13 +189,20 @@ public struct UnlockSheetModel: Equatable, Sendable {
     ) -> FreeTestBatch? {
         guard case .allowanceSpent = refusal,
               let batch,
-              !batch.included.isEmpty,
-              !batch.coversWholePlan else { return nil }
+              !batch.included.isEmpty else { return nil }
+        // A batch nobody asked for that covers the whole plan is not a
+        // smaller run. A month the person asked for is theirs to confirm
+        // even when the plan has shrunk to exactly that month.
+        guard batch.wasRequested || !batch.coversWholePlan else { return nil }
         return batch
     }
 
     private static func batchDetail(_ batch: FreeTestBatch) -> String {
         let files = CoreL10n.files(batch.includedCount)
+        if let monthKey = batch.monthKey {
+            let month = Self.monthYearName(forKey: monthKey)
+            return CoreL10n.text("Copies \(month) now, \(files), and leaves \(batch.deferredCount.formatted()) for later.")
+        }
         guard let range = batch.dateBucketRange else {
             return CoreL10n.text("Copies \(files) now and leaves \(batch.deferredCount) for later.")
         }
@@ -185,13 +216,70 @@ public struct UnlockSheetModel: Equatable, Sendable {
         switch refusal {
         case nil:
             return CoreL10n.text("Unlock Chronoframe")
-        case .allowanceSpent:
-            return CoreL10n.text("Unlock Chronoframe")
+        case let .allowanceSpent(details):
+            return Self.allowanceSpentTitle(details)
         case .purchaseUnconfirmed:
             return CoreL10n.text("Purchase Not Confirmed")
         case .requiresUnlock:
             return CoreL10n.text("Unlock Chronoframe")
         }
+    }
+
+    /// Names the outcome the purchase buys, so the sheet's title says what
+    /// pressing Buy gets (FRX C-06). Plural follows `CoreL10n.files` and
+    /// `CoreL10n.duplicates`.
+    private static func allowanceSpentTitle(_ refusal: TrialRefusal) -> String {
+        let count = refusal.requested.formatted()
+        switch refusal.meter {
+        case .organize:
+            return refusal.requested == 1
+                ? CoreL10n.text("Organize all \(count) file")
+                : CoreL10n.text("Organize all \(count) files")
+        case .dedupe:
+            return refusal.requested == 1
+                ? CoreL10n.text("Remove all \(count) duplicate")
+                : CoreL10n.text("Remove all \(count) duplicates")
+        }
+    }
+
+    private static func purchaseTermsLine(for refusal: TrialAuthorizationRefusal?) -> String? {
+        switch refusal {
+        case .allowanceSpent, .requiresUnlock:
+            return CoreL10n.text("One-time purchase with Family Sharing. No subscription.")
+        case .purchaseUnconfirmed, nil:
+            return nil
+        }
+    }
+
+    private static func requestedMonthTitle(monthKey: String) -> String {
+        let month = Self.monthYearName(forKey: monthKey)
+        return CoreL10n.text("Copy \(month) free")
+    }
+
+    private static func requestedMonthMessage(includedCount: Int) -> String {
+        let count = includedCount.formatted()
+        return includedCount == 1
+            ? CoreL10n.text("This \(count) new photo or video will be copied into your library. Nothing else is copied, and your originals are not changed.")
+            : CoreL10n.text("These \(count) new photos and videos will be copied into your library. Nothing else is copied, and your originals are not changed.")
+    }
+
+    /// `"2026-10"` as "October 2026" in the current locale. A key that is not
+    /// `yyyy-MM` is shown as it is rather than guessed at.
+    private static func monthYearName(forKey key: String) -> String {
+        let parts = key.split(separator: "-")
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC") ?? calendar.timeZone
+        guard parts.count == 2,
+              let year = Int(parts[0]), let month = Int(parts[1]),
+              let date = calendar.date(from: DateComponents(year: year, month: month, day: 1))
+        else { return key }
+
+        let formatter = DateFormatter()
+        formatter.locale = .current
+        formatter.calendar = calendar
+        formatter.timeZone = calendar.timeZone
+        formatter.setLocalizedDateFormatFromTemplate("MMMMyyyy")
+        return formatter.string(from: date)
     }
 
     private static func message(for refusal: TrialAuthorizationRefusal?) -> String {

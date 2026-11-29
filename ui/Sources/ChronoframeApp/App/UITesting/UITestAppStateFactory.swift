@@ -94,14 +94,39 @@ enum UITestAppStateFactory {
             engine = previewReviewEngine(sourcePath: setupStore.sourcePath, destinationPath: setupStore.destinationPath)
             route = .organize(.run)
 
+        case .runPreviewOverAllowance:
+            // A large plan against an untouched free allowance, so the preview
+            // offers a free month and the unlock instead of "Start Copying".
+            setupStore.sourcePath = "/Volumes/Card/April Session"
+            setupStore.destinationPath = "/Volumes/Archive/Chronoframe Library"
+            historyStore = HistoryStore(destinationRoot: setupStore.destinationPath)
+            engine = previewReviewEngine(
+                sourcePath: setupStore.sourcePath,
+                destinationPath: setupStore.destinationPath,
+                overAllowance: true
+            )
+            route = .organize(.run)
+
         case .runCopyComplete:
             // The destination is a scenario-owned temp folder because a finished
             // run records its source in the destination's transferred-sources log.
             let fixture = multiFolderFixture()
             setupStore.sourcePath = "/Volumes/Card/April Session"
             setupStore.destinationPath = fixture.destination.path
-            historyStore = HistoryStore(destinationRoot: setupStore.destinationPath)
-            engine = copyCompleteEngine(sourcePath: setupStore.sourcePath, destinationPath: setupStore.destinationPath)
+            // The receipt is a real file in the scenario-owned destination: a
+            // finished run re-reads History from disk, so a receipt that only
+            // existed in memory would vanish and Undo would never render.
+            let receiptPath = copyCompleteReceiptPath(destinationPath: setupStore.destinationPath)
+            historyStore = HistoryStore(
+                entries: [copyCompleteReceiptEntry(receiptPath: receiptPath)],
+                destinationRoot: setupStore.destinationPath
+            )
+            seedCopyCompleteReceiptFile(atPath: receiptPath)
+            engine = copyCompleteEngine(
+                sourcePath: setupStore.sourcePath,
+                destinationPath: setupStore.destinationPath,
+                receiptPath: receiptPath
+            )
             route = .organize(.run)
 
         case .previewDateConflict:
@@ -251,7 +276,7 @@ enum UITestAppStateFactory {
             break
         }
 
-        if scenario == .runPreviewReview || scenario == .runCopyComplete || scenario == .previewDateConflict {
+        if scenario == .runPreviewReview || scenario == .runPreviewOverAllowance || scenario == .runCopyComplete || scenario == .previewDateConflict {
             Task { @MainActor in
                 await appState.startPreview()
             }
@@ -279,13 +304,16 @@ enum UITestAppStateFactory {
 
         let accountKey = "chronoframe-ui-test-account"
         let ledger = InMemoryTrialLedger()
-        seedCharge(
-            120,
-            meter: .organize,
-            runID: "00000000-0000-0000-0000-000000000501",
-            ledger: ledger,
-            accountKey: accountKey
-        )
+        // The over-allowance preview starts from an untouched organize allowance.
+        if scenario != .runPreviewOverAllowance {
+            seedCharge(
+                120,
+                meter: .organize,
+                runID: "00000000-0000-0000-0000-000000000501",
+                ledger: ledger,
+                accountKey: accountKey
+            )
+        }
         seedCharge(
             ProcessInfo.processInfo.environment["CHRONOFRAME_UI_TEST_DEDUPE_REFUSAL"] == "1" ? 100 : 4,
             meter: .dedupe,
@@ -355,10 +383,47 @@ enum UITestAppStateFactory {
         }
     }
 
-    /// A finished copy: 4,200 files copied, 37 exact copies set aside.
-    private static func copyCompleteEngine(sourcePath: String, destinationPath: String) -> MockOrganizerEngine {
+    /// Where the finished copy's receipt lives, named as the engine names it.
+    private static func copyCompleteReceiptPath(destinationPath: String) -> String {
+        "\(destinationPath)/.organize_logs/audit_receipt_20261128_101500_00000000-0000-0000-0000-000000000601.json"
+    }
+
+    private static func copyCompleteReceiptEntry(receiptPath: String) -> RunHistoryEntry {
+        RunHistoryEntry(
+            kind: .auditReceipt,
+            title: "Transfer Receipt",
+            path: receiptPath,
+            relativePath: ".organize_logs/" + URL(fileURLWithPath: receiptPath).lastPathComponent,
+            fileSizeBytes: 2,
+            createdAt: Date(timeIntervalSinceReferenceDate: 786_000_000)
+        )
+    }
+
+    /// Writes a placeholder receipt into the scenario-owned destination. Undo is
+    /// only offered, never run, by the evidence renders and the UI tests.
+    private static func seedCopyCompleteReceiptFile(atPath receiptPath: String) {
+        let url = URL(fileURLWithPath: receiptPath)
+        do {
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try Data("{}".utf8).write(to: url)
+        } catch {
+            preconditionFailure("Could not create the copy-complete UI fixture receipt: \(error)")
+        }
+    }
+
+    /// A finished copy: 4,263 found = 4,163 new + 37 exact copies + 63 already
+    /// there; 4,200 copied (FRX C-08).
+    private static func copyCompleteEngine(
+        sourcePath: String,
+        destinationPath: String,
+        receiptPath: String
+    ) -> MockOrganizerEngine {
+        // A finished copy is a transfer run, which is what offers Undo.
         let preflight = RunPreflight(
-            configuration: RunConfiguration(mode: .preview, sourcePath: sourcePath, destinationPath: destinationPath),
+            configuration: RunConfiguration(mode: .transfer, sourcePath: sourcePath, destinationPath: destinationPath),
             resolvedSourcePath: sourcePath,
             resolvedDestinationPath: destinationPath
         )
@@ -366,7 +431,7 @@ enum UITestAppStateFactory {
             status: .finished,
             title: "Copy complete",
             metrics: RunMetrics(
-                discoveredCount: 4_300,
+                discoveredCount: 4_263,
                 plannedCount: 4_200,
                 alreadyInDestinationCount: 63,
                 duplicateCount: 37,
@@ -376,7 +441,8 @@ enum UITestAppStateFactory {
                 destinationRoot: destinationPath,
                 reportPath: "\(destinationPath)/.organize_logs/dry_run_report.csv",
                 logFilePath: "\(destinationPath)/.organize_log.txt",
-                logsDirectoryPath: "\(destinationPath)/.organize_logs"
+                logsDirectoryPath: "\(destinationPath)/.organize_logs",
+                receiptPath: receiptPath
             )
         )
         return MockOrganizerEngine(
@@ -385,16 +451,72 @@ enum UITestAppStateFactory {
         )
     }
 
+    /// The over-allowance preview: 18,475 found = 18,412 to copy + 63 already
+    /// there, a 14-month histogram ending 2026-10, and three months of new
+    /// files to offer for free (FRX C-08).
+    private static func overAllowanceEngine(preflight: RunPreflight, destinationPath: String) -> MockOrganizerEngine {
+        let months = [
+            "2025-09", "2025-10", "2025-11", "2025-12", "2026-01", "2026-02", "2026-03",
+            "2026-04", "2026-05", "2026-06", "2026-07", "2026-08", "2026-09", "2026-10",
+        ]
+        let histogram = months.enumerated().map { index, key in
+            DateHistogramBucket(
+                key: key,
+                plannedCount: 600 + index * 140,
+                samplePaths: ["/Volumes/Card/April Session/\(key)/IMG_0001.jpg"]
+            )
+        }
+        let metrics = RunMetrics(
+            discoveredCount: 18_475,
+            plannedCount: 18_412,
+            alreadyInDestinationCount: 63,
+            duplicateCount: 1_204,
+            dateHistogram: histogram,
+            newFilesByMonth: ["2026-10": 212, "2026-09": 148, "2026-08": 734]
+        )
+        let summary = RunSummary(
+            status: .dryRunFinished,
+            title: "Preview complete",
+            metrics: metrics,
+            artifacts: RunArtifactPaths(
+                destinationRoot: destinationPath,
+                reportPath: "\(destinationPath)/.organize_logs/dry_run_report.csv",
+                logFilePath: "\(destinationPath)/.organize_log.txt",
+                logsDirectoryPath: "\(destinationPath)/.organize_logs"
+            )
+        )
+        return MockOrganizerEngine(
+            preflightResult: .success(preflight),
+            startMode: .events([
+                .startup,
+                .dateHistogram(buckets: histogram),
+                .phaseStarted(phase: .discovery, total: 18_475),
+                .phaseCompleted(phase: .sourceHashing, result: RunPhaseResult(found: 18_475)),
+                .phaseCompleted(
+                    phase: .classification,
+                    result: RunPhaseResult(newCount: 17_208, alreadyInDestinationCount: 63, duplicateCount: 1_204)
+                ),
+                .copyPlanReady(count: 18_412),
+                .complete(summary),
+            ])
+        )
+    }
+
     private static func previewReviewEngine(
         sourcePath: String,
         destinationPath: String,
-        includeDateConflict: Bool = false
+        includeDateConflict: Bool = false,
+        overAllowance: Bool = false
     ) -> MockOrganizerEngine {
         let preflight = RunPreflight(
             configuration: RunConfiguration(mode: .preview, sourcePath: sourcePath, destinationPath: destinationPath),
             resolvedSourcePath: sourcePath,
             resolvedDestinationPath: destinationPath
         )
+
+        if overAllowance {
+            return overAllowanceEngine(preflight: preflight, destinationPath: destinationPath)
+        }
 
         let sampleHistogram = [
             DateHistogramBucket(key: "2026-04", plannedCount: 42, samplePaths: ["/Volumes/Card/April Session/pic1.jpg"])
@@ -434,7 +556,7 @@ enum UITestAppStateFactory {
             status: .dryRunFinished,
             title: "Preview complete",
             metrics: RunMetrics(
-                discoveredCount: 84,
+                discoveredCount: 72,
                 plannedCount: 42,
                 alreadyInDestinationCount: 29,
                 duplicateCount: 7,

@@ -1,0 +1,158 @@
+[
+  {
+    "key": "Undo This Copy…",
+    "de": "Diesen Kopiervorgang rückgängig machen…"
+  },
+  {
+    "key": "Unlock to Copy the Rest",
+    "de": "Freischalten, um den Rest zu kopieren"
+  },
+  {
+    "key": "Have more photos somewhere else? Add that folder next. Photos already in your library are skipped.",
+    "de": "Hast du noch Fotos an einem anderen Ort? Füge diesen Ordner als Nächstes hinzu. Fotos, die bereits in deiner Mediathek sind, werden übersprungen."
+  },
+  {
+    "key": "Add Another Folder",
+    "de": "Weiteren Ordner hinzufügen"
+  },
+  {
+    "key": "The 1 photo or video Chronoframe found is listed below.",
+    "de": "Das 1 Foto oder Video, das Chronoframe gefunden hat, ist unten aufgeführt."
+  },
+  {
+    "key": "Every one of the %@ photos and videos Chronoframe found is listed below.",
+    "de": "Jedes der %@ Fotos und Videos, die Chronoframe gefunden hat, ist unten aufgeführt."
+  },
+  {
+    "key": "Chronoframe found %1$@, and %2$@. Rebuild the preview before copying.",
+    "de": "Chronoframe hat %1$@ gefunden, und %2$@. Erstelle die Vorschau vor dem Kopieren neu."
+  },
+  {
+    "key": "1 is not in this plan yet",
+    "de": "1 ist noch nicht in diesem Plan"
+  },
+  {
+    "key": "%@ are not in this plan yet",
+    "de": "%@ sind noch nicht in diesem Plan"
+  },
+  {
+    "key": "The 1 photo or video Chronoframe found is accounted for: %@.",
+    "de": "Das 1 Foto oder Video, das Chronoframe gefunden hat, ist erfasst: %@."
+  },
+  {
+    "key": "All %1$@ photos and videos Chronoframe found are accounted for: %2$@.",
+    "de": "Alle %1$@ Fotos und Videos, die Chronoframe gefunden hat, sind erfasst: %2$@."
+  },
+  {
+    "key": "%@ copied",
+    "de": "%@ kopiert"
+  },
+  {
+    "key": "%@ already in your library",
+    "de": "%@ bereits in deiner Mediathek"
+  },
+  {
+    "key": "%@ could not be read",
+    "de": "%@ nicht lesbar"
+  },
+  {
+    "key": "1 planned photo or video was not copied. Your originals were not changed. See Problems.",
+    "de": "1 geplantes Foto oder Video wurde nicht kopiert. Deine Originale wurden nicht verändert. Siehe „Probleme“."
+  },
+  {
+    "key": "%@ planned photos and videos were not copied. Your originals were not changed. See Problems.",
+    "de": "%@ geplante Fotos und Videos wurden nicht kopiert. Deine Originale wurden nicht verändert. Siehe „Probleme“."
+  },
+  {
+    "key": "Chronoframe found %1$@. This free copy handled %2$@; %3$@.",
+    "de": "Chronoframe hat %1$@ gefunden. Dieser kostenlose Kopiervorgang hat %2$@ verarbeitet; %3$@."
+  },
+  {
+    "key": "1 is waiting for the next copy",
+    "de": "1 wartet auf den nächsten Kopiervorgang"
+  },
+  {
+    "key": "%@ are waiting for the next copy",
+    "de": "%@ warten auf den nächsten Kopiervorgang"
+  },
+  {
+    "key": "Chronoframe found %1$@, and %2$@. Open History for the full record.",
+    "de": "Chronoframe hat %1$@ gefunden, und %2$@. Öffne den Verlauf für die vollständige Aufzeichnung."
+  },
+  {
+    "key": "1 is not accounted for in this copy",
+    "de": "1 ist in diesem Kopiervorgang nicht erfasst"
+  },
+  {
+    "key": "%@ are not accounted for in this copy",
+    "de": "%@ sind in diesem Kopiervorgang nicht erfasst"
+  },
+  {
+    "key": "Shows the files first. Nothing is copied until you confirm",
+    "de": "Zeigt zuerst die Dateien. Es wird nichts kopiert, bis du bestätigst"
+  },
+  {
+    "key": "Choose Another Month",
+    "de": "Anderen Monat wählen"
+  },
+  {
+    "key": "Unlock to Copy Everything",
+    "de": "Freischalten, um alles zu kopieren"
+  },
+  {
+    "key": "You can copy %1$@ free. This plan has %2$@.",
+    "de": "Du kannst %1$@ kostenlos kopieren. Dieser Plan umfasst %2$@."
+  },
+  {
+    "key": "The newest month that fits is %1$@: %2$@.",
+    "de": "Der neueste Monat, der hineinpasst, ist %1$@: %2$@."
+  },
+  {
+    "key": "%@ is larger than that, so the free copy takes its first days.",
+    "de": "%@ ist größer, daher übernimmt der kostenlose Kopiervorgang die ersten Tage davon."
+  },
+  {
+    "key": "Your free copies are used up. This plan has %@.",
+    "de": "Deine kostenlosen Kopien sind aufgebraucht. Dieser Plan umfasst %@."
+  },
+  {
+    "key": "Copy %@ Free…",
+    "de": "%@ kostenlos kopieren…"
+  },
+  {
+    "key": "Copies %@ now, %@, and leaves %@ for later.",
+    "de": "Kopiert jetzt %1$@ (%2$@) und lässt %3$@ für später übrig."
+  },
+  {
+    "key": "Organize all %@ file",
+    "de": "Die %@ Datei organisieren"
+  },
+  {
+    "key": "Organize all %@ files",
+    "de": "Alle %@ Dateien organisieren"
+  },
+  {
+    "key": "Remove all %@ duplicate",
+    "de": "Das %@ Duplikat entfernen"
+  },
+  {
+    "key": "Remove all %@ duplicates",
+    "de": "Alle %@ Duplikate entfernen"
+  },
+  {
+    "key": "One-time purchase with Family Sharing. No subscription.",
+    "de": "Einmaliger Kauf mit Familienfreigabe. Kein Abo."
+  },
+  {
+    "key": "Copy %@ free",
+    "de": "%@ kostenlos kopieren"
+  },
+  {
+    "key": "This %@ new photo or video will be copied into your library. Nothing else is copied, and your originals are not changed.",
+    "de": "Dieses %@ neue Foto oder Video wird in deine Mediathek kopiert. Sonst wird nichts kopiert, und deine Originale werden nicht verändert."
+  },
+  {
+    "key": "These %@ new photos and videos will be copied into your library. Nothing else is copied, and your originals are not changed.",
+    "de": "Diese %@ neuen Fotos und Videos werden in deine Mediathek kopiert. Sonst wird nichts kopiert, und deine Originale werden nicht verändert."
+  }
+]
