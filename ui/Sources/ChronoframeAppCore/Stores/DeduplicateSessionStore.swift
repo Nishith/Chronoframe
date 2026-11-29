@@ -527,7 +527,7 @@ public final class DeduplicateSessionStore: ObservableObject {
         for member in cluster.members {
             byPath[member.path] = .keep
         }
-        decisions = DedupeDecisions(byPath: byPath)
+        decisions = DedupeDecisions(byPath: byPath, pairKeepOverrides: decisions.pairKeepOverrides)
         approvedClusterIDs.insert(cluster.id)
         registerUndo(
             oldDecisions: oldDecisions,
@@ -545,6 +545,7 @@ public final class DeduplicateSessionStore: ObservableObject {
             // INV-31: a bulk Delete never marks a protected edited variant.
             byPath[member.path] = member.isProtectedEditedVariant ? .keep : .delete
         }
+        // Pair keep-overrides are deliberately not carried here pending a product decision.
         decisions = DedupeDecisions(byPath: byPath)
         approvedClusterIDs.insert(cluster.id)
         registerUndo(

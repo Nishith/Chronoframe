@@ -1804,6 +1804,39 @@ final class DeduplicateSessionStoreTests: XCTestCase {
         XCTAssertFalse(plan.items.contains { $0.path == "/dest/live/d1.mov" }, "The plan honours the override")
     }
 
+    /// Keep All in a group rebuilt `decisions` from the paths alone and dropped
+    /// the person's pair keep-overrides.
+    @MainActor
+    // AGENTS-INVARIANT: 14
+    func testKeepAllInClusterPreservesPairKeepOverrides() async throws {
+        var still = PhotoCandidate(path: "/dest/live/d1.heic", size: 100, modificationTime: 0)
+        still.pairedPath = "/dest/live/d1.mov"
+        still.isLivePhotoStill = true
+        let members = [PhotoCandidate(path: "/dest/live/keep.heic", size: 100, modificationTime: 0), still]
+        let cluster = DuplicateCluster(
+            kind: .exactDuplicate,
+            members: members,
+            suggestedKeeperIDs: [members[0].id],
+            bytesIfPruned: 100,
+            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .exactDuplicate))
+        )
+        let engine = laneEngine([cluster])
+        engine.summary = DeduplicateSummary(scanSnapshot: laneSnapshot([cluster], overriding: [
+            "/dest/live/d1.mov": FileIdentity(size: 100, digest: "live-movie"),
+        ]))
+        let store = laneStore(engine: engine)
+        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
+        let ready = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(ready)
+        store.decisions = DedupeDecisions(byPath: store.decisions.byPath, pairKeepOverrides: ["/dest/live/d1.mov"])
+
+        store.keepAllInCluster(cluster)
+
+        XCTAssertEqual(store.approvedClusterIDs, [cluster.id])
+        XCTAssertEqual(store.decisions.pairKeepOverrides, ["/dest/live/d1.mov"], "Keep All keeps the person's override")
+        XCTAssertEqual(store.decisions.byPath["/dest/live/d1.heic"], .keep)
+    }
+
     @MainActor
     func testOrdinaryCommitStillRemovesSavedReview() async throws {
         let snapshotStore = InMemoryDeduplicateReviewSnapshotStore()
