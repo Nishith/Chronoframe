@@ -112,7 +112,7 @@ public struct UnlockSheetModel: Equatable, Sendable {
         } ?? []
         let leadingBatchAction = requestedMonth == nil ? [] : batchAction
         let trailingBatchAction = requestedMonth == nil ? batchAction : []
-        let batchDetail = batch.flatMap(Self.batchDetail)
+        let batchDetail = batch.flatMap { $0.coversWholePlan ? nil : Self.batchDetail($0) }
         let purchaseTermsLine = Self.purchaseTermsLine(for: refusal)
 
         // Never offer a purchase this customer may not need. `purchaseUnconfirmed`
@@ -189,8 +189,11 @@ public struct UnlockSheetModel: Equatable, Sendable {
     ) -> FreeTestBatch? {
         guard case .allowanceSpent = refusal,
               let batch,
-              !batch.included.isEmpty,
-              !batch.coversWholePlan else { return nil }
+              !batch.included.isEmpty else { return nil }
+        // A batch nobody asked for that covers the whole plan is not a
+        // smaller run. A month the person asked for is theirs to confirm
+        // even when the plan has shrunk to exactly that month.
+        guard batch.wasRequested || !batch.coversWholePlan else { return nil }
         return batch
     }
 
