@@ -54,7 +54,7 @@ struct CurrentRunView: View {
                 TrialIndicatorLabel(appState: appState, meter: .organize)
 
                 if model.showsOutcomeSummary {
-                    RunOutcomeSummaryCard(model: model, appState: appState)
+                    RunOutcomeSummaryCard(model: model, appState: appState, undoEntry: appState.lastCopyUndoEntry)
                 }
 
                 if model.showsPreviewReview {
@@ -131,6 +131,10 @@ struct CurrentRunView: View {
 private struct RunOutcomeSummaryCard: View {
     let model: RunWorkspaceModel
     let appState: AppState
+    /// Passed in, not read from `appState` here, so the card redraws when
+    /// History picks the receipt up.
+    let undoEntry: RunHistoryEntry?
+    @State private var pendingUndoEntry: RunHistoryEntry?
 
     var body: some View {
         MeridianSurfaceCard(tint: model.heroState.tone.color) {
@@ -139,11 +143,36 @@ private struct RunOutcomeSummaryCard: View {
                     Text("Summary")
                         .scaledFont(.cardTitle)
                     Spacer()
+                    if let undoEntry {
+                        Button("Undo This Copy…") {
+                            pendingUndoEntry = undoEntry
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .accessibilityIdentifier(AccessibilityIdentifiers.runOutcomeUndoCopy)
+                    }
                     Button("Open History") {
                         appState.navigate(to: .organize(.history))
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
+                }
+
+                if let accountingLine = model.accountingLine {
+                    Text(verbatim: accountingLine)
+                        .scaledFont(.body)
+                        .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if showsUnlockRest {
+                    Button("Unlock to Copy the Rest") {
+                        appState.requestUnlockForPlan(requested: accounting.remainder)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .accessibilityIdentifier(AccessibilityIdentifiers.runOutcomeUnlockRest)
                 }
 
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
@@ -165,6 +194,10 @@ private struct RunOutcomeSummaryCard: View {
                 Text(model.outcomeSummaryMessage)
                     .font(.caption)
                     .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
+
+                if model.context.status == .finished {
+                    addAnotherFolder
+                }
             }
         }
         // A bare identifier makes an unnamed group, which the accessibility
@@ -172,6 +205,54 @@ private struct RunOutcomeSummaryCard: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Summary")
         .accessibilityIdentifier(AccessibilityIdentifiers.runOutcomeSummaryCard)
+        .confirmationDialog(
+            RunHistoryView.confirmationTitle(for: pendingUndoEntry),
+            isPresented: Binding(
+                get: { pendingUndoEntry != nil },
+                set: { if !$0 { pendingUndoEntry = nil } }
+            ),
+            presenting: pendingUndoEntry
+        ) { entry in
+            Button(RunHistoryView.confirmationActionLabel(for: entry), role: RunHistoryView.confirmationActionRole(for: entry)) {
+                appState.undoLastCopy()
+                pendingUndoEntry = nil
+            }
+            Button("Cancel", role: .cancel) {
+                pendingUndoEntry = nil
+            }
+        } message: { entry in
+            Text(RunHistoryView.confirmationMessage(for: entry))
+        }
+    }
+
+    private var accounting: RunAccounting {
+        RunAccounting.finished(model.outcomeMetrics)
+    }
+
+    /// After a free copy that left photos waiting, while the free allowance is
+    /// in play (FRX C-07).
+    private var showsUnlockRest: Bool {
+        model.context.status == .finished
+            && RunAccountingText.showsUnlockRest(
+                accounting,
+                isFreeBatch: model.isFreeBatchCopy,
+                allowanceRemaining: model.context.organizeAllowanceRemaining
+            )
+    }
+
+    private var addAnotherFolder: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Have more photos somewhere else? Add that folder next. Photos already in your library are skipped.")
+                .font(.caption)
+                .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Button("Add Another Folder") {
+                appState.navigate(to: .organize(.setup))
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .accessibilityIdentifier(AccessibilityIdentifiers.runOutcomeAddFolder)
+        }
     }
 
     private func summaryMetric(_ title: String, value: String, tint: Color) -> some View {

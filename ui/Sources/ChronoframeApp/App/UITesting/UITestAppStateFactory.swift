@@ -113,8 +113,20 @@ enum UITestAppStateFactory {
             let fixture = multiFolderFixture()
             setupStore.sourcePath = "/Volumes/Card/April Session"
             setupStore.destinationPath = fixture.destination.path
-            historyStore = HistoryStore(destinationRoot: setupStore.destinationPath)
-            engine = copyCompleteEngine(sourcePath: setupStore.sourcePath, destinationPath: setupStore.destinationPath)
+            // The receipt is a real file in the scenario-owned destination: a
+            // finished run re-reads History from disk, so a receipt that only
+            // existed in memory would vanish and Undo would never render.
+            let receiptPath = copyCompleteReceiptPath(destinationPath: setupStore.destinationPath)
+            historyStore = HistoryStore(
+                entries: [copyCompleteReceiptEntry(receiptPath: receiptPath)],
+                destinationRoot: setupStore.destinationPath
+            )
+            seedCopyCompleteReceiptFile(atPath: receiptPath)
+            engine = copyCompleteEngine(
+                sourcePath: setupStore.sourcePath,
+                destinationPath: setupStore.destinationPath,
+                receiptPath: receiptPath
+            )
             route = .organize(.run)
 
         case .previewDateConflict:
@@ -371,10 +383,47 @@ enum UITestAppStateFactory {
         }
     }
 
-    /// A finished copy: 4,200 files copied, 37 exact copies set aside.
-    private static func copyCompleteEngine(sourcePath: String, destinationPath: String) -> MockOrganizerEngine {
+    /// Where the finished copy's receipt lives, named as the engine names it.
+    private static func copyCompleteReceiptPath(destinationPath: String) -> String {
+        "\(destinationPath)/.organize_logs/audit_receipt_20261128_101500_00000000-0000-0000-0000-000000000601.json"
+    }
+
+    private static func copyCompleteReceiptEntry(receiptPath: String) -> RunHistoryEntry {
+        RunHistoryEntry(
+            kind: .auditReceipt,
+            title: "Transfer Receipt",
+            path: receiptPath,
+            relativePath: ".organize_logs/" + URL(fileURLWithPath: receiptPath).lastPathComponent,
+            fileSizeBytes: 2,
+            createdAt: Date(timeIntervalSinceReferenceDate: 786_000_000)
+        )
+    }
+
+    /// Writes a placeholder receipt into the scenario-owned destination. Undo is
+    /// only offered, never run, by the evidence renders and the UI tests.
+    private static func seedCopyCompleteReceiptFile(atPath receiptPath: String) {
+        let url = URL(fileURLWithPath: receiptPath)
+        do {
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try Data("{}".utf8).write(to: url)
+        } catch {
+            preconditionFailure("Could not create the copy-complete UI fixture receipt: \(error)")
+        }
+    }
+
+    /// A finished copy: 4,263 found = 4,163 new + 37 exact copies + 63 already
+    /// there; 4,200 copied (FRX C-08).
+    private static func copyCompleteEngine(
+        sourcePath: String,
+        destinationPath: String,
+        receiptPath: String
+    ) -> MockOrganizerEngine {
+        // A finished copy is a transfer run, which is what offers Undo.
         let preflight = RunPreflight(
-            configuration: RunConfiguration(mode: .preview, sourcePath: sourcePath, destinationPath: destinationPath),
+            configuration: RunConfiguration(mode: .transfer, sourcePath: sourcePath, destinationPath: destinationPath),
             resolvedSourcePath: sourcePath,
             resolvedDestinationPath: destinationPath
         )
@@ -382,7 +431,7 @@ enum UITestAppStateFactory {
             status: .finished,
             title: "Copy complete",
             metrics: RunMetrics(
-                discoveredCount: 4_300,
+                discoveredCount: 4_263,
                 plannedCount: 4_200,
                 alreadyInDestinationCount: 63,
                 duplicateCount: 37,
@@ -392,7 +441,8 @@ enum UITestAppStateFactory {
                 destinationRoot: destinationPath,
                 reportPath: "\(destinationPath)/.organize_logs/dry_run_report.csv",
                 logFilePath: "\(destinationPath)/.organize_log.txt",
-                logsDirectoryPath: "\(destinationPath)/.organize_logs"
+                logsDirectoryPath: "\(destinationPath)/.organize_logs",
+                receiptPath: receiptPath
             )
         )
         return MockOrganizerEngine(
@@ -506,7 +556,7 @@ enum UITestAppStateFactory {
             status: .dryRunFinished,
             title: "Preview complete",
             metrics: RunMetrics(
-                discoveredCount: 84,
+                discoveredCount: 72,
                 plannedCount: 42,
                 alreadyInDestinationCount: 29,
                 duplicateCount: 7,

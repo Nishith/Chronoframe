@@ -977,6 +977,37 @@ final class AppState: ObservableObject {
         historyCoordinator.revertHistoryEntry(entry)
     }
 
+    /// The organize receipt of the copy that just finished, when History has
+    /// indexed it: a finished transfer whose summary names a receipt that is in
+    /// History's list (FRX C-04). Nil for a preview, an undo, a failed run or a
+    /// copy whose receipt is not in History.
+    var lastCopyUndoEntry: RunHistoryEntry? {
+        guard runSessionStore.status == .finished,
+              runSessionStore.currentMode == .transfer,
+              let receiptPath = runSessionStore.summary?.artifacts.receiptPath
+        else { return nil }
+        // History lists a folder through its real location, so the same receipt
+        // can be spelled differently (/var and /private/var, a symlinked
+        // Pictures folder). Match the file name first, then compare locations.
+        let receiptURL = URL(fileURLWithPath: receiptPath)
+        let receiptName = receiptURL.lastPathComponent
+        let resolvedReceiptPath = receiptURL.resolvingSymlinksInPath().path
+        return historyStore.entries.first { entry in
+            guard entry.kind == .auditReceipt,
+                  URL(fileURLWithPath: entry.path).lastPathComponent == receiptName
+            else { return false }
+            return entry.path == receiptPath
+                || URL(fileURLWithPath: entry.path).resolvingSymlinksInPath().path == resolvedReceiptPath
+        }
+    }
+
+    /// Undo the copy that just finished. This is `revertHistoryEntry` on that
+    /// receipt and nothing more: the same hash-checked revert History uses.
+    func undoLastCopy() {
+        guard let entry = lastCopyUndoEntry else { return }
+        revertHistoryEntry(entry)
+    }
+
     /// Reorganize the current destination so its folder layout matches the
     /// preferred `FolderStructure`. Streams progress through the Run workspace.
     func reorganizeDestination(targetStructure: FolderStructure) {

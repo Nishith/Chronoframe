@@ -44,6 +44,9 @@ enum AccessibilityIdentifiers {
     static let runWorkspaceTabs = "runWorkspaceTabs"
     static let runIdleOnboardingCard = "runIdleOnboardingCard"
     static let runOutcomeSummaryCard = "runOutcomeSummaryCard"
+    static let runOutcomeUndoCopy = "runOutcomeUndoCopy"
+    static let runOutcomeAddFolder = "runOutcomeAddFolder"
+    static let runOutcomeUnlockRest = "runOutcomeUnlockRest"
     static let runPreviewSummary = "run.preview.summary"
     static let runNextStepCard = "run.nextStep.card"
     static let runNextStepFindDuplicates = "run.nextStep.findDuplicates"
@@ -183,7 +186,8 @@ enum AccessibilityIdentifiers {
         consoleScrollView, openDestinationButton, openReportButton, openLogsButton,
         startTransferFromPreviewButton, runFreeMonthCopy, runFreeMonthMenu, runUnlockEverything,
         runWorkspaceTabs, runIdleOnboardingCard,
-        runOutcomeSummaryCard, runPreviewSummary, previewReviewFilter,
+        runOutcomeSummaryCard, runOutcomeUndoCopy, runOutcomeAddFolder, runOutcomeUnlockRest,
+        runPreviewSummary, previewReviewFilter,
         refreshLibraryHealthButton, reorganizeDestinationButton,
         dedupeAcceptAllSuggestionsButton, dedupeAcceptClusterSuggestionButton,
         dedupeAcceptHighConfidenceButton, dedupeCancelCommitButton, dedupeChangeFolderButton,

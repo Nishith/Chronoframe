@@ -685,6 +685,127 @@ final class RunWorkspaceModelTests: XCTestCase {
         XCTAssertTrue(RunFreeCopyText.isMenuOptionEnabled(partial[0], suggested: FreeMonthBatchPlanner.suggestedOption(partial)))
     }
 
+    // MARK: - Accounted-for line (FRX C-02)
+
+    private func accountingModel(
+        status: RunStatus,
+        metrics: RunMetrics,
+        previewReviewIsStale: Bool = false,
+        copiedBatchSourcePaths: Set<String>? = nil
+    ) -> RunWorkspaceModel {
+        RunWorkspaceModel(
+            context: RunWorkspaceContext(
+                status: status,
+                currentMode: nil,
+                currentTaskTitle: "",
+                currentPhase: nil,
+                progress: 0,
+                metrics: metrics,
+                summary: RunSummary(
+                    status: status,
+                    title: "",
+                    metrics: metrics,
+                    artifacts: RunArtifactPaths(),
+                    copiedBatchSourcePaths: copiedBatchSourcePaths
+                ),
+                lastErrorMessage: nil,
+                warningCount: 0,
+                errorCount: 0,
+                issueCount: 0,
+                logEntries: [],
+                historyDestinationRoot: "",
+                currentSourceRoot: "",
+                canStartRun: true,
+                previewReviewIsStale: previewReviewIsStale
+            )
+        )
+    }
+
+    func testAccountingLineOnlyForReadyPreviewAndFinishedCopy() {
+        // 4,263 found = 4,163 new + 37 exact copies + 63 already there.
+        let metrics = RunMetrics(
+            discoveredCount: 4_263,
+            plannedCount: 4_200,
+            alreadyInDestinationCount: 63,
+            duplicateCount: 37,
+            copiedCount: 4_200
+        )
+
+        XCTAssertEqual(
+            accountingModel(status: .dryRunFinished, metrics: metrics).accountingLine,
+            "Every one of the \(4_263.formatted()) photos and videos Chronoframe found is listed below."
+        )
+        XCTAssertNil(
+            accountingModel(status: .dryRunFinished, metrics: metrics, previewReviewIsStale: true).accountingLine,
+            "A stale preview no longer describes the folders"
+        )
+        XCTAssertEqual(
+            accountingModel(status: .finished, metrics: metrics).accountingLine,
+            "All \(4_263.formatted()) photos and videos Chronoframe found are accounted for: \(4_200.formatted()) copied, \(63.formatted()) already in your library."
+        )
+
+        for status in [RunStatus.nothingToCopy, .reverted, .reorganized, .failed, .running] {
+            XCTAssertNil(accountingModel(status: status, metrics: metrics).accountingLine, "\(status)")
+        }
+        for status in [RunStatus.idle, .preflighting, .cancelled, .revertEmpty, .nothingToReorganize] {
+            XCTAssertNil(accountingModel(status: status, metrics: metrics).accountingLine, "\(status)")
+        }
+        XCTAssertNil(accountingModel(status: .dryRunFinished, metrics: RunMetrics()).accountingLine)
+        XCTAssertNil(accountingModel(status: .finished, metrics: RunMetrics()).accountingLine)
+    }
+
+    func testAccountingLineReadsTheFreeBatchFromTheSummary() {
+        let metrics = RunMetrics(discoveredCount: 4_263, plannedCount: 500, duplicateCount: 20, copiedCount: 500)
+
+        XCTAssertEqual(
+            accountingModel(status: .finished, metrics: metrics, copiedBatchSourcePaths: ["/a.jpg"]).accountingLine,
+            "Chronoframe found \(4_263.formatted()) photos and videos. This free copy handled \(500.formatted()); \(3_763.formatted()) are waiting for the next copy."
+        )
+        XCTAssertEqual(
+            accountingModel(status: .finished, metrics: metrics).accountingLine,
+            "Chronoframe found \(4_263.formatted()) photos and videos, and \(3_763.formatted()) are not accounted for in this copy. Open History for the full record."
+        )
+    }
+
+    @MainActor
+    func testCopyCompleteAndPreviewFixturesAreBalanced() async {
+        let complete = UITestAppStateFactory.make(scenario: .runCopyComplete)
+        let completeFinished = await waitForCondition(timeoutNanoseconds: 2_000_000_000) {
+            complete.runSessionStore.summary?.status == .finished
+        }
+        XCTAssertTrue(completeFinished)
+        let completeModel = RunWorkspaceModel(
+            runSessionStore: complete.runSessionStore,
+            runLogStore: complete.runLogStore,
+            historyStore: complete.historyStore,
+            canStartRun: complete.canStartRun
+        )
+        XCTAssertEqual(completeModel.outcomeMetrics.discoveredCount, 4_263)
+        XCTAssertTrue(RunAccounting.finished(completeModel.outcomeMetrics).isBalanced)
+        XCTAssertEqual(
+            completeModel.accountingLine,
+            "All \(4_263.formatted()) photos and videos Chronoframe found are accounted for: \(4_200.formatted()) copied, \(63.formatted()) already in your library."
+        )
+
+        let review = UITestAppStateFactory.make(scenario: .runPreviewReview)
+        let reviewFinished = await waitForCondition(timeoutNanoseconds: 2_000_000_000) {
+            review.runSessionStore.summary?.status == .dryRunFinished
+        }
+        XCTAssertTrue(reviewFinished)
+        let reviewModel = RunWorkspaceModel(
+            runSessionStore: review.runSessionStore,
+            runLogStore: review.runLogStore,
+            historyStore: review.historyStore,
+            canStartRun: review.canStartRun
+        )
+        XCTAssertEqual(reviewModel.context.metrics.discoveredCount, 72)
+        XCTAssertTrue(RunAccounting.preview(reviewModel.context.metrics).isBalanced)
+        XCTAssertEqual(
+            reviewModel.accountingLine,
+            "Every one of the \(72.formatted()) photos and videos Chronoframe found is listed below."
+        )
+    }
+
     // MARK: - Helpers
 
     private func makeModel(status: RunStatus, discoveredCount: Int = 0) -> RunWorkspaceModel {

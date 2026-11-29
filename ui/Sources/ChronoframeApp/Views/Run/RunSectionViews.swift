@@ -335,6 +335,14 @@ struct RunPreviewSummarySection: View {
                     .scaledFont(.cardTitle)
                     .foregroundStyle(DesignTokens.Color.inkPrimary)
 
+                if let accountingLine = model.accountingLine {
+                    Text(verbatim: accountingLine)
+                        .scaledFont(.body)
+                        .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
                 if let editedLine = model.photosEditedPreviewLine {
                     Label(editedLine, systemImage: "photo.badge.plus")
                         .scaledFont(.body)

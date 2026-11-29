@@ -16,9 +16,9 @@ Prefix `FRX`. Status values: todo, in-progress, review, done, blocked. "Compiled
 | WP-01 | Render evidence harness | done | build exit 0 | `test ScreenRenderEvidenceTests` exit 0 (3 skipped without marker; 3 run, 3 PNGs with marker) | approve (round 1) | fb09f36 | rendered: harness produces non-blank PNGs; D-FRX-101 |
 | WP-02 | Core: accounting, free month, model fields | done | build exit 0 | RunAccounting 8, FreeMonthBatchPlanner 14, FreeTestBatchPlanner 19 tests, all exit 0 | approve (round 1) | 682f714 | orchestrator read the FreeTestBatchPlanner.swift and RunModels.swift diffs: additions only; D-FRX-102 |
 | WP-03 | AppCore: engine, offer, unlock presentation | done | build exit 0 | TrialRemaining 4, FreeMonthBatchOffer 11, UnlockPresentation 19, UnlockSheetBatchOffer 14, FreeTestBatchOffer 9, FreeTestBatchRun 4, SwiftOrganizerEngineIntegration 43 tests, all exit 0 | approve (round 1) | c1dee6f | orchestrator read the full SwiftOrganizerEngine.swift and TrialAuthorizer.swift diffs: every changed line traces to C-03/C-06; the month-request branch throws before `plan.reduced(to:)`, so it reaches neither `authorizeTransfer` nor the job queue; D-FRX-103, D-FRX-104 |
-| WP-04 | App: preview free limit and free month | done | build exit 0 | RunWorkspaceModel 26, AppState 44, UnlockSheetLayout 2, UITestWindowFit 8 tests exit 0; ScreenRenderEvidence exit 0 (4 skipped without marker) | approve (round 1) | (WP-04 commit) | rendered: `m1-preview-over-allowance.png` shows the C-07 line, `Copy October 2026 Free…`, `Choose Another Month`, `Unlock to Copy Everything`, no Start Copying; D-FRX-105 |
-| WP-05 | App: accounted-for line, Undo, add folder | in-progress | | | | | INV-8 tag on the undo test |
-| WP-06 | Docs and strings, M1 | todo | | | | | |
+| WP-04 | App: preview free limit and free month | done | build exit 0 | RunWorkspaceModel 26, AppState 44, UnlockSheetLayout 2, UITestWindowFit 8 tests exit 0; ScreenRenderEvidence exit 0 (4 skipped without marker) | approve (round 1) | 5a0dc9d | rendered: `m1-preview-over-allowance.png` shows the C-07 line, `Copy October 2026 Free…`, `Choose Another Month`, `Unlock to Copy Everything`, no Start Copying; D-FRX-105 |
+| WP-05 | App: accounted-for line, Undo, add folder | done | build exit 0 | RunAccountingText 9, RunWorkspaceModel 29, AppState 49, RunOutcomeAccuracy 14, Accessibility 8 tests exit 0 | approve (round 1) | (WP-05 commit) | orchestrator read the AppState.swift and CurrentRunView.swift diffs: Undo is `revertHistoryEntry` unchanged, no new deletion path (INV-8 test tagged); rendered: `m1-copy-complete.png` shows the balanced line, `Undo This Copy…`, `Add Another Folder`; D-FRX-106 |
+| WP-06 | Docs and strings, M1 | in-progress | | | | | |
 | G1 | Gate, M1 | todo | | | n/a | | |
 | WP-10 | Branch and baseline, M2 | todo | | | n/a | | |
 | WP-11 | Core: review lane, free removal batch | todo | | | | | safety-critical; extra opus review |
@@ -36,6 +36,8 @@ Prefix `FRX`. Status values: todo, in-progress, review, done, blocked. "Compiled
 ## Existing assertions changed (D-FRX-20)
 | WP | Test file:line | Old expectation | New expectation | Contract |
 |---|---|---|---|---|
+| WP-05 | ui/Sources/ChronoframeApp/App/UITesting/UITestAppStateFactory.swift (`copyCompleteEngine`, fixture value, no test assertion) | discoveredCount 4_300 | discoveredCount 4_263 | C-08 |
+| WP-05 | ui/Sources/ChronoframeApp/App/UITesting/UITestAppStateFactory.swift (`previewReviewEngine`, fixture value, no test assertion) | discoveredCount 84 | discoveredCount 72 | C-08 |
 
 ## Renders checked
 | Gate | File | Checked against | Result |
@@ -50,3 +52,5 @@ Prefix `FRX`. Status values: todo, in-progress, review, done, blocked. "Compiled
 - WP-04 strings for WP-06 (App catalog). Templates in `RunWorkspaceModel.swift` looked up via AppLocalization: `You can copy %1$@ free. This plan has %2$@.`; `The newest month that fits is %1$@: %2$@.`; `%@ is larger than that, so the free copy takes its first days.`; `Your free copies are used up. This plan has %@.`; `Copy %@ Free…`. SwiftUI literals in `RunSectionViews.swift`: `Choose Another Month`; `Unlock to Copy Everything`; `Shows the files first. Nothing is copied until you confirm`.
 - For G1 step 4: `ui/Xcode/UITests/ChronoframeUITests.swift:545` and `:547` assert `discovered: 84` for `runPreviewReview` (WP-05 changes it to 72); the UI-test `Scenario` enum has no `runPreviewOverAllowance` case (none is needed unless a UI test uses it).
 - Noticed, not fixed: in the `runPreviewOverAllowance` fixture the Timeline header reads "21,140 planned files" while the plan has 18,412 (the fixture histogram does not sum to the plan). Fixture-only.
+- 2026-11-28 WP-05 Done-when (orchestrator): `cf_swift.sh test` exit 0 for RunAccountingTextTests (9), RunWorkspaceModelTests (29), AppStateTests (49), RunOutcomeAccuracyTests (14), AccessibilityTests (8), ScreenRenderEvidenceTests (4 run with marker, 4 PNGs); `cf_swift.sh build` exit 0; `script/check_agents_invariants_have_tests.sh` exit 0; `script/check_no_raw_animations.sh` exit 0; `git diff --check` exit 0. No test assertion changed; two fixture values changed (table above).
+- For G1 step 4: `ui/Xcode/UITests/A11yBaseline.json:48,50` hold "84, FOUND" for `runPreviewReview` and `:343` is the `runCopyComplete` baseline (gains the accounting line, Undo and Add Another Folder elements).
