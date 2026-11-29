@@ -502,9 +502,15 @@ struct RunWorkspaceShell: View {
                 if model.context.status == .dryRunFinished {
                     // A ready preview leads with the photos and the folder
                     // picture; the technical panels stay one click away.
-                    DisclosureGroup("Details", isExpanded: $showsOverviewDetails) {
+                    DisclosureGroup(isExpanded: $showsOverviewDetails) {
                         overviewPanels
                             .padding(.top, DesignTokens.Spacing.sm)
+                    } label: {
+                        // The whole row opens it, not only the small triangle.
+                        Text("Details")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                            .onTapGesture { showsOverviewDetails.toggle() }
                     }
                     // `.contain` first: an identifier on a bare container
                     // replaces the identifiers of everything inside it.
