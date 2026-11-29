@@ -77,6 +77,7 @@ MEANINGFUL_BASENAMES=(
     FreeMonthBatchPlanner
     DeduplicateReviewLane
     FreeDedupeBatchPlanner
+    FolderSizeEstimator
     CopyPlanBuilder
     DryRunPlanner
     EditedVariantDestinations
