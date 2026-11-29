@@ -160,4 +160,42 @@ final class RunTimelinePresentationTests: XCTestCase {
         XCTAssertEqual(TimelinePlurals.acrossMonths(3, bundle: german), "in 3 Monaten")
         XCTAssertEqual(TimelinePlurals.filesToCopy(1, bundle: german), "1 Datei zu kopieren")
     }
+
+    // MARK: - Photos on arrival (C-25)
+
+    func testDefaultSelectionIsNewestDatedBucket() {
+        let buckets = [
+            DateHistogramBucket(key: "2021-04", plannedCount: 40),
+            DateHistogramBucket(key: "2022-01", plannedCount: 30),
+            DateHistogramBucket(key: "2021-05", plannedCount: 30),
+            DateHistogramBucket(key: "Unknown", plannedCount: 9),
+        ]
+        XCTAssertEqual(
+            RunTimelineView.defaultSelectionKey(buckets: buckets, status: .dryRunFinished, selectedKey: nil),
+            "2022-01"
+        )
+        // Only a ready preview selects anything, and never over a choice already made.
+        XCTAssertNil(RunTimelineView.defaultSelectionKey(buckets: buckets, status: .running, selectedKey: nil))
+        XCTAssertNil(RunTimelineView.defaultSelectionKey(buckets: buckets, status: .finished, selectedKey: nil))
+        XCTAssertNil(RunTimelineView.defaultSelectionKey(buckets: buckets, status: .dryRunFinished, selectedKey: "2021-04"))
+    }
+
+    func testNoDefaultSelectionWithoutDatedBuckets() {
+        XCTAssertNil(RunTimelineView.defaultSelectionKey(buckets: [], status: .dryRunFinished, selectedKey: nil))
+        XCTAssertNil(RunTimelineView.defaultSelectionKey(
+            buckets: [DateHistogramBucket(key: "Unknown", plannedCount: 9)],
+            status: .dryRunFinished,
+            selectedKey: nil
+        ))
+    }
+
+    func testSelectedBucketTitle() {
+        XCTAssertEqual(RunTimelineView.selectedBucketTitle(key: "2026-10", count: 212), "October 2026: 212 photos and videos")
+        XCTAssertEqual(RunTimelineView.selectedBucketTitle(key: "2026-10", count: 1), "October 2026: 1 photo or video")
+        XCTAssertEqual(
+            RunTimelineView.selectedBucketTitle(key: "2026-10", count: 1_204),
+            "October 2026: \((1_204).formatted()) photos and videos"
+        )
+        XCTAssertEqual(RunTimelineView.selectedBucketTitle(key: "Unknown", count: 9), "Unknown Date: 9 photos and videos")
+    }
 }

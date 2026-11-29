@@ -57,6 +57,19 @@ final class ScreenRenderEvidenceTests: XCTestCase {
         assertWritten("m1-preview-over-allowance")
     }
 
+    func testRenderPreviewWithPhotosAndLayout() async throws {
+        try requireEvidenceMarker()
+        let appState = UITestAppStateFactory.make(scenario: .runPreviewOverAllowance)
+        // Tall frame: the preview is a scroll view, and the selected month, the folder
+        // picture and the Details disclosure sit below the first screen.
+        try await render(
+            RootSplitView(appState: appState),
+            name: "m3-preview-photos-layout",
+            size: NSSize(width: 1360, height: 2400)
+        )
+        assertWritten("m3-preview-photos-layout")
+    }
+
     func testRenderCopyComplete() async throws {
         try requireEvidenceMarker()
         let appState = UITestAppStateFactory.make(scenario: .runCopyComplete)

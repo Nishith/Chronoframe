@@ -360,7 +360,7 @@ struct RunWorkspaceModel {
             return RunHeroState(
                 title: mode == .preview ? String(localized: "Building the preview", bundle: .module) : String(localized: "Copying your photos", bundle: .module),
                 message: mode == .preview
-                    ? String(localized: "You can keep using your Mac. Nothing is being copied.", bundle: .module)
+                    ? String(localized: "Chronoframe is only reading. Nothing is copied yet, and you can keep using your Mac.", bundle: .module)
                     : String(localized: "You can keep using your Mac. Originals are only read, never changed.", bundle: .module),
                 badgeTitle: mode == .preview ? String(localized: "Previewing", bundle: .module) : String(localized: "Copying", bundle: .module),
                 badgeSymbol: "arrow.triangle.2.circlepath",

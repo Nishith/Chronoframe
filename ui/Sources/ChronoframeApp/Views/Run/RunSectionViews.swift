@@ -447,6 +447,7 @@ struct RunWorkspaceShell: View {
     @Binding var workspaceTab: RunWorkspaceTab
     let appState: AppState
     @ObservedObject var previewReviewStore: PreviewReviewStore
+    @State private var showsOverviewDetails = false
 
     var body: some View {
         MeridianSurfaceCard(style: .section) {
@@ -479,21 +480,35 @@ struct RunWorkspaceShell: View {
         }
     }
 
+    private var overviewPanels: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 16) {
+                RunSnapshotPanel(model: model)
+                RunArtifactsPanel(model: model, appState: appState)
+            }
+
+            VStack(alignment: .leading, spacing: 16) {
+                RunSnapshotPanel(model: model)
+                RunArtifactsPanel(model: model, appState: appState)
+            }
+        }
+    }
+
     @ViewBuilder
     private var workspaceContent: some View {
         switch workspaceTab {
         case .overview:
             VStack(alignment: .leading, spacing: 16) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .top, spacing: 16) {
-                        RunSnapshotPanel(model: model)
-                        RunArtifactsPanel(model: model, appState: appState)
+                if model.context.status == .dryRunFinished {
+                    // A ready preview leads with the photos and the folder
+                    // picture; the technical panels stay one click away.
+                    DisclosureGroup("Details", isExpanded: $showsOverviewDetails) {
+                        overviewPanels
+                            .padding(.top, DesignTokens.Spacing.sm)
                     }
-
-                    VStack(alignment: .leading, spacing: 16) {
-                        RunSnapshotPanel(model: model)
-                        RunArtifactsPanel(model: model, appState: appState)
-                    }
+                    .accessibilityIdentifier(AccessibilityIdentifiers.runDetailsDisclosure)
+                } else {
+                    overviewPanels
                 }
             }
         case .review:

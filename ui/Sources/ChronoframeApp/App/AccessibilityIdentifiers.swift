@@ -48,6 +48,12 @@ enum AccessibilityIdentifiers {
     static let runOutcomeAddFolder = "runOutcomeAddFolder"
     static let runOutcomeUnlockRest = "runOutcomeUnlockRest"
     static let runPreviewSummary = "run.preview.summary"
+    static let runDetailsDisclosure = "runDetailsDisclosure"
+    /// `layoutPicture.<FolderStructure.rawValue>` for the three offered layouts.
+    static func layoutPicture(_ rawValue: String) -> String { "layoutPicture.\(rawValue)" }
+    static let layoutPictureYearMonth = layoutPicture("YYYY/MM")
+    static let layoutPictureYearMonthDay = layoutPicture("YYYY/MM/DD")
+    static let layoutPictureYear = layoutPicture("YYYY")
     static let runNextStepCard = "run.nextStep.card"
     static let runNextStepFindDuplicates = "run.nextStep.findDuplicates"
     static let previewReviewFilter = "previewReviewFilter"
@@ -208,6 +214,7 @@ enum AccessibilityIdentifiers {
         runWorkspaceTabs, runIdleOnboardingCard,
         runOutcomeSummaryCard, runOutcomeUndoCopy, runOutcomeAddFolder, runOutcomeUnlockRest,
         runPreviewSummary, previewReviewFilter,
+        runDetailsDisclosure, layoutPictureYearMonth, layoutPictureYearMonthDay, layoutPictureYear,
         refreshLibraryHealthButton, reorganizeDestinationButton,
         dedupeAcceptAllSuggestionsButton, dedupeAcceptClusterSuggestionButton,
         dedupeAcceptHighConfidenceButton, dedupeCancelCommitButton, dedupeChangeFolderButton,

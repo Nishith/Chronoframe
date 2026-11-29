@@ -69,6 +69,10 @@ struct CurrentRunView: View {
                 } else {
                     RunTimelineView(model: model)
 
+                    if model.context.status == .dryRunFinished {
+                        RunLayoutPictureSection(model: model, appState: appState)
+                    }
+
                     if showsNowCopying {
                         NowCopyingCard(model: model)
                     }
