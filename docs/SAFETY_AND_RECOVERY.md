@@ -37,6 +37,32 @@ important library, especially before a large first run or filesystem migration.
 | Guardian mirror | New/updated files on the mirror volume | Copies only from a currently-verified primary, verified copy + atomic no-overwrite rename, divergent mirror quarantined, deletions never propagated, library never written |
 | Guardian restore | A corrupt/missing library file is healed from the mirror | Mirror re-verified against the trusted digest at commit time, review-gated, same-directory quarantine before install, journaled crash recovery |
 
+## What The Preview And Completion Screens Say
+
+- **Accounting line.** The first line of the preview summary says whether every
+  photo and video Chronoframe found is listed below. The first line of the
+  completion summary says whether each one is accounted for as copied, already in
+  your library, or could not be read. The balanced wording appears only when
+  those counts add up to the files found and every planned file was copied. When
+  they do not add up, the screen says how many are not in the plan or not
+  accounted for and tells you to rebuild the preview or open History. When
+  planned files were not copied, it says how many, that your originals were not
+  changed, and points to Problems. After a free copy it says how many are waiting
+  for the next copy. The line counts files; it never changes a file.
+- **Undo This Copy….** The completion summary offers it for the copy that just
+  finished, once History has found that copy's receipt. It asks for confirmation
+  and then runs the same revert History runs for that receipt, with the same
+  receipt scope, content check and path containment described under Revert
+  above. It is not a separate deletion path.
+- **Free whole month (Mac App Store build).** When a plan is larger than the
+  free allowance that is left, the preview says so and offers a free copy of one
+  month in place of Start Copying. A month is only a proposal. It holds new
+  photos and videos and their sidecar files, never exact copies or files with no
+  date. A sheet lists the files. The copy runs through the same Organize copy
+  path, with the same safeguards, and copies only files from that list; a file
+  that changed since it was listed is skipped. Nothing is copied before you
+  confirm.
+
 ## One Destination-Changing Operation At A Time
 
 Chronoframe keeps `.organize_logs/.chronoframe-operation.lock` open for the

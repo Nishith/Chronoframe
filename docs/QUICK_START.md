@@ -24,6 +24,7 @@ Use this when you want Chronoframe to copy messy folders into a cleaner date-bas
    - Chronoframe scans your folders, resolves dates, and builds a plan — nothing is copied yet
    - This takes 10–60 seconds depending on your library size
 6. When it finishes, **Preview & Copy** shows the plan: a headline saying how many photos and videos will be copied, a **What will happen** card that lists anything unusual, a timeline of your library, and counts for what was found, what will be copied, what is already there, exact copies, and problems
+   - The first line of the **What will happen** card says whether every photo and video Chronoframe found is listed below. If the numbers do not add up, the line says how many do not add up and asks you to rebuild the preview before copying
 
 ### Step 3: Review (Optional)
 
@@ -44,12 +45,13 @@ Use this when you want Chronoframe to copy messy folders into a cleaner date-bas
 11. Click **Start Copying** on the **Preview & Copy** screen (or choose **Start Copying** from the **Organize** menu), then confirm in the **Start copying?** prompt
     - Files are copied to destination, written safely, and verified
     - You'll see live progress and a summary when done
+    - If the plan is larger than your free limit, **Start Copying** is replaced by a free copy of one month and an unlock button. See [If your plan is larger than the free limit](#if-your-plan-is-larger-than-the-free-limit)
 
 ### Step 5: Keep Your Originals Safe
 
 12. **Your original folders stay untouched.** Nothing is deleted or modified. Preview Plan copies nothing; Chronoframe copies only after you click **Start Copying** and confirm.
 13. You can review the report and the receipt for each copy under **History**
-14. If something went wrong, open **History** and click **Undo** next to the copy in the **Undo Center** to undo the copy
+14. If something went wrong, click **Undo This Copy…** on the completion screen, or open **History** and click **Undo** next to the copy in the **Undo Center**
 15. If a copy was interrupted, reopen Chronoframe with the destination drive connected. History will reconcile recorded work or show **Needs Drive** / **Manual Recovery Needed** when it cannot safely finish on its own.
 
 That's it. Your photos are now organized.
@@ -65,11 +67,29 @@ Use this when your photos are spread across more than one folder.
 - **The list is remembered.** Chronoframe restores your list when you reopen it. A folder it can no longer find is dropped from the list.
 - **Profiles hold one folder.** A saved profile stores a single folder, so Chronoframe won't save a profile while two or more folders are listed. It keeps remembering the list instead.
 
+## If your plan is larger than the free limit
+
+This applies to the Mac App Store build while its free allowance is in use. Scanning and previews are always free.
+
+When a plan has more files than the free allowance has left, the **Preview & Copy** screen says so before you click anything: it shows how many files you can copy free and how many the plan has. **Start Copying** is not shown. You get these instead:
+
+- **Copy {Month Year} Free…** copies one whole month of new photos and videos for free. Chronoframe suggests the newest month that fits in what is left. If no month fits, it suggests the first days of the newest month instead.
+- **Choose Another Month** lists each month that has new photos or videos, with its file count. A month that is too large for the free limit is greyed out unless it is the suggested one.
+- **Unlock to Copy Everything** opens the unlock sheet. It says how many files unlocking lets you organize, and that it is a one-time purchase with Family Sharing and no subscription.
+
+A free month holds only new photos and videos and their edit and metadata (sidecar) files. It never includes exact copies of other files, and it never includes files with no date.
+
+Pressing **Copy {Month Year} Free…** copies nothing. A sheet opens with the files listed under **Show these {N} files**, and Chronoframe copies only those files after you click **Copy These {N} Files**. If your free copies are already used up, the screen says so and shows only **Unlock to Copy Everything**. If no month has new dated files, only **Unlock to Copy Everything** is shown.
+
+After a free copy, the completion screen says how many photos and videos it handled and how many are waiting for the next copy, with an **Unlock to Copy the Rest** button while the free limit applies.
+
 ## What happens after a copy
 
 When a copy finishes, the **Preview & Copy** screen says **Copy complete** and how many photos and videos are now in your organized library. Your originals were not changed.
 
-- **Receipt and undo.** The report and the receipt for undoing that copy are in **History**.
+- **Is everything accounted for?** The first line of the **Summary** card says whether every photo and video Chronoframe found is accounted for: copied, already in your library, or could not be read. If the numbers do not add up, the line says so and points you to **History** for the full record. If some planned files were not copied, it says how many, says your originals were not changed, and points you to **Problems**. After a free copy, it says how many are waiting for the next copy.
+- **Receipt and undo.** The report and the receipt for undoing that copy are in **History**. You can also click **Undo This Copy…** in the **Summary** card. It asks you to confirm, then does the same thing as **Undo** in **History**: it removes only the files that copy made, and only if their contents still match the receipt. The button appears once History has found the receipt.
+- **More folders.** Click **Add Another Folder** to go back to **Choose Folders**. Photos already in your library are skipped.
 - **Next step.** If at least one file was copied, a **Next: remove extra copies** card appears directly under the **Copy complete** message. If the copy set aside exact copies, it says how many went to the `Duplicate` folder. Click **Find Duplicates** to open **Deduplicate**.
 - **Find Duplicates only opens Deduplicate.** It doesn't start a scan or change the folder to scan; you choose that and click **Start Scan** yourself. Deduplicate removes nothing until you approve it, and approved files go to the macOS Trash.
 

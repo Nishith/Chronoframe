@@ -20,11 +20,11 @@ A: Only one organize, deduplicate, reorganize, undo, CLI, or system-integrated m
 
 **Q: Can I undo an organize operation?**
 
-A: Yes. Open **Organize** → **History** and click **Undo** next to the copy you want to undo in the **Undo Center**. You can also open the ⋯ menu on a receipt in **Reports and Logs** and choose **Undo…**. Chronoframe will delete only the files it copied (not anything that was already in the destination). Undo verifies content hashes, so it won't delete files if they've been modified since the copy.
+A: Yes. Open **Organize** → **History** and click **Undo** next to the copy you want to undo in the **Undo Center**. You can also open the ⋯ menu on a receipt in **Reports and Logs** and choose **Undo…**. Right after a copy finishes, the **Summary** card on the completion screen has an **Undo This Copy…** button that does the same thing; it appears once History has found the receipt. Chronoframe will delete only the files it copied (not anything that was already in the destination). Undo verifies content hashes, so it won't delete files if they've been modified since the copy.
 
 **Q: How do I know what Chronoframe will copy?**
 
-A: **Preview Plan** shows the exact plan before anything is copied. You can review the plan and edit uncertain dates in the **Review** tab on the **Preview & Copy** screen. **Start Copying** uses the same plan you approved.
+A: **Preview Plan** shows the exact plan before anything is copied. You can review the plan and edit uncertain dates in the **Review** tab on the **Preview & Copy** screen. **Start Copying** uses the same plan you approved. The first line of the **What will happen** card also says whether every photo and video Chronoframe found is listed below. If the numbers do not add up, it says how many do not add up and asks you to rebuild the preview before copying.
 
 ---
 
@@ -95,7 +95,11 @@ A: Yes. **Add Folders…** in **Organize → Choose Folders** accepts several fo
 
 **Q: What happens after a copy finishes?**
 
-A: The **Preview & Copy** screen shows **Copy complete**, and the report and undo receipt are in **History**. See [What happens after a copy](./QUICK_START.md#what-happens-after-a-copy).
+A: The **Preview & Copy** screen shows **Copy complete**. The first line of the **Summary** card says whether every photo and video Chronoframe found is accounted for (copied, already in your library, or could not be read). If the numbers do not add up, it says so and points you to **History**. If some planned files were not copied, it says how many and points you to **Problems**. The card also has **Undo This Copy…** and **Add Another Folder** buttons, and the report and undo receipt are in **History**. See [What happens after a copy](./QUICK_START.md#what-happens-after-a-copy).
+
+**Q: What can I copy for free in the Mac App Store build?**
+
+A: Previews are always free. When a plan has more files than your free allowance has left, the **Preview & Copy** screen says so before you click anything, and **Start Copying** is replaced by **Copy {Month Year} Free…**, **Choose Another Month**, and **Unlock to Copy Everything**. See [If your plan is larger than the free limit](./QUICK_START.md#if-your-plan-is-larger-than-the-free-limit).
 
 **Q: Can Chronoframe find duplicate photos?**
 
