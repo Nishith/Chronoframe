@@ -163,6 +163,21 @@ enum PluralPhrases {
         "\(folders(folderCount, bundle: bundle)), \(files(fileCount, bundle: bundle))"
     }
 
+    // MARK: Library health
+
+    /// "1 needs review" / "3 need review": the verb agrees with the count.
+    static func needReview(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(count, one: "1 needs review", other: "%@ need review", bundle: bundle)
+    }
+
+    /// Accessibility label for the Library shape card.
+    static func libraryShape(healthy: Int, needReview reviewCount: Int, critical: Int, bundle: Bundle = .module) -> String {
+        String(
+            localized: "Library shape: \(String(healthy.formatted())) healthy, \(String(needReview(reviewCount, bundle: bundle))), \(String(critical.formatted())) critical",
+            bundle: bundle
+        )
+    }
+
     // MARK: Preview review
 
     static func itemsNeedAttention(_ count: Int, bundle: Bundle = .module) -> String {

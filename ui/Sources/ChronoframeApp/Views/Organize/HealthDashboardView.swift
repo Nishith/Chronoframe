@@ -308,7 +308,7 @@ private struct LibraryHealthHero: View {
             )
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Library shape: \(counts.good) healthy, \(counts.attention) needs review, \(counts.critical) critical")
+        .accessibilityLabel(PluralPhrases.libraryShape(healthy: counts.good, needReview: counts.attention, critical: counts.critical))
     }
 
     private var readinessDial: some View {

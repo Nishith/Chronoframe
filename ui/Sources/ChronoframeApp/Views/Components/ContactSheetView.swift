@@ -194,13 +194,13 @@ enum ContactSheetLayout {
     /// Copy for the collapsed empty state, distinguishing "this folder has no
     /// media" from "media exists but previews could not be generated" — the
     /// second is a signal worth surfacing, not hiding behind a generic line.
-    static func emptyResultMessage(foundMediaCount: Int) -> String {
+    static func emptyResultMessage(foundMediaCount: Int, bundle: Bundle = .module) -> String {
         if foundMediaCount > 0 {
             return foundMediaCount == 1
-                ? String(localized: "Found 1 media file, but previews couldn't be created for them.", bundle: .module)
-                : String(localized: "Found \(String(foundMediaCount)) media files, but previews couldn't be created for them.", bundle: .module)
+                ? String(localized: "Found 1 media file, but a preview couldn't be created for it.", bundle: bundle)
+                : String(localized: "Found \(String(foundMediaCount.formatted())) media files, but previews couldn't be created for them.", bundle: bundle)
         }
-        return String(localized: "No photos or videos in this folder yet. Frames appear here as soon as Chronoframe can see them.", bundle: .module)
+        return String(localized: "No photos or videos in this folder yet. Frames appear here as soon as Chronoframe can see them.", bundle: bundle)
     }
 }
 

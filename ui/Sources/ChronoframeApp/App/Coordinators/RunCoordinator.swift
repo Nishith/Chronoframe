@@ -173,7 +173,7 @@ final class RunCoordinator {
         guard Self.pathsMatch(activeDestination, context.destinationPath) else {
             activeWatchedImportContext = nil
             reportTransientError(
-                "The destination changed after this import was previewed. Open Sources and use Review & Import again."
+                String(localized: "The destination changed after this import was previewed. Open Sources and use Review & Import again.", bundle: .module)
             )
             return
         }
@@ -195,7 +195,7 @@ final class RunCoordinator {
         guard Self.pathsMatch(activeDestination, context.destinationPath) else {
             discardPhotosImportContext()
             reportTransientError(
-                "The destination changed after this import was previewed. Open Photos and use Review & Import again."
+                String(localized: "The destination changed after this import was previewed. Open Photos and use Review & Import again.", bundle: .module)
             )
             return
         }

@@ -156,6 +156,108 @@ final class MatchReasonFormatterBranchTests: XCTestCase {
         XCTAssertEqual(MatchReasonFormatter.warningSummary(.largeTimeGap(seconds: 7200)), "Taken 2.0 hr apart")
     }
 
+    // MARK: - Locale
+
+    private let english = Locale(identifier: "en_US")
+    private let german = Locale(identifier: "de_DE")
+
+    /// The decimal separator follows the locale; English output is the printf
+    /// text it always was.
+    func testTimeDeltaDecimalsFollowTheLocale() {
+        let burst = annotation(.burst, distance: 0.1, timeDelta: 90)
+        XCTAssertEqual(MatchReasonFormatter.oneLiner(burst, locale: english), "90% similar, 1.5 min apart")
+        XCTAssertEqual(MatchReasonFormatter.oneLiner(burst, locale: german), "90% similar, 1,5 min apart")
+
+        let hours = MatchReason(timeDeltaSeconds: 7200, averageVisionDistance: 0.1, kind: .nearDuplicate)
+        XCTAssertEqual(MatchReasonFormatter.summary(hours, locale: english), "90% visually similar, taken 2.0 hr apart")
+        XCTAssertEqual(MatchReasonFormatter.summary(hours, locale: german), "90% visually similar, taken 2,0 hr apart")
+
+        // Whole seconds carry no separator, so both locales agree.
+        let seconds = MatchReason(timeDeltaSeconds: 45, averageVisionDistance: 0.1, kind: .nearDuplicate)
+        XCTAssertEqual(MatchReasonFormatter.summary(seconds, locale: german), "90% visually similar, taken 45s apart")
+        XCTAssertEqual(MatchReasonFormatter.warningSummary(.largeTimeGap(seconds: 7200), locale: german), "Taken 2,0 hr apart")
+        XCTAssertEqual(MatchReasonFormatter.warningSummary(.largeTimeGap(seconds: 7200), locale: english), "Taken 2.0 hr apart")
+    }
+
+    func testVideoDurationDecimalsFollowTheLocale() {
+        let evidence = VideoMatchEvidence(
+            usableSamples: 5,
+            agreeingSamples: 4,
+            medianHammingDistance: 3,
+            durationDeltaSeconds: 1.5,
+            visionCorroborated: false
+        )
+        XCTAssertEqual(
+            MatchReasonFormatter.videoEvidenceSummary(evidence, locale: english),
+            "4 of 5 sampled frames agree. Video lengths differ by 1.5 seconds."
+        )
+        XCTAssertEqual(
+            MatchReasonFormatter.videoEvidenceSummary(evidence, locale: german),
+            "4 of 5 sampled frames agree. Video lengths differ by 1,5 seconds."
+        )
+        let reason = MatchReason(kind: .nearDuplicate)
+        XCTAssertEqual(
+            MatchReasonFormatter.summary(reason, videoEvidence: evidence, locale: english),
+            "4 of 5 sample frames matched · 1.5s duration difference"
+        )
+        XCTAssertEqual(
+            MatchReasonFormatter.summary(reason, videoEvidence: evidence, locale: german),
+            "4 of 5 sample frames matched · 1,5s duration difference"
+        )
+    }
+
+    func testKeeperFactorDecimalsFollowTheLocale() {
+        let reason = KeeperReason(factors: [
+            .sharperFaces(delta: 1.5),
+            .higherResolution(factor: 2.5),
+            .betterSharpness(delta: 0.25),
+            .betterExpression(delta: 0.5),
+            .betterOverallQuality(delta: 0.75),
+        ])
+        XCTAssertEqual(
+            MatchReasonFormatter.keeperSummary(reason, locale: english),
+            "Kept: sharper faces (+1.5), 2.5× resolution, sharper (+0.25), better expression (+0.5), better quality (+0.75)"
+        )
+        XCTAssertEqual(
+            MatchReasonFormatter.keeperSummary(reason, locale: german),
+            "Kept: sharper faces (+1,5), 2,5× resolution, sharper (+0,25), better expression (+0,5), better quality (+0,75)"
+        )
+    }
+
+    func testFramingWarningKeepsItsPercentSign() {
+        XCTAssertEqual(
+            MatchReasonFormatter.warningSummary(.differentFraming(cropDelta: 0.4), locale: german),
+            "Different framing (40% crop difference)"
+        )
+    }
+
+    /// printf digits, locale separator, no grouping: the English text is what
+    /// `String(format:)` always printed.
+    func testDecimalHelperKeepsPrintfDigitsAndAddsNoGrouping() {
+        XCTAssertEqual(MatchReasonFormatter.decimal("%.1f hr", 1234.5, locale: english), "1234.5 hr")
+        XCTAssertEqual(MatchReasonFormatter.decimal("%.1f hr", 1234.5, locale: german), "1234,5 hr")
+        // printf rounds 0.35 down (the double is just under it); ICU would give 0.4.
+        XCTAssertEqual(MatchReasonFormatter.decimal("%.1f", 0.35, locale: german), "0,3")
+        XCTAssertEqual(MatchReasonFormatter.decimal("%.0fs", 12, locale: german), "12s")
+    }
+
+    func testGermanUnitTemplatesKeepTheirPlaceholdersAndGetGermanUnits() throws {
+        let de = try germanAppBundle()
+        // Seconds share one `%@s` template: "12s" in English, "12 s" in German.
+        XCTAssertEqual(AppLocalization.format("%@s", MatchReasonFormatter.decimal("%.0f", 12, locale: german), bundle: de), "12 s")
+        XCTAssertEqual(AppLocalization.format("%@s", MatchReasonFormatter.decimal("%.1f", 1.5, locale: german), bundle: de), "1,5 s")
+        XCTAssertEqual(
+            MatchReasonFormatter.decimal(AppLocalization.string("%.1f min", bundle: de), 1.5, locale: german),
+            "1,5 Min."
+        )
+        XCTAssertEqual(
+            MatchReasonFormatter.decimal(AppLocalization.string("%.1f hr", bundle: de), 2, locale: german),
+            "2,0 Std."
+        )
+    }
+
+    // MARK: - Helpers
+
     // MARK: - Helpers
 
     private func annotation(

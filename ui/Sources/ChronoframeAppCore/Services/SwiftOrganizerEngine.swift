@@ -1039,7 +1039,7 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
                     ),
                     artifacts: summaryArtifacts,
                     failureMessage: completedStatus == .failed
-                        ? CoreL10n.text("The transfer did not finish: \(executionResult.failedCount) failed and \(executionResult.skippedCount) were skipped. Originals were left untouched.")
+                        ? CorePlurals.transferDidNotFinish(failed: executionResult.failedCount, skipped: executionResult.skippedCount)
                         : nil,
                     // Only report retained batch paths on an actual finish:
                     // `retainedBatchSourcePaths` is the set the re-plan
@@ -1214,7 +1214,7 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
                     ),
                     artifacts: executionResult.artifacts,
                     failureMessage: completedStatus == .failed
-                        ? CoreL10n.text("The resumed transfer did not finish: \(executionResult.failedCount) failed and \(executionResult.skippedCount) were skipped. Originals were left untouched.")
+                        ? CorePlurals.transferDidNotFinish(failed: executionResult.failedCount, skipped: executionResult.skippedCount, resumed: true)
                         : nil
                 )
             )
