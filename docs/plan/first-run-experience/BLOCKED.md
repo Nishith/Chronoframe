@@ -1,5 +1,16 @@
 # First-run experience — blocked items
 
-Status: not started. No blocked items.
+Status: one open item (B-1). It does not block any work package; it needs an owner decision before M2 is merged.
 
 Entry format: see "Blocked items" in `docs/plan/next-half/AGENT_RULES.md`. Only Nishith marks an item resolved.
+
+### B-1 — Planner can empty an all-Delete group through pair fan-out (pre-existing; confirmed in WP-11)
+- **WP:** WP-11 (found), affects the wording WP-13 ships (C-13 notice) and owner row H-FRX-3. No FRX work package depends on it.
+- **Command:** throwaway probe test against the unmodified `DeduplicationPlanner.plan` (removed afterwards; not committed), then confirmed by reading `ui/Sources/ChronoframeCore/DeduplicationPlanner.swift:107–114` and `:136–185`.
+- **Error:** group Y = {y1, y2}, both Delete; group Z = {z3 Keep, z1 Delete, z2 Delete}; y1 paired with z1, y2 paired with z2. The plan is {z1, z2, y1, y2}. Step 3 skips Y (all Delete), step 4 emits z1 and z2, step 5 fans out to y1 and y2 because its guard only spares a partner whose effective decision is Keep. Every member of Y goes to the Trash. No existing test builds cross-group pairs (`DeduplicationPlannerPropertyTests.randomScenario` pairs only inside a cluster).
+- **Real-world shape (Opus review, from code):** exact clusters group by file identity, so pairs cross clusters when the same RAW+JPEG (or Live Photo) folder was imported twice and a third copy of the JPEG exists without its RAW: Y = {A/1.CR2, B/1.CR2}, Z = {A/1.JPG, B/1.JPG, C/1.JPG}; keep C/1.JPG, mark the rest Delete → no CR2 survives. Y becomes all-Delete only through explicit Deletes on every member; suggestions always keep one.
+- **Second path, read from code, not reproduced:** overlapping clusters. Exact E = {A/1.jpg, B/1.jpg} and a retained near-duplicate N = {A/1.jpg, B/1.jpg, A/1b.jpg} (`DeduplicateScanner.swift:422–426` keeps N because A/1b.jpg is not an exact member). Both copies Delete, A/1b.jpg Keep: E is skipped, N is not, N deletes both copies, E is emptied. Not checked: whether the store removes overlapping clusters before review.
+- **Tried:** nothing in the planner. `DeduplicationPlanner.swift` is safety-critical and no contract names an edit to it (kickoff rule 5, D-FRX-11). The free removal batch cannot add to this: every batch item must be in the full plan with the same identity (C-11 step 4), so it can only repeat an emptying the full plan already contains.
+- **Options:** 1) A separate, explicit planner change: in step 5, never fan out to a partner whose own cluster was skipped by the all-Delete rail (or re-run the rail after fan-out and drop the fan-out that empties a group), with a new tagged test and a cross-group-pair generator in the property test. 2) Leave the planner and change the C-13 notice so it does not promise the skip ("…Chronoframe skips a group when nothing in it is kept, unless its photos are paired with photos you are removing from another group"). 3) Leave both as they are.
+- **Recommendation:** option 1 before `feature/first-run-duplicates` is merged, because the C-13 notice ("Chronoframe skips a group when nothing in it is kept") is untrue in this shape and the files do go to the Trash (recoverable, but not what the screen says).
+- **Status:** open
