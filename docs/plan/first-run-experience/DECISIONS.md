@@ -43,6 +43,7 @@ Keep every invariant; fewest changed lines; copy the named reference pattern; wh
 - Changing the layout in Settings or in Choose Folders after a preview does not mark the preview stale.
 - The Options-menu count for the old "Accept All Safe" item could disagree with what it applied; the item is replaced in C-13.
 - `acceptAllSuggestions()` and `acceptAllHighConfidence()` have no caller after M2; removing them is a follow-up.
+  - Follow-on (2026-11-29): the owner chose removal; both were removed in PR #310, catalog keys kept.
 - "never hard-deletes them" in `SharedViews.swift:895` is jargon; rewording it is the owner's call under D-FRX-12.
 
 ## Runtime decisions
