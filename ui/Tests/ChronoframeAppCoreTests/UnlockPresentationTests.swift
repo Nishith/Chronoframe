@@ -446,4 +446,106 @@ final class UnlockPresentationTests: XCTestCase {
         XCTAssertTrue(model(refusal: spent(), product: product, isRestoring: true).isBusy)
         XCTAssertFalse(model(refusal: spent(), product: product).isBusy)
     }
+
+    // MARK: - The Return key
+
+    private func dedupeModel(
+        product: StoreProductInfo?,
+        isLoadingProduct: Bool = false,
+        isPurchasing: Bool = false
+    ) -> UnlockSheetModel {
+        UnlockSheetModel.make(
+            refusal: dedupeSpent(),
+            product: product,
+            isLoadingProduct: isLoadingProduct,
+            isPurchasing: isPurchasing,
+            isRestoring: false,
+            offeredDedupeBatch: (fileCount: 3, deferredCount: 37)
+        )
+    }
+
+    /// Return must do what the sheet leads with. A free copy on offer is that;
+    /// Return opening the StoreKit prompt instead is an App Review risk.
+    func testReturnTakesTheFreeMonthCopyNotTheBuy() {
+        let requested = requestedModel(product: product)
+        XCTAssertEqual(requested.defaultAction, .runFreeTestBatch(fileCount: 3, deferredCount: 897))
+
+        // A suggested (not requested) batch is still the free action on screen.
+        let suggested = requestedModel(
+            product: product,
+            batch: FreeTestBatch(included: requestedMonthBatch().included, deferredCount: 897, monthKey: "2026-10")
+        )
+        XCTAssertEqual(suggested.defaultAction, .runFreeTestBatch(fileCount: 3, deferredCount: 897))
+
+        // While the price loads, or when it failed, the free copy is still the default.
+        XCTAssertEqual(
+            requestedModel(product: nil, isLoadingProduct: true).defaultAction,
+            .runFreeTestBatch(fileCount: 3, deferredCount: 897)
+        )
+        XCTAssertEqual(
+            requestedModel(product: nil).defaultAction,
+            .runFreeTestBatch(fileCount: 3, deferredCount: 897)
+        )
+    }
+
+    func testReturnTakesTheFreeDedupeBatchNotTheBuy() {
+        XCTAssertEqual(
+            dedupeModel(product: product).defaultAction,
+            .runFreeDedupeBatch(fileCount: 3, deferredCount: 37)
+        )
+        XCTAssertEqual(
+            dedupeModel(product: nil, isLoadingProduct: true).defaultAction,
+            .runFreeDedupeBatch(fileCount: 3, deferredCount: 37)
+        )
+    }
+
+    func testReturnBuysOnlyWhenNoFreeActionIsOffered() {
+        let buy = UnlockSheetAction.buy(displayName: product.displayName, displayPrice: "£14.99")
+        XCTAssertEqual(model(refusal: spent(), product: product).defaultAction, buy)
+        XCTAssertEqual(
+            UnlockSheetModel.make(
+                product: product, isLoadingProduct: false, isPurchasing: false, isRestoring: false
+            ).defaultAction,
+            buy
+        )
+    }
+
+    /// Nothing the sheet has no business defaulting gets a default: Restore,
+    /// Try Again and Not Now are never what Return should press.
+    func testReturnNeverDefaultsToRestoreRetryOrDismiss() {
+        XCTAssertNil(model(refusal: .purchaseUnconfirmed(TrialRefusal(meter: .organize, requested: 1, remaining: 0)),
+                           product: product).defaultAction)
+        XCTAssertNil(model(refusal: spent(), product: nil).defaultAction, "load failed: Try Again is not the default")
+        XCTAssertNil(model(refusal: spent(), product: nil, isLoadingProduct: true).defaultAction)
+    }
+
+    /// Busy changes what is disabled, not which action leads: the default stays
+    /// where it is and the view disables it, so Return cannot fire mid-purchase.
+    func testBusyDoesNotMoveTheDefault() {
+        let buy = UnlockSheetAction.buy(displayName: product.displayName, displayPrice: "£14.99")
+        let buying = model(refusal: spent(), product: product, isPurchasing: true)
+        XCTAssertEqual(buying.defaultAction, buy)
+        XCTAssertTrue(buying.isBusy)
+
+        let dedupeBusy = dedupeModel(product: product, isPurchasing: true)
+        XCTAssertEqual(dedupeBusy.defaultAction, .runFreeDedupeBatch(fileCount: 3, deferredCount: 37))
+        XCTAssertTrue(dedupeBusy.isBusy)
+        XCTAssertFalse(dedupeBusy.isBatchEnabled)
+    }
+
+    /// The default is always one of the sheet's own actions, so exactly one
+    /// button can carry it.
+    func testTheDefaultIsAlwaysOneOfTheOfferedActionsAndOnlyOne() {
+        let models = [
+            requestedModel(product: product),
+            requestedModel(product: nil),
+            dedupeModel(product: product),
+            model(refusal: spent(), product: product),
+            model(refusal: spent(), product: nil),
+        ]
+        for model in models {
+            guard let action = model.defaultAction else { continue }
+            XCTAssertEqual(model.actions.filter { $0 == action }.count, 1, "\(model.actions)")
+        }
+    }
 }
