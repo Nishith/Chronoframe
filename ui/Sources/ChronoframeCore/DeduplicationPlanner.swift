@@ -14,7 +14,8 @@ import Foundation
 ///    where an explicit Keep on one half got silently overridden by a
 ///    Delete on the other half.
 /// 3. Per-cluster safety rail: skip any cluster whose effective decisions
-///    are all Delete after step 2 (never empty a cluster).
+///    are all Delete after step 2 (never empty a cluster). Its members are
+///    then protected from steps 4 and 5 as well (INV-32).
 /// 4. Emit Items for direct cluster-member Deletes, with cluster ownership.
 /// 5. Pair expansion for partners outside any cluster (Live Photo MOV
 ///    halves, mainly). Each toggle is honored independently — disabling
@@ -112,12 +113,21 @@ public enum DeduplicationPlanner {
             }
             if allDelete { skipped.insert(cluster.id) }
         }
+        // INV-32: the members of a skipped cluster stay, whichever route
+        // would remove them. Without this a cluster the rail skipped could
+        // still be emptied by pair fanout from another cluster (step 5) or
+        // by an overlapping cluster that lists the same files (step 4).
+        var railProtectedPaths: Set<String> = []
+        for cluster in clusters where skipped.contains(cluster.id) {
+            railProtectedPaths.formUnion(cluster.members.map(\.path))
+        }
 
         // 4. Direct deletes (cluster members marked Delete).
         var planItems: [String: DeduplicationPlan.Item] = [:]
         for cluster in clusters where !skipped.contains(cluster.id) {
             for member in cluster.members {
                 guard effective[member.path]?.decision == .delete else { continue }
+                if railProtectedPaths.contains(member.path) { continue }
                 guard let expectedIdentity = snapshot.identitiesByPath[member.path] else {
                     continue
                 }
@@ -150,6 +160,7 @@ public enum DeduplicationPlanner {
                 if effective[partner]?.decision == .keep {
                     continue
                 }
+                if railProtectedPaths.contains(partner) { continue }
                 // INV-31: pair fanout never adds an edited variant. A partner
                 // outside every cluster carries no scanner flag, so the file
                 // name convention is the fail-closed fallback.
