@@ -941,6 +941,11 @@ final class ChronoframeUITests: XCTestCase {
             XCTAssertTrue(details.waitForExistence(timeout: 5))
             let detailsTriangle = details.disclosureTriangles.firstMatch
             XCTAssertTrue(detailsTriangle.waitForExistence(timeout: 5))
+            // The disclosure sits under the photos and the folder picture, which
+            // lay out after the window appears and can leave it below the fold or
+            // still moving. Bring it on screen and let it settle before clicking.
+            XCTAssertTrue(Self.scrollIntoView(detailsTriangle, in: app), "Details disclosure should be scrollable into view")
+            XCTAssertTrue(Self.waitUntilFrameSettles(detailsTriangle), "Details disclosure should stop moving")
             detailsTriangle.click()
             XCTAssertTrue(Self.button(identifier: "openDestinationButton", in: app).waitForExistence(timeout: 5))
             XCTAssertTrue(app.buttons["openDestinationButton"].exists)
@@ -2187,6 +2192,22 @@ final class ChronoframeUITests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.05))
         }
         return element.exists && element.isEnabled
+    }
+
+    /// True once the element's frame is the same across three samples 0.2s apart.
+    @MainActor
+    private static func waitUntilFrameSettles(_ element: XCUIElement, timeout: TimeInterval = 5) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        var last = element.frame
+        var stableSamples = 0
+        while Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+            let frame = element.frame
+            stableSamples = (frame == last && !frame.isEmpty) ? stableSamples + 1 : 0
+            if stableSamples >= 2 { return true }
+            last = frame
+        }
+        return false
     }
 
     private static func contentAnchorLabel(for scenario: Scenario) -> String? {
