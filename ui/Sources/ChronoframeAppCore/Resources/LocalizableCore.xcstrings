@@ -6739,6 +6739,16 @@
         }
       }
     },
+    "Choose This Folder": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diesen Ordner wählen"
+          }
+        }
+      }
+    },
     "Watch Folder": {
       "localizations": {
         "de": {

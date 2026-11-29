@@ -184,6 +184,63 @@ final class GuidedSetupModelTests: XCTestCase {
         XCTAssertFalse(measuring.spaceIsWarning)
     }
 
+    // MARK: Free space belongs to one destination
+
+    func testFreeSpaceFigureIsDroppedWhenTheDestinationChanges() {
+        var model = destinationModel(destinationPath: "/Archive A")
+        model.recordDestinationFreeBytes(20_000_000_000, for: "/Archive A")
+        XCTAssertEqual(model.spaceLine, "\(size(20_000_000_000)) free here.")
+
+        // The person picks another folder: until it is measured the old figure must not be shown.
+        model.destinationPath = "/Archive B"
+        XCTAssertNil(model.destinationFreeBytes)
+        XCTAssertEqual(model.spaceLine, "Free space on this drive is unknown.")
+
+        model.recordDestinationFreeBytes(500_000_000_000, for: "/Archive B")
+        XCTAssertEqual(model.destinationFreeBytes, 500_000_000_000)
+        XCTAssertEqual(model.spaceLine, "\(size(500_000_000_000)) free here.")
+    }
+
+    func testFreeSpaceFigureNeverWarnsAgainstTheWrongDrive() {
+        let estimate = FolderSizeEstimate(fileCount: 900, totalBytes: 80_000_000_000, isComplete: true)
+        var model = destinationModel(destinationPath: "/Small", estimate: estimate)
+        model.recordDestinationFreeBytes(1_000_000_000, for: "/Small")
+        XCTAssertTrue(model.spaceIsWarning)
+
+        model.destinationPath = "/Big"
+        XCTAssertFalse(model.spaceIsWarning)
+    }
+
+    func testClearingFreeSpaceForgetsTheFigure() {
+        var model = destinationModel(destinationPath: "/Archive", free: 5_000_000_000)
+        XCTAssertEqual(model.destinationFreeBytes, 5_000_000_000)
+        model.clearDestinationFreeBytes()
+        XCTAssertNil(model.destinationFreeBytes)
+    }
+
+    // MARK: A source added outside the guided screen
+
+    func testASourceAddedFromTheMenuOnTheFirstQuestionEndsGuidedSetup() {
+        XCTAssertTrue(GuidedSetupModel.sourceAddedElsewhereEndsGuidedSetup(
+            step: .source, isChoosingSource: false, sourcePath: "/Photos"
+        ))
+    }
+
+    func testGuidedSetupKeepsGoingForItsOwnChoiceOrNoSource() {
+        // The screen's own picker is advancing the step itself.
+        XCTAssertFalse(GuidedSetupModel.sourceAddedElsewhereEndsGuidedSetup(
+            step: .source, isChoosingSource: true, sourcePath: "/Photos"
+        ))
+        // On the second question a source change is not the first answer.
+        XCTAssertFalse(GuidedSetupModel.sourceAddedElsewhereEndsGuidedSetup(
+            step: .destination, isChoosingSource: false, sourcePath: "/Photos"
+        ))
+        // A source being cleared is not an answer either.
+        XCTAssertFalse(GuidedSetupModel.sourceAddedElsewhereEndsGuidedSetup(
+            step: .source, isChoosingSource: false, sourcePath: ""
+        ))
+    }
+
     // MARK: Places and continuing
 
     func testStartingDirectoryForEachPlace() {

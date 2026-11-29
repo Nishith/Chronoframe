@@ -109,6 +109,21 @@ final class ChronoframeCoreFolderSizeEstimatorTests: XCTestCase {
         XCTAssertEqual(finished.fileCount, 1_200)
     }
 
+    func testUnreadableSubfolderIsSkippedAndMarksTheEstimateIncomplete() throws {
+        try write(Data(repeating: 1, count: 10), to: "readable.jpg")
+        try write(Data(repeating: 2, count: 999), to: "locked/hidden-from-us.jpg")
+        let locked = root.appendingPathComponent("locked", isDirectory: true)
+        try fileManager.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked.path)
+        defer { try? fileManager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path) }
+
+        let estimate = try XCTUnwrap(FolderSizeEstimator.estimate(root: root))
+
+        // What could be read is still counted, but the figure must not claim to be the whole folder.
+        XCTAssertEqual(estimate.fileCount, 1)
+        XCTAssertEqual(estimate.totalBytes, 10)
+        XCTAssertFalse(estimate.isComplete)
+    }
+
     // AGENTS-INVARIANT: 1
     func testCreatesAndModifiesNothing() throws {
         try write(Data(repeating: 1, count: 100), to: "a.jpg")

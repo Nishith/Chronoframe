@@ -47,7 +47,14 @@ struct GuidedSetupModel: Equatable {
     var destinationPath: String
     var isMeasuring: Bool
     var estimate: FolderSizeEstimate?
-    var destinationFreeBytes: Int64?
+    /// The free-space figure and the destination it was measured for. The figure is only ever read
+    /// back for that same destination, so a newly chosen folder never shows the previous one's figure.
+    private var measuredFreeBytes: Int64?
+    private var measuredFreeBytesPath: String?
+
+    var destinationFreeBytes: Int64? {
+        measuredFreeBytesPath == destinationPath ? measuredFreeBytes : nil
+    }
 
     init(
         step: GuidedSetupStep = .source,
@@ -64,7 +71,29 @@ struct GuidedSetupModel: Equatable {
         self.destinationPath = destinationPath
         self.isMeasuring = isMeasuring
         self.estimate = estimate
-        self.destinationFreeBytes = destinationFreeBytes
+        self.measuredFreeBytes = destinationFreeBytes
+        self.measuredFreeBytesPath = destinationPath
+    }
+
+    mutating func recordDestinationFreeBytes(_ bytes: Int64?, for path: String) {
+        measuredFreeBytes = bytes
+        measuredFreeBytesPath = path
+    }
+
+    mutating func clearDestinationFreeBytes() {
+        measuredFreeBytes = nil
+        measuredFreeBytesPath = nil
+    }
+
+    /// True when a source appeared from outside the screen (the Library menu's Add Folders, say) while
+    /// the first question is up. A drop already ends guided setup; this makes the menu route do the same.
+    /// The screen's own picker is excluded because it advances the step itself.
+    static func sourceAddedElsewhereEndsGuidedSetup(
+        step: GuidedSetupStep,
+        isChoosingSource: Bool,
+        sourcePath: String
+    ) -> Bool {
+        step == .source && !isChoosingSource && !sourcePath.isEmpty
     }
 
     var title: String {

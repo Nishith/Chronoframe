@@ -60,6 +60,16 @@ struct GuidedSetupView: View {
         }
         .task(id: measurementRoot) { await measureFolder() }
         .task(id: freeSpaceKey) { await refreshFreeSpace() }
+        .onChange(of: setupStore.sourcePath) { _, path in
+            // A source added from the menu ends guided setup, the same as a drop (SetupView's onDrop).
+            if GuidedSetupModel.sourceAddedElsewhereEndsGuidedSetup(
+                step: model.step,
+                isChoosingSource: isChoosingSource,
+                sourcePath: path
+            ) {
+                didOnboard = true
+            }
+        }
     }
 
     // MARK: Source step
@@ -225,7 +235,7 @@ struct GuidedSetupView: View {
     private func enterDestinationStep(sourceKind: GuidedSourceKind) {
         model.sourceKind = sourceKind
         model.estimate = nil
-        model.destinationFreeBytes = nil
+        model.clearDestinationFreeBytes()
         model.isMeasuring = sourceKind == .folder
         model.step = .destination
     }
@@ -235,7 +245,7 @@ struct GuidedSetupView: View {
         model.step = .source
         model.isMeasuring = false
         model.estimate = nil
-        model.destinationFreeBytes = nil
+        model.clearDestinationFreeBytes()
     }
 
     private func start() {
@@ -309,6 +319,6 @@ struct GuidedSetupView: View {
             PhotosExportExecutor.liveFreeSpace(at: URL(fileURLWithPath: path, isDirectory: true))
         }.value
         guard !Task.isCancelled else { return }
-        model.destinationFreeBytes = free
+        model.recordDestinationFreeBytes(free, for: path)
     }
 }
