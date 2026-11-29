@@ -86,14 +86,21 @@ struct GuidedSetupModel: Equatable {
     }
 
     /// True when a source appeared from outside the screen (the Library menu's Add Folders, say) while
-    /// the first question is up. A drop already ends guided setup; this makes the menu route do the same.
-    /// The screen's own picker is excluded because it advances the step itself.
+    /// either question is up. A drop already ends guided setup on both steps (SetupView's onDrop sets
+    /// didOnboard); this makes the menu route do the same. The screen's own picker is excluded: on the
+    /// first question by `isChoosingSource`, on the second because the picker's result is the
+    /// `acknowledgedSourcePath` the screen recorded when it moved on.
     static func sourceAddedElsewhereEndsGuidedSetup(
         step: GuidedSetupStep,
         isChoosingSource: Bool,
-        sourcePath: String
+        sourcePath: String,
+        acknowledgedSourcePath: String
     ) -> Bool {
-        step == .source && !isChoosingSource && !sourcePath.isEmpty
+        guard !isChoosingSource, !sourcePath.isEmpty else { return false }
+        switch step {
+        case .source: return true
+        case .destination: return sourcePath != acknowledgedSourcePath
+        }
     }
 
     var title: String {
