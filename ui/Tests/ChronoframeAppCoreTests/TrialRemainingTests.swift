@@ -69,6 +69,24 @@ final class TrialRemainingTests: XCTestCase {
         )
     }
 
+    /// A purchase that could not be confirmed is metered like the trial, but
+    /// its balance is never quoted: the screens that read this value offer a
+    /// purchase, and this customer may already have paid.
+    func testNilWhenThePurchaseCouldNotBeConfirmed() {
+        for entitlement in [EntitlementState.verificationUnavailable, .unverified] {
+            for used in [0, 120, 500] {
+                XCTAssertNil(
+                    TrialRemaining.value(
+                        status: status(entitlement, organizeUsed: used),
+                        meter: .organize,
+                        isAppStoreChannel: true
+                    ),
+                    "\(entitlement), \(used) used"
+                )
+            }
+        }
+    }
+
     func testRemainingForEachMeter() {
         let locked = status(.locked, organizeUsed: 120, dedupeUsed: 4)
 

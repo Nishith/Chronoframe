@@ -324,6 +324,14 @@ enum DeduplicateFooterCopy {
         String(localized: "Accept Identical Copies (\(groupCount.formatted()))", bundle: .module)
     }
 
+    /// The lane the Options menu's Quick Review opens. The menu is the only way
+    /// in when the lanes bar is compact and shows no buttons, so it must reach
+    /// both lanes: nearly identical first while that lane has groups waiting
+    /// (it is the quick one), then the groups to look at one by one.
+    static func menuQuickReviewLane(nearlyIdenticalGroups: Int) -> DeduplicateReviewLane {
+        nearlyIdenticalGroups > 0 ? .nearlyIdentical : .lookAtEach
+    }
+
     /// The single place the footer, the lanes bar and the Options menu accept identical copies.
     @MainActor
     static func acceptIdenticalCopies(in store: DeduplicateSessionStore) {

@@ -787,7 +787,9 @@ struct DeduplicateView: View {
             Divider()
 
             Button("Quick Review") {
-                openQuickReview(.lookAtEach)
+                openQuickReview(DeduplicateFooterCopy.menuQuickReviewLane(
+                    nearlyIdenticalGroups: sessionStore.laneSummaries[.nearlyIdentical]?.groups ?? 0
+                ))
             }
             .accessibilityIdentifier(AccessibilityIdentifiers.dedupeRapidTriageButton)
 
