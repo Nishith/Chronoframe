@@ -46,3 +46,4 @@ Keep every invariant; fewest changed lines; copy the named reference pattern; wh
 - "never hard-deletes them" in `SharedViews.swift:895` is jargon; rewording it is the owner's call under D-FRX-12.
 
 ## Runtime decisions
+- **D-FRX-101 Sheet render size and fixture numbers (WP-01).** C-00 gives no size for the unlock-sheet renders and no refusal numbers. The sheet tests render at 460×560 (the sheet is 420 wide in `UnlockSheetLayoutTests`) with refusals `.allowanceSpent` organize 250/0 and dedupe 25/0. Evidence-only values; nothing in production reads them.
