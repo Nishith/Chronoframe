@@ -279,6 +279,27 @@ final class UnlockPresentationTests: XCTestCase {
         XCTAssertTrue(one.message.contains("1 new photo or video"), one.message)
     }
 
+    /// The plan can shrink between the preview and the request, so the month
+    /// the person asked for may be the whole plan. That is still their free
+    /// copy to confirm; only an offer nobody asked for is withheld.
+    func testRequestedMonthThatCoversTheWholePlanIsStillOffered() {
+        let wholePlan = requestedMonthBatch(included: 3, deferred: 0)
+        let requested = requestedModel(product: product, batch: wholePlan)
+
+        XCTAssertEqual(requested.title, "Copy October 2026 free")
+        XCTAssertEqual(requested.actions.first, .runFreeTestBatch(fileCount: 3, deferredCount: 0))
+        XCTAssertNil(requested.batchDetail, "nothing is left for later, so the detail line has nothing to say")
+
+        let notRequested = requestedModel(
+            product: product,
+            batch: FreeTestBatch(included: wholePlan.included, deferredCount: 0, monthKey: "2026-10")
+        )
+        XCTAssertFalse(notRequested.actions.contains { action in
+            if case .runFreeTestBatch = action { return true }
+            return false
+        })
+    }
+
     func testRequestedMonthPutsFreeCopyFirst() {
         let requested = requestedModel(product: product)
         XCTAssertEqual(
