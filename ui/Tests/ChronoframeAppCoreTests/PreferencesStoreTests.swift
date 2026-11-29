@@ -30,6 +30,80 @@ final class PreferencesStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testFreshDefaultsUseYearMonth() {
+        let store = PreferencesStore(defaults: defaults)
+        XCTAssertEqual(store.folderStructure, .yyyyMM)
+    }
+
+    @MainActor
+    func testPriorUseWithoutStoredLayoutKeepsYearMonthDay() {
+        let priorUseSetups: [(String, (UserDefaults) -> Void)] = [
+            ("destination path", { $0.set("/Volumes/Archive", forKey: "lastManualDestinationPath") }),
+            ("source path", { $0.set("/Users/example/Unsorted", forKey: "lastManualSourcePath") }),
+            ("source items", { $0.set(["/Users/example/Unsorted"], forKey: "manualSourceItemPaths") }),
+            ("bookmark", { $0.set(Data([1]), forKey: "bookmark.manual.destination.data") }),
+            ("history destination", { $0.set(Data([1]), forKey: "history.destination.QUJD") }),
+        ]
+
+        for (label, setup) in priorUseSetups {
+            let suite = "PreferencesStoreTests-prior-\(UUID().uuidString)"
+            let scoped = UserDefaults(suiteName: suite)!
+            defer { scoped.removePersistentDomain(forName: suite) }
+            setup(scoped)
+
+            let store = PreferencesStore(defaults: scoped)
+
+            XCTAssertEqual(store.folderStructure, .yyyyMMDD, label)
+        }
+
+        // Empty values are not prior use.
+        defaults.set("", forKey: "lastManualDestinationPath")
+        defaults.set("", forKey: "lastManualSourcePath")
+        defaults.set([String](), forKey: "manualSourceItemPaths")
+        XCTAssertEqual(PreferencesStore(defaults: defaults).folderStructure, .yyyyMM)
+    }
+
+    @MainActor
+    func testStoredLayoutIsNeverChanged() {
+        defaults.set(FolderStructure.yyyy.rawValue, forKey: "folderStructure")
+        XCTAssertEqual(PreferencesStore(defaults: defaults).folderStructure, .yyyy)
+        XCTAssertEqual(defaults.string(forKey: "folderStructure"), FolderStructure.yyyy.rawValue)
+
+        // A stored Year/Month/Day stays even with no sign of prior use.
+        defaults.set(FolderStructure.yyyyMMDD.rawValue, forKey: "folderStructure")
+        XCTAssertEqual(PreferencesStore(defaults: defaults).folderStructure, .yyyyMMDD)
+
+        // A stored Year/Month stays even when prior use is present.
+        defaults.set(FolderStructure.yyyyMM.rawValue, forKey: "folderStructure")
+        defaults.set("/Volumes/Archive", forKey: "lastManualDestinationPath")
+        XCTAssertEqual(PreferencesStore(defaults: defaults).folderStructure, .yyyyMM)
+        XCTAssertEqual(defaults.string(forKey: "folderStructure"), FolderStructure.yyyyMM.rawValue)
+    }
+
+    @MainActor
+    func testResolvedLayoutIsWrittenOnce() {
+        XCTAssertNil(defaults.string(forKey: "folderStructure"))
+        let first = PreferencesStore(defaults: defaults)
+        XCTAssertEqual(first.folderStructure, .yyyyMM)
+        XCTAssertEqual(defaults.string(forKey: "folderStructure"), FolderStructure.yyyyMM.rawValue)
+
+        // Later use does not flip a person who started fresh to Year/Month/Day.
+        defaults.set("/Volumes/Archive", forKey: "lastManualDestinationPath")
+        defaults.set(Data([1]), forKey: "bookmark.manual.destination.data")
+        XCTAssertEqual(PreferencesStore(defaults: defaults).folderStructure, .yyyyMM)
+
+        // And prior use is written as Year/Month/Day once, then stays.
+        let suite = "PreferencesStoreTests-once-\(UUID().uuidString)"
+        let scoped = UserDefaults(suiteName: suite)!
+        defer { scoped.removePersistentDomain(forName: suite) }
+        scoped.set("/Volumes/Archive", forKey: "lastManualDestinationPath")
+        XCTAssertEqual(PreferencesStore(defaults: scoped).folderStructure, .yyyyMMDD)
+        XCTAssertEqual(scoped.string(forKey: "folderStructure"), FolderStructure.yyyyMMDD.rawValue)
+        scoped.set("", forKey: "lastManualDestinationPath")
+        XCTAssertEqual(PreferencesStore(defaults: scoped).folderStructure, .yyyyMMDD)
+    }
+
+    @MainActor
     func testGuardianPreferenceDefaults() {
         let store = PreferencesStore(defaults: defaults)
         XCTAssertFalse(store.guardianAutoScrubEnabled)

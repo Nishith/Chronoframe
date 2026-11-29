@@ -936,6 +936,13 @@ final class ChronoframeUITests: XCTestCase {
             XCTAssertFalse(app.buttons["transferButton"].exists)
             XCTAssertFalse(app.toolbars.buttons["Transfer"].exists)
             XCTAssertFalse(app.toolbars.buttons["Preview"].exists)
+            // FRX C-25: on a ready preview the report and log panels sit behind a collapsed Details disclosure.
+            let details = Self.element(identifier: "runDetailsDisclosure", in: app)
+            XCTAssertTrue(details.waitForExistence(timeout: 5))
+            let detailsTriangle = details.disclosureTriangles.firstMatch
+            XCTAssertTrue(detailsTriangle.waitForExistence(timeout: 5))
+            detailsTriangle.click()
+            XCTAssertTrue(Self.button(identifier: "openDestinationButton", in: app).waitForExistence(timeout: 5))
             XCTAssertTrue(app.buttons["openDestinationButton"].exists)
             XCTAssertTrue(app.descendants(matching: .any)["runWorkspaceTabs"].exists)
             XCTAssertTrue(app.staticTexts["Reports and Logs"].exists)

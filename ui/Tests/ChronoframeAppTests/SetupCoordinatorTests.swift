@@ -37,6 +37,60 @@ final class SetupCoordinatorTests: XCTestCase {
     }
 
     @MainActor
+    func testChooseSourceFolderOpeningAtSelectsThatFolder() async throws {
+        let fixture = try SetupCoordinatorFixture()
+        defer { fixture.tearDown() }
+        let chosen = try fixture.makeFolder("Pictures Pick")
+        let startingPlace = URL(fileURLWithPath: "/Users/someone/Pictures", isDirectory: true)
+        let harness = fixture.harness
+
+        harness.folderAccessService.nextChosenFolder = chosen
+        let didChoose = await fixture.coordinator.chooseSourceFolder(openingAt: startingPlace)
+
+        XCTAssertTrue(didChoose)
+        XCTAssertNil(fixture.errors.last)
+        XCTAssertEqual(harness.folderAccessService.openingAtCalls.count, 1)
+        XCTAssertEqual(harness.folderAccessService.openingAtCalls.first?.directory, startingPlace)
+        XCTAssertEqual(harness.folderAccessService.openingAtCalls.first?.prompt, "Choose This Folder")
+        XCTAssertEqual(harness.setupStore.sourcePath, chosen.path)
+        XCTAssertEqual(harness.setupStore.sourceItems, [chosen])
+        XCTAssertEqual(harness.preferencesStore.lastManualSourcePath, chosen.path)
+        XCTAssertEqual(harness.preferencesStore.bookmark(for: "manual.source")?.path, chosen.path)
+
+        // No starting place: the default start, through the single-folder picker.
+        let other = try fixture.makeFolder("Somewhere Else")
+        harness.folderAccessService.nextChosenFolder = other
+        let didChooseOther = await fixture.coordinator.chooseSourceFolder(openingAt: nil)
+
+        XCTAssertTrue(didChooseOther)
+        XCTAssertEqual(harness.folderAccessService.openingAtCalls.count, 1)
+        XCTAssertNil(harness.folderAccessService.chooseFolderCalls.last?.startingAt)
+        XCTAssertEqual(harness.folderAccessService.chooseFolderCalls.last?.prompt, "Choose This Folder")
+        XCTAssertEqual(harness.setupStore.sourceItems, [other])
+    }
+
+    @MainActor
+    func testChooseSourceFolderCancelledChangesNothing() async throws {
+        let fixture = try SetupCoordinatorFixture()
+        defer { fixture.tearDown() }
+        let harness = fixture.harness
+        harness.folderAccessService.nextChosenFolder = nil
+
+        let cancelledAtPlace = await fixture.coordinator.chooseSourceFolder(
+            openingAt: URL(fileURLWithPath: "/Users/someone/Desktop", isDirectory: true)
+        )
+        let cancelledAtDefault = await fixture.coordinator.chooseSourceFolder(openingAt: nil)
+
+        XCTAssertFalse(cancelledAtPlace)
+        XCTAssertFalse(cancelledAtDefault)
+        XCTAssertNil(fixture.errors.last)
+        XCTAssertEqual(harness.setupStore.sourcePath, "")
+        XCTAssertTrue(harness.setupStore.sourceItems.isEmpty)
+        XCTAssertEqual(harness.preferencesStore.lastManualSourcePath, "")
+        XCTAssertNil(harness.preferencesStore.bookmark(for: "manual.source"))
+    }
+
+    @MainActor
     func testChooseFolderValidationFailureSurfacesErrorWithoutChangingState() async {
         let sourceURL = URL(fileURLWithPath: "/Volumes/Locked")
         let harness = AppStateHarness()

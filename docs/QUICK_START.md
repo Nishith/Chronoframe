@@ -13,18 +13,28 @@ Use this when you want Chronoframe to copy messy folders into a cleaner date-bas
 
 ### Step 1: Choose Folders
 
+When you open Chronoframe with nothing set up, **Choose Folders** asks two questions instead of showing the full screen:
+
+- **Where are most of your photos?** Click **Pictures Folder**, **Desktop**, **Downloads**, **An External Drive** or **Somewhere Else…**. The first four open the folder picker at that place (**An External Drive** opens the list of drives); **Somewhere Else…** opens it where it usually starts. You still choose the folder in the picker. Chronoframe only reads it. If your photos are in the Apple Photos app, click **My photos are in the Apple Photos app** instead.
+- **Where should the organized copy go?** Click **Choose a Folder…**. Chronoframe shows how much your folder holds, with the number of files when it could read everything, and how much free space the destination drive has. The size is an estimate ("about"), and when Chronoframe cannot read everything it says "at least". If the folder may not fit, it warns you but does not stop you. The screen says the copy pauses safely if space runs out. Click **Look at My Photos** to build the preview. Nothing is copied. A very large collection can take 5 to 15 minutes to read. For Apple Photos, the button is **Choose Photos to Copy**, which opens the Apple Photos screen instead of building a preview. No folder size is shown for Photos.
+
+**Use the full setup screen** is on both questions and takes you to the full **Choose Folders** screen, and the questions do not come back. If you quit before finishing, the questions return on the next launch only when you had not yet chosen a folder; once a folder is chosen you see the full screen from then on. If you already have folders, history or saved setups, you see the full screen from the start. The numbered steps below are the full screen.
+
 1. Open **Organize → Choose Folders**
 2. Click **Add Folders…** and choose the folders that hold your photos. You can pick more than one — see [Organizing several folders at once](#organizing-several-folders-at-once)
 3. Click **Choose Destination…** and choose where organized photos should go
-4. Chronoframe organizes into **Year / Month / Day** folders (`YYYY/MM/DD`) by default. To use **Year / Month**, **Year**, **Year / Month / Event** or **One folder** instead, change the **Folder layout** menu under the destination, or change it in **Settings → Layout**.
+4. A new install organizes into **Year / Month** folders (`YYYY/MM`) by default. If Chronoframe finds folders saved from earlier use, the default stays **Year / Month / Day** (`YYYY/MM/DD`). A layout you chose yourself is never changed. To use **Year / Month / Day**, **Year / Month**, **Year**, **Year / Month / Event** or **One folder**, change the **Folder layout** menu under the destination, or change it in **Settings → Layout**. When the preview is ready, you can also switch between **Year / Month**, **Year / Month / Day** and **Year** there (see step 6).
 
 ### Step 2: Preview Your Plan
 
 5. Click **Preview Plan**
-   - Chronoframe scans your folders, resolves dates, and builds a plan — nothing is copied yet
+   - Chronoframe scans your folders, resolves dates, and builds a plan — nothing is copied yet. While it works, the screen says Chronoframe is only reading, and you can keep using your Mac
    - This takes 10–60 seconds depending on your library size
 6. When it finishes, **Preview & Copy** shows the plan: a headline saying how many photos and videos will be copied, a **What will happen** card that lists anything unusual, a timeline of your library, and counts for what was found, what will be copied, what is already there, exact copies, and problems
    - The first line of the **What will happen** card says whether every photo and video Chronoframe found is listed below. If the numbers do not add up, the line says how many do not add up and asks you to rebuild the preview before copying
+   - The newest month is selected in the timeline, so a sample from that month is on screen when the preview opens. Select another month to see a sample from it
+   - **How your library will be arranged** shows the newest folders the copy will make and how many new files each gets, in three layouts: **Year / Month**, **Year / Month / Day** (a line notes each day gets its own folder) and **Year**. Click a layout to use it. Chronoframe rebuilds the preview, and nothing is copied. While a copy or Deduplicate is running, or when the preview cannot be rebuilt, the layouts cannot be changed. If the preview came from a watched folder or the Apple Photos app, or you use **Year / Month / Event** or **One folder**, it shows your layout on one line instead, and you change it in **Settings**. Under it: "You can change this later with Reorganize, which needs the unlock."
+   - **Details** is closed on a ready preview. Open it for the **Status** card and **Reports and Logs**, with buttons to open the destination and the preview report
 
 ### Step 3: Review (Optional)
 

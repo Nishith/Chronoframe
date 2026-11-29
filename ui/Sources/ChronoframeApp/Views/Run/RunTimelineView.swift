@@ -18,6 +18,9 @@ struct RunTimelineView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedBucketKey: String? = nil
     @State private var isScrubbing = false
+    /// Set once the ready preview has been given its starting selection, so a
+    /// later deselection or choice by the person is never overridden.
+    @State private var didApplyDefaultSelection = false
 
     private let chartHeight: CGFloat = 136
     private let minBarHeight: CGFloat = 3
@@ -62,6 +65,44 @@ struct RunTimelineView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .onAppear { applyDefaultSelectionIfNeeded() }
+        .onChange(of: model.context.status) { _, _ in applyDefaultSelectionIfNeeded() }
+        .onChange(of: buckets) { _, _ in applyDefaultSelectionIfNeeded() }
+    }
+
+    // MARK: - Default selection
+
+    /// The newest dated bucket, chosen once when the preview is ready and nothing
+    /// is selected, so its photos are visible on arrival. Never `Unknown`.
+    static func defaultSelectionKey(
+        buckets: [DateHistogramBucket],
+        status: RunStatus,
+        selectedKey: String?
+    ) -> String? {
+        guard status == .dryRunFinished, selectedKey == nil else { return nil }
+        return buckets.map(\.key).filter { $0 != "Unknown" }.max()
+    }
+
+    private func applyDefaultSelectionIfNeeded() {
+        guard !didApplyDefaultSelection, model.context.status == .dryRunFinished, !buckets.isEmpty else { return }
+        didApplyDefaultSelection = true
+        selectedBucketKey = Self.defaultSelectionKey(
+            buckets: buckets,
+            status: model.context.status,
+            selectedKey: selectedBucketKey
+        ) ?? selectedBucketKey
+    }
+
+    /// `{Month Year}: {count} photos and videos`. The template is looked up first
+    /// and filled in afterwards.
+    static func selectedBucketTitle(key: String, count: Int) -> String {
+        let monthYear = formatMonthYear(key)
+        return count == 1
+            ? AppLocalization.format("%@: 1 photo or video", monthYear)
+            : String(
+                format: AppLocalization.string("%@: %@ photos and videos"),
+                monthYear, count.formatted()
+            )
     }
 
     // MARK: - Header
@@ -88,12 +129,9 @@ struct RunTimelineView: View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(formatMonthYear(bucket.key))
+                    Text(Self.selectedBucketTitle(key: bucket.key, count: bucket.plannedCount))
                         .scaledFont(.subtitle, weight: .bold)
                         .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
-                    Text(TimelinePlurals.filesToCopy(bucket.plannedCount))
-                        .scaledFont(.label)
-                        .foregroundStyle(DesignTokens.ColorSystem.captionText)
                 }
 
                 Spacer()
@@ -121,13 +159,17 @@ struct RunTimelineView: View {
                     }
                 }
                 .frame(height: 56)
+
+                Text(AppLocalization.string("A sample from this month."))
+                    .scaledFont(.label)
+                    .foregroundStyle(DesignTokens.ColorSystem.captionText)
             }
         }
         .padding(DesignTokens.Spacing.md)
         .background(DesignTokens.ColorSystem.imageStage.opacity(0.4), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
-    private func formatMonthYear(_ key: String) -> String {
+    private static func formatMonthYear(_ key: String) -> String {
         guard key != "Unknown", key.count >= 7 else {
             return key == "Unknown" ? "Unknown Date" : key
         }

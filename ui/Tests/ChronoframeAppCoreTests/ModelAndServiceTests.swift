@@ -137,6 +137,59 @@ final class ModelAndServiceTests: XCTestCase {
     }
 
     @MainActor
+    func testOpeningAtExistingLocalFolderStartsThere() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("FolderAccessOpeningAt-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        // Unlike `initialPanelDirectoryURL`, which opens at the parent, this opens in the folder itself.
+        XCTAssertEqual(
+            FolderAccessService.panelDirectoryURL(openingAt: root).standardizedFileURL.path,
+            root.standardizedFileURL.path
+        )
+    }
+
+    @MainActor
+    func testOpeningAtMissingFolderFallsBack() throws {
+        let missing = FileManager.default.temporaryDirectory
+            .appendingPathComponent("FolderAccessMissing-\(UUID().uuidString)", isDirectory: true)
+        let fallback = FolderAccessService.initialPanelDirectoryURL(startingAt: nil).path
+
+        XCTAssertEqual(FolderAccessService.panelDirectoryURL(openingAt: missing).path, fallback)
+
+        // A regular file is not a folder to open in.
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent("FolderAccessFile-\(UUID().uuidString)")
+        try Data([1]).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        XCTAssertEqual(FolderAccessService.panelDirectoryURL(openingAt: file).path, fallback)
+    }
+
+    @MainActor
+    func testProtocolDefaultForwardsToStartingAt() {
+        let recorder = StartingAtRecordingFolderAccess()
+        recorder.chosen = URL(fileURLWithPath: "/tmp/chosen")
+        let directory = URL(fileURLWithPath: "/Users/example/Pictures", isDirectory: true)
+
+        let result = (recorder as any FolderAccessServicing).chooseFolder(openingAt: directory, prompt: "Choose Source")
+
+        XCTAssertEqual(result?.path, "/tmp/chosen")
+        XCTAssertEqual(recorder.requests.count, 1)
+        XCTAssertEqual(recorder.requests.first?.startingAt, "/Users/example/Pictures")
+        XCTAssertEqual(recorder.requests.first?.prompt, "Choose Source")
+    }
+
+    func testRealHomeDirectoryIsNotInsideAContainer() throws {
+        let home = FolderAccessService.realHomeDirectoryURL()
+
+        XCTAssertFalse(home.path.contains("/Library/Containers/"))
+        XCTAssertTrue(home.path.hasPrefix("/"))
+        let entry = try XCTUnwrap(getpwuid(getuid()))
+        XCTAssertEqual(home.path, URL(fileURLWithPath: String(cString: entry.pointee.pw_dir)).path)
+    }
+
+    @MainActor
     func testFolderAccessServiceValidatesDirectoryCapabilities() throws {
         let service = FolderAccessService()
         let root = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(UUID().uuidString, isDirectory: true)
@@ -164,4 +217,29 @@ final class ModelAndServiceTests: XCTestCase {
             )
         }
     }
+}
+
+/// Conforms with only the requirements a protocol-extension default cannot supply, so the
+/// `chooseFolder(openingAt:prompt:)` default is the code under test.
+private final class StartingAtRecordingFolderAccess: FolderAccessServicing, @unchecked Sendable {
+    var chosen: URL?
+    private(set) var requests: [(startingAt: String?, prompt: String)] = []
+
+    @MainActor func chooseFolder(startingAt path: String?, prompt: String) -> URL? {
+        requests.append((path, prompt))
+        return chosen
+    }
+
+    @MainActor func chooseFolders(startingAt path: String?, prompt: String) -> [URL] { [] }
+
+    func makeBookmark(for url: URL, key: String) throws -> FolderBookmark {
+        FolderBookmark(key: key, path: url.path, data: Data())
+    }
+
+    @MainActor func resolveBookmark(_ bookmark: FolderBookmark) -> ResolvedFolderBookmark? { nil }
+    @MainActor func scopedAccess(for bookmarks: [FolderBookmark]) -> SecurityScopedFolderAccess { SecurityScopedFolderAccess() }
+    @MainActor func verifiedScopedAccess(for bookmarks: [FolderBookmark]) -> ScopedAccessOutcome {
+        ScopedAccessOutcome(access: SecurityScopedFolderAccess(), startedKeys: [])
+    }
+    func validateFolder(_ url: URL, role: FolderRole) throws {}
 }

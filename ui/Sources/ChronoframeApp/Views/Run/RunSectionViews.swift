@@ -447,6 +447,7 @@ struct RunWorkspaceShell: View {
     @Binding var workspaceTab: RunWorkspaceTab
     let appState: AppState
     @ObservedObject var previewReviewStore: PreviewReviewStore
+    @State private var showsOverviewDetails = false
 
     var body: some View {
         MeridianSurfaceCard(style: .section) {
@@ -479,21 +480,44 @@ struct RunWorkspaceShell: View {
         }
     }
 
+    private var overviewPanels: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 16) {
+                RunSnapshotPanel(model: model)
+                RunArtifactsPanel(model: model, appState: appState)
+            }
+
+            VStack(alignment: .leading, spacing: 16) {
+                RunSnapshotPanel(model: model)
+                RunArtifactsPanel(model: model, appState: appState)
+            }
+        }
+    }
+
     @ViewBuilder
     private var workspaceContent: some View {
         switch workspaceTab {
         case .overview:
             VStack(alignment: .leading, spacing: 16) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .top, spacing: 16) {
-                        RunSnapshotPanel(model: model)
-                        RunArtifactsPanel(model: model, appState: appState)
+                if model.context.status == .dryRunFinished {
+                    // A ready preview leads with the photos and the folder
+                    // picture; the technical panels stay one click away.
+                    DisclosureGroup(isExpanded: $showsOverviewDetails) {
+                        overviewPanels
+                            .padding(.top, DesignTokens.Spacing.sm)
+                    } label: {
+                        // The whole row opens it, not only the small triangle.
+                        Text("Details")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                            .onTapGesture { showsOverviewDetails.toggle() }
                     }
-
-                    VStack(alignment: .leading, spacing: 16) {
-                        RunSnapshotPanel(model: model)
-                        RunArtifactsPanel(model: model, appState: appState)
-                    }
+                    // `.contain` first: an identifier on a bare container
+                    // replaces the identifiers of everything inside it.
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier(AccessibilityIdentifiers.runDetailsDisclosure)
+                } else {
+                    overviewPanels
                 }
             }
         case .review:

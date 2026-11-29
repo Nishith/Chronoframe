@@ -197,6 +197,14 @@ final class MockFolderAccessService: FolderAccessServicing {
         return nextChosenFolder
     }
 
+    /// Every `chooseFolder(openingAt:prompt:)` request, in call order.
+    var openingAtCalls: [(directory: URL, prompt: String)] = []
+
+    func chooseFolder(openingAt directory: URL, prompt: String) -> URL? {
+        openingAtCalls.append((directory: directory, prompt: prompt))
+        return nextChosenFolder
+    }
+
     var nextChosenFolders: [URL] = []
 
     func chooseFolders(startingAt path: String?, prompt: String) -> [URL] {

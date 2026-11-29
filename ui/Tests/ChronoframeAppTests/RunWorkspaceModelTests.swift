@@ -206,7 +206,7 @@ final class RunWorkspaceModelTests: XCTestCase {
                     badge: "Preparing"),
             HeroRow(label: "running preview", status: .running, mode: .preview, canStart: true,
                     title: "Building the preview",
-                    message: "You can keep using your Mac. Nothing is being copied.",
+                    message: "Chronoframe is only reading. Nothing is copied yet, and you can keep using your Mac.",
                     badge: "Previewing"),
             HeroRow(label: "running transfer", status: .running, mode: .transfer, canStart: true,
                     title: "Copying your photos",
@@ -269,6 +269,17 @@ final class RunWorkspaceModelTests: XCTestCase {
         XCTAssertEqual(
             heroModel(status: .failed, lastError: "The destination disk is full.").heroState.message,
             "The destination disk is full."
+        )
+    }
+
+    func testRunningPreviewMessageSaysOnlyReading() {
+        let message = heroModel(status: .running, mode: .preview).heroState.message
+        XCTAssertEqual(message, "Chronoframe is only reading. Nothing is copied yet, and you can keep using your Mac.")
+
+        // The running transfer message is unchanged.
+        XCTAssertEqual(
+            heroModel(status: .running, mode: .transfer).heroState.message,
+            "You can keep using your Mac. Originals are only read, never changed."
         )
     }
 

@@ -33,6 +33,8 @@ enum UITestAppStateFactory {
         defaults.removePersistentDomain(forName: suiteName)
 
         let preferencesStore = PreferencesStore(defaults: defaults)
+        // New installs default to Year/Month; every existing scenario keeps the layout its screens were built with.
+        preferencesStore.folderStructure = .yyyyMMDD
         let setupStore = SetupStore()
         let runLogStore = RunLogStore(capacity: 500)
         let repository = MockProfilesRepository()
@@ -191,6 +193,12 @@ enum UITestAppStateFactory {
             engine = previewReviewEngine(sourcePath: setupStore.sourcePath, destinationPath: setupStore.destinationPath)
             route = .organize(.setup)
 
+        case .guidedFirstRun:
+            // A person with nothing configured: empty stores, so the guided setup shows.
+            historyStore = HistoryStore()
+            engine = previewReviewEngine(sourcePath: "", destinationPath: "")
+            route = .organize(.setup)
+
         case .deduplicateReviewWide, .deduplicateReviewCompact, .deduplicateReviewLanes:
             setupStore.destinationPath = "/Volumes/Archive/Chronoframe Library"
             historyStore = HistoryStore(destinationRoot: setupStore.destinationPath)
@@ -260,6 +268,7 @@ enum UITestAppStateFactory {
             isAppStoreChannel: scenario.usesMeteredTrialUI,
             entitlementStore: trialFixture?.entitlementStore,
             trialEntitlementResolver: trialEntitlementResolver,
+            guidedSetupEligible: scenario == .guidedFirstRun,
             showSettingsWindowAction: showSettingsWindowAction
         )
         appStateBox.value = appState

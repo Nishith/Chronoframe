@@ -9,12 +9,20 @@ struct SetupView: View {
     @ObservedObject private var setupStore: SetupStore
     @ObservedObject private var preferencesStore: PreferencesStore
     @ObservedObject private var runSessionStore: RunSessionStore
+    @ObservedObject private var historyStore: HistoryStore
     @State private var isDropTargeted = false
-    @AppStorage("didOnboard") private var didOnboard = false
+    /// Once the guided setup has shown, it stays up while the person answers its questions, even
+    /// though choosing a folder fills the paths the gate checks.
+    @State private var guidedSetupLatched = false
+    @AppStorage("didOnboard") private var storedDidOnboard = false
+    /// Renders and tests supply the flag here so they never read or write `UserDefaults.standard`.
+    private let didOnboardOverride: Binding<Bool>?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(appState: AppState) {
+    init(appState: AppState, didOnboard: Binding<Bool>? = nil) {
         self.appState = appState
+        self.didOnboardOverride = didOnboard
+        self._historyStore = ObservedObject(wrappedValue: appState.historyStore)
         self._setupStore = ObservedObject(wrappedValue: appState.setupStore)
         self._preferencesStore = ObservedObject(wrappedValue: appState.preferencesStore)
         self._runSessionStore = ObservedObject(wrappedValue: appState.runSessionStore)
@@ -28,7 +36,43 @@ struct SetupView: View {
         )
     }
 
-    var body: some View {
+    private var didOnboard: Bool {
+        get { didOnboardOverride?.wrappedValue ?? storedDidOnboard }
+        nonmutating set {
+            if let didOnboardOverride {
+                didOnboardOverride.wrappedValue = newValue
+            } else {
+                storedDidOnboard = newValue
+            }
+        }
+    }
+
+    private var didOnboardBinding: Binding<Bool> {
+        didOnboardOverride ?? $storedDidOnboard
+    }
+
+    private var guidedGateShows: Bool {
+        GuidedSetupGate.shouldShow(GuidedSetupGateInputs(
+            isEligible: appState.guidedSetupEligible,
+            didOnboard: didOnboard,
+            sourcePath: setupStore.sourcePath,
+            sourceItemCount: setupStore.sourceItems.count,
+            destinationPath: setupStore.destinationPath,
+            hasHistory: !historyStore.entries.isEmpty,
+            hasProfiles: !setupStore.profiles.isEmpty
+        ))
+    }
+
+    private var showsGuidedSetup: Bool {
+        guidedGateShows
+            || (guidedSetupLatched
+                && appState.guidedSetupEligible
+                && !didOnboard
+                && historyStore.entries.isEmpty
+                && setupStore.profiles.isEmpty)
+    }
+
+    private var fullSetupContent: some View {
         GeometryReader { geometry in
             let isWide = geometry.size.width >= 1024
             ScrollViewReader { proxy in
@@ -176,6 +220,19 @@ struct SetupView: View {
                     .frame(maxWidth: .infinity, alignment: .center)
                 }
             }
+        }
+    }
+
+    var body: some View {
+        Group {
+            if showsGuidedSetup {
+                GuidedSetupView(appState: appState, didOnboard: didOnboardBinding)
+            } else {
+                fullSetupContent
+            }
+        }
+        .onChange(of: guidedGateShows, initial: true) { _, shows in
+            if shows { guidedSetupLatched = true }
         }
         .darkroom()
         .navigationTitle("Choose Folders")

@@ -59,6 +59,9 @@ final class AppState: ObservableObject {
     private let droppedItemStager: DroppedItemStager
     private let showSettingsWindowAction: @MainActor () -> Void
     private let volumeClassifier: NASVolumeClassifier
+    /// Whether Choose Folders may open as the two-question guided setup. UI-test scenarios that
+    /// show another screen turn it off.
+    let guidedSetupEligible: Bool
     /// Keeps the trial status in step with the entitlement (T16).
     private var trialStatusObservation: AnyCancellable?
     /// Writes a pending Deduplicate review save before the app quits.
@@ -243,6 +246,7 @@ final class AppState: ObservableObject {
         entitlementStore: EntitlementStore? = nil,
         trialEntitlementResolver: (@MainActor () async -> TrialEntitlementSnapshot)? = nil,
         volumeClassifier: NASVolumeClassifier = .live,
+        guidedSetupEligible: Bool = true,
         showSettingsWindowAction: @escaping @MainActor () -> Void = {
             NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
         }
@@ -287,6 +291,7 @@ final class AppState: ObservableObject {
         self.droppedItemStager = droppedItemStager
         self.showSettingsWindowAction = showSettingsWindowAction
         self.volumeClassifier = volumeClassifier
+        self.guidedSetupEligible = guidedSetupEligible
         self.previewReviewStore.setDestinationScopeProvider { [weak self] destinationRoot in
             self?.destinationSecurityScope(destinationRoot: destinationRoot)
         }
@@ -394,6 +399,13 @@ final class AppState: ObservableObject {
     func chooseSourceFolder() async {
         runCoordinator.invalidateWatchedImportContext()
         await setupCoordinator.chooseSourceFolder()
+    }
+
+    /// Opens the picker at `directory` (nil: the default start) and, when a folder is chosen, makes it the one source folder. True when chosen.
+    @discardableResult
+    func chooseSourceFolder(openingAt directory: URL?) async -> Bool {
+        runCoordinator.invalidateWatchedImportContext()
+        return await setupCoordinator.chooseSourceFolder(openingAt: directory)
     }
 
     func addSourceItems(_ urls: [URL]) async {

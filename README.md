@@ -17,7 +17,7 @@ Chronoframe always shows you a plan before it changes anything. Your source fold
 
 | Need | Use Chronoframe to |
 | :--- | :--- |
-| Make sense of a messy folder | Copy photos and videos into folders like `2024/06/15` |
+| Make sense of a messy folder | Copy photos and videos into folders like `2024/06` |
 | Combine old backups | Skip files that are already in the destination |
 | Fix uncertain dates | Review unknown or low-confidence dates before copying |
 | Keep an eye on the library | Run a Health check for unknown dates, duplicates, and interrupted work |
@@ -51,14 +51,16 @@ The current source targets **macOS 14.0 or later** on Apple Silicon and Intel Ma
 
 Organize has these tabs: **Choose Folders**, **Preview & Copy**, **History**, **Watched Folders**, and **Health**.
 
+When you open Chronoframe with nothing set up, **Choose Folders** asks two questions instead of showing the full screen: **Where are most of your photos?** (**Pictures Folder**, **Desktop**, **Downloads**, **An External Drive**, **Somewhere Else…**, or **My photos are in the Apple Photos app**) and **Where should the organized copy go?** It shows how much your folder holds (an estimate, counted in files) and how much free space the destination has, and warns without ever blocking you if it may not fit. **Look at My Photos** builds the preview and copies nothing. **Use the full setup screen** skips the questions, and they do not come back. If you quit before finishing, the questions return on the next launch only when you had not yet chosen a folder; once a folder is chosen you see the full screen from then on. If you already have folders, history or saved setups, you see the full screen. The steps below are the full screen.
+
 1. Open **Organize → Choose Folders**.
 2. Click **Add Folders…** and pick the folders with your unsorted photos and videos.
 3. Click **Choose Destination…** and pick where organized copies should go.
-4. Click **Preview Plan**. Chronoframe scans the source, resolves dates, and builds a transfer plan — nothing is copied yet.
+4. Click **Preview Plan**. Chronoframe scans the source, resolves dates, and builds a transfer plan. While it works, the screen says Chronoframe is only reading and nothing is copied yet. A new install organizes into **Year / Month** folders by default; if Chronoframe finds folders saved from earlier use, the default stays **Year / Month / Day**, and a layout you chose is never changed.
 
 ![Preview Ready for Review — a timeline of the library by month, with discovered, planned, and issue counts.](docs/screenshots/preview-timeline.jpg)
 
-5. On **Preview & Copy**, inspect the preview: the timeline shows your library by month, and the counts cover what's ready, what's already there, duplicates, and anything that needs attention. The first line of **What will happen** says whether every photo and video Chronoframe found is listed below; if the numbers do not add up, it says so and asks you to rebuild the preview. Open **Review** to fix uncertain dates.
+5. On **Preview & Copy**, inspect the preview: the timeline shows your library by month, and the counts cover what's ready, what's already there, duplicates, and anything that needs attention. The first line of **What will happen** says whether every photo and video Chronoframe found is listed below; if the numbers do not add up, it says so and asks you to rebuild the preview. Open **Review** to fix uncertain dates. The newest month is selected so a sample from that month is on screen, and **How your library will be arranged** shows the newest folders and how many new files each will get, for **Year / Month**, **Year / Month / Day** and **Year**. Clicking another layout rebuilds the preview and copies nothing. The technical panels are under **Details**.
 6. Click **Start Copying** when the preview looks right. Chronoframe copies files into the destination, verifies them, and writes a receipt — your source is never touched. The completion screen says whether every photo and video found is accounted for, and offers **Undo This Copy…** and **Add Another Folder**.
 
 ![Transfer Complete — every frame copied, with a run summary and links to open the destination, report, and logs.](docs/screenshots/transfer-complete.jpg)

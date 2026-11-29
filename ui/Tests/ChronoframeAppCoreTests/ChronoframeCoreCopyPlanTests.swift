@@ -277,6 +277,66 @@ final class ChronoframeCoreCopyPlanTests: XCTestCase {
         XCTAssertEqual(result.sequenceState.duplicatesByDate, ["2024-03-01": 1])
     }
 
+    func testHistogramSamplesPreferNewFilesUpToTwelve() {
+        // Exact copies come first in plan order, but a bucket's samples must be
+        // new files first; exact copies only top up when fewer than 12 new files exist.
+        var transfers: [PlannedTransfer] = []
+        for index in 0..<10 {
+            transfers.append(transfer("/source/dup\(index).jpg", bucket: "2026-03-05", isDuplicate: true))
+        }
+        for index in 0..<5 {
+            transfers.append(transfer("/source/few\(index).jpg", bucket: "2026-03-05", isDuplicate: false))
+        }
+        for index in 0..<20 {
+            transfers.append(transfer("/source/dup-april\(index).jpg", bucket: "2026-04-01", isDuplicate: true))
+        }
+        for index in 0..<15 {
+            transfers.append(transfer("/source/new-april\(index).jpg", bucket: "2026-04-01", isDuplicate: false))
+        }
+        for index in 0..<3 {
+            transfers.append(transfer("/source/only-dup\(index).jpg", bucket: "2026-05-01", isDuplicate: true))
+        }
+
+        let buckets = CopyPlanBuilder.dateHistogram(from: transfers, namingRules: .chronoframeDefault)
+        let byKey = Dictionary(uniqueKeysWithValues: buckets.map { ($0.key, $0) })
+
+        // Fewer than 12 new files: all of them, then exact copies to fill up to 12.
+        XCTAssertEqual(
+            byKey["2026-03"]?.samplePaths,
+            (0..<5).map { "/source/few\($0).jpg" } + (0..<7).map { "/source/dup\($0).jpg" }
+        )
+        // 12 or more new files: only new files, first 12 in plan order.
+        XCTAssertEqual(byKey["2026-04"]?.samplePaths, (0..<12).map { "/source/new-april\($0).jpg" })
+        // Only exact copies: they are used.
+        XCTAssertEqual(byKey["2026-05"]?.samplePaths, (0..<3).map { "/source/only-dup\($0).jpg" })
+    }
+
+    func testHistogramCountsUnchangedBySampleRule() {
+        var transfers: [PlannedTransfer] = []
+        for index in 0..<30 {
+            transfers.append(transfer("/source/a\(index).jpg", bucket: "2026-03-05", isDuplicate: index % 3 == 0))
+        }
+        for index in 0..<2 {
+            transfers.append(transfer("/source/u\(index).jpg", bucket: "Unknown_Date", isDuplicate: false))
+        }
+
+        let buckets = CopyPlanBuilder.dateHistogram(from: transfers, namingRules: .chronoframeDefault)
+
+        XCTAssertEqual(buckets.map(\.key), ["2026-03", "Unknown"])
+        XCTAssertEqual(buckets.map(\.plannedCount), [30, 2])
+        XCTAssertEqual(buckets.map { $0.samplePaths.count }, [12, 2])
+    }
+
+    private func transfer(_ path: String, bucket: String, isDuplicate: Bool) -> PlannedTransfer {
+        PlannedTransfer(
+            sourcePath: path,
+            destinationPath: "/dest/" + (path as NSString).lastPathComponent,
+            identity: FileIdentity(size: 1, digest: path),
+            dateBucket: bucket,
+            isDuplicate: isDuplicate
+        )
+    }
+
     private func candidate(_ path: String, identity: String, date: String?) -> PlanningFileCandidate {
         PlanningFileCandidate(
             sourcePath: path,
