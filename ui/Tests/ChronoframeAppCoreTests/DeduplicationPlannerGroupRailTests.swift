@@ -108,10 +108,126 @@ final class DeduplicationPlannerGroupRailTests: XCTestCase {
         XCTAssertEqual(Set(plan.items.map(\.path)), [rawB.path, jpegB.path])
     }
 
+    // MARK: Pair fan-out and groups nobody has reviewed
+
+    // AGENTS-INVARIANT: 14
+    func testPairFanoutNeverReachesAMemberOfAnUnreviewedGroup() {
+        // Two folders each hold X.jpg and X.dng. The person approved the JPEG
+        // group only; the DNG group has not been looked at and its suggested
+        // keeper is b/X.dng.
+        let jpegA = candidate("/lib/a/X.jpg", pairedPath: "/lib/a/X.dng")
+        let jpegB = candidate("/lib/b/X.jpg", pairedPath: "/lib/b/X.dng")
+        let dngA = candidate("/lib/a/X.dng", isRaw: true, pairedPath: "/lib/a/X.jpg")
+        let dngB = candidate("/lib/b/X.dng", isRaw: true, pairedPath: "/lib/b/X.jpg")
+        let reviewed = cluster([jpegA, jpegB])
+        let unreviewed = cluster([dngB, dngA])
+        let decisions = DedupeDecisions(byPath: [jpegA.path: .keep, jpegB.path: .delete])
+
+        let plan = DeduplicationPlanner.plan(
+            decisions: decisions,
+            clusters: [reviewed],
+            configuration: configuration(),
+            snapshot: testScanSnapshot(for: [reviewed]),
+            fanoutProtectedPaths: Set(unreviewed.members.map(\.path))
+        )
+
+        XCTAssertEqual(plan.items.map(\.path), [jpegB.path], "b/X.dng is the unreviewed group's keeper and must stay")
+
+        // Premise: without the protected set the keeper follows its pair partner into the plan.
+        let unprotected = DeduplicationPlanner.plan(
+            decisions: decisions,
+            clusters: [reviewed],
+            configuration: configuration(),
+            snapshot: testScanSnapshot(for: [reviewed])
+        )
+        XCTAssertEqual(Set(unprotected.items.map(\.path)), [jpegB.path, dngB.path])
+    }
+
+    // AGENTS-INVARIANT: 14
+    func testLivePhotoFanoutNeverReachesAMemberOfAnUnreviewedGroup() {
+        let stillA = candidate("/lib/a/IMG_1.HEIC", pairedPath: "/lib/a/IMG_1.MOV", isLivePhotoStill: true)
+        let stillB = candidate("/lib/b/IMG_1.HEIC", pairedPath: "/lib/b/IMG_1.MOV", isLivePhotoStill: true)
+        let movieA = candidate("/lib/a/IMG_1.MOV", pairedPath: "/lib/a/IMG_1.HEIC")
+        let movieB = candidate("/lib/b/IMG_1.MOV", pairedPath: "/lib/b/IMG_1.HEIC")
+        let reviewed = cluster([stillA, stillB])
+        let unreviewed = cluster([movieB, movieA])
+        let decisions = DedupeDecisions(byPath: [stillA.path: .keep, stillB.path: .delete])
+
+        let plan = DeduplicationPlanner.plan(
+            decisions: decisions,
+            clusters: [reviewed],
+            configuration: configuration(),
+            snapshot: testScanSnapshot(for: [reviewed]),
+            fanoutProtectedPaths: Set(unreviewed.members.map(\.path))
+        )
+
+        XCTAssertEqual(plan.items.map(\.path), [stillB.path], "the unreviewed group's movie must stay")
+
+        let unprotected = DeduplicationPlanner.plan(
+            decisions: decisions,
+            clusters: [reviewed],
+            configuration: configuration(),
+            snapshot: testScanSnapshot(for: [reviewed])
+        )
+        XCTAssertEqual(Set(unprotected.items.map(\.path)), [stillB.path, movieB.path])
+    }
+
+    // AGENTS-INVARIANT: 14
+    func testPairPartnerInNoGroupStillFansOut() {
+        // Only the protected paths are shielded; a true singleton partner is unchanged behaviour.
+        let jpegA = candidate("/lib/a/X.jpg", pairedPath: "/lib/a/X.dng")
+        let jpegB = candidate("/lib/b/X.jpg", pairedPath: "/lib/b/X.dng")
+        let reviewed = cluster([jpegA, jpegB])
+        let decisions = DedupeDecisions(byPath: [jpegA.path: .keep, jpegB.path: .delete])
+
+        let plan = DeduplicationPlanner.plan(
+            decisions: decisions,
+            clusters: [reviewed],
+            configuration: configuration(),
+            snapshot: testScanSnapshot(for: [reviewed]),
+            fanoutProtectedPaths: ["/lib/c/unrelated.dng"]
+        )
+
+        XCTAssertEqual(Set(plan.items.map(\.path)), [jpegB.path, "/lib/b/X.dng"])
+    }
+
+    // AGENTS-INVARIANT: 14
+    func testReviewingBothGroupsKeepsKeepWinsForTheSamePair() {
+        let jpegA = candidate("/lib/a/X.jpg", pairedPath: "/lib/a/X.dng")
+        let jpegB = candidate("/lib/b/X.jpg", pairedPath: "/lib/b/X.dng")
+        let dngA = candidate("/lib/a/X.dng", isRaw: true, pairedPath: "/lib/a/X.jpg")
+        let dngB = candidate("/lib/b/X.dng", isRaw: true, pairedPath: "/lib/b/X.jpg")
+        let jpegs = cluster([jpegA, jpegB])
+        let dngs = cluster([dngB, dngA])
+        let decisions = DedupeDecisions(byPath: [jpegA.path: .keep, jpegB.path: .delete])
+
+        let plan = DeduplicationPlanner.plan(
+            decisions: decisions,
+            clusters: [jpegs, dngs],
+            configuration: configuration(),
+            snapshot: testScanSnapshot(for: [jpegs, dngs])
+        )
+
+        // b/X.dng is kept by its own group, so Keep-wins keeps b/X.jpg; a/X.jpg's Keep keeps a/X.dng.
+        XCTAssertEqual(plan.items.map(\.path), [])
+    }
+
     // MARK: Helpers
 
-    private func candidate(_ path: String, isRaw: Bool = false, pairedPath: String? = nil) -> PhotoCandidate {
-        PhotoCandidate(path: path, size: 1_000, modificationTime: 0, isRaw: isRaw, pairedPath: pairedPath)
+    private func candidate(
+        _ path: String,
+        isRaw: Bool = false,
+        pairedPath: String? = nil,
+        isLivePhotoStill: Bool = false
+    ) -> PhotoCandidate {
+        PhotoCandidate(
+            path: path,
+            size: 1_000,
+            modificationTime: 0,
+            isRaw: isRaw,
+            isLivePhotoStill: isLivePhotoStill,
+            pairedPath: pairedPath
+        )
     }
 
     private func cluster(_ members: [PhotoCandidate], kind: ClusterKind = .exactDuplicate) -> DuplicateCluster {

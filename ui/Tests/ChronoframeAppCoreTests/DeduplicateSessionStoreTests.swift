@@ -1351,6 +1351,88 @@ final class DeduplicateSessionStoreTests: XCTestCase {
         XCTAssertEqual(store.laneSummaries[.lookAtEach], DeduplicateLaneSummary(groups: 1, files: 3, bytes: 300))
     }
 
+    /// Two folders each hold X.jpg and X.dng. The JPEG group is exact (keeper a/X.jpg); the DNG
+    /// group is nearly identical (suggested keeper b/X.dng). The JPEGs pair with the DNGs.
+    private func jpegAndDngGroups() -> (jpegs: DuplicateCluster, dngs: DuplicateCluster) {
+        func candidate(_ path: String, isRaw: Bool, paired: String) -> PhotoCandidate {
+            PhotoCandidate(path: path, size: 100, modificationTime: 0, isRaw: isRaw, pairedPath: paired)
+        }
+        let jpegMembers = [
+            candidate("/dest/a/X.jpg", isRaw: false, paired: "/dest/a/X.dng"),
+            candidate("/dest/b/X.jpg", isRaw: false, paired: "/dest/b/X.dng"),
+        ]
+        let dngMembers = [
+            candidate("/dest/b/X.dng", isRaw: true, paired: "/dest/b/X.jpg"),
+            candidate("/dest/a/X.dng", isRaw: true, paired: "/dest/a/X.jpg"),
+        ]
+        func group(_ members: [PhotoCandidate], kind: ClusterKind) -> DuplicateCluster {
+            DuplicateCluster(
+                kind: kind,
+                members: members,
+                suggestedKeeperIDs: [members[0].id],
+                bytesIfPruned: 100,
+                annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: kind))
+            )
+        }
+        return (group(jpegMembers, kind: .exactDuplicate), group(dngMembers, kind: .nearDuplicate))
+    }
+
+    /// Pair fan-out from a reviewed group must not trash a file that an unreviewed group
+    /// still shows as its keeper. The reviewed plan, the frozen commit plan and the free
+    /// batch all take the same protection.
+    @MainActor
+    // AGENTS-INVARIANT: 14
+    func testReviewedPlanNeverFansOutIntoAnUnreviewedGroup() async throws {
+        let (jpegs, dngs) = jpegAndDngGroups()
+        let other = laneCluster("other", lane: .lookAtEach, deletes: 2)
+        let (store, engine) = await scannedLaneStore([jpegs, dngs, other])
+        store.setDecision(.keep, forPath: "/dest/a/X.jpg")
+        store.setDecision(.delete, forPath: "/dest/b/X.jpg")
+        store.setDecision(.delete, forPath: "/dest/other/d1.jpg")
+        store.setDecision(.delete, forPath: "/dest/other/d2.jpg")
+        XCTAssertEqual(store.approvedClusterIDs, [jpegs.id, other.id], "premise: the DNG group is unreviewed")
+
+        let expected: Set<String> = ["/dest/b/X.jpg", "/dest/other/d1.jpg", "/dest/other/d2.jpg"]
+        XCTAssertEqual(Set(store.reviewedDeletionPlan().items.map(\.path)), expected)
+        let frozen = store.prepareReviewedCommitPlan()
+        XCTAssertEqual(Set(frozen.items.map(\.path)), expected)
+        XCTAssertEqual(store.preparedCommitPlan, frozen, "the plan shown is the plan frozen")
+
+        // The free batch (allowance 2) is a slice of that same plan and never includes the keeper.
+        let offer = try XCTUnwrap(store.freeBatchOffer(remaining: 2))
+        XCTAssertEqual(offer.plan.items.map(\.path), ["/dest/b/X.jpg"])
+
+        store.commitReviewed(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
+        let committed = await waitForCondition { engine.lastCommitPlan != nil }
+        XCTAssertTrue(committed)
+        XCTAssertEqual(Set(engine.lastCommitPlan?.items.map(\.path) ?? []), expected)
+
+        // Premise: unprotected, the DNG keeper rides along with its JPEG.
+        let unprotected = DeduplicationPlanner.plan(
+            decisions: store.decisions,
+            clusters: [jpegs, other],
+            configuration: DeduplicateConfiguration(destinationPath: "/dest"),
+            snapshot: engine.summary.scanSnapshot
+        )
+        XCTAssertTrue(unprotected.items.contains { $0.path == "/dest/b/X.dng" })
+    }
+
+    /// The count a lane card shows is what accepting the lane would plan, so it holds back
+    /// files that belong to the other, still unreviewed lanes.
+    @MainActor
+    // AGENTS-INVARIANT: 14
+    func testLaneSummaryHoldsBackFilesOfOtherUnreviewedLanes() async throws {
+        let (jpegs, dngs) = jpegAndDngGroups()
+        let (store, _) = await scannedLaneStore([jpegs, dngs])
+        XCTAssertEqual(store.lane(for: jpegs), .identical)
+        XCTAssertEqual(store.lane(for: dngs), .nearlyIdentical)
+
+        // Accepting the JPEG lane removes b/X.jpg only; b/X.dng is the DNG group's keeper.
+        XCTAssertEqual(store.laneSummaries[.identical], DeduplicateLaneSummary(groups: 1, files: 1, bytes: 100))
+        // Accepting the DNG lane removes a/X.dng only; a/X.jpg is the JPEG group's keeper.
+        XCTAssertEqual(store.laneSummaries[.nearlyIdentical], DeduplicateLaneSummary(groups: 1, files: 1, bytes: 100))
+    }
+
     @MainActor
     func testLaneSummariesUpdateAfterAccept() async throws {
         let same = laneCluster("same", lane: .identical, deletes: 2)

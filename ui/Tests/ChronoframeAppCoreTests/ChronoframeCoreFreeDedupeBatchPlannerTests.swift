@@ -237,6 +237,42 @@ final class ChronoframeCoreFreeDedupeBatchPlannerTests: XCTestCase {
         XCTAssertFalse(batch.plan.items.contains { $0.path == "/fx/a/d1.mov" })
     }
 
+    // AGENTS-INVARIANT: 14
+    func testBatchNeverFansOutIntoAnUnreviewedGroup() throws {
+        var fixture = Fixture()
+        // The reviewed group holds a/X.jpg (Keep) and b/X.jpg (Delete). Each JPEG pairs with a
+        // DNG; the DNGs form a group nobody has reviewed, and b/X.dng is its suggested keeper.
+        fixture.addGroup("r", deletes: 1, lane: .lookAtEach) { members in
+            members[0].path = "/fx/a/X.jpg"
+            members[0].pairedPath = "/fx/a/X.dng"
+            members[1].path = "/fx/b/X.jpg"
+            members[1].pairedPath = "/fx/b/X.dng"
+        }
+        fixture.addGroup("other", deletes: 2, lane: .lookAtEach)
+        fixture.fanoutProtectedPaths = ["/fx/a/X.dng", "/fx/b/X.dng"]
+
+        // Premise: unprotected, the keeper follows its pair partner into the plan.
+        let unprotected = DeduplicationPlanner.plan(
+            decisions: fixture.decisions,
+            clusters: fixture.clusters,
+            configuration: fixture.configuration,
+            snapshot: fixture.snapshot
+        )
+        XCTAssertTrue(unprotected.items.contains { $0.path == "/fx/b/X.dng" })
+
+        let full = fixture.fullPlan()
+        XCTAssertEqual(Set(full.items.map(\.path)), ["/fx/b/X.jpg", "/fx/other/d1.jpg", "/fx/other/d2.jpg"])
+
+        // Every batch item is in the full plan with the same identity, and none is the keeper.
+        let batch = try XCTUnwrap(fixture.batch(limit: 2))
+        XCTAssertEqual(batch.plan.items.map(\.path), ["/fx/b/X.jpg"])
+        XCTAssertFalse(batch.plan.items.contains { $0.path == "/fx/b/X.dng" })
+        let fullIdentities = Dictionary(uniqueKeysWithValues: full.items.map { ($0.path, $0.expectedIdentity) })
+        for item in batch.plan.items {
+            XCTAssertEqual(fullIdentities[item.path], item.expectedIdentity)
+        }
+    }
+
     func testForcedKeepThatWouldUnskipAGroupStopsTheWalk() {
         var fixture = Fixture()
         // Group Y: y1 and y2 are both Delete (the planner's rail skips Y), and y1 is
@@ -359,6 +395,8 @@ private struct Fixture {
     var clusters: [DuplicateCluster] = []
     var decisions = DedupeDecisions()
     var sidecarOwners: [String: Set<String>] = [:]
+    /// Members of groups the person has not reviewed.
+    var fanoutProtectedPaths: Set<String> = []
     var configuration = DeduplicateConfiguration(
         destinationPath: "/fx",
         timeWindowSeconds: 30,
@@ -430,7 +468,8 @@ private struct Fixture {
             decisions: decisions,
             clusters: clusters,
             configuration: configuration,
-            snapshot: snapshot
+            snapshot: snapshot,
+            fanoutProtectedPaths: fanoutProtectedPaths
         )
     }
 
@@ -440,6 +479,7 @@ private struct Fixture {
             reviewedClusters: clusters,
             configuration: configuration,
             snapshot: snapshot,
+            fanoutProtectedPaths: fanoutProtectedPaths,
             limit: limit
         )
     }
