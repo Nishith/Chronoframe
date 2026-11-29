@@ -1,15 +1,5 @@
 [
   {
-    "scenario": "setupIncompleteRun",
-    "auditType": "contrast",
-    "role": "staticText",
-    "identifier": "",
-    "label": "",
-    "value": "Not started",
-    "compactDescription": "Contrast failed",
-    "detailedDescription": "Contrast failed for Not started"
-  },
-  {
     "scenario": "setupReady",
     "auditType": "contrast",
     "role": "staticText",
@@ -18,16 +8,6 @@
     "value": "Next",
     "compactDescription": "Contrast nearly passed",
     "detailedDescription": "Contrast is not high enough for Next unless font size is larger."
-  },
-  {
-    "scenario": "setupReady",
-    "auditType": "contrast",
-    "role": "staticText",
-    "identifier": "",
-    "label": "",
-    "value": "A preview copies nothing. It shows where every file would go, and you decide after that.",
-    "compactDescription": "Contrast failed",
-    "detailedDescription": "Contrast failed for A preview copies nothing. It shows where every file would go, and you decide after that."
   },
   {
     "scenario": "runPreviewReview",
@@ -45,79 +25,9 @@
     "role": "staticText",
     "identifier": "",
     "label": "",
-    "value": "72, FOUND",
-    "compactDescription": "Contrast failed",
-    "detailedDescription": "Contrast failed for 72, FOUND"
-  },
-  {
-    "scenario": "runPreviewReview",
-    "auditType": "contrast",
-    "role": "staticText",
-    "identifier": "",
-    "label": "",
     "value": "42, TO COPY",
     "compactDescription": "Contrast failed",
     "detailedDescription": "Contrast failed for 42, TO COPY"
-  },
-  {
-    "scenario": "runPreviewReview",
-    "auditType": "contrast",
-    "role": "staticText",
-    "identifier": "",
-    "label": "",
-    "value": "0, COPIED",
-    "compactDescription": "Contrast failed",
-    "detailedDescription": "Contrast failed for 0, COPIED"
-  },
-  {
-    "scenario": "runPreviewReview",
-    "auditType": "contrast",
-    "role": "staticText",
-    "identifier": "",
-    "label": "",
-    "value": "29, ALREADY THERE",
-    "compactDescription": "Contrast failed",
-    "detailedDescription": "Contrast failed for 29, ALREADY THERE"
-  },
-  {
-    "scenario": "runPreviewReview",
-    "auditType": "contrast",
-    "role": "staticText",
-    "identifier": "",
-    "label": "",
-    "value": "7, EXACT COPIES",
-    "compactDescription": "Contrast failed",
-    "detailedDescription": "Contrast failed for 7, EXACT COPIES"
-  },
-  {
-    "scenario": "runPreviewReview",
-    "auditType": "contrast",
-    "role": "staticText",
-    "identifier": "",
-    "label": "",
-    "value": "1, PROBLEMS",
-    "compactDescription": "Contrast failed",
-    "detailedDescription": "Contrast failed for 1, PROBLEMS"
-  },
-  {
-    "scenario": "healthDashboard",
-    "auditType": "contrast",
-    "role": "staticText",
-    "identifier": "",
-    "label": "",
-    "value": "To Review",
-    "compactDescription": "Contrast failed",
-    "detailedDescription": "Contrast failed for To Review"
-  },
-  {
-    "scenario": "healthDashboard",
-    "auditType": "contrast",
-    "role": "staticText",
-    "identifier": "",
-    "label": "",
-    "value": "Needs destination",
-    "compactDescription": "Contrast failed",
-    "detailedDescription": "Contrast failed for Needs destination"
   },
   {
     "scenario": "healthDashboard",
@@ -145,39 +55,9 @@
     "role": "staticText",
     "identifier": "",
     "label": "",
-    "value": "No files are waiting in the Unknown_Date folder.",
-    "compactDescription": "Contrast failed",
-    "detailedDescription": "Contrast failed for No files are waiting in the Unknown_Date folder."
-  },
-  {
-    "scenario": "healthDashboard",
-    "auditType": "contrast",
-    "role": "staticText",
-    "identifier": "",
-    "label": "",
-    "value": "No exact copies were set aside during past copies.",
-    "compactDescription": "Contrast failed",
-    "detailedDescription": "Contrast failed for No exact copies were set aside during past copies."
-  },
-  {
-    "scenario": "healthDashboard",
-    "auditType": "contrast",
-    "role": "staticText",
-    "identifier": "",
-    "label": "",
     "value": "Nothing has been copied here yet, so there is nothing to undo.",
     "compactDescription": "Contrast failed",
     "detailedDescription": "Contrast failed for Nothing has been copied here yet, so there is nothing to undo."
-  },
-  {
-    "scenario": "healthDashboard",
-    "auditType": "contrast",
-    "role": "staticText",
-    "identifier": "",
-    "label": "",
-    "value": "Every recognized file follows the folder layout.",
-    "compactDescription": "Contrast failed",
-    "detailedDescription": "Contrast failed for Every recognized file follows the folder layout."
   },
   {
     "scenario": "historyPopulated",
@@ -198,46 +78,6 @@
     "value": "Recent copies that have a recovery receipt.",
     "compactDescription": "Contrast failed",
     "detailedDescription": "Contrast failed for Recent copies that have a recovery receipt."
-  },
-  {
-    "scenario": "historyPopulated",
-    "auditType": "contrast",
-    "role": "staticText",
-    "identifier": "",
-    "label": "",
-    "value": "Reports, receipts, and logs from every preview and copy.",
-    "compactDescription": "Contrast failed",
-    "detailedDescription": "Contrast failed for Reports, receipts, and logs from every preview and copy."
-  },
-  {
-    "scenario": "historyPopulated",
-    "auditType": "contrast",
-    "role": "staticText",
-    "identifier": "",
-    "label": "",
-    "value": "12:00 AM",
-    "compactDescription": "Contrast failed",
-    "detailedDescription": "Contrast failed for 12:00 AM"
-  },
-  {
-    "scenario": "historyPopulated",
-    "auditType": "contrast",
-    "role": "staticText",
-    "identifier": "",
-    "label": "",
-    "value": "Transfer Receipt",
-    "compactDescription": "Contrast failed",
-    "detailedDescription": "Contrast failed for Transfer Receipt"
-  },
-  {
-    "scenario": "historyPopulated",
-    "auditType": "contrast",
-    "role": "staticText",
-    "identifier": "",
-    "label": "",
-    "value": ".organize_logs/receipt.json",
-    "compactDescription": "Contrast failed",
-    "detailedDescription": "Contrast failed for .organize_logs/receipt.json"
   },
   {
     "scenario": "profilesPopulated",
@@ -275,49 +115,9 @@
     "role": "staticText",
     "identifier": "",
     "label": "",
-    "value": "Chronoframe Library",
-    "compactDescription": "Contrast failed",
-    "detailedDescription": "Contrast failed for Chronoframe Library"
-  },
-  {
-    "scenario": "historyPopulated",
-    "auditType": "contrast",
-    "role": "staticText",
-    "identifier": "",
-    "label": "",
-    "value": "archived",
-    "compactDescription": "Contrast failed",
-    "detailedDescription": "Contrast failed for archived"
-  },
-  {
-    "scenario": "historyPopulated",
-    "auditType": "contrast",
-    "role": "staticText",
-    "identifier": "",
-    "label": "",
     "value": "copies",
     "compactDescription": "Contrast failed",
     "detailedDescription": "Contrast failed for copies"
-  },
-  {
-    "scenario": "historyPopulated",
-    "auditType": "contrast",
-    "role": "staticText",
-    "identifier": "",
-    "label": "",
-    "value": "Audit Receipt",
-    "compactDescription": "Contrast failed",
-    "detailedDescription": "Contrast failed for Audit Receipt"
-  },
-  {
-    "scenario": "historyPopulated",
-    "auditType": "contrast",
-    "role": "staticText",
-    "identifier": "",
-    "label": "",
-    "value": "8 KB",
-    "compactDescription": "Contrast failed",
-    "detailedDescription": "Contrast failed for 8 KB"
   },
   {
     "scenario": "deduplicateReviewWide",
@@ -358,15 +158,5 @@
     "value": "42, to copy",
     "compactDescription": "Contrast nearly passed",
     "detailedDescription": "Contrast is not high enough for 42, to copy unless font size is larger."
-  },
-  {
-    "scenario": "previewDateConflict",
-    "auditType": "contrast",
-    "role": "staticText",
-    "identifier": "",
-    "label": "",
-    "value": "Preview & Copy",
-    "compactDescription": "Contrast failed",
-    "detailedDescription": "Contrast failed for Preview & Copy"
   }
 ]
