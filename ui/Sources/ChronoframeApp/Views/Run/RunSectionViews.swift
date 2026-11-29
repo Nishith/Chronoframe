@@ -506,6 +506,9 @@ struct RunWorkspaceShell: View {
                         overviewPanels
                             .padding(.top, DesignTokens.Spacing.sm)
                     }
+                    // `.contain` first: an identifier on a bare container
+                    // replaces the identifiers of everything inside it.
+                    .accessibilityElement(children: .contain)
                     .accessibilityIdentifier(AccessibilityIdentifiers.runDetailsDisclosure)
                 } else {
                     overviewPanels
