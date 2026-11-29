@@ -263,8 +263,8 @@ final class ChronoframeCoreFreeDedupeBatchPlannerTests: XCTestCase {
         // Y's members: members[0] and [1] are y1 and y2, both Delete.
 
         let full = fixture.fullPlan()
-        XCTAssertEqual(Set(full.items.map(\.path)), ["/fx/z/z1.jpg", "/fx/y/y1.jpg", "/fx/w/d1.jpg"],
-                       "premise: Y is skipped, z1 is deleted and fans out to y1")
+        XCTAssertEqual(Set(full.items.map(\.path)), ["/fx/z/z1.jpg", "/fx/w/d1.jpg"],
+                       "premise: Y is skipped and stays whole (INV-32); z1 is deleted without fanning out to y1")
 
         // The candidate the walk builds first: Y selected, Z and W forced Keep.
         var yOnly = fixture.decisions
@@ -282,7 +282,7 @@ final class ChronoframeCoreFreeDedupeBatchPlannerTests: XCTestCase {
         XCTAssertFalse(full.items.contains { $0.path == "/fx/y/y2.jpg" })
 
         // Limit 2: the Y-only candidate fits the limit but is not in the full plan, so
-        // the walk stops. It must not skip ahead to Y+Z = {z1, y1}, which would fit.
+        // the walk stops. It must not skip ahead to Y+Z = {z1}, which would fit.
         XCTAssertNil(fixture.batch(limit: 2))
 
         // Sanity: the walk without that trap would have been able to take Y+Z.
@@ -294,7 +294,7 @@ final class ChronoframeCoreFreeDedupeBatchPlannerTests: XCTestCase {
             configuration: fixture.configuration,
             snapshot: fixture.snapshot
         )
-        XCTAssertEqual(Set(skipped.items.map(\.path)), ["/fx/z/z1.jpg", "/fx/y/y1.jpg"])
+        XCTAssertEqual(Set(skipped.items.map(\.path)), ["/fx/z/z1.jpg"])
     }
 
     // MARK: Property
