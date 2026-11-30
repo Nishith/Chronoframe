@@ -16,6 +16,17 @@ enum QuickReviewScope {
         clusters.filter { !reviewedIDs.contains($0.id) && laneOf($0) == lane }
     }
 
+    /// What "Accept the Rest" accepts: the groups from the person's position on that are
+    /// still unreviewed. A group they skipped earlier is behind that position and stays whole.
+    static func restClusters(
+        from walk: [DuplicateCluster],
+        currentIndex: Int,
+        reviewedIDs: Set<DuplicateCluster.ID>
+    ) -> [DuplicateCluster] {
+        guard currentIndex < walk.count else { return [] }
+        return walk[max(currentIndex, 0)...].filter { !reviewedIDs.contains($0.id) }
+    }
+
     /// The number on "Accept the Rest": only for nearly identical groups, only once
     /// the person has passed at least one group, and only while groups remain.
     static func acceptTheRestCount(lane: DeduplicateReviewLane, currentIndex: Int, remainingInLane: Int) -> Int? {
@@ -330,19 +341,29 @@ struct RapidTriageView: View {
         advance()
     }
 
-    /// Groups still unreviewed in this lane: exactly what "Accept the Rest" accepts.
+    /// The groups from the person's position on that are still unreviewed: exactly what
+    /// "Accept the Rest" accepts. Groups they skipped earlier are not among them.
+    private var restClusters: [DuplicateCluster] {
+        QuickReviewScope.restClusters(
+            from: clustersToReview,
+            currentIndex: currentIndex,
+            reviewedIDs: sessionStore.approvedClusterIDs
+        )
+    }
+
     private var acceptTheRestCount: Int? {
         QuickReviewScope.acceptTheRestCount(
             lane: lane,
             currentIndex: currentIndex,
-            remainingInLane: sessionStore.laneSummaries[lane]?.groups ?? 0
+            remainingInLane: restClusters.count
         )
     }
 
-    /// Accepts the suggestion for every group still unreviewed in the nearly identical
-    /// lane, then shows the completion screen. Nothing is moved to the Trash here.
+    /// Accepts the suggestion for every group from here on that is still unreviewed,
+    /// then shows the completion screen. Skipped groups stay unreviewed. Nothing is
+    /// moved to the Trash here.
     private func acceptTheRest() {
-        sessionStore.acceptSuggestions(in: .nearlyIdentical)
+        sessionStore.acceptSuggestions(forClusters: restClusters)
         dragOffset = .zero
         currentIndex = clustersToReview.count
     }

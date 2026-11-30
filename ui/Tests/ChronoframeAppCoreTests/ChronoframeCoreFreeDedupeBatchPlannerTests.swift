@@ -97,6 +97,9 @@ final class ChronoframeCoreFreeDedupeBatchPlannerTests: XCTestCase {
         fixture.addGroup("a", deletes: 2, lane: .identical)
         fixture.addGroup("b", deletes: 2, lane: .nearlyIdentical)
         fixture.addGroup("c", deletes: 2, lane: .lookAtEach) { members in
+            // The kept still owns a movie of its own, so the dropped still's movie is a duplicate.
+            members[0].pairedPath = "/fx/c/keep.mov"
+            members[0].isLivePhotoStill = true
             members[1].pairedPath = "/fx/c/d1.mov"
             members[1].isLivePhotoStill = true
         }
@@ -212,6 +215,9 @@ final class ChronoframeCoreFreeDedupeBatchPlannerTests: XCTestCase {
         var fixture = Fixture()
         // a/d1 is a Live Photo still whose MOV is not in any cluster; the person kept the MOV.
         fixture.addGroup("a", deletes: 1, lane: .lookAtEach) { members in
+            // The kept still owns a movie of its own, so the dropped still's movie is a duplicate.
+            members[0].pairedPath = "/fx/a/keep.mov"
+            members[0].isLivePhotoStill = true
             members[1].pairedPath = "/fx/a/d1.mov"
             members[1].isLivePhotoStill = true
         }
@@ -251,14 +257,15 @@ final class ChronoframeCoreFreeDedupeBatchPlannerTests: XCTestCase {
         fixture.addGroup("other", deletes: 2, lane: .lookAtEach)
         fixture.fanoutProtectedPaths = ["/fx/a/X.dng", "/fx/b/X.dng"]
 
-        // Premise: unprotected, the keeper follows its pair partner into the plan.
+        // INV-14: a DNG outside the passed groups is unique content, so even an unprotected
+        // plan no longer carries it along with its JPEG.
         let unprotected = DeduplicationPlanner.plan(
             decisions: fixture.decisions,
             clusters: fixture.clusters,
             configuration: fixture.configuration,
             snapshot: fixture.snapshot
         )
-        XCTAssertTrue(unprotected.items.contains { $0.path == "/fx/b/X.dng" })
+        XCTAssertFalse(unprotected.items.contains { $0.path == "/fx/b/X.dng" })
 
         let full = fixture.fullPlan()
         XCTAssertEqual(Set(full.items.map(\.path)), ["/fx/b/X.jpg", "/fx/other/d1.jpg", "/fx/other/d2.jpg"])
@@ -331,6 +338,106 @@ final class ChronoframeCoreFreeDedupeBatchPlannerTests: XCTestCase {
             snapshot: fixture.snapshot
         )
         XCTAssertEqual(Set(skipped.items.map(\.path)), ["/fx/z/z1.jpg"])
+    }
+
+    // MARK: Search
+
+    /// Limit 1 on the Y/Z/W review above: the walk used to stop at Y, whose candidate
+    /// un-skips Y. The prefix search verifies Y+Z too, and that candidate passes both
+    /// checks, so the free batch is Z's single file.
+    func testPrefixSearchTakesALaterPrefixThatPassesBothChecks() throws {
+        var fixture = Fixture()
+        fixture.addGroup("y", deletes: 1, lane: .lookAtEach) { members in
+            members[0].path = "/fx/y/y1.jpg"
+            members[1].path = "/fx/y/y2.jpg"
+            members[0].pairedPath = "/fx/z/z1.jpg"
+        }
+        let z = fixture.addGroup("z", deletes: 1, lane: .lookAtEach) { members in
+            members[0].path = "/fx/z/z2.jpg"
+            members[1].path = "/fx/z/z1.jpg"
+            members[1].pairedPath = "/fx/y/y1.jpg"
+        }
+        fixture.addGroup("w", deletes: 1, lane: .lookAtEach)
+        fixture.decisions.byPath = [
+            "/fx/y/y1.jpg": .delete,
+            "/fx/y/y2.jpg": .delete,
+            "/fx/z/z1.jpg": .delete,
+            "/fx/z/z2.jpg": .keep,
+            "/fx/w/keep.jpg": .keep,
+            "/fx/w/d1.jpg": .delete,
+        ]
+        XCTAssertEqual(fixture.fullPlan().count, 2)
+
+        let batch = try XCTUnwrap(fixture.batch(limit: 1))
+        XCTAssertEqual(batch.plan.items.map(\.path), ["/fx/z/z1.jpg"])
+        XCTAssertEqual(batch.includedClusterIDs, [z.id])
+        XCTAssertEqual(batch.deferredFileCount, 1)
+    }
+
+    /// The predicted prefix fails (it un-skips Y); the search falls back to a smaller
+    /// prefix that passes, as the one-group-at-a-time walk did.
+    func testFailedPredictionFallsBackToASmallerPassingPrefix() throws {
+        var fixture = Fixture()
+        let p = fixture.addGroup("p", deletes: 1, lane: .lookAtEach)
+        fixture.addGroup("y", deletes: 1, lane: .lookAtEach) { members in
+            members[0].path = "/fx/y/y1.jpg"
+            members[1].path = "/fx/y/y2.jpg"
+            members[0].pairedPath = "/fx/z/z1.jpg"
+        }
+        fixture.addGroup("w", deletes: 1, lane: .lookAtEach)
+        fixture.addGroup("z", deletes: 1, lane: .lookAtEach) { members in
+            members[0].path = "/fx/z/z2.jpg"
+            members[1].path = "/fx/z/z1.jpg"
+            members[1].pairedPath = "/fx/y/y1.jpg"
+        }
+        fixture.decisions.byPath = [
+            "/fx/p/keep.jpg": .keep,
+            "/fx/p/d1.jpg": .delete,
+            "/fx/y/y1.jpg": .delete,
+            "/fx/y/y2.jpg": .delete,
+            "/fx/z/z1.jpg": .delete,
+            "/fx/z/z2.jpg": .keep,
+            "/fx/w/keep.jpg": .keep,
+            "/fx/w/d1.jpg": .delete,
+        ]
+        XCTAssertEqual(Set(fixture.fullPlan().items.map(\.path)), ["/fx/p/d1.jpg", "/fx/z/z1.jpg", "/fx/w/d1.jpg"])
+
+        let batch = try XCTUnwrap(fixture.batch(limit: 2))
+        XCTAssertEqual(batch.plan.items.map(\.path), ["/fx/p/d1.jpg"])
+        XCTAssertEqual(batch.includedClusterIDs, [p.id])
+    }
+
+    /// The offer is recomputed on the main actor whenever a decision changes, so the
+    /// number of full planner runs must stay logarithmic in the reviewed group count,
+    /// not one per group taken.
+    func testTenThousandReviewedGroupsNeedOnlyAHandfulOfPlannerRuns() throws {
+        var fixture = Fixture()
+        let lanes = DeduplicateReviewLane.allCases
+        for index in 0..<10_000 {
+            fixture.addGroup("g\(index)", deletes: 1 + index % 3, lane: lanes[index % lanes.count])
+        }
+        let full = fixture.fullPlan()
+        XCTAssertGreaterThan(full.count, 100)
+        let fullIdentities = Dictionary(uniqueKeysWithValues: full.items.map { ($0.path, $0.expectedIdentity) })
+
+        var runs = 0
+        let batch = try XCTUnwrap(FreeDedupeBatchPlanner.batch(
+            decisions: fixture.decisions,
+            reviewedClusters: fixture.clusters,
+            configuration: fixture.configuration,
+            snapshot: fixture.snapshot,
+            fanoutProtectedPaths: fixture.fanoutProtectedPaths,
+            limit: 100,
+            onPlannerRun: { runs += 1 }
+        ))
+
+        XCTAssertLessThanOrEqual(runs, 4, "the old walk ran the planner about 100 times")
+        XCTAssertLessThanOrEqual(batch.plan.count, 100)
+        XCTAssertGreaterThan(batch.plan.count, 90, "the prediction should fill the allowance")
+        for item in batch.plan.items {
+            XCTAssertEqual(fullIdentities[item.path], item.expectedIdentity)
+        }
+        XCTAssertEqual(batch.deferredFileCount, full.count - batch.plan.count)
     }
 
     // MARK: Property

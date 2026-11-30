@@ -805,13 +805,14 @@ final class DeduplicateTests: XCTestCase {
 
     // MARK: - DeduplicationPlanner
 
-    /// Verifies step 5 of the planner — paired singletons (typically the
-    /// RAW half of a RAW+JPEG pair sitting outside any duplicate cluster)
-    /// are fanned into the plan when their JPEG counterpart inside the
-    /// cluster is deleted and the RAW pairing toggle is on. Mirrors the
-    /// "partner outside cluster" pattern used by
+    /// Verifies step 5 of the planner — a RAW half of a RAW+JPEG pair
+    /// sitting outside any duplicate cluster has no identical copy in the
+    /// scan, so deleting its JPEG counterpart inside the cluster must NOT
+    /// fan it into the plan, even with the RAW pairing toggle on (INV-14).
+    /// Mirrors the "partner outside cluster" pattern used by
     /// `testPlannerHonorsPairTogglesIndependently`.
-    func testPlannerExpandsRawJpegPairWhenToggleEnabled() {
+    // AGENTS-INVARIANT: 14
+    func testPlannerLeavesUniqueRawPartnerWhenToggleEnabled() {
         let jpeg = candidate(path: "/dest/IMG.JPG", pairedPath: "/dest/IMG.CR2")
         let other = candidate(path: "/dest/OTHER.JPG")
 
@@ -830,7 +831,7 @@ final class DeduplicateTests: XCTestCase {
         let plan = DeduplicationPlanner.plan(decisions: decisions, clusters: [cluster], configuration: config, snapshot: testScanSnapshot(for: [cluster]))
         let paths = Set(plan.pathsToDelete)
         XCTAssertTrue(paths.contains("/dest/IMG.JPG"))
-        XCTAssertTrue(paths.contains("/dest/IMG.CR2"), "Singleton RAW partner must be fanned into the plan")
+        XCTAssertFalse(paths.contains("/dest/IMG.CR2"), "A RAW partner outside every cluster is unique content and must stay")
         XCTAssertFalse(paths.contains("/dest/OTHER.JPG"))
     }
 
@@ -1242,7 +1243,9 @@ final class DeduplicateTests: XCTestCase {
             configuration: configRawOn,
             snapshot: testScanSnapshot(for: [cluster])
         )
-        XCTAssertTrue(Set(planRawOn.pathsToDelete).contains("/dest/IMG.CR2"))
+        // INV-14: the RAW sits outside every cluster, so it is unique and
+        // stays whichever way the toggle is set.
+        XCTAssertFalse(Set(planRawOn.pathsToDelete).contains("/dest/IMG.CR2"))
     }
 
     /// Live Photo pairing toggle is honored independently of the
@@ -1295,7 +1298,12 @@ final class DeduplicateTests: XCTestCase {
             pairedPath: "/dest/IMG.MOV",
             isLivePhotoStill: true
         )
-        let other = candidate(path: "/dest/OTHER.HEIC", qualityScore: 0.9)
+        let other = candidate(
+            path: "/dest/OTHER.HEIC",
+            qualityScore: 0.9,
+            pairedPath: "/dest/OTHER.MOV",
+            isLivePhotoStill: true
+        )
         let cluster = DuplicateCluster(
             kind: .burst,
             members: [heic, other],
@@ -1454,7 +1462,12 @@ final class DeduplicateTests: XCTestCase {
             pairedPath: "/dest/IMG.MOV",
             isLivePhotoStill: true
         )
-        let other = candidate(path: "/dest/OTHER.HEIC", qualityScore: 0.9)
+        let other = candidate(
+            path: "/dest/OTHER.HEIC",
+            qualityScore: 0.9,
+            pairedPath: "/dest/OTHER.MOV",
+            isLivePhotoStill: true
+        )
         let cluster = DuplicateCluster(
             kind: .burst,
             members: [heic, other],
@@ -1499,7 +1512,9 @@ final class DeduplicateTests: XCTestCase {
         let other = candidate(
             path: temporaryDirectory.appendingPathComponent("OTHER.HEIC").path,
             qualityScore: 0.9,
-            size: 50
+            size: 50,
+            pairedPath: temporaryDirectory.appendingPathComponent("OTHER.MOV").path,
+            isLivePhotoStill: true
         )
         let cluster = DuplicateCluster(
             kind: .burst,

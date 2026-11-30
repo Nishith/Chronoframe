@@ -133,14 +133,15 @@ final class DeduplicationPlannerGroupRailTests: XCTestCase {
 
         XCTAssertEqual(plan.items.map(\.path), [jpegB.path], "b/X.dng is the unreviewed group's keeper and must stay")
 
-        // Premise: without the protected set the keeper follows its pair partner into the plan.
+        // INV-14: a DNG outside the passed groups is unique content, so even without the
+        // protected set it no longer follows its pair partner into the plan.
         let unprotected = DeduplicationPlanner.plan(
             decisions: decisions,
             clusters: [reviewed],
             configuration: configuration(),
             snapshot: testScanSnapshot(for: [reviewed])
         )
-        XCTAssertEqual(Set(unprotected.items.map(\.path)), [jpegB.path, dngB.path])
+        XCTAssertEqual(Set(unprotected.items.map(\.path)), [jpegB.path])
     }
 
     // AGENTS-INVARIANT: 14
@@ -173,8 +174,8 @@ final class DeduplicationPlannerGroupRailTests: XCTestCase {
     }
 
     // AGENTS-INVARIANT: 14
-    func testPairPartnerInNoGroupStillFansOut() {
-        // Only the protected paths are shielded; a true singleton partner is unchanged behaviour.
+    func testPairPartnerInNoGroupIsNeverFannedOut() {
+        // A RAW in no group has no identical copy in the scan, so it stays (INV-14).
         let jpegA = candidate("/lib/a/X.jpg", pairedPath: "/lib/a/X.dng")
         let jpegB = candidate("/lib/b/X.jpg", pairedPath: "/lib/b/X.dng")
         let reviewed = cluster([jpegA, jpegB])
@@ -188,7 +189,7 @@ final class DeduplicationPlannerGroupRailTests: XCTestCase {
             fanoutProtectedPaths: ["/lib/c/unrelated.dng"]
         )
 
-        XCTAssertEqual(Set(plan.items.map(\.path)), [jpegB.path, "/lib/b/X.dng"])
+        XCTAssertEqual(Set(plan.items.map(\.path)), [jpegB.path])
     }
 
     // AGENTS-INVARIANT: 14
