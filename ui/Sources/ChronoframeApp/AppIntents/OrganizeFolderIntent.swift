@@ -100,8 +100,9 @@ public struct OrganizeFolderIntent: AppIntent {
         "Successfully organized folder. Transferred \(copiedCount == 1 ? "1 file" : "\(copiedCount) files")."
     }
 
-    /// The run this intent performs. The layout is the person's own, read through
-    /// `PreferencesStore`, so a Shortcut run lands in the same library layout as the app.
+    /// The run this intent performs. Layout, verify-copies, parallel transfer and worker count are
+    /// the person's own, read through `PreferencesStore` the way `SetupStore.makeConfiguration`
+    /// does, so a Shortcut run behaves like a run started in the app.
     @MainActor
     static func makeConfiguration(
         sourcePath: String,
@@ -113,9 +114,9 @@ public struct OrganizeFolderIntent: AppIntent {
             sourcePath: sourcePath,
             destinationPath: destinationPath,
             profileName: nil,
-            verifyCopies: true,
-            parallelTransferEnabled: true,
-            workerCount: 8,
+            verifyCopies: preferences.verifyCopies,
+            parallelTransferEnabled: preferences.parallelTransferEnabled,
+            workerCount: max(1, preferences.workerCount),
             folderStructure: preferences.folderStructure
         )
     }
