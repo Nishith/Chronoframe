@@ -11,6 +11,25 @@
 - A count of 1 on the dedupe unlock button reads "Unlock to Remove 1 Duplicate" (implementer's wording; approved by the owner 2026-11-29).
 - Not built, needs a design decision: skipping a companion whose owner failed verification (edit preservation B-2, item 3). Copy jobs carry no owner link and owner and companion can be prepared in the same concurrent batch.
 
+## Release 2.1 second batch (2026-11-29)
+
+Owner decisions, given as answers to a question list on 2026-11-29:
+
+- Lone RAW (INV-14, approved): the copy that has a RAW or Live Photo video partner is the suggested keeper, and a partner is trashed only if it is itself a duplicate. Built as a keeper tie-break after RAW-first and before the path tie-break in `DuplicateClusterer`, and a guard in planner step 5: a partner outside every cluster stays.
+- Fix before 2.1 (approved): the free-removal offer speed, Photos staging kept for an unfinished copy (D-PIR-130 in `docs/plan/photos-import-resume/DECISIONS.md`), the Shortcut using stored preferences, and saved-review loss.
+- Version 2.1 and draft 2.1 store text in English and German (approved to draft; the text itself is not reviewed).
+
+Decided by the agent while building these; the owner has not reviewed them:
+
+- Live Photo videos are never hashed or clustered, so "outside every cluster" proves nothing for a MOV. A MOV outside every cluster goes with its still only when a copy the plan keeps has its own MOV; otherwise it stays as a standalone video. MOV content is not compared, as before.
+- The free removal batch is found by searching over a prefix of the lane-ordered groups, starting from the prefix the full plan's per-group counts predict, instead of growing one group at a time. Every candidate is still a real planner result checked against the limit and the full plan. In rare pair cases the batch can differ from the old walk: it may take a later prefix that passes, and it does not probe one group past a passing first guess.
+- A dedupe commit that moved 0 files keeps the saved review.
+- Quick Review "Accept the Rest" accepts only the unreviewed groups from the current position on; groups skipped earlier stay unreviewed, and the button count is the same list.
+- The Shortcut also takes the parallel-transfer preference, since worker count means nothing without it. It still does not take the event-suggestion preference.
+- Photos staging is also kept by the post-run cleanup when a pending job reads from it, so a copy that stopped, failed or hit the free limit in the same session can be finished.
+
+Known items left for a later release (owner did not pick them for 2.1): companion owner link (edit preservation B-2 item 3 and `_collision_N`); a stopped free copy that may be resumable only from the menu (unverified); Shortcut result text and Core error messages in English only; setup edge cases (late overlap check after relaunch, profile saved from one dropped file); two iPhone `.aae` name forms ending "Not copied"; the keeper-reason text does not mention the partner tie-break; `reviewedDeletionPlan()` and `freeBatchOffer` each compute the full reviewed plan.
+
 ## German translation import (2026-11-15)
 
 - Merge only German translations for existing keys from `/Users/nishithnand/Downloads/Translation DE`; preserve current keys, English, other languages and extraction metadata. The supplied catalogs predate newer app copy, which continues to fall back to English. Omit the unused incoming `%d duplicates found` key.
