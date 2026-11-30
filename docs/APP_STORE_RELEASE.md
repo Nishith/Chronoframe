@@ -19,7 +19,7 @@ Chronoframe is ready to submit only when all items below are complete:
 - Internal TestFlight passes the manual matrix below, including the free trial and unlock rows, and the focused manual session in `remaining-work-plan.md`.
 - App Store metadata, screenshots, privacy policy URL, support URL, and pricing are complete in App Store Connect.
 - The in-app purchase exists in App Store Connect with Family Sharing ON, and is attached to this version for submission.
-- `ChronoframeUnlock.defaultPolicy()` disables both live and cached legacy unlocks. A new customer receives the allowance regardless of acquisition date; the verified non-consumable unlock removes limits. `MARKETING_VERSION` is `2.0`.
+- `ChronoframeUnlock.defaultPolicy()` disables both live and cached legacy unlocks. A new customer receives the allowance regardless of acquisition date; the verified non-consumable unlock removes limits. `MARKETING_VERSION` is `2.1`.
 
 ## App Store Connect Metadata
 
