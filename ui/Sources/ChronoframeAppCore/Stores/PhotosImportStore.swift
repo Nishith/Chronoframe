@@ -94,6 +94,7 @@ public final class PhotosImportStore: ObservableObject {
     private let stagingParentURL: URL
     private let pageSize: Int
     private let checkpointStore: any PhotosImportCheckpointStoring
+    private let stagingReferenceChecker: any PhotosStagingReferenceChecking
     private let exportExecutorFactory: (any PhotosResourceExporting) -> PhotosExportExecutor
     private let now: @Sendable () -> Date
     private let cancellation = PhotosPreparationCancellation()
@@ -129,6 +130,7 @@ public final class PhotosImportStore: ObservableObject {
         stagingParentURL: URL,
         pageSize: Int = 120,
         checkpointStore: any PhotosImportCheckpointStoring = PhotosImportFileCheckpointStore(),
+        stagingReferenceChecker: any PhotosStagingReferenceChecking = PendingCopyJobStagingReferenceChecker(),
         exportExecutorFactory: @escaping (any PhotosResourceExporting) -> PhotosExportExecutor = { PhotosExportExecutor(exporter: $0) },
         now: @escaping @Sendable () -> Date = Date.init
     ) {
@@ -138,6 +140,7 @@ public final class PhotosImportStore: ObservableObject {
         self.stagingParentURL = stagingParentURL
         self.pageSize = max(1, pageSize)
         self.checkpointStore = checkpointStore
+        self.stagingReferenceChecker = stagingReferenceChecker
         self.exportExecutorFactory = exportExecutorFactory
         self.now = now
         self.authorization = access.currentAuthorization()
@@ -377,6 +380,10 @@ public final class PhotosImportStore: ObservableObject {
             guard Self.isChronoframeStagingDirectory(child) else { continue }
 
             guard let candidate = resumableCandidate(at: child, destination: destination) else {
+                // A finished export is the source of its copy. If the person
+                // quit mid-copy, the destination's pending jobs still read
+                // from this folder and a resume fails without it.
+                if isStillNeededByUnfinishedCopy(child) { continue }
                 try? fileManager.removeItem(at: child)
                 continue
             }
@@ -393,6 +400,30 @@ public final class PhotosImportStore: ObservableObject {
             try? fileManager.removeItem(at: older.stagingDirectoryURL)
         }
         resumable = candidates.first
+    }
+
+    /// How long a finished export is kept when its destination cannot be
+    /// checked (offline volume, denied path, unreadable queue) and so cannot
+    /// prove the folder unneeded. Past this it is removed: it can be many GB,
+    /// and losing it costs only a repeat export, never a user file.
+    private static let uncheckedStagingRetention: TimeInterval = 30 * 24 * 60 * 60
+
+    /// True when the finished (`.ready`) export in `directory` must survive
+    /// cleanup: a pending copy job still reads from it, or its destination
+    /// cannot be checked and the export is recent. Reads only.
+    private func isStillNeededByUnfinishedCopy(_ directory: URL) -> Bool {
+        guard let checkpoint = checkpointStore.load(in: directory), checkpoint.state == .ready else { return false }
+        switch stagingReferenceChecker.reference(
+            toStagingDirectory: directory,
+            destinationPath: checkpoint.destinationPath
+        ) {
+        case .referenced:
+            return true
+        case .unreferenced:
+            return false
+        case .undetermined:
+            return now().timeIntervalSince(checkpoint.updatedAt) < Self.uncheckedStagingRetention
+        }
     }
 
     /// The resumable import in `directory`, or nil when it has no usable
@@ -416,7 +447,16 @@ public final class PhotosImportStore: ObservableObject {
     /// once; a missing directory is not an error.
     public func cleanupStaging(for context: PhotosImportContext) {
         preparedStagingPaths.remove(context.stagingDirectoryURL.standardizedFileURL.path)
-        try? FileManager.default.removeItem(at: context.stagingDirectoryURL)
+        // A copy that stopped, failed or hit the free limit leaves pending
+        // jobs that still read from this folder; launch cleanup removes it
+        // once nothing does.
+        let reference = stagingReferenceChecker.reference(
+            toStagingDirectory: context.stagingDirectoryURL,
+            destinationPath: context.destinationPath
+        )
+        if reference != .referenced {
+            try? FileManager.default.removeItem(at: context.stagingDirectoryURL)
+        }
         includeEditedVersions = false
     }
 

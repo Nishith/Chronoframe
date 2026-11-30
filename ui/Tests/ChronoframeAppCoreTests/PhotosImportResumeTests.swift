@@ -845,6 +845,230 @@ final class PhotosImportResumeTests: XCTestCase {
         XCTAssertNil(store.resumable)
     }
 
+    // MARK: Launch cleanup keeps staging an unfinished copy still needs
+
+    /// A `.ready` staging folder (the state a copy reads from) next to a
+    /// destination whose copy queue names `jobs`, each a file in the staging
+    /// folder and the status its job reached: the disk a transfer that was
+    /// quit part-way through leaves behind.
+    private func seedReadyStagingWithQueue(
+        parent: URL,
+        name: String,
+        assetIDs: [String] = ["a", "b"],
+        updatedAt: Date,
+        jobs: [(file: String, status: CopyJobStatus)],
+        resolveJobPaths: Bool = false
+    ) throws -> (staging: URL, destination: URL) {
+        let staging = parent.appendingPathComponent(name, isDirectory: true)
+        let destination = makeTempParent()
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        let database = try OrganizerDatabase(url: destination.appendingPathComponent(".organize_cache.db"))
+        defer { database.close() }
+        let base = resolveJobPaths ? staging.resolvingSymlinksInPath().standardizedFileURL.path : staging.path
+        try database.enqueueQueuedJobs(jobs.enumerated().map { index, job in
+            QueuedCopyJob(
+                sourcePath: base + "/" + job.file,
+                destinationPath: destination.appendingPathComponent("2024/photo-\(index).jpg").path,
+                hash: FileIdentity(size: 1, digest: "d\(index)").rawValue,
+                status: job.status
+            )
+        })
+        let seeded = try seedCheckpoint(
+            parent: parent, name: name, state: .ready, assetIDs: assetIDs,
+            updatedAt: updatedAt, destinationPath: destination.path
+        )
+        return (seeded, destination)
+    }
+
+    private func capture(_ destination: URL) -> PhotosImportStore.DestinationCapture {
+        PhotosImportStore.DestinationCapture(path: destination.path, bookmarkKeys: ["k"])
+    }
+
+    @MainActor
+    func testRelaunchKeepsReadyStagingWhilePendingCopyJobsStillReferenceIt() throws {
+        let parent = makeTempParent()
+        let (staging, destination) = try seedReadyStagingWithQueue(
+            parent: parent, name: "mid-copy", updatedAt: fixedDate(10),
+            jobs: [("a.jpg", .copied), ("b.jpg", .pending)]
+        )
+
+        // A new store over the same staging parent is a relaunch: nothing is
+        // remembered in memory, so only what is on disk can protect the folder.
+        let relaunched = makeStore(ids: ["a"], exporter: ScriptedExporter(), staging: parent)
+        relaunched.refreshResumableImport(destination: capture(destination))
+
+        XCTAssertTrue(exists(staging.path), "A staged export a pending copy job reads from must survive launch cleanup")
+        XCTAssertTrue(exists(staging.appendingPathComponent("b.jpg").path))
+        XCTAssertNil(relaunched.resumable, "A copy-phase folder is kept for the copy, not offered as an interrupted export")
+    }
+
+    @MainActor
+    func testReferenceIsFoundWhenTheJobPathIsTheSymlinkResolvedForm() throws {
+        let parent = makeTempParent()
+        let (staging, destination) = try seedReadyStagingWithQueue(
+            parent: parent, name: "mid-copy", assetIDs: ["a"], updatedAt: fixedDate(10),
+            jobs: [("a.jpg", .pending)], resolveJobPaths: true
+        )
+
+        makeStore(ids: ["a"], exporter: ScriptedExporter(), staging: parent)
+            .refreshResumableImport(destination: capture(destination))
+
+        XCTAssertTrue(exists(staging.path))
+    }
+
+    @MainActor
+    func testReferencedStagingSurvivesRegardlessOfAge() throws {
+        // Age never overrides proof: the queue still names the folder.
+        let parent = makeTempParent()
+        let (staging, _) = try seedReadyStagingWithQueue(
+            parent: parent, name: "old", assetIDs: ["a"], updatedAt: fixedDate(-86_400 * 400),
+            jobs: [("a.jpg", .pending)]
+        )
+
+        makeStore(ids: ["a"], exporter: ScriptedExporter(), staging: parent).refreshResumableImport(destination: nil)
+
+        XCTAssertTrue(exists(staging.path))
+    }
+
+    private func context(staging: URL, destination: URL) -> PhotosImportContext {
+        PhotosImportContext(
+            importID: UUID(), stagingDirectoryURL: staging, destinationPath: destination.path,
+            destinationBookmarkKeys: ["k"], assetIDs: ["a", "b"], sourceDateHints: [:]
+        )
+    }
+
+    @MainActor
+    func testCleanupAfterAStoppedCopyKeepsStagingItsPendingJobsStillRead() throws {
+        let parent = makeTempParent()
+        let (staging, destination) = try seedReadyStagingWithQueue(
+            parent: parent, name: "stopped", updatedAt: fixedDate(10),
+            jobs: [("a.jpg", .copied), ("b.jpg", .pending)]
+        )
+
+        makeStore(ids: ["a"], exporter: ScriptedExporter(), staging: parent)
+            .cleanupStaging(for: context(staging: staging, destination: destination))
+
+        XCTAssertTrue(exists(staging.appendingPathComponent("b.jpg").path), "A stopped copy can only be finished from its staged export")
+    }
+
+    @MainActor
+    func testCleanupAfterAFinishedCopyRemovesStaging() throws {
+        let parent = makeTempParent()
+        let (staging, destination) = try seedReadyStagingWithQueue(
+            parent: parent, name: "done", updatedAt: fixedDate(10),
+            jobs: [("a.jpg", .copied), ("b.jpg", .copied)]
+        )
+
+        makeStore(ids: ["a"], exporter: ScriptedExporter(), staging: parent)
+            .cleanupStaging(for: context(staging: staging, destination: destination))
+
+        XCTAssertFalse(exists(staging.path))
+    }
+
+    @MainActor
+    func testRelaunchRemovesReadyStagingOnceItsCopyJobsFinished() throws {
+        let parent = makeTempParent()
+        let (staging, destination) = try seedReadyStagingWithQueue(
+            parent: parent, name: "finished", updatedAt: fixedDate(10),
+            jobs: [("a.jpg", .copied), ("b.jpg", .skipped)]
+        )
+
+        makeStore(ids: ["a"], exporter: ScriptedExporter(), staging: parent)
+            .refreshResumableImport(destination: capture(destination))
+
+        XCTAssertFalse(exists(staging.path), "Staging nothing references any more is cleaned up")
+    }
+
+    @MainActor
+    func testStagingIsRemovedOnceTheResumedCopyHasFinishedIt() throws {
+        let parent = makeTempParent()
+        let (staging, destination) = try seedReadyStagingWithQueue(
+            parent: parent, name: "mid-copy", assetIDs: ["a"], updatedAt: fixedDate(10),
+            jobs: [("a.jpg", .pending)]
+        )
+
+        makeStore(ids: ["a"], exporter: ScriptedExporter(), staging: parent)
+            .refreshResumableImport(destination: capture(destination))
+        XCTAssertTrue(exists(staging.path))
+
+        let database = try OrganizerDatabase(url: destination.appendingPathComponent(".organize_cache.db"))
+        try database.updateJobStatus(sourcePath: staging.path + "/a.jpg", status: .copied)
+        database.close()
+
+        makeStore(ids: ["a"], exporter: ScriptedExporter(), staging: parent)
+            .refreshResumableImport(destination: capture(destination))
+        XCTAssertFalse(exists(staging.path), "Once the copy finished, the next launch frees the space")
+    }
+
+    @MainActor
+    func testRelaunchRemovesReadyStagingTheQueueNeverReferenced() throws {
+        let parent = makeTempParent()
+        let unrelated = try seedReadyStagingWithQueue(
+            parent: parent, name: "unrelated", assetIDs: ["a"], updatedAt: fixedDate(10),
+            jobs: []
+        )
+        // A pending job for some other source does not protect this folder.
+        let database = try OrganizerDatabase(url: unrelated.destination.appendingPathComponent(".organize_cache.db"))
+        try database.enqueueQueuedJobs([QueuedCopyJob(
+            sourcePath: "/Volumes/Other/IMG_1.jpg",
+            destinationPath: unrelated.destination.appendingPathComponent("x.jpg").path,
+            hash: FileIdentity(size: 1, digest: "z").rawValue,
+            status: .pending
+        )])
+        database.close()
+        // A reachable destination with no copy queue has nothing to resume.
+        let emptyDestination = makeTempParent()
+        try FileManager.default.createDirectory(at: emptyDestination, withIntermediateDirectories: true)
+        let noQueue = try seedCheckpoint(
+            parent: parent, name: "no-queue", state: .ready, assetIDs: ["a"],
+            updatedAt: fixedDate(20), destinationPath: emptyDestination.path
+        )
+
+        makeStore(ids: ["a"], exporter: ScriptedExporter(), staging: parent)
+            .refreshResumableImport(destination: capture(unrelated.destination))
+
+        XCTAssertFalse(exists(unrelated.staging.path))
+        XCTAssertFalse(exists(noQueue.path))
+    }
+
+    @MainActor
+    func testStagingIsKeptWhileTheDestinationCannotBeChecked() throws {
+        let parent = makeTempParent()
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        // The destination is an unmounted volume: its absence proves nothing.
+        let unmounted = try seedCheckpoint(
+            parent: parent, name: "unmounted", state: .ready, assetIDs: ["a"],
+            updatedAt: now.addingTimeInterval(-86_400), destinationPath: "/Volumes/PIR-not-mounted/Photos"
+        )
+        // The destination is reachable but its queue cannot be read.
+        let unreadableDestination = makeTempParent()
+        try FileManager.default.createDirectory(at: unreadableDestination, withIntermediateDirectories: true)
+        try Data("this is not a database".utf8).write(to: unreadableDestination.appendingPathComponent(".organize_cache.db"))
+        let unreadable = try seedCheckpoint(
+            parent: parent, name: "unreadable", state: .ready, assetIDs: ["a"],
+            updatedAt: now.addingTimeInterval(-86_400), destinationPath: unreadableDestination.path
+        )
+
+        makeStore(ids: ["a"], exporter: ScriptedExporter(), staging: parent).refreshResumableImport(destination: nil)
+
+        XCTAssertTrue(exists(unmounted.path), "Never infer that an unreachable destination has nothing pending")
+        XCTAssertTrue(exists(unreadable.path), "Never infer that an unreadable queue has nothing pending")
+    }
+
+    @MainActor
+    func testUncheckableStagingIsEventuallyCleanedUp() throws {
+        let parent = makeTempParent()
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let abandoned = try seedCheckpoint(
+            parent: parent, name: "abandoned", state: .ready, assetIDs: ["a"],
+            updatedAt: now.addingTimeInterval(-86_400 * 31), destinationPath: "/Volumes/PIR-not-mounted/Photos"
+        )
+
+        makeStore(ids: ["a"], exporter: ScriptedExporter(), staging: parent).refreshResumableImport(destination: nil)
+
+        XCTAssertFalse(exists(abandoned.path), "Staging nobody can prove is needed does not stay for ever")
+    }
+
     // AGENTS-INVARIANT: 22
     @MainActor
     func testCheckpointSaveFailureStopsTheExportInsteadOfContinuing() async throws {
