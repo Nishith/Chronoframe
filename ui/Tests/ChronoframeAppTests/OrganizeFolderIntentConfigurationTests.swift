@@ -12,8 +12,8 @@ final class OrganizeFolderIntentConfigurationTests: XCTestCase {
     private var suiteName: String!
     private var defaults: UserDefaults!
 
+    // No `super` call: on Swift 6.0.3 it sends the non-Sendable test case off the main actor.
     override func setUp() async throws {
-        try await super.setUp()
         suiteName = "OrganizeFolderIntentConfigurationTests-\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)
         defaults.removePersistentDomain(forName: suiteName)
@@ -23,7 +23,6 @@ final class OrganizeFolderIntentConfigurationTests: XCTestCase {
         defaults.removePersistentDomain(forName: suiteName)
         defaults = nil
         suiteName = nil
-        try await super.tearDown()
     }
 
     private func configuration() -> RunConfiguration {
