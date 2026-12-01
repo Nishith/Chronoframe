@@ -72,7 +72,8 @@ enum RunOutcomeCopy {
         case .unavailable:
             return AppLocalization.string("Unavailable")
         case .notApplicable:
-            return AppLocalization.string("—")
+            // A bare dash is not a valid String Catalog key, so it is never looked up.
+            return "—"
         }
     }
 

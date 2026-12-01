@@ -1,6 +1,6 @@
 # Find and account — progress
 
-Status: plan approved 2026-12-01; WP-00 done; build in progress on `feature/find-and-account`.
+Status: **built** 2026-12-01 on `feature/find-and-account`. Every work package and both gates are done. Not pushed, no pull request. Nothing is verified in the running app (BLOCKED B-1); owner rows H-FAA-1 to H-FAA-6 are not run.
 
 Prefix `FAA`. Status values: todo, in-progress, review, done, blocked. After a context compaction: re-read `../next-half/AGENT_RULES.md`, this file and `BLOCKED.md`, then continue from the first WP that is not done.
 
@@ -30,7 +30,7 @@ Prefix `FAA`. Status values: todo, in-progress, review, done, blocked. After a c
 | WP-06a | Sheet, Summary card, viewer | done | build exit 0 | 8 classes exit 0 (3, 8, 11, 37, 10, 8, 9, 14 tests); 2 guards 0 | changes required round 1, approved round 2 | (this commit) | INV-30 tag; D-FAA-191 to 198; 32 new App string keys in `strings/app-keys-wp06a.txt` |
 | WP-06b | Find a Photo | done | build exit 0 | 5 classes exit 0 (11, 11, 64, 8, 20 tests); 2 guards 0 | approved, round 1; one follow-up applied | (this commit) | INV-30 tag; D-FAA-200 to 204; 12 new App string keys in `strings/app-keys-wp06b.txt` |
 | WP-07 | Docs, strings | done | n/a (docs, JSON) | `git diff --check` 0; JSON parse 0 | changes required round 1, approved round 2 | (this commit) | 45 App + 2 Core keys with German; D-FAA-205 to 207 |
-| G2 | Final gate | in-progress | | | n/a | | |
+| G2 | Final gate | done | suite exit 0; Xcode build exit 0 | coverage exit 0 (96.27%); invariants 0; guards 0 (14 of 14); German check 0 | n/a | (this commit) | app smoke not done: B-1 |
 
 ## Log
 - 2026-12-01: plan refreshed and approved (six owner answers, all the recommended option). Baseline build and suite exit 0.
@@ -45,3 +45,6 @@ Prefix `FAA`. Status values: todo, in-progress, review, done, blocked. After a c
 - 2026-12-01: WP-06a done. Orchestrator ran: `cf_swift.sh build` 0; `cf_swift.sh test` for RunOutcomeCopyTests, RunOutcomeDetailSheetTests, ReceiptVerificationTests, RunWorkspaceModelTests, RunHistoryViewTests, AccessibilityTests, RunAccountingTextTests, RunAnnouncementPlannerTests, all 0; `script/check_no_raw_animations.sh` 0; `script/check_detail_views_set_navigation_title.sh` 0; `git diff --check` 0. Review round 1 required one change (the hero's "Now" row); round 2 approved. Owned paths were extended during the WP to `RunTimelineView.swift`, `RunAnnouncementPlanner.swift`, `RunSectionViews.swift` (announcement snapshot) and a comment in `MediaLookupIndex.swift`. Not verified in the running app.
 - 2026-12-01: WP-06b done. Orchestrator ran: `cf_swift.sh build` 0; `cf_swift.sh test` for MediaLookupViewTests, RunHistoryViewTests, AppStateTests, AccessibilityTests, MediaLookupStoreTests, all 0; `script/check_no_raw_animations.sh` 0; `script/check_app_layer_changes_have_tests.sh origin/main` 0; `git diff --check` 0. Reviewer approved; its no-match flash finding was fixed by the same implementer (D-FAA-203). Not verified in the running app; the UI-test lane was read, not run (H-FAA-5).
 - 2026-12-01: WP-07 done. Orchestrator ran: `git diff --check` 0; JSON parse of `strings/app.json` and `strings/core.json` 0. Review round 1 found four blocking items (a false lock claim, edited versions and the counts, the privacy sentence, one German word); round 2 approved. Acceptance matrix rows updated by the data-entry agent.
+- 2026-12-01: G2, first run. Strings applied with `add_translated_keys.py` (45 App, 2 Core, exit 0 each); `CLAUDE.md` on-disk table updated. `cf_swift.sh suite` **1** and `cf_swift.sh coverage` **1**: the SwiftPM build failed generating string symbols for the catalog key "—" (an em dash alone is not a valid key). Guards, invariants, both Xcode builds and the German check were 0 in that run. Root cause fixed: the key was removed from the catalog and `strings/app.json` (44 App keys), and `RunOutcomeCopy.presenceTitle(.notApplicable)` returns the dash without a lookup (WP-06a implementer).
+- 2026-12-01: G2, second run, all 0: `cf_swift.sh suite`; `cf_swift.sh coverage` (96.27%; `RunOutcomeRecord.swift` 97.6%, `MediaLookupIndex.swift` 97.8%); `script/check_agents_invariants_have_tests.sh` (32 invariants); `cf_swift.sh guards origin/main` (14 guards, each 0); `cf_swift.sh xcode`; `xcodebuild … SWIFT_EMIT_LOC_STRINGS=YES build`; `python3 script/check_german_localization.py --baseline-ref origin/main --stringsdata-directory …` ("zero missing German keys"; app 1890, core 335); `git diff --check`.
+- 2026-12-01: G2 step 4, app smoke: **not done**. The request to control the app was declined (BLOCKED B-1). No screenshot exists and nothing is claimed as verified. Partial evidence from a command-line run: `evidence/cli-run.md`.

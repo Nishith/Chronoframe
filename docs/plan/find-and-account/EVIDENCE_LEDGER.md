@@ -1,6 +1,6 @@
 # Find and account — evidence ledger (owner rows)
 
-Status: plan approved 2026-12-01; nothing built, no row run. Only Nishith marks a row.
+Status: built on `feature/find-and-account` (2026-12-01). No row is run. Only Nishith marks a row.
 
 | Row | What to run | Pass when | Status | Evidence |
 |---|---|---|---|---|

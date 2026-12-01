@@ -1529,6 +1529,23 @@
         }
       }
     },
+    "Chronoframe couldn't open its file-name index. Your library and receipts are not affected.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe konnte seinen Dateinamen-Index nicht öffnen. Deine Mediathek und die Belege sind nicht betroffen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe couldn't open its file-name index. Your library and receipts are not affected."
+          }
+        }
+      }
+    },
     "Chronoframe couldn't open this file.": {
       "extractionState": "manual",
       "localizations": {
@@ -1542,6 +1559,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chronoframe konnte diese Datei nicht öffnen."
+          }
+        }
+      }
+    },
+    "Chronoframe couldn't save the list of every file for this copy. Your copies and the receipt are not affected.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe konnte die Liste aller Dateien dieses Kopiervorgangs nicht speichern. Deine Kopien und der Beleg sind nicht betroffen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe couldn't save the list of every file for this copy. Your copies and the receipt are not affected."
           }
         }
       }

@@ -18,7 +18,6 @@ Outside the chosen folder
 Could not read folder
 Present
 Unavailable
-—
 This list covers only the files handled after the copy was continued.
 and %@ more
 This list and the summary differ by 1. Open History for the full record.
