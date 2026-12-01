@@ -20,6 +20,12 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
     private let revertExecutor: RevertExecutor
     private let reorganizeExecutor: ReorganizeExecutor
     public let copyDestinationQualifier: NASCopyDestinationQualifier
+    /// Writes the per-file outcome record (find-and-account C-03). Internal so a
+    /// test can make the write fail; production always uses `RunOutcomeRecordIO`.
+    typealias OutcomeRecordWriter = @Sendable (RunOutcomeRecord, URL, String) throws -> URL
+    var outcomeRecordWriter: OutcomeRecordWriter = { record, destinationRoot, stem in
+        try RunOutcomeRecordIO.write(record, destinationRoot: destinationRoot, stem: stem)
+    }
     private var activeTask: Task<Void, Never>?
     private var activeRunID: UUID?
     /// Per-run cancellation flag the executors poll inside synchronous
@@ -580,6 +586,7 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
             let planner = self.planner
             let transferExecutor = self.transferExecutor
             let authorizer = self.authorizer
+            let outcomeRecordWriter = self.outcomeRecordWriter
             let runID = UUID()
             // Finding #3: the transfer's parallel copy/hash work runs on GCD
             // queues where `Task.isCancelled` is always false (there is no
@@ -669,6 +676,7 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
                             destinationURL: destinationURL,
                             transferExecutor: transferExecutor,
                             authorizer: authorizer,
+                            outcomeRecordWriter: outcomeRecordWriter,
                             runLogger: runLogger,
                             isCancelled: { isCancelledRef.isCancelled || Task.isCancelled },
                             continuation: continuation
@@ -682,6 +690,7 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
                             transferExecutor: transferExecutor,
                             authorizer: authorizer,
                             batch: batch,
+                            outcomeRecordWriter: outcomeRecordWriter,
                             runLogger: runLogger,
                             isCancelled: { isCancelledRef.isCancelled || Task.isCancelled },
                             continuation: continuation
@@ -727,10 +736,12 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
         transferExecutor: TransferExecutor,
         authorizer: any TrialAuthorizing,
         batch: FreeTestBatchSelection?,
+        outcomeRecordWriter: OutcomeRecordWriter,
         runLogger: PersistentRunLogger,
         isCancelled: @escaping @Sendable () -> Bool,
         continuation: AsyncThrowingStream<RunEvent, Error>.Continuation
     ) async throws {
+        let startedAt = Date()
         let plan = try await planner.planAsync(
             sourceRoot: URL(fileURLWithPath: configuration.sourcePath, isDirectory: true),
             destinationRoot: destinationURL,
@@ -1010,6 +1021,31 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
             runID: runID,
             logsDirectoryPath: summaryArtifacts.logsDirectoryPath
         )?.path
+        // Still inside the copy's destination lease (taken in `prepare`, released
+        // by `RunSessionStore` once it has consumed the `.complete` below).
+        let outcomeRecord = writeOutcomeRecord(
+            runID: runID,
+            scope: batch != nil ? .freeBatch : .full,
+            sourceRoot: configuration.sourcePath,
+            destinationURL: destinationURL,
+            startedAt: startedAt,
+            runStatus: completedStatus,
+            previewItems: result.previewReviewItems,
+            companionOwners: result.companionOwners,
+            unresolvedCompanions: result.copyPlan.unresolvedCompanions,
+            batchSourcePaths: retainedBatchSourcePaths,
+            exclusions: result.exclusions,
+            // WP-02b: `configuration.sourceAssetIdentifiers` goes here.
+            photosAssetIdentifiers: [:],
+            database: database,
+            logsDirectoryPath: summaryArtifacts.logsDirectoryPath,
+            writer: outcomeRecordWriter,
+            runLogger: runLogger
+        )
+        summaryArtifacts.outcomeRecordPath = outcomeRecord.path
+        if let warning = outcomeRecord.warning {
+            continuation.yield(.issue(warning))
+        }
         continuation.yield(
             .complete(
                 RunSummary(
@@ -1059,10 +1095,12 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
         destinationURL: URL,
         transferExecutor: TransferExecutor,
         authorizer: any TrialAuthorizing,
+        outcomeRecordWriter: OutcomeRecordWriter,
         runLogger: PersistentRunLogger,
         isCancelled: @escaping @Sendable () -> Bool,
         continuation: AsyncThrowingStream<RunEvent, Error>.Continuation
     ) async throws {
+        let startedAt = Date()
         let pendingJobCount = try database.pendingJobCount()
         runLogger.log("Found \(pendingJobCount) pending jobs from interrupted session")
 
@@ -1197,6 +1235,40 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
             completedStatus = .finished
             completedTitle = CoreL10n.text("Done")
         }
+        var summaryArtifacts = executionResult.artifacts
+        // D-FAA-144 (revises D-FAA-109): a continued copy exposes its receipt only
+        // when the run ID has exactly one. With two or more the files are split
+        // across receipts, and Undo for just one of them would be misleading.
+        let resumeReceipts = receiptURLs(
+            runID: resumeRunID,
+            logsDirectoryPath: summaryArtifacts.logsDirectoryPath
+        )
+        if resumeReceipts.count == 1 {
+            summaryArtifacts.receiptPath = resumeReceipts[0].path
+        }
+        // Still inside the copy's destination lease (see `startTransfer`).
+        let outcomeRecord = writeOutcomeRecord(
+            runID: resumeRunID,
+            scope: .resumed,
+            sourceRoot: configuration.sourcePath,
+            destinationURL: destinationURL,
+            startedAt: startedAt,
+            runStatus: completedStatus,
+            previewItems: [],
+            companionOwners: [:],
+            unresolvedCompanions: [],
+            batchSourcePaths: nil,
+            exclusions: RunDiscoveryExclusions(),
+            photosAssetIdentifiers: [:],
+            database: database,
+            logsDirectoryPath: summaryArtifacts.logsDirectoryPath,
+            writer: outcomeRecordWriter,
+            runLogger: runLogger
+        )
+        summaryArtifacts.outcomeRecordPath = outcomeRecord.path
+        if let warning = outcomeRecord.warning {
+            continuation.yield(.issue(warning))
+        }
         continuation.yield(
             .complete(
                 RunSummary(
@@ -1212,7 +1284,7 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
                         skippedCount: executionResult.skippedCount,
                         dateHistogram: resumedHistogram
                     ),
-                    artifacts: executionResult.artifacts,
+                    artifacts: summaryArtifacts,
                     failureMessage: completedStatus == .failed
                         ? CorePlurals.transferDidNotFinish(failed: executionResult.failedCount, skipped: executionResult.skippedCount, resumed: true)
                         : nil
@@ -1394,6 +1466,102 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
             $0.hasPrefix(prefix) && $0.hasSuffix(".json") && $0.contains(runID.uuidString)
         }) else { return nil }
         return logsURL.appendingPathComponent(name)
+    }
+
+    /// Every audit receipt of `runID` in `logsDirectoryPath`: the same names
+    /// `receiptURL` considers, all of them, sorted by name (find-and-account C-03).
+    nonisolated static func receiptURLs(runID: UUID, logsDirectoryPath: String?) -> [URL] {
+        guard let logsPath = logsDirectoryPath else { return [] }
+        let logsURL = URL(fileURLWithPath: logsPath, isDirectory: true)
+        let prefix = EngineArtifactLayout.chronoframeDefault.auditReceiptPrefix
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: logsURL.path)) ?? []
+        return names.sorted().filter {
+            $0.hasPrefix(prefix) && $0.hasSuffix(".json") && $0.contains(runID.uuidString)
+        }.map { logsURL.appendingPathComponent($0) }
+    }
+
+    /// Builds and writes the per-file outcome record for a copy that reached the
+    /// executor (find-and-account C-03, D-FAA-04). Best effort: any failure is
+    /// logged and returned as a single warning; the run's status is never touched.
+    /// Must be called while the copy's destination lease is held.
+    private nonisolated static func writeOutcomeRecord(
+        runID: UUID,
+        scope: RunOutcomeScope,
+        sourceRoot: String,
+        destinationURL: URL,
+        startedAt: Date,
+        runStatus: RunStatus,
+        previewItems: [PreviewReviewItem],
+        companionOwners: [String: String],
+        unresolvedCompanions: [UnresolvedCompanion],
+        batchSourcePaths: Set<String>?,
+        exclusions: RunDiscoveryExclusions,
+        photosAssetIdentifiers: [String: String],
+        database: OrganizerDatabase,
+        logsDirectoryPath: String?,
+        writer: OutcomeRecordWriter,
+        runLogger: PersistentRunLogger
+    ) -> (path: String?, warning: RunIssue?) {
+        var failed = false
+        var receiptRelativePaths: [String] = []
+        var receiptTransfers: [RevertReceiptTransfer] = []
+        var firstReceiptName: String?
+        for url in receiptURLs(runID: runID, logsDirectoryPath: logsDirectoryPath) {
+            do {
+                let receipt = try RevertExecutor().loadReceipt(at: url)
+                receiptTransfers.append(contentsOf: receipt.transfers)
+                receiptRelativePaths.append(".organize_logs/\(url.lastPathComponent)")
+                if firstReceiptName == nil { firstReceiptName = url.lastPathComponent }
+            } catch {
+                // An unreadable receipt proves nothing: its files stay "not confirmed".
+                failed = true
+                runLogger.warn("Outcome record: could not read receipt \(url.lastPathComponent): \(error)")
+            }
+        }
+
+        do {
+            let jobs = try database.loadCopyJobs(status: nil).filter { $0.runID == runID }
+            let record = RunOutcomeRecordBuilder.build(
+                RunOutcomeRecordBuilder.Input(
+                    runID: runID,
+                    scope: scope,
+                    sourceRoot: sourceRoot,
+                    destinationRoot: destinationURL.path,
+                    startedAt: startedAt,
+                    finishedAt: Date(),
+                    runStatus: runStatus.rawValue,
+                    previewItems: previewItems,
+                    companionOwners: companionOwners,
+                    unresolvedCompanions: unresolvedCompanions,
+                    batchSourcePaths: batchSourcePaths,
+                    jobs: jobs,
+                    receiptRelativePaths: receiptRelativePaths,
+                    receiptTransfers: receiptTransfers,
+                    exclusions: exclusions,
+                    photosAssetIdentifiers: photosAssetIdentifiers
+                )
+            )
+            // The plain stem: `RunOutcomeRecordIO.write` adds `_resumed` itself (D-FAA-132).
+            let prefix = EngineArtifactLayout.chronoframeDefault.auditReceiptPrefix
+            let stem: String
+            if let name = firstReceiptName {
+                stem = String(name.dropFirst(prefix.count).dropLast(".json".count))
+            } else {
+                stem = "\(timestampFormatter.string(from: startedAt))_\(runID.uuidString)"
+            }
+            let url = try writer(record, destinationURL, stem)
+            return (url.path, failed ? outcomeRecordWarning : nil)
+        } catch {
+            runLogger.warn("Outcome record was not saved: \(error)")
+            return (nil, outcomeRecordWarning)
+        }
+    }
+
+    private nonisolated static var outcomeRecordWarning: RunIssue {
+        RunIssue(
+            severity: .warning,
+            message: CoreL10n.text("Chronoframe couldn't save the list of every file for this copy. Your copies and the receipt are not affected.")
+        )
     }
 
     nonisolated private static func writeDryRunArtifacts(

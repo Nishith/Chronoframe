@@ -93,6 +93,32 @@ final class EventEmitterTests: XCTestCase {
         XCTAssertEqual(artifacts["report"] as? String, "/out/report.csv")
     }
 
+    func testJSONArtifactsIncludeReceiptAndOutcomeRecord() throws {
+        func artifacts(for paths: RunArtifactPaths) throws -> [String: Any] {
+            let line = try JSONLineEmitter.line(
+                for: .complete(
+                    RunSummary(status: .finished, title: "Done", metrics: RunMetrics(), artifacts: paths)
+                )
+            )
+            let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+            return try XCTUnwrap(payload["artifacts"] as? [String: Any])
+        }
+
+        let present = try artifacts(for: RunArtifactPaths(
+            destinationRoot: "/out",
+            receiptPath: "/out/.organize_logs/audit_receipt_1.json",
+            outcomeRecordPath: "/out/.organize_logs/run_outcome_1.json"
+        ))
+        XCTAssertEqual(present["receipt"] as? String, "/out/.organize_logs/audit_receipt_1.json")
+        XCTAssertEqual(present["outcome_record"] as? String, "/out/.organize_logs/run_outcome_1.json")
+
+        let absent = try artifacts(for: RunArtifactPaths(destinationRoot: "/out"))
+        XCTAssertTrue(absent.keys.contains("receipt"), "Absent paths are written as null, not left out")
+        XCTAssertTrue(absent.keys.contains("outcome_record"))
+        XCTAssertTrue(absent["receipt"] is NSNull)
+        XCTAssertTrue(absent["outcome_record"] is NSNull)
+    }
+
     func testHumanEmitterShowsCopiedAlongsideAttemptedForCopyPhase() {
         let copyLine = HumanLineEmitter.line(for: .phaseProgress(
             phase: .copy, completed: 6, total: 10, copiedCount: 3,

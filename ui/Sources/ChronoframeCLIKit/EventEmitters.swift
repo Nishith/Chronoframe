@@ -98,6 +98,8 @@ public enum JSONLineEmitter {
                     "preview_review": summary.artifacts.previewReviewPath,
                     "log": summary.artifacts.logFilePath,
                     "logs_directory": summary.artifacts.logsDirectoryPath,
+                    "receipt": summary.artifacts.receiptPath.map { $0 as Any } ?? NSNull(),
+                    "outcome_record": summary.artifacts.outcomeRecordPath.map { $0 as Any } ?? NSNull(),
                 ]),
             ])
         }

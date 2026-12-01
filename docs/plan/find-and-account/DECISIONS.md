@@ -57,4 +57,9 @@ Keep every invariant (INV-08, INV-09, INV-26 and the new INV-30 above all); fewe
 - **D-FAA-134 (WP-01).** A manifest entry outside the root, or a link or package in a manifest, is listed both as left out and as "couldn't be read", because the planner already raises a folder issue for it. The record is then not complete, which fails closed. The sheet must not show the same path twice.
 - **D-FAA-135 (WP-01).** Order: owner, its edited versions (each with its sidecars), the owner's sidecars, then leftovers by path. A duplicated source in the receipt or job input keeps its first entry.
 - **D-FAA-136 (WP-01).** Photos identifier matching resolves links only when the map is non-empty.
+- **D-FAA-140 (WP-02).** The CLI's `artifacts.receipt` and `artifacts.outcome_record` are JSON null when absent (C-03); the older keys are still omitted when absent.
+- **D-FAA-141 (WP-02).** When one receipt of a copy cannot be read, the record is still written with one warning; only readable receipts are listed, and files from the unreadable one read "Not confirmed".
+- **D-FAA-142 (WP-02).** A continued copy whose job rows carry no run ID (rows older than run IDs) gets a record built from receipts only.
+- **D-FAA-143 (WP-02).** The warning is emitted just before the copy completes, with the other issues.
+- **D-FAA-144 (WP-02, revises D-FAA-109).** A continued copy sets `receiptPath` only when its run ID has exactly one receipt. A real stop-and-continue leaves two receipts, and Undo This Copy would have undone only the second part, so in that case the path stays unset, as it was before this plan, and Undo is offered per receipt in History. `outcomeRecordPath` is always set. Found by the WP-02 reviewer.
 
