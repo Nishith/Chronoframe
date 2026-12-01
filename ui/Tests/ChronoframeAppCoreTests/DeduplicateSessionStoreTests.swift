@@ -171,7 +171,9 @@ final class DeduplicateSessionStoreTests: XCTestCase {
             path: "/dest/OTHER.HEIC",
             size: 50,
             modificationTime: 0,
-            qualityScore: 0.9
+            qualityScore: 0.9,
+            isLivePhotoStill: true,
+            pairedPath: "/dest/OTHER.MOV"
         )
         let cluster = DuplicateCluster(
             id: clusterID,
@@ -618,7 +620,9 @@ final class DeduplicateSessionStoreTests: XCTestCase {
             path: "/dest/OTHER.HEIC",
             size: 50,
             modificationTime: 0,
-            qualityScore: 0.9
+            qualityScore: 0.9,
+            isLivePhotoStill: true,
+            pairedPath: "/dest/OTHER.MOV"
         )
         let cluster = DuplicateCluster(
             kind: .burst,
@@ -1407,14 +1411,15 @@ final class DeduplicateSessionStoreTests: XCTestCase {
         XCTAssertTrue(committed)
         XCTAssertEqual(Set(engine.lastCommitPlan?.items.map(\.path) ?? []), expected)
 
-        // Premise: unprotected, the DNG keeper rides along with its JPEG.
+        // INV-14: a DNG outside the passed groups is unique content, so even an unprotected
+        // plan no longer carries it along with its JPEG.
         let unprotected = DeduplicationPlanner.plan(
             decisions: store.decisions,
             clusters: [jpegs, other],
             configuration: DeduplicateConfiguration(destinationPath: "/dest"),
             snapshot: engine.summary.scanSnapshot
         )
-        XCTAssertTrue(unprotected.items.contains { $0.path == "/dest/b/X.dng" })
+        XCTAssertFalse(unprotected.items.contains { $0.path == "/dest/b/X.dng" })
     }
 
     /// The count a lane card shows is what accepting the lane would plan, so it holds back
@@ -1481,6 +1486,24 @@ final class DeduplicateSessionStoreTests: XCTestCase {
         XCTAssertEqual(store.laneSummaries[.identical]?.groups, 1)
         XCTAssertEqual(store.laneSummaries[.lookAtEach]?.groups, 1)
         XCTAssertEqual(store.laneSummaries[.nearlyIdentical]?.groups, 0)
+    }
+
+    @MainActor
+    func testAcceptSuggestionsForClustersTakesOnlyTheGivenUnreviewedEligibleGroups() async throws {
+        let listed = laneCluster("listed", lane: .nearlyIdentical, deletes: 1)
+        let unlisted = laneCluster("unlisted", lane: .nearlyIdentical, deletes: 1)
+        let alreadyDone = laneCluster("alreadyDone", lane: .nearlyIdentical, deletes: 1)
+        let look = laneCluster("look", lane: .lookAtEach, deletes: 1)
+        let (store, _) = await scannedLaneStore([listed, unlisted, alreadyDone, look])
+        store.acceptSuggestionsForCluster(alreadyDone)
+        let decisionsBefore = store.decisions
+
+        store.acceptSuggestions(forClusters: [listed, alreadyDone, look])
+
+        XCTAssertEqual(store.approvedClusterIDs, [listed.id, alreadyDone.id], "Only listed, eligible, unreviewed groups")
+        XCTAssertFalse(store.approvedClusterIDs.contains(unlisted.id))
+        XCTAssertFalse(store.approvedClusterIDs.contains(look.id), "A group to look at stays review-only")
+        XCTAssertEqual(store.decisions, decisionsBefore)
     }
 
     @MainActor
@@ -1758,7 +1781,11 @@ final class DeduplicateSessionStoreTests: XCTestCase {
         var still = PhotoCandidate(path: "/dest/live/d1.heic", size: 100, modificationTime: 0)
         still.pairedPath = "/dest/live/d1.mov"
         still.isLivePhotoStill = true
-        let members = [PhotoCandidate(path: "/dest/live/keep.heic", size: 100, modificationTime: 0), still]
+        // The kept still owns a movie of its own, so the dropped still's movie is a duplicate.
+        var keeper = PhotoCandidate(path: "/dest/live/keep.heic", size: 100, modificationTime: 0)
+        keeper.pairedPath = "/dest/live/keep.mov"
+        keeper.isLivePhotoStill = true
+        let members = [keeper, still]
         let cluster = DuplicateCluster(
             kind: .exactDuplicate,
             members: members,
@@ -1948,6 +1975,45 @@ final class DeduplicateSessionStoreTests: XCTestCase {
         XCTAssertEqual(store.approvedClusterIDs, [cluster.id])
         XCTAssertEqual(store.decisions.pairKeepOverrides, ["/dest/live/d1.mov"], "Keep All keeps the person's override")
         XCTAssertEqual(store.decisions.byPath["/dest/live/d1.heic"], .keep)
+    }
+
+    /// A commit that moved nothing (every item failed or was skipped) has not used
+    /// up the person's review, so the saved review stays for the next scan.
+    @MainActor
+    func testCommitThatMovedNothingKeepsSavedReview() async throws {
+        let snapshotStore = InMemoryDeduplicateReviewSnapshotStore()
+        let cluster = laneCluster("only", lane: .identical, deletes: 2)
+        let nothingMoved = DeduplicateCommitSummary(deletedCount: 0, failedCount: 2, bytesReclaimed: 0, receiptPath: nil, hardDelete: false)
+        let (store, _) = await scannedLaneStore([cluster], commitEvents: [.complete(nothingMoved)], snapshotStore: snapshotStore)
+        store.refreshSavedReview(folderPath: "/dest")
+        store.acceptSuggestions(in: .identical)
+        store.prepareReviewedCommitPlan()
+        store.commitReviewed(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
+        let completed = await waitForCondition { store.status == .completed }
+        XCTAssertTrue(completed)
+
+        XCTAssertEqual(store.commitSummary?.deletedCount, 0)
+        XCTAssertTrue(snapshotStore.removals.isEmpty, "Nothing moved, so the review work is not spent")
+        XCTAssertNotNil(snapshotStore.load(folderPath: "/dest"))
+        XCTAssertNotNil(store.savedReviewForCurrentFolder)
+    }
+
+    /// One file moved and one failed: the review is spent, as before.
+    @MainActor
+    func testCommitThatMovedSomethingStillRemovesSavedReviewEvenWithFailures() async throws {
+        let snapshotStore = InMemoryDeduplicateReviewSnapshotStore()
+        let cluster = laneCluster("only", lane: .identical, deletes: 2)
+        let partial = DeduplicateCommitSummary(deletedCount: 1, failedCount: 1, bytesReclaimed: 100, receiptPath: nil, hardDelete: false)
+        let (store, _) = await scannedLaneStore([cluster], commitEvents: [.complete(partial)], snapshotStore: snapshotStore)
+        store.refreshSavedReview(folderPath: "/dest")
+        store.acceptSuggestions(in: .identical)
+        store.prepareReviewedCommitPlan()
+        store.commitReviewed(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
+        let completed = await waitForCondition { store.status == .completed }
+        XCTAssertTrue(completed)
+
+        XCTAssertEqual(snapshotStore.removals, ["/dest"])
+        XCTAssertNil(store.savedReviewForCurrentFolder)
     }
 
     @MainActor

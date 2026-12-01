@@ -229,6 +229,10 @@ public enum DuplicateClusterer {
         let rhsSmile = rhs.smileScore ?? 0
         if lhsSmile != rhsSmile { return lhsSmile > rhsSmile }
         if lhs.isRaw != rhs.isRaw { return lhs.isRaw }
+        // INV-14: among otherwise tied copies, the one with a RAW/MOV partner
+        // is kept, so the lone copy is the one removed and a partner is
+        // never trashed for lack of a keeper that owns one.
+        if (lhs.pairedPath != nil) != (rhs.pairedPath != nil) { return lhs.pairedPath != nil }
         return lhs.path < rhs.path
     }
 

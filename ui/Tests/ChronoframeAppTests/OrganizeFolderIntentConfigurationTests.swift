@@ -61,8 +61,8 @@ final class OrganizeFolderIntentConfigurationTests: XCTestCase {
         XCTAssertEqual(configuration().folderStructure, .yyyyMMDD)
     }
 
-    /// Everything but the layout is what the intent shipped with.
-    func testTheRestOfTheConfigurationIsUnchanged() {
+    /// With nothing stored, the stored-preference defaults match what the intent shipped with.
+    func testDefaultsMatchWhatTheIntentShippedWith() {
         let config = configuration()
 
         XCTAssertEqual(config.mode, .transfer)
@@ -72,5 +72,30 @@ final class OrganizeFolderIntentConfigurationTests: XCTestCase {
         XCTAssertTrue(config.verifyCopies)
         XCTAssertTrue(config.parallelTransferEnabled)
         XCTAssertEqual(config.workerCount, 8)
+    }
+
+    func testStoredVerifyCopiesOffIsHonored() {
+        defaults.set(false, forKey: "verifyCopies")
+
+        XCTAssertFalse(configuration().verifyCopies)
+    }
+
+    func testStoredWorkerCountIsHonored() {
+        defaults.set(3, forKey: "workerCount")
+
+        XCTAssertEqual(configuration().workerCount, 3)
+    }
+
+    /// The app's own run path never hands the engine fewer than one worker.
+    func testStoredWorkerCountIsClampedToAtLeastOne() {
+        defaults.set(0, forKey: "workerCount")
+
+        XCTAssertEqual(configuration().workerCount, 1)
+    }
+
+    func testStoredParallelTransferOffIsHonored() {
+        defaults.set(false, forKey: "parallelTransferEnabled")
+
+        XCTAssertFalse(configuration().parallelTransferEnabled)
     }
 }

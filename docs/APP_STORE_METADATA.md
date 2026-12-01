@@ -13,7 +13,7 @@ Copy-paste-ready source for Chronoframe's current Mac App Store listing. Charact
 | Bundle ID | `com.nishith.chronoframe` |
 | Primary category | Photo & Video |
 | Secondary category | Utilities |
-| Version | `2.0` |
+| Version | `2.1` |
 | Copyright | `2026 Nishith Nand` |
 | Age rating | 4+ (no objectionable content) |
 
@@ -72,22 +72,33 @@ The owner confirmed there are no existing users (2026-10-16), so the earlier pai
 
 > duplicate,dedupe,photos,organizer,EXIF,cleanup,media,folder,backup,video,sort,library,metadata
 
-## What's New (release notes for version 2.0)
+## What's New (release notes for version 2.1)
 
-> Chronoframe 2.0 brings new ways to build and care for your photo library:
+Version 2.0's text is kept in `marketing/release-2.0/metadata/whats_new.txt`.
+
+> Chronoframe 2.1 makes the first run clearer and keeps your edits safe.
 >
-> • Import selected original photos and videos from Apple Photos without changing the Photos library.
-> • Register watched source folders, see an estimate of new items, and review each import before copying.
-> • Review similar videos with optional perceptual matching, alongside exact photo and video duplicates.
-> • Preview your library with contact sheets and timelines, compare duplicates, and choose what moves to Trash.
-> • Improved copy compatibility on external drives, visible duplicate names in Trash, interruption recovery, and clearer verification and history.
-> • Refined layouts and accessibility throughout the organizing and duplicate-review workflows.
+> • Chronoframe now speaks German and follows your Mac's language setting.
+> • A short guided setup on first launch, and a preview that shows the free limit and how your library will be arranged before anything is copied.
+> • Try it free: copy one month of new photos, or remove whole groups of duplicates, within the free allowance. The allowance and the one-time unlock are unchanged.
+> • Edit files (.xmp and .aae) are copied with their photo, and Deduplicate never selects an edited version, such as IMG_0001-edited.jpg, on its own.
+> • Undo This Copy on the completion screen, with a count showing that every file found is accounted for.
+> • Fixes: conflicting capture dates are flagged in the preview, saved duplicate reviews survive a relaunch, a Photos import can be stopped and resumed, and the live Copied count counts only files that were copied.
 >
-> Dates near midnight now use the capture date’s recorded time zone. For a previously organized library, use Health → Reorganize to correct affected destination folders; originals are unchanged.
+> No subscription. Your source files and Photos library remain untouched.
+
+### Was ist neu (Deutsch, Version 2.1)
+
+> Chronoframe 2.1 macht den ersten Start übersichtlicher und schützt deine Bearbeitungen.
 >
-> Now free to download: organize 500 files and move 100 duplicates to Trash before purchasing. These allowances are cumulative per Apple Account on each Mac. One $14.99 US lifetime unlock removes the limits, with Family Sharing. Scanning, preview, review, and history remain free; revert remains available without purchasing and returns the corresponding allowance.
+> • Chronoframe gibt es jetzt auf Deutsch und folgt der Sprache deines Macs.
+> • Eine kurze geführte Einrichtung beim ersten Start und eine Vorschau, die das kostenlose Limit und die Struktur deiner Mediathek zeigt, bevor etwas kopiert wird.
+> • Kostenlos ausprobieren: Kopiere einen Monat neuer Fotos oder entferne ganze Duplikatgruppen im Rahmen des kostenlosen Kontingents. Kontingent und einmalige Freischaltung bleiben unverändert.
+> • Bearbeitungsdateien (.xmp und .aae) werden zusammen mit ihrem Foto kopiert, und beim Bereinigen von Duplikaten wählt Chronoframe eine bearbeitete Version, etwa IMG_0001-edited.jpg, nie von selbst aus.
+> • „Diesen Kopiervorgang rückgängig machen…“ auf dem Abschlussbildschirm, mit einer Zählung, die zeigt, dass alle gefundenen Dateien berücksichtigt sind.
+> • Korrekturen: Widersprüchliche Aufnahmedaten werden in der Vorschau markiert, gespeicherte Duplikatprüfungen bleiben nach einem Neustart erhalten, ein Fotos-Import lässt sich anhalten und fortsetzen, und der laufende Zähler „Kopiert“ zählt nur tatsächlich kopierte Dateien.
 >
-> No subscription. Your organizing source files and Photos library remain untouched.
+> Kein Abo. Deine Originaldateien und deine Fotos-Mediathek bleiben unverändert.
 
 ## Review Notes
 
@@ -102,6 +113,10 @@ The purchase path below leads the saved review notes; it requires a build with t
 > FREE ALLOWANCE AND IN-APP PURCHASE. Chronoframe includes one non-consumable in-app purchase, "Chronoframe Unlock" (com.nishith.chronoframe.unlock): a one-time purchase, no subscription, with Family Sharing enabled. Without it, the app allows organizing 500 files and moving 100 duplicates to the Trash. Those counts are cumulative and permanent — not per session, per day, or per folder — and they are scoped to each Apple Account on each Mac: signing in as a different Apple Account gives that account its own allowance rather than an already-spent one, and signing back in returns to the original count. The counts are stored outside the app bundle, so deleting and reinstalling the app does not reset them. Previewing, planning, dry-run CSV export, duplicate scanning and review, Library Health, and Run History are free and unlimited, so the entire workflow can be exercised without purchasing anything. When a run would exceed the remaining allowance, the app refuses it before copying or trashing anything, states that the originals were left untouched, and offers either the purchase or a smaller batch that fits within what remains. Reverting a completed run is never restricted by purchase state, and a revert returns the allowance that run consumed. Reorganizing an existing destination requires the unlock. Restore Purchases is available in Settings → License.
 >
 > LAUNCH: Version 2.0 launches directly as a free download with the $14.99 US lifetime unlock. There are no existing customers to migrate and no paid rollout or acquisition-date legacy unlock. New customers receive the allowance regardless of the app transaction's original purchase date. Submit the app and first non-consumable together.
+
+### Version 2.1 addendum (draft)
+
+No new in-app purchase, product, price or allowance cap. Version 2.1 adds a guided first-run setup, a free copy of one month of new files and a free removal of whole duplicate groups, both inside the existing 500-file and 100-duplicate allowance, German localization, and protection for edit files. The free month lists its files and waits for confirmation before copying. The purchase path in the notes above is unchanged. Update the saved App Review notes in App Store Connect with this paragraph when 2.1 is submitted.
 
 ## App Privacy (questionnaire answers)
 

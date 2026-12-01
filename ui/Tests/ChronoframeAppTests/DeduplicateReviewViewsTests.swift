@@ -308,6 +308,54 @@ final class DeduplicateReviewViewsTests: XCTestCase {
         XCTAssertEqual(AccessibilityIdentifiers.quickReviewAcceptRest, "quickReview.acceptRest")
     }
 
+    /// "Accept the Rest" is the groups from the person's position on. A group they skipped
+    /// earlier stays unreviewed, and the count on the button is exactly what it accepts.
+    func testAcceptTheRestLeavesSkippedGroupsAloneAndCountMatches() async throws {
+        let first = laneCluster("first", lane: .nearlyIdentical)
+        let skipped = laneCluster("skipped", lane: .nearlyIdentical)
+        let third = laneCluster("third", lane: .nearlyIdentical)
+        let fourth = laneCluster("fourth", lane: .nearlyIdentical)
+        let store = try await scannedStore([first, skipped, third, fourth])
+        let walk = QuickReviewScope.clusters(
+            in: .nearlyIdentical,
+            from: store.clusters,
+            reviewedIDs: store.approvedClusterIDs,
+            laneOf: store.lane(for:)
+        )
+        XCTAssertEqual(walk.map(\.id), [first.id, skipped.id, third.id, fourth.id])
+
+        // Accept the first group, skip the second, then stop on the third.
+        store.acceptSuggestionsForCluster(first)
+        let currentIndex = 2
+        let rest = QuickReviewScope.restClusters(from: walk, currentIndex: currentIndex, reviewedIDs: store.approvedClusterIDs)
+        XCTAssertEqual(rest.map(\.id), [third.id, fourth.id])
+        XCTAssertEqual(
+            QuickReviewScope.acceptTheRestCount(lane: .nearlyIdentical, currentIndex: currentIndex, remainingInLane: rest.count),
+            2
+        )
+
+        store.acceptSuggestions(forClusters: rest)
+
+        XCTAssertEqual(store.approvedClusterIDs, [first.id, third.id, fourth.id], "The skipped group is not accepted")
+        XCTAssertFalse(store.approvedClusterIDs.contains(skipped.id))
+        XCTAssertEqual(store.laneSummaries[.nearlyIdentical]?.groups, 1, "The skipped group is still waiting for review")
+    }
+
+    func testAcceptTheRestLeavesOutGroupsReviewedSinceTheWalkStarted() async throws {
+        let one = laneCluster("one", lane: .nearlyIdentical)
+        let two = laneCluster("two", lane: .nearlyIdentical)
+        let three = laneCluster("three", lane: .nearlyIdentical)
+        let store = try await scannedStore([one, two, three])
+        store.acceptSuggestionsForCluster(three)
+        let rest = QuickReviewScope.restClusters(
+            from: [one, two, three],
+            currentIndex: 1,
+            reviewedIDs: store.approvedClusterIDs
+        )
+        XCTAssertEqual(rest.map(\.id), [two.id])
+        XCTAssertTrue(QuickReviewScope.restClusters(from: [one, two, three], currentIndex: 3, reviewedIDs: []).isEmpty)
+    }
+
     func testFullyMarkedNoticeText() {
         XCTAssertNil(DeduplicateFooterCopy.fullyMarkedNotice(groupCount: 0))
         XCTAssertEqual(

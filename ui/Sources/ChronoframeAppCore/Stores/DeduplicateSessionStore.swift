@@ -610,6 +610,29 @@ public final class DeduplicateSessionStore: ObservableObject {
         scheduleSave()
     }
 
+    /// Accepts the suggestions for the listed groups that are still unreviewed and
+    /// automatically eligible. Any other group, including one the person skipped, is left alone.
+    public func acceptSuggestions(forClusters candidates: [DuplicateCluster]) {
+        let listed = candidates.filter {
+            DeduplicationPlanner.isAutomaticCommitEligible($0) && !approvedClusterIDs.contains($0.id)
+        }
+        guard !listed.isEmpty else { return }
+        let oldDecisions = decisions
+        let oldApproved = approvedClusterIDs
+        var byPath = decisions.byPath
+        for (path, decision) in suggestedDecisions(for: listed).byPath {
+            byPath[path] = decision
+        }
+        decisions = DedupeDecisions(byPath: byPath, pairKeepOverrides: decisions.pairKeepOverrides)
+        approvedClusterIDs.formUnion(listed.map(\.id))
+        registerUndo(
+            oldDecisions: oldDecisions,
+            oldApproved: oldApproved,
+            actionName: String(localized: "Accept Nearly Identical", bundle: Bundle.module)
+        )
+        scheduleSave()
+    }
+
     /// Reviewed groups in which every member is marked Delete.
     public var fullyMarkedClusterIDs: Set<DuplicateCluster.ID> {
         Set(reviewedClusters.filter { cluster in
@@ -837,7 +860,8 @@ public final class DeduplicateSessionStore: ObservableObject {
                     summary: summary,
                     completedAt: Date()
                 )
-                if !preparedPlanIsFreeBatch {
+                // A commit that moved nothing has not used up the review, so it stays for the next scan.
+                if !preparedPlanIsFreeBatch && summary.deletedCount > 0 {
                     reviewSnapshotStore.remove(folderPath: destinationPath)
                     restoredReview = nil
                     savedReviewForCurrentFolder = nil

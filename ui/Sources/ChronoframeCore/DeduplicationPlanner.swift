@@ -24,6 +24,11 @@ import Foundation
 ///    triggering member's cluster ownership so the receipt is complete.
 ///    A partner listed in `fanoutProtectedPaths` (members of groups the
 ///    caller did not pass because they are not reviewed) is never added.
+///    A partner is trashed only when it is itself a duplicate (INV-14): a
+///    partner outside every cluster stays, except a Live Photo MOV, which is
+///    never clustered and so is added only when a member the plan keeps owns
+///    a MOV of its own. The scanner also ranks the copy that has a partner
+///    as the suggested keeper, so the lone copy is the one removed.
 public enum DeduplicationPlanner {
     public static func plan(
         decisions: DedupeDecisions,
@@ -182,6 +187,18 @@ public enum DeduplicationPlanner {
                 if decisions.pairKeepOverrides.contains(partner) {
                     continue
                 }
+                // INV-14: a partner is trashed only when it is itself a
+                // duplicate. A partner that is no cluster member is never a
+                // duplicate by exact content: RAW files are identity-hashed
+                // and exact-clustered, so a RAW outside every cluster has no
+                // identical copy and stays. Live Photo MOVs are never
+                // clustered, so a MOV outside every cluster goes only when a
+                // member this plan keeps owns a MOV of its own.
+                if effective[partner] == nil {
+                    guard kind == .livePhoto, clusterKeepsAMemberWithItsOwnPartner(
+                        of: kind, in: cluster, planItems: planItems, configuration: configuration
+                    ) else { continue }
+                }
                 if planItems[partner] != nil { continue }
                 guard let expectedIdentity = snapshot.identitiesByPath[partner] else {
                     continue
@@ -306,6 +323,20 @@ public enum DeduplicationPlanner {
     }
 
     // MARK: - Helpers
+
+    private static func clusterKeepsAMemberWithItsOwnPartner(
+        of kind: DeduplicatePairDetector.Pair.Kind,
+        in cluster: DuplicateCluster,
+        planItems: [String: DeduplicationPlan.Item],
+        configuration: DeduplicateConfiguration
+    ) -> Bool {
+        cluster.members.contains { member in
+            planItems[member.path] == nil
+                && member.pairedPath != nil
+                && pairKind(for: member) == kind
+                && pairKindEnabled(kind, in: configuration)
+        }
+    }
 
     public static func isAutomaticCommitEligible(_ cluster: DuplicateCluster) -> Bool {
         // AGENTS-INVARIANT: 6 — Structural guard: a non-exact video cluster is
