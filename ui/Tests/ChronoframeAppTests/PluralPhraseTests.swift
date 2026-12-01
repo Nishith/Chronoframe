@@ -255,4 +255,36 @@ final class PluralPhraseTests: XCTestCase {
             "Ein neuer Import verwirft das vorbereitete Element des unterbrochenen Imports. Deine Fotos-Mediathek bleibt in beiden Fällen unverändert."
         )
     }
+
+    // MARK: Library shape label
+
+    func testLibraryShapeVerbAgreesWithTheReviewCount() {
+        XCTAssertEqual(PluralPhrases.needReview(1), "1 needs review")
+        XCTAssertEqual(PluralPhrases.needReview(0), "0 need review")
+        XCTAssertEqual(PluralPhrases.needReview(3), "3 need review")
+        XCTAssertEqual(
+            PluralPhrases.libraryShape(healthy: 4, needReview: 1, critical: 0),
+            "Library shape: 4 healthy, 1 needs review, 0 critical"
+        )
+        XCTAssertEqual(
+            PluralPhrases.libraryShape(healthy: 2, needReview: 3, critical: 1),
+            "Library shape: 2 healthy, 3 need review, 1 critical"
+        )
+        XCTAssertEqual(
+            PluralPhrases.libraryShape(healthy: 0, needReview: 0, critical: 0),
+            "Library shape: 0 healthy, 0 need review, 0 critical"
+        )
+    }
+
+    func testGermanLibraryShapeLabel() throws {
+        let de = try germanAppBundle()
+        XCTAssertEqual(
+            PluralPhrases.libraryShape(healthy: 4, needReview: 1, critical: 0, bundle: de),
+            "Zustand der Mediathek: 4 einwandfrei, 1 zu prüfen, 0 kritisch"
+        )
+        XCTAssertEqual(
+            PluralPhrases.libraryShape(healthy: 2, needReview: 3, critical: 1, bundle: de),
+            "Zustand der Mediathek: 2 einwandfrei, 3 zu prüfen, 1 kritisch"
+        )
+    }
 }

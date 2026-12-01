@@ -101,4 +101,47 @@ final class CorePluralTests: XCTestCase {
         XCTAssertTrue(CorePlurals.importPausedLowSpace(completed: 0, total: 1, bundle: de).contains("0 von 1 Objekt ist bereit und wurde aufbewahrt."))
         XCTAssertTrue(CorePlurals.importProgressNotSaved(completed: 0, total: 1, bundle: de).contains("0 von 1 Objekt ist bereit und wurde aufbewahrt."))
     }
+
+    func testTransferFailureVerbFollowsTheSkippedCount() {
+        XCTAssertEqual(
+            CorePlurals.transferDidNotFinish(failed: 2, skipped: 1),
+            "The transfer did not finish: 2 failed and 1 was skipped. Originals were left untouched."
+        )
+        XCTAssertEqual(
+            CorePlurals.transferDidNotFinish(failed: 1, skipped: 3),
+            "The transfer did not finish: 1 failed and 3 were skipped. Originals were left untouched."
+        )
+        XCTAssertEqual(
+            CorePlurals.transferDidNotFinish(failed: 4, skipped: 0),
+            "The transfer did not finish: 4 failed and 0 were skipped. Originals were left untouched."
+        )
+        XCTAssertEqual(
+            CorePlurals.transferDidNotFinish(failed: 2, skipped: 1, resumed: true),
+            "The resumed transfer did not finish: 2 failed and 1 was skipped. Originals were left untouched."
+        )
+        XCTAssertEqual(
+            CorePlurals.transferDidNotFinish(failed: 2, skipped: 5, resumed: true),
+            "The resumed transfer did not finish: 2 failed and 5 were skipped. Originals were left untouched."
+        )
+    }
+
+    func testGermanTransferFailureSentences() throws {
+        let de = try germanBundle()
+        XCTAssertEqual(
+            CorePlurals.transferDidNotFinish(failed: 2, skipped: 1, bundle: de),
+            "Der Kopiervorgang wurde nicht abgeschlossen: 2 fehlgeschlagen und 1 übersprungen. Die Originale blieben unangetastet."
+        )
+        XCTAssertEqual(
+            CorePlurals.transferDidNotFinish(failed: 2, skipped: 3, bundle: de),
+            "Der Kopiervorgang wurde nicht abgeschlossen: 2 fehlgeschlagen und 3 übersprungen. Die Originale blieben unangetastet."
+        )
+        XCTAssertEqual(
+            CorePlurals.transferDidNotFinish(failed: 1, skipped: 1, resumed: true, bundle: de),
+            "Der fortgesetzte Kopiervorgang wurde nicht abgeschlossen: 1 fehlgeschlagen und 1 übersprungen. Die Originale blieben unangetastet."
+        )
+        XCTAssertEqual(
+            CorePlurals.transferDidNotFinish(failed: 1, skipped: 4, resumed: true, bundle: de),
+            "Der fortgesetzte Kopiervorgang wurde nicht abgeschlossen: 1 fehlgeschlagen und 4 übersprungen. Die Originale blieben unangetastet."
+        )
+    }
 }

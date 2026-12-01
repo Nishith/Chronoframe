@@ -393,8 +393,12 @@ enum DeduplicateFooterCopy {
         (store.laneSummaries[.identical]?.groups ?? 0) > 0
     }
 
-    static func unlockAllTitle(count: Int) -> String {
-        String(localized: "Unlock to Remove All \(count.formatted())", bundle: .module)
+    /// One duplicate has no "all": "Unlock to Remove 1 Duplicate", like the unlock
+    /// sheet's "Remove all 1 duplicate" branch.
+    static func unlockAllTitle(count: Int, bundle: Bundle = .module) -> String {
+        count == 1
+            ? String(localized: "Unlock to Remove 1 Duplicate", bundle: bundle)
+            : String(localized: "Unlock to Remove All \(count.formatted())", bundle: bundle)
     }
 
     /// Added to the summary after a free removal: what is still waiting.

@@ -388,7 +388,7 @@ private struct ClusterRow: View {
     }
 
     private func decisionFor(_ member: PhotoCandidate) -> DedupeDecision {
-        decisions.byPath[member.path] ?? (isSuggestedKeeper(member) ? .keep : .delete)
+        decisions.effectiveDecision(for: member, in: cluster)
     }
 
     private var hasWarnings: Bool {

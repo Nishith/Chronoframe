@@ -212,7 +212,7 @@ public struct TransferExecutor: Sendable {
     // Matches Chronoframe's own .tmp files only. Update both sides if the
     // filename convention changes.
     private static let chronoframeTmpPattern: NSRegularExpression? = try? NSRegularExpression(
-        pattern: #"^(?:\d{4}-\d{2}-\d{2}|Unknown)_\d+(?:_collision_\d+)?\.[a-zA-Z0-9]+(?:\.[0-9a-fA-F-]{36})?\.tmp$"#
+        pattern: #"^(?:\d{4}-\d{2}-\d{2}|Unknown)_\d+(?:_collision_\d+)?\.[a-zA-Z0-9]+(?:\.[a-zA-Z0-9]+(?=\.[0-9a-fA-F-]{36}\.tmp$))?(?:\.[0-9a-fA-F-]{36})?\.tmp$"#
     )
 
     public var fileHasher: FileIdentityHasher

@@ -242,6 +242,89 @@ final class ChronoframeCoreReorganizeExecutorTests: XCTestCase {
         XCTAssertEqual(plan.unrecognizedCount, 2)
     }
 
+    /// Appended-form companions (`2024-04-08_001.jpg.xmp`, `Unknown_002.heic.aae`)
+    /// bucket with their photo instead of being counted as unrecognized.
+    func testPlanBucketsAppendedFormCompanionWithItsPhoto() throws {
+        try writeFile(at: ["2024-04-08_001.jpg"])
+        try writeFile(at: ["2024-04-08_001.jpg.xmp"])
+        try writeFile(at: ["Unknown_002.heic"])
+        try writeFile(at: ["Unknown_002.heic.AAE"])
+
+        let plan = try ReorganizeExecutor().plan(
+            destinationRoot: temporaryDirectoryURL,
+            targetStructure: .yyyyMMDD
+        )
+
+        XCTAssertEqual(plan.unrecognizedCount, 0)
+        let destinations = Dictionary(
+            uniqueKeysWithValues: plan.moves.map { (URL(fileURLWithPath: $0.sourcePath).lastPathComponent, $0.destinationPath) }
+        )
+        XCTAssertEqual(
+            destinations["2024-04-08_001.jpg.xmp"],
+            temporaryDirectoryURL.appendingPathComponent("2024/04/08/2024-04-08_001.jpg.xmp").standardizedFileURL.path
+        )
+        XCTAssertEqual(
+            URL(fileURLWithPath: destinations["2024-04-08_001.jpg.xmp"] ?? "").deletingLastPathComponent().path,
+            URL(fileURLWithPath: destinations["2024-04-08_001.jpg"] ?? "").deletingLastPathComponent().path
+        )
+        XCTAssertEqual(
+            destinations["Unknown_002.heic.AAE"],
+            temporaryDirectoryURL.appendingPathComponent("Unknown_Date/Unknown_002.heic.AAE").standardizedFileURL.path
+        )
+    }
+
+    /// The companion extension strip is narrow: a companion extension on a
+    /// name that is not `<managed name>.<media ext>.<companion ext>` stays
+    /// unrecognized, and a non-companion double extension is untouched.
+    func testPlanKeepsLookalikeCompanionNamesUnrecognized() throws {
+        try writeFile(at: ["2024-04-08_001.notes.xmp"])
+        try writeFile(at: ["2024-04-08_001.jpg.txt"])
+        try writeFile(at: ["2024-04-08_notes.jpg.xmp"])
+        try writeFile(at: ["IMG_1234.jpg.xmp"])
+
+        let plan = try ReorganizeExecutor().plan(
+            destinationRoot: temporaryDirectoryURL,
+            targetStructure: .yyyyMMDD
+        )
+
+        XCTAssertEqual(plan.moves.count, 0)
+        XCTAssertEqual(plan.unrecognizedCount, 4)
+    }
+
+    // AGENTS-INVARIANT: 4
+    /// An appended-form companion travels with its photo, and an existing file
+    /// at the companion's new name is never overwritten.
+    func testExecuteMovesAppendedFormCompanionAndNeverOverwritesExistingOne() throws {
+        let photo = try writeFile(at: ["2024-04-08_001.jpg"])
+        let companion = try writeFile(at: ["2024-04-08_001.jpg.xmp"])
+        let secondPhoto = try writeFile(at: ["2024-04-09_001.jpg"])
+        let secondCompanion = try writeFile(at: ["2024-04-09_001.jpg.xmp"])
+        let blocker = try writeFile(at: ["2024", "04", "09", "2024-04-09_001.jpg.xmp"])
+        try Data("occupant".utf8).write(to: blocker)
+
+        let plan = try ReorganizeExecutor().plan(
+            destinationRoot: temporaryDirectoryURL,
+            targetStructure: .yyyyMMDD
+        )
+        let result = try ReorganizeExecutor().execute(plan: plan)
+
+        XCTAssertEqual(result.failedCount, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: photo.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: companion.path))
+        XCTAssertTrue(FileManager.default.fileExists(
+            atPath: temporaryDirectoryURL.appendingPathComponent("2024/04/08/2024-04-08_001.jpg").path
+        ))
+        XCTAssertTrue(FileManager.default.fileExists(
+            atPath: temporaryDirectoryURL.appendingPathComponent("2024/04/08/2024-04-08_001.jpg.xmp").path
+        ))
+
+        // Occupied companion destination: skipped, source kept, occupant intact.
+        XCTAssertFalse(FileManager.default.fileExists(atPath: secondPhoto.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: secondCompanion.path))
+        XCTAssertEqual(try Data(contentsOf: blocker), Data("occupant".utf8))
+        XCTAssertEqual(result.skippedCount, 1)
+    }
+
     func testPlanRoutesUnknownDateFilesUnderUnknownDateBucket() throws {
         try writeFile(at: ["Unknown_Date", "Unknown_001.jpg"])
 

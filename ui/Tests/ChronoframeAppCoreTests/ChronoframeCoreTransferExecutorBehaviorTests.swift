@@ -383,6 +383,40 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: foreignEditorAutosave.path))
     }
 
+    /// Appended-form companions (`photo.jpg.xmp`) are copied through a temp
+    /// named `<dest name>.<UUID>.tmp`, so an interrupted copy leaves
+    /// `2024-03-01_007.jpg.xmp.<UUID>.tmp`. Cleanup must remove it, and still
+    /// leave user files that only look similar.
+    func testCleanupTemporaryFilesRemovesAppendedCompanionOrphanButKeepsLookalikes() throws {
+        let destinationRoot = temporaryDirectoryURL.appendingPathComponent("companion-orphans", isDirectory: true)
+        let dayDirectory = destinationRoot.appendingPathComponent("2024/03/01", isDirectory: true)
+        try FileManager.default.createDirectory(at: dayDirectory, withIntermediateDirectories: true)
+
+        let uuid = "8F3A2C1D-8F3A-2C1D-8F3A-2C1D8F3A2C1D"
+        let appendedOrphan = dayDirectory.appendingPathComponent("2024-03-01_007.jpg.xmp.\(uuid).tmp")
+        let unknownAppendedOrphan = destinationRoot.appendingPathComponent("Unknown_003.heic.aae.\(uuid).tmp")
+        let collisionAppendedOrphan = dayDirectory.appendingPathComponent("2024-03-01_008_collision_1.jpg.xmp.\(uuid).tmp")
+        let noUUIDLookalike = dayDirectory.appendingPathComponent("2024-03-01_007.jpg.xmp.tmp")
+        let notAUUIDLookalike = dayDirectory.appendingPathComponent("2024-03-01_007.jpg.xmp.backup.tmp")
+        let threeExtensionLookalike = dayDirectory.appendingPathComponent("2024-03-01_007.jpg.xmp.aae.\(uuid).tmp")
+        let foreignAppendedScratch = dayDirectory.appendingPathComponent("render.final.cache.\(uuid).tmp")
+
+        let kept = [noUUIDLookalike, notAUUIDLookalike, threeExtensionLookalike, foreignAppendedScratch]
+        for url in [appendedOrphan, unknownAppendedOrphan, collisionAppendedOrphan] + kept {
+            try Data("payload".utf8).write(to: url)
+        }
+
+        let cleaned = TransferExecutor().cleanupTemporaryFiles(at: destinationRoot)
+
+        XCTAssertEqual(cleaned, 3)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: appendedOrphan.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: unknownAppendedOrphan.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: collisionAppendedOrphan.path))
+        for url in kept {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), "\(url.lastPathComponent) must survive cleanup")
+        }
+    }
+
     // MARK: - PersistentRunLogger rotation
 
     /// When the existing log is past the configured size cap, opening must

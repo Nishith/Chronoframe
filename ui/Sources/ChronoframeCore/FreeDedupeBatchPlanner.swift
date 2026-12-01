@@ -19,6 +19,7 @@ public enum FreeDedupeBatchPlanner {
         reviewedClusters: [DuplicateCluster],
         configuration: DeduplicateConfiguration,
         snapshot: DeduplicateScanSnapshot,
+        fanoutProtectedPaths: Set<String>,
         limit: Int
     ) -> FreeDedupeBatch? {
         // 1. The person's full reviewed plan.
@@ -26,7 +27,8 @@ public enum FreeDedupeBatchPlanner {
             decisions: decisions,
             clusters: reviewedClusters,
             configuration: configuration,
-            snapshot: snapshot
+            snapshot: snapshot,
+            fanoutProtectedPaths: fanoutProtectedPaths
         )
         guard limit > 0, full.count > limit else { return nil }
         let fullIdentities = Dictionary(
@@ -68,7 +70,8 @@ public enum FreeDedupeBatchPlanner {
                 decisions: candidateDecisions,
                 clusters: reviewedClusters,
                 configuration: configuration,
-                snapshot: snapshot
+                snapshot: snapshot,
+                fanoutProtectedPaths: fanoutProtectedPaths
             )
             let withinFullPlan = candidate.items.allSatisfy { item in
                 fullIdentities[item.path] == item.expectedIdentity

@@ -22,12 +22,15 @@ import Foundation
 ///    RAW pairing no longer accidentally leaves Live Photo pairing's
 ///    expansion untouched, and vice versa. Partner inherits its
 ///    triggering member's cluster ownership so the receipt is complete.
+///    A partner listed in `fanoutProtectedPaths` (members of groups the
+///    caller did not pass because they are not reviewed) is never added.
 public enum DeduplicationPlanner {
     public static func plan(
         decisions: DedupeDecisions,
         clusters: [DuplicateCluster],
         configuration: DeduplicateConfiguration,
-        snapshot: DeduplicateScanSnapshot
+        snapshot: DeduplicateScanSnapshot,
+        fanoutProtectedPaths: Set<String> = []
     ) -> DeduplicationPlan {
         // 1. Effective decision per cluster member.
         struct Effective {
@@ -161,6 +164,9 @@ public enum DeduplicationPlanner {
                     continue
                 }
                 if railProtectedPaths.contains(partner) { continue }
+                // A partner that belongs to a group nobody has reviewed stays;
+                // its own group decides its fate once it is reviewed.
+                if fanoutProtectedPaths.contains(partner) { continue }
                 // INV-31: pair fanout never adds an edited variant. A partner
                 // outside every cluster carries no scanner flag, so the file
                 // name convention is the fail-closed fallback.

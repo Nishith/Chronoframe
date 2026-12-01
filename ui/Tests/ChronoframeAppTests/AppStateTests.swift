@@ -1197,6 +1197,43 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(harness.engine.startConfigurations.count, 1)
     }
 
+    /// FRX H-FRX-2: pressing Not Now on the free-month sheet changes nothing, so
+    /// the ready preview (and the free-copy offer built from it) is still there.
+    @MainActor
+    func testNotNowOnTheFreeMonthSheetKeepsTheReadyPreview() async throws {
+        let harness = AppStateHarness()
+        let state = makeMeteredState(harness: harness, organizeUsed: 120)
+        let summary = RunSummary(
+            status: .dryRunFinished,
+            title: "Preview complete",
+            metrics: RunMetrics(plannedCount: 18_412, newFilesByMonth: ["2026-10": 212, "2026-09": 148]),
+            artifacts: RunArtifactPaths(destinationRoot: "/tmp/destination")
+        )
+        harness.engine.startMode = .events([.complete(summary)])
+        await state.startPreview()
+        let previewed = await waitForCondition { harness.runSessionStore.summary?.status == .dryRunFinished }
+        XCTAssertTrue(previewed)
+        let options = FreeMonthBatchPlanner.options(newFilesByMonth: ["2026-10": 212, "2026-09": 148], remaining: 380)
+        let september = try XCTUnwrap(options.first { $0.key == "2026-09" })
+
+        harness.engine.startMode = .fails(TrialAuthorizationError(
+            refusal: .allowanceSpent(TrialRefusal(meter: .organize, requested: 18_412, remaining: 380)),
+            offeredBatch: FreeTestBatch(included: [], deferredCount: 0, monthKey: "2026-09", wasRequested: true)
+        ))
+        await state.startFreeMonthCopy(september)
+        let refused = await waitForCondition { state.unlockRefusal != nil }
+        XCTAssertTrue(refused)
+        XCTAssertEqual(harness.runSessionStore.status, .idle)
+
+        state.dismissUnlockSheet()
+
+        XCTAssertNil(state.unlockRefusal)
+        XCTAssertEqual(harness.runSessionStore.status, .dryRunFinished)
+        XCTAssertEqual(harness.runSessionStore.summary, summary)
+        XCTAssertEqual(harness.runSessionStore.metrics.plannedCount, 18_412)
+        XCTAssertEqual(harness.runSessionStore.metrics.newFilesByMonth, ["2026-10": 212, "2026-09": 148])
+    }
+
     @MainActor
     func testOverAllowanceScenarioPreviewMatchesTheFixtureContract() async throws {
         let appState = UITestAppStateFactory.make(scenario: .runPreviewOverAllowance)

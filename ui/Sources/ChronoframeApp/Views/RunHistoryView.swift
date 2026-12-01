@@ -356,6 +356,16 @@ struct RunHistoryView: View {
         return "\(monthName) \(yearPart)"
     }
 
+    /// Looks the sentence up as a `%@` template and fills the folder name in
+    /// afterwards, so it is translated whatever the folder is called.
+    static func reconnectBody(folderName: String, bundle: Bundle = .module) -> String {
+        AppLocalization.format(
+            "Chronoframe can’t currently access “%@”. Choose this same folder again to restore access and load History. Reconnecting does not change your media files.",
+            folderName,
+            bundle: bundle
+        )
+    }
+
     private func refreshErrorStrip(_ message: String) -> some View {
         HStack(alignment: .top, spacing: DesignTokens.Spacing.sm) {
             Image(systemName: "exclamationmark.triangle.fill")
@@ -364,7 +374,7 @@ struct RunHistoryView: View {
                 Text(LocalizedStringKey(historyStore.needsFolderAccess ? "Reconnect your archive folder" : "History unavailable"), bundle: .module)
                     .font(.headline)
                 Text(historyStore.needsFolderAccess
-                     ? "Chronoframe can’t currently access “\(URL(fileURLWithPath: historyStore.destinationRoot).lastPathComponent)”. Choose this same folder again to restore access and load History. Reconnecting does not change your media files."
+                     ? Self.reconnectBody(folderName: URL(fileURLWithPath: historyStore.destinationRoot).lastPathComponent)
                      : message)
                 Text(historyStore.destinationRoot)
                     .font(.caption)

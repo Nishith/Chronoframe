@@ -392,6 +392,102 @@ final class DeduplicateReviewPersistenceTests: XCTestCase {
         XCTAssertEqual(snapshotStore.saves.count, 2, "Nothing is under review, so undo has nothing to save.")
     }
 
+    @MainActor
+    func testUndoFromAnEarlierScanCannotChangeARestoredReview() {
+        // Synchronous on purpose: UndoManager inside an async XCTest method
+        // crashes the Swift task allocator. The run loop is pumped instead.
+        let snapshotStore = InMemoryDeduplicateReviewSnapshotStore()
+        let store = makeStore(
+            engine: MockDeduplicateEngine(clusters: [cluster]),
+            snapshotStore: snapshotStore,
+            debounce: shortDebounce
+        )
+        let undoManager = UndoManager()
+        undoManager.groupsByEvent = false
+        store.undoManager = undoManager
+        store.startScan(configuration: configuration)
+        XCTAssertTrue(pump { store.status == .readyToReview })
+        undoManager.beginUndoGrouping()
+        store.setDecision(.keep, forPath: file2.path)
+        undoManager.endUndoGrouping()
+        XCTAssertTrue(pump { snapshotStore.saves.count == 1 })
+
+        // Scan Again restores that review.
+        store.startScan(configuration: configuration)
+        XCTAssertTrue(pump { store.status == .readyToReview })
+        XCTAssertEqual(store.approvedClusterIDs, [clusterID], "premise: the saved review came back")
+        XCTAssertEqual(store.decisions.byPath[file2.path], .keep)
+        let savesBefore = snapshotStore.saves.count
+
+        // The earlier scan's undo must not apply to this review.
+        if undoManager.canUndo { undoManager.undo() }
+        _ = pump(timeout: 0.3) { false }
+
+        XCTAssertEqual(store.approvedClusterIDs, [clusterID], "A stale undo must not empty the restored approvals.")
+        XCTAssertEqual(store.decisions.byPath[file2.path], .keep)
+        XCTAssertEqual(snapshotStore.saves.count, savesBefore, "A stale undo must not overwrite the saved review.")
+    }
+
+    @MainActor
+    func testUndoAfterACommitCompletesCannotChangeTheFinishedReview() {
+        let engine = MockDeduplicateEngine(
+            clusters: [cluster],
+            commitEvents: [
+                .complete(DeduplicateCommitSummary(
+                    deletedCount: 1,
+                    failedCount: 0,
+                    bytesReclaimed: 100,
+                    receiptPath: "/dest/.organize_logs/dedupe_audit_receipt.json",
+                    hardDelete: false
+                )),
+            ]
+        )
+        let store = makeStore(
+            engine: engine,
+            snapshotStore: InMemoryDeduplicateReviewSnapshotStore(),
+            debounce: longDebounce
+        )
+        let undoManager = UndoManager()
+        undoManager.groupsByEvent = false
+        store.undoManager = undoManager
+        store.startScan(configuration: configuration)
+        XCTAssertTrue(pump { store.status == .readyToReview })
+        undoManager.beginUndoGrouping()
+        store.setDecision(.delete, forPath: file2.path)
+        undoManager.endUndoGrouping()
+        XCTAssertEqual(store.approvedClusterIDs, [clusterID])
+
+        store.commitReviewed(configuration: configuration)
+        XCTAssertTrue(pump { store.status == .completed })
+
+        if undoManager.canUndo { undoManager.undo() }
+
+        XCTAssertEqual(store.approvedClusterIDs, [clusterID], "The finished review is not editable by undo.")
+    }
+
+    @MainActor
+    func testUndoAfterResetHasNothingToApply() {
+        let store = makeStore(
+            engine: MockDeduplicateEngine(clusters: [cluster]),
+            snapshotStore: InMemoryDeduplicateReviewSnapshotStore(),
+            debounce: longDebounce
+        )
+        let undoManager = UndoManager()
+        undoManager.groupsByEvent = false
+        store.undoManager = undoManager
+        store.startScan(configuration: configuration)
+        XCTAssertTrue(pump { store.status == .readyToReview })
+        undoManager.beginUndoGrouping()
+        store.setDecision(.keep, forPath: file2.path)
+        undoManager.endUndoGrouping()
+
+        store.reset()
+        if undoManager.canUndo { undoManager.undo() }
+
+        XCTAssertTrue(store.decisions.byPath.isEmpty, "A reset review is not rebuilt by undo.")
+        XCTAssertTrue(store.approvedClusterIDs.isEmpty)
+    }
+
     // MARK: - Restoring
 
     // AGENTS-INVARIANT: 29

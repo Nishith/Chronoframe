@@ -118,6 +118,34 @@ public final class RunSessionStore: ObservableObject {
     /// to the request they initiated.
     public private(set) var currentRunToken = UUID()
 
+    /// What a finished preview looked like when a copy request began from it.
+    ///
+    /// A request clears the session before the engine can refuse it, so a
+    /// refused month proposal would otherwise cost the person their preview.
+    /// Held only to put that preview back if the refusal is dismissed (FRX
+    /// H-FRX-2, "Not Now changes nothing"); status is `.dryRunFinished` by
+    /// construction.
+    private struct FinishedPreviewSnapshot {
+        let currentMode: RunMode?
+        let currentTaskTitle: String
+        let currentPhase: RunPhase?
+        let progress: Double
+        let metrics: RunMetrics
+        let artifacts: RunArtifactPaths
+        let summary: RunSummary?
+        let prompt: RunPrompt?
+        let lastPreflight: RunPreflight?
+        let lastErrorMessage: String?
+        let latestPreviewReviewPath: String?
+        let currentFileURL: URL?
+        let logLines: [String]
+    }
+
+    /// Set by `requestRun` for a copy requested from a finished preview; dropped
+    /// by every other request (`resetSessionState`) and consumed by
+    /// `dismissRefusal`. Only ever read together with `lastRefusal`.
+    private var previewBeforeCopyRequest: FinishedPreviewSnapshot?
+
     private let engine: any OrganizerEngine
     private let logStore: RunLogStore
     private let historyStore: HistoryStore
@@ -191,7 +219,9 @@ public final class RunSessionStore: ObservableObject {
         batch: FreeTestBatchSelection? = nil
     ) async {
         guard !isCancelling else { return }
+        let finishedPreview = (status == .dryRunFinished && mode == .transfer) ? finishedPreviewSnapshot() : nil
         resetSessionState(mode: mode)
+        previewBeforeCopyRequest = finishedPreview
         // Finding #7: capture the epoch AFTER resetSessionState bumps it. If a
         // newer run starts (or the user cancels) while we await preflight, the
         // epoch advances and this completion is stale — its security scope has
@@ -578,6 +608,7 @@ public final class RunSessionStore: ObservableObject {
         directOperationLease = nil
         closeSecurityScope()
         currentMode = mode
+        previewBeforeCopyRequest = nil
         currentRunUsedFreeTestBatch = false
         currentRunBatchSourcePaths = nil
         currentRunResumedPendingJobs = false
@@ -1192,9 +1223,58 @@ public final class RunSessionStore: ObservableObject {
     /// For a customer who closes the unlock sheet. The run stays un-run; there
     /// is nothing to clean up because `handleRefusal` already released
     /// everything it held.
+    ///
+    /// If the refused request was a copy asked for from a finished preview,
+    /// that preview comes back exactly as it was: closing the sheet changes
+    /// nothing (FRX H-FRX-2). Nothing is restored while a run is in flight or
+    /// after any other outcome, and the restored preview is subject to the same
+    /// staleness checks as before the request (they live outside this store).
     public func dismissRefusal() {
+        let wasRefused = lastRefusal != nil
         lastRefusal = nil
         lastOfferedBatch = nil
+        let snapshot = previewBeforeCopyRequest
+        previewBeforeCopyRequest = nil
+        guard wasRefused, status == .idle, let snapshot else { return }
+        restoreFinishedPreview(snapshot)
+    }
+
+    private func finishedPreviewSnapshot() -> FinishedPreviewSnapshot {
+        FinishedPreviewSnapshot(
+            currentMode: currentMode,
+            currentTaskTitle: currentTaskTitle,
+            currentPhase: currentPhase,
+            progress: progress,
+            metrics: metrics,
+            artifacts: artifacts,
+            summary: summary,
+            prompt: prompt,
+            lastPreflight: lastPreflight,
+            lastErrorMessage: lastErrorMessage,
+            latestPreviewReviewPath: latestPreviewReviewPath,
+            currentFileURL: currentFileURL,
+            logLines: logStore.lines
+        )
+    }
+
+    private func restoreFinishedPreview(_ snapshot: FinishedPreviewSnapshot) {
+        status = .dryRunFinished
+        currentMode = snapshot.currentMode
+        currentTaskTitle = snapshot.currentTaskTitle
+        currentPhase = snapshot.currentPhase
+        progress = snapshot.progress
+        metrics = snapshot.metrics
+        artifacts = snapshot.artifacts
+        summary = snapshot.summary
+        prompt = snapshot.prompt
+        lastPreflight = snapshot.lastPreflight
+        lastErrorMessage = snapshot.lastErrorMessage
+        latestPreviewReviewPath = snapshot.latestPreviewReviewPath
+        currentFileURL = snapshot.currentFileURL
+        logStore.clear()
+        for line in snapshot.logLines {
+            logStore.append(line)
+        }
     }
 
     private func handleFailure(message: String) {

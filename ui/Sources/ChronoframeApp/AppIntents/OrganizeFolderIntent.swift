@@ -100,12 +100,15 @@ public struct OrganizeFolderIntent: AppIntent {
         "Successfully organized folder. Transferred \(copiedCount == 1 ? "1 file" : "\(copiedCount) files")."
     }
 
+    /// The run this intent performs. The layout is the person's own, read through
+    /// `PreferencesStore`, so a Shortcut run lands in the same library layout as the app.
     @MainActor
-    public func perform() async throws -> some IntentResult & ReturnsValue<String> {
-        let sourcePath = sourceFolder.path
-        let destinationPath = destinationFolder.path
-        
-        let config = RunConfiguration(
+    static func makeConfiguration(
+        sourcePath: String,
+        destinationPath: String,
+        preferences: PreferencesStore
+    ) -> RunConfiguration {
+        RunConfiguration(
             mode: .transfer,
             sourcePath: sourcePath,
             destinationPath: destinationPath,
@@ -113,7 +116,20 @@ public struct OrganizeFolderIntent: AppIntent {
             verifyCopies: true,
             parallelTransferEnabled: true,
             workerCount: 8,
-            folderStructure: .default
+            folderStructure: preferences.folderStructure
+        )
+    }
+
+    @MainActor
+    public func perform() async throws -> some IntentResult & ReturnsValue<String> {
+        let sourcePath = sourceFolder.path
+        let destinationPath = destinationFolder.path
+
+        // Built from `PreferencesStore` directly: a Shortcut can run before `AppState` exists.
+        let config = Self.makeConfiguration(
+            sourcePath: sourcePath,
+            destinationPath: destinationPath,
+            preferences: PreferencesStore()
         )
         
         let sourceStart = sourceFolder.startAccessingSecurityScopedResource()

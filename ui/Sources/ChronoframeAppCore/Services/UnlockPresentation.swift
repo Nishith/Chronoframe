@@ -78,6 +78,26 @@ public struct UnlockSheetModel: Equatable, Sendable {
         self.purchaseTermsLine = purchaseTermsLine
     }
 
+    /// The action the Return key presses: the one the sheet leads with.
+    ///
+    /// A free copy or free removal on offer is that action, wherever it sits in
+    /// `actions` — the view draws it above the button row. Return must never
+    /// open the purchase prompt when the sheet is offering something free first.
+    /// Buy is the default only when it is the lead action. Restore, Try Again
+    /// and Not Now are never the default. Busy does not change this: the view
+    /// disables the default along with its other buttons.
+    public var defaultAction: UnlockSheetAction? {
+        actions.first {
+            switch $0 {
+            case .runFreeTestBatch, .runFreeDedupeBatch: return true
+            default: return false
+            }
+        } ?? actions.first {
+            if case .buy = $0 { return true }
+            return false
+        }
+    }
+
     /// Build the sheet's contents.
     ///
     /// - Parameters:
