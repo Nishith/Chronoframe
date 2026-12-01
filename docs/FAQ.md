@@ -136,7 +136,7 @@ A: No, not for now. Deduplicate moves files to the macOS Trash, and Chronoframe 
 
 **Q: Can I organize into a folder on my NAS?**
 
-A: Only when the share supports a rename that refuses to replace an existing file. Chronoframe checks this before it plans anything and stops if the share can't guarantee it. Nothing is copied, and your originals are untouched. Many SMB shares, including the Synology share tested, do not support it. Copying from a share to a folder on this Mac is not affected. See [Troubleshooting](./TROUBLESHOOTING.md#nas-and-network-folder-issues).
+A: Not over SMB, which is how a Mac normally connects to a NAS. Chronoframe copies into a network folder only when it can use a rename that refuses to replace an existing file, and macOS does not offer that on SMB connections. This comes from macOS, not from your NAS brand or its settings, so there is no NAS option to change. Chronoframe checks before it plans anything and stops; nothing is copied, and your originals are untouched. Copying from a share to a folder on this Mac is not affected, so you can organize the photos on a NAS onto this Mac or an attached drive. See [Troubleshooting](./TROUBLESHOOTING.md#nas-and-network-folder-issues).
 
 **Q: What if a file changes after a deduplicate scan?**
 

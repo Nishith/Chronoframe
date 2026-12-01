@@ -23,7 +23,7 @@ This file holds state and links only. Scope and order live in [`../next-half/REA
 | 7 | B12 Shortcuts actions and Finder Quick Actions | `shortcuts-actions/` (to create) | card | — | — | Needs items 1, 2 and 3. |
 | 8 | B13 Reviewer sample library | `press-kit/` (to create) | card | — | — | Needs every item above. |
 | 9 | B14 Technical post and press page | `press-kit/` (to create) | card | — | — | No app code. |
-| — | NAS public (rank 1) | [`nas-public/`](../nas-public/) | merged (#266), flag off | #266 | 2 pass, 1 fail, 9 open | Required for 2.1. Blocked on H1, which failed on the Synology profile. |
+| — | NAS public (rank 1) | [`nas-public/`](../nas-public/) | merged (#266), flag off | #266 | 2 pass, 0 fail, 10 open | Required for 2.1. Ships as read-from-NAS: assess, review and copy from a share to this Mac. Copying into an SMB share stays refused (D-NASP-130, D-NASP-131). |
 
 Already merged and counted in 2.1, awaiting owner checks only (section 2): dedupe persistence (#267), Photos import resume (#268, #270), clear path (#269, #274), edit preservation (#299), first-run experience (#307 to #311).
 
@@ -31,11 +31,11 @@ In flight outside the feature list: branch `fix/release-2.1-second` (2.1 bug swe
 
 ## 2. Owner checks
 
-Rows only Nishith can run: hardware, the running app, VoiceOver, a signed or MAS build. Counts were read from each ledger on 2026-12-01. Totals: 44 rows, 2 pass, 1 fail, 3 with an agent-run result awaiting the owner, 38 not run.
+Rows only Nishith can run: hardware, the running app, VoiceOver, a signed or MAS build. Counts were read from each ledger on 2026-12-01. Totals: 44 rows, 2 pass, 0 fail, 4 with a recorded result awaiting the owner's mark, 38 not run.
 
 | Plan | Ledger | Rows | Pass | Fail | Awaiting owner | Not run | What they cover |
 |---|---|---|---|---|---|---|---|
-| NAS public | [`nas-public/EVIDENCE_LEDGER.md`](../nas-public/EVIDENCE_LEDGER.md) | 12 | 2 (H-NASP-1, H-NASP-2) | 1 (H1) | 3 (H2, H6, H8) | 6 (H3, H4, H5, H7, H-NASP-3, FLAG) | Real-share probe, parity, relaunch and remount, read-only share, disconnect and sleep, verified copy, accessibility, performance, the flag flip |
+| NAS public | [`nas-public/EVIDENCE_LEDGER.md`](../nas-public/EVIDENCE_LEDGER.md) | 12 | 2 (H-NASP-1, H-NASP-2) | 0 | 4 (H1, H2, H6, H8) | 6 (H3, H4, H5, H7, H-NASP-3, FLAG) | Real-share probe, parity, relaunch and remount, read-only share, disconnect and sleep, verified copy, accessibility, performance, the flag flip |
 | Dedupe persistence | [`dedupe-persistence/EVIDENCE_LEDGER.md`](../dedupe-persistence/EVIDENCE_LEDGER.md) | 5 | 0 | 0 | 0 | 5 (H-DDP-1 to 5) | Review restored after relaunch, changed file re-enters review, commit, VoiceOver, app smoke |
 | Photos import resume | [`photos-import-resume/EVIDENCE_LEDGER.md`](../photos-import-resume/EVIDENCE_LEDGER.md) | 6 | 0 | 0 | 0 | 6 (H-PIR-1 to 6) | Stop and resume with iCloud assets, low space, destination mismatch, VoiceOver, app smoke |
 | Clear path | [`clear-path/EVIDENCE_LEDGER.md`](../clear-path/EVIDENCE_LEDGER.md) | 7 | 0 | 0 | 0 | 7 (H-CLP-1 to 7) | Sandboxed folder list, the real 65,000-file library, VoiceOver, UI-test lane, screenshot recapture, a first-time user session, store and site wording |
@@ -75,3 +75,5 @@ Run once, on the commit that will ship, after every feature row is `merged`.
 ## Log
 
 - 2026-12-01: tracker created. Owner-check counts read from the six ledgers; feature states read from each `PROGRESS.md` and `git log origin/main`. Nothing was built or run.
+- 2026-12-01: H1 diagnosed (D-NASP-130): the missing exclusive rename is a macOS SMB client limit. No code or ledger status changed.
+- 2026-12-01: owner chose option A (D-NASP-131). H1 reworded; it now awaits the owner's mark instead of reading fail.

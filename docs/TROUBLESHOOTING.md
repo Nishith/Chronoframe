@@ -256,12 +256,12 @@ The NAS Library workspace isn't available in release builds yet. The copy rules,
 
 **Message:** "This network folder can't guarantee that a copy never replaces an existing file, so Chronoframe won't organize into it. Choose a folder on this Mac or an attached drive. Nothing was copied, and your originals were untouched."
 
-**Problem:** Before it plans a preview or a copy into a network folder, Chronoframe checks that the share supports a rename that refuses to replace an existing file. This share doesn't, so Chronoframe stops before scanning or copying instead of using a weaker method. Many SMB shares, including the Synology share tested, don't support it.
+**Problem:** Before it plans a preview or a copy into a network folder, Chronoframe checks that the share supports a rename that refuses to replace an existing file. macOS does not offer that rename on SMB connections, so Chronoframe stops before scanning or copying instead of using a weaker method. This comes from macOS, not from your NAS brand or its settings; it was confirmed on a Synology share and applies to SMB shares in general.
 
 **Solution:**
 - Choose a destination folder on this Mac or an attached drive
 - Copying from the share to a folder on this Mac is not affected
-- Choosing the same network folder again will stop the same way; Chronoframe checks again each time, so a different share or server setup is picked up
+- Changing settings on the NAS will not help. Chronoframe checks again each time, so if a future macOS version adds support, the same folder will start working without an update
 
 ### "The network folder ... disconnected or changed"
 

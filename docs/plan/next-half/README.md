@@ -61,7 +61,7 @@ One branch and one plan folder per item, each based on `main` after the previous
 | 7 | B12 Shortcuts actions and Finder Quick Actions | `shortcuts-actions/` (`SCA`) | FAA, B9, B6 | Required for MacStories and MacSparky | New card |
 | 8 | B13 Reviewer sample library | `press-kit/` (`PRK`) | every item above | Lets a writer see the value in five minutes | New card |
 | 9 | B14 Technical post and press page | `press-kit/` (`PRK`) | B9, FAA | What Tsai and TidBITS link to | New card |
-| owner | NAS public (rank 1) | `nas-public/` | hardware rows H1 to H8, flag flip | Second angle for NAS owners | Merged, flag off; H1 failed on the Synology profile. Required for 2.1 (owner, 2026-12-01). |
+| owner | NAS public (rank 1) | `nas-public/` | hardware rows H1 to H8, flag flip | Second angle for NAS owners, stated as "organize the photos on your NAS onto a drive, and check a NAS library"; never "organize onto a NAS" | Merged, flag off. Required for 2.1 (owner, 2026-12-01). Copying into an SMB share is refused by design (D-NASP-130, D-NASP-131). |
 
 Changes from the Round 4 order: B9 moves from rank 10 to second, because it is the headline and nothing blocks it; B10 is no longer "first to drop", since 2.1 has no capacity limit and leaving Google Photos is a broad reader job; B7 moves last among features because it has no press role. B11 stays behind FAA because it needs the mapping index.
 
