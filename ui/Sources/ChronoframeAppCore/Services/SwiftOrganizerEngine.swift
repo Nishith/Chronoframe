@@ -254,7 +254,8 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
                         result: RunPhaseResult(
                             revertedCount: result.revertedCount,
                             skippedCount: result.skippedCount,
-                            missingCount: result.missingCount
+                            missingCount: result.missingCount,
+                            unavailableCount: result.unavailableCount
                         )
                     )
                 )
@@ -262,7 +263,8 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
                 let metrics = RunMetrics(
                     revertedCount: result.revertedCount,
                     skippedCount: result.skippedCount,
-                    missingCount: result.missingCount
+                    missingCount: result.missingCount,
+                    unavailableCount: result.unavailableCount
                 )
 
                 let artifacts = RunArtifactPaths(
@@ -275,7 +277,7 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
                 )
 
                 let stoppedEarly = isCancelledRef.isCancelled
-                    && result.revertedCount + result.skippedCount + result.missingCount < result.totalTransfers
+                    && result.revertedCount + result.skippedCount + result.missingCount + result.unavailableCount < result.totalTransfers
                 let status: RunStatus = stoppedEarly ? .cancelled : (result.totalTransfers == 0 ? .revertEmpty : .reverted)
                 let title = stoppedEarly ? CoreL10n.text("Cancelled") : (status == .revertEmpty ? CoreL10n.text("Nothing to revert") : CoreL10n.text("Revert complete"))
 

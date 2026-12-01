@@ -202,6 +202,7 @@ public struct RunMetrics: Equatable, Codable, Sendable {
     public var revertedCount: Int
     public var skippedCount: Int
     public var missingCount: Int
+    public var unavailableCount: Int
     public var movedCount: Int
     public var dateHistogram: [DateHistogramBucket]
     /// Of `plannedCount`, how many are sidecar companions (`.xmp`, `.aae`).
@@ -230,6 +231,7 @@ public struct RunMetrics: Equatable, Codable, Sendable {
         revertedCount: Int = 0,
         skippedCount: Int = 0,
         missingCount: Int = 0,
+        unavailableCount: Int = 0,
         movedCount: Int = 0,
         dateHistogram: [DateHistogramBucket] = [],
         plannedCompanionCount: Int = 0,
@@ -252,6 +254,7 @@ public struct RunMetrics: Equatable, Codable, Sendable {
         self.revertedCount = revertedCount
         self.skippedCount = skippedCount
         self.missingCount = missingCount
+        self.unavailableCount = unavailableCount
         self.movedCount = movedCount
         self.dateHistogram = dateHistogram
         self.plannedCompanionCount = plannedCompanionCount
@@ -264,7 +267,7 @@ public struct RunMetrics: Equatable, Codable, Sendable {
         case discoveredCount, plannedCount, alreadyInDestinationCount, duplicateCount,
              hashErrorCount, copiedCount, failedCount, errorCount, bytesCopied, bytesTotal,
              speedMBps, etaSeconds,
-             revertedCount, skippedCount, missingCount, movedCount,
+             revertedCount, skippedCount, missingCount, unavailableCount, movedCount,
              dateHistogram,
              plannedCompanionCount, copiedCompanionCount, unresolvedCompanionCount,
              newFilesByMonth
@@ -287,6 +290,7 @@ public struct RunMetrics: Equatable, Codable, Sendable {
         self.revertedCount = try c.decodeIfPresent(Int.self, forKey: .revertedCount) ?? 0
         self.skippedCount = try c.decodeIfPresent(Int.self, forKey: .skippedCount) ?? 0
         self.missingCount = try c.decodeIfPresent(Int.self, forKey: .missingCount) ?? 0
+        self.unavailableCount = try c.decodeIfPresent(Int.self, forKey: .unavailableCount) ?? 0
         self.movedCount = try c.decodeIfPresent(Int.self, forKey: .movedCount) ?? 0
         self.dateHistogram = try c.decodeIfPresent([DateHistogramBucket].self, forKey: .dateHistogram) ?? []
         self.plannedCompanionCount = try c.decodeIfPresent(Int.self, forKey: .plannedCompanionCount) ?? 0
@@ -417,6 +421,7 @@ public struct RunPhaseResult: Equatable, Codable, Sendable {
     public var revertedCount: Int?
     public var skippedCount: Int?
     public var missingCount: Int?
+    public var unavailableCount: Int?
     public var movedCount: Int?
 
     public init(
@@ -430,6 +435,7 @@ public struct RunPhaseResult: Equatable, Codable, Sendable {
         revertedCount: Int? = nil,
         skippedCount: Int? = nil,
         missingCount: Int? = nil,
+        unavailableCount: Int? = nil,
         movedCount: Int? = nil
     ) {
         self.found = found
@@ -442,6 +448,7 @@ public struct RunPhaseResult: Equatable, Codable, Sendable {
         self.revertedCount = revertedCount
         self.skippedCount = skippedCount
         self.missingCount = missingCount
+        self.unavailableCount = unavailableCount
         self.movedCount = movedCount
     }
 }

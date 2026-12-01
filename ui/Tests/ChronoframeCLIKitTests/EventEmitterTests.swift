@@ -139,6 +139,41 @@ final class EventEmitterTests: XCTestCase {
         XCTAssertEqual(otherPhaseLine, "\(RunPhase.sourceHashing.title): 6/10")
     }
 
+    func testRevertLineIncludesUnavailableCount() throws {
+        let withNone = HumanLineEmitter.line(for: .phaseCompleted(
+            phase: .revert,
+            result: RunPhaseResult(revertedCount: 2, skippedCount: 1, missingCount: 3)
+        ))
+        XCTAssertEqual(withNone, "Revert complete: 2 reverted, 1 preserved, 3 already missing.")
+
+        let withSome = HumanLineEmitter.line(for: .phaseCompleted(
+            phase: .revert,
+            result: RunPhaseResult(revertedCount: 2, skippedCount: 1, missingCount: 3, unavailableCount: 4)
+        ))
+        XCTAssertEqual(withSome, "Revert complete: 2 reverted, 1 preserved, 3 already missing, 4 couldn't be checked.")
+
+        let phaseLine = try JSONLineEmitter.line(for: .phaseCompleted(
+            phase: .revert,
+            result: RunPhaseResult(revertedCount: 2, skippedCount: 1, missingCount: 3, unavailableCount: 4)
+        ))
+        let phasePayload = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(phaseLine.utf8)) as? [String: Any])
+        XCTAssertEqual(phasePayload["missing"] as? Int, 3)
+        XCTAssertEqual(phasePayload["unavailable"] as? Int, 4)
+
+        let completeLine = try JSONLineEmitter.line(for: .complete(
+            RunSummary(
+                status: .reverted,
+                title: "Revert complete",
+                metrics: RunMetrics(revertedCount: 2, skippedCount: 1, missingCount: 3, unavailableCount: 4),
+                artifacts: RunArtifactPaths(destinationRoot: "/out")
+            )
+        ))
+        let completePayload = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(completeLine.utf8)) as? [String: Any])
+        let metrics = try XCTUnwrap(completePayload["metrics"] as? [String: Any])
+        XCTAssertEqual(metrics["missing"] as? Int, 3)
+        XCTAssertEqual(metrics["unavailable"] as? Int, 4)
+    }
+
     func testHumanEmitterSuppressesHistogramNoise() {
         XCTAssertNil(HumanLineEmitter.line(for: .dateHistogram(buckets: [])))
     }

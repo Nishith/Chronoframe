@@ -83,10 +83,10 @@ final class ChronoframeCoreMediaLookupIndexTests: XCTestCase {
 
     private func hit(
         destinationPath: String?,
-        destinationRoot: String = "/tmp/none"
+        destinationRoot: String? = nil
     ) -> MediaLookupHit {
         MediaLookupHit(
-            destinationRoot: destinationRoot,
+            destinationRoot: destinationRoot ?? directory.path,
             runID: UUID(),
             sourcePath: "/src/IMG_0001.JPG",
             sourceName: "IMG_0001.JPG",
@@ -554,6 +554,7 @@ final class ChronoframeCoreMediaLookupIndexTests: XCTestCase {
             func presence(at path: String) -> FilesystemPresence { answers[path] ?? .missing }
         }
         let checker = Stub(answers: [
+            directory.path: .exists,
             "/dest/here.jpg": .exists,
             "/dest/gone.jpg": .missing,
             "/Volumes/Offline/locked.jpg": .inaccessible,
@@ -567,6 +568,47 @@ final class ChronoframeCoreMediaLookupIndexTests: XCTestCase {
         )
         XCTAssertEqual(MediaLookupPresenceEvaluator.presence(of: hit(destinationPath: nil), checker: checker), .notApplicable)
         XCTAssertEqual(MediaLookupPresenceEvaluator.presence(of: hit(destinationPath: ""), checker: checker), .notApplicable)
+    }
+
+    // AGENTS-INVARIANT: 30
+    func testMissingUnderUnreachableDestinationRootIsUnavailable() {
+        struct Stub: FilesystemPresenceChecking {
+            let answers: [String: FilesystemPresence]
+            func presence(at path: String) -> FilesystemPresence { answers[path] ?? .missing }
+        }
+        // The drive is not mounted: the file and its folder both read as missing.
+        let checker = Stub(answers: [:])
+        XCTAssertEqual(
+            MediaLookupPresenceEvaluator.presence(
+                of: hit(destinationPath: "/Volumes/Offline/Library/a.jpg", destinationRoot: "/Volumes/Offline/Library"),
+                checker: checker
+            ),
+            .unavailable,
+            "A file under an unreachable destination is never reported as missing"
+        )
+        let inaccessibleRoot = Stub(answers: ["/Volumes/Offline/Library": .inaccessible])
+        XCTAssertEqual(
+            MediaLookupPresenceEvaluator.presence(
+                of: hit(destinationPath: "/Volumes/Offline/Library/a.jpg", destinationRoot: "/Volumes/Offline/Library"),
+                checker: inaccessibleRoot
+            ),
+            .unavailable
+        )
+    }
+
+    func testMissingUnderReachableRootIsMissing() {
+        struct Stub: FilesystemPresenceChecking {
+            let answers: [String: FilesystemPresence]
+            func presence(at path: String) -> FilesystemPresence { answers[path] ?? .missing }
+        }
+        let checker = Stub(answers: ["/dest/Library": .exists])
+        XCTAssertEqual(
+            MediaLookupPresenceEvaluator.presence(
+                of: hit(destinationPath: "/dest/Library/gone.jpg", destinationRoot: "/dest/Library"),
+                checker: checker
+            ),
+            .missing
+        )
     }
 
     func testPresenceDoesNotFollowSymlinks() throws {

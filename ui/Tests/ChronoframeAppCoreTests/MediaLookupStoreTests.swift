@@ -150,7 +150,7 @@ final class MediaLookupStoreTests: XCTestCase {
         XCTAssertEqual(store.presence[second.id], .missing)
         XCTAssertFalse(store.isSearching)
         XCTAssertNil(store.statusMessage)
-        XCTAssertEqual(checker.checkedPaths.count, 2)
+        XCTAssertEqual(checker.checkedPaths.filter { $0 != destination.path }.count, 2, "one presence check per hit, not counting destination-root probes")
         XCTAssertTrue(checker.callThreadWasMain.allSatisfy { !$0 }, "presence checks must not run on the main thread")
     }
 
@@ -279,7 +279,11 @@ final class MediaLookupStoreTests: XCTestCase {
 
         XCTAssertEqual(Set(requestedRoots), [destination.path, otherRoot])
         XCTAssertEqual(requestedRoots.count, 2, "one scope per distinct destination")
-        XCTAssertEqual(checker.observations.count, 2)
+        XCTAssertEqual(
+            checker.observations.filter { $0.path != destination.path && $0.path != otherRoot }.count,
+            2,
+            "one presence check per hit, not counting destination-root probes"
+        )
         for observation in checker.observations {
             XCTAssertTrue(observation.scopeWasOpenForOwnRoot, "\(observation.path) was checked outside its destination scope")
         }
@@ -464,7 +468,12 @@ final class MediaLookupStoreTests: XCTestCase {
         await store.search()
 
         XCTAssertEqual(store.hits.count, 201)
-        XCTAssertEqual(checker.checkedPaths.count, 200)
+        XCTAssertEqual(checker.checkedPaths.filter { $0 != destination.path }.count, 200)
+        XCTAssertLessThanOrEqual(
+            checker.checkedPaths.filter { $0 == destination.path }.count,
+            200,
+            "at most one root probe per missing hit"
+        )
         XCTAssertEqual(store.presence.count, 200)
     }
 

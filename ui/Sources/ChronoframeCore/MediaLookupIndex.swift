@@ -546,7 +546,9 @@ public enum MediaLookupPresenceEvaluator {
         guard let path = hit.destinationPath, !path.isEmpty else { return .notApplicable }
         switch checker.presence(at: path) {
         case .exists: return .present
-        case .missing: return .missing
+        case .missing:
+            // An unreachable destination makes every path under it read as missing.
+            return checker.presence(at: hit.destinationRoot) == .exists ? .missing : .unavailable
         case .inaccessible: return .unavailable
         }
     }

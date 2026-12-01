@@ -157,6 +157,9 @@ public struct RevertExecutionResult: Equatable, Sendable {
     public var missingCount: Int
     /// Total receipt entries considered.
     public var totalTransfers: Int
+    /// Files whose presence could not be determined (the drive or folder could
+    /// not be reached). Never removed, and never counted as missing.
+    public let unavailableCount: Int
 
     /// Derived, so the number the UI reports and the paths the refund credits
     /// can never disagree.
@@ -166,12 +169,14 @@ public struct RevertExecutionResult: Equatable, Sendable {
         revertedPaths: [String],
         skippedCount: Int,
         missingCount: Int,
-        totalTransfers: Int
+        totalTransfers: Int,
+        unavailableCount: Int = 0
     ) {
         self.revertedPaths = revertedPaths
         self.skippedCount = skippedCount
         self.missingCount = missingCount
         self.totalTransfers = totalTransfers
+        self.unavailableCount = unavailableCount
     }
 }
 
@@ -218,6 +223,7 @@ public enum RevertExecutorError: LocalizedError, Equatable {
 
 public struct RevertExecutor: Sendable {
     private let hasher: FileIdentityHasher
+    private let presenceChecker: any FilesystemPresenceChecking
 
     /// Testability seam: overrides the path resolver used in both the pre-hash and
     /// post-hash boundary checks.  Production callers leave this nil, which falls
@@ -226,8 +232,12 @@ public struct RevertExecutor: Sendable {
     /// symlink-swap race (TOCTOU) without needing OS-level timing control.
     var _boundaryPathResolver: (@Sendable (URL) -> String)?
 
-    public init(hasher: FileIdentityHasher = FileIdentityHasher()) {
+    public init(
+        hasher: FileIdentityHasher = FileIdentityHasher(),
+        presenceChecker: any FilesystemPresenceChecking = POSIXFilesystemPresenceChecker()
+    ) {
         self.hasher = hasher
+        self.presenceChecker = presenceChecker
         self._boundaryPathResolver = nil
     }
 
@@ -342,6 +352,13 @@ public struct RevertExecutor: Sendable {
         var revertedPaths: [String] = []
         var skippedCount = 0
         var missingCount = 0
+        var unavailableCount = 0
+
+        // When the destination itself cannot be reached (drive not mounted),
+        // every path under it reads as missing; none of them is known to be gone.
+        let destinationUnreachable = destinationBoundary.map {
+            presenceChecker.presence(at: $0.path) != .exists
+        } ?? false
 
         let boundaryPath: String? = destinationBoundary.map {
             SafePathContainment.resolvedPath(for: $0, treatAsDirectory: true)
@@ -372,11 +389,26 @@ public struct RevertExecutor: Sendable {
                 }
             }
 
-            if !fileManager.fileExists(atPath: destinationPath) {
+            switch presenceChecker.presence(at: destinationPath) {
+            case .missing where !destinationUnreachable:
                 // Missing destination is counted as trivially reverted.
                 // and does NOT advance the progress counter (which is reverted+skipped).
                 missingCount += 1
                 continue
+            case .inaccessible, .missing:
+                // Could not be checked (drive or folder unreachable): never
+                // opened, hashed or removed, and never reported as missing.
+                // Like missing, it does not advance the progress counter.
+                unavailableCount += 1
+                observer.onIssue(
+                    RunIssue(
+                        severity: .warning,
+                        message: "Couldn't be checked (the drive or folder can't be reached): \(destinationPath)"
+                    )
+                )
+                continue
+            case .exists:
+                break
             }
 
             // Open the destination once with O_NOFOLLOW; hash through that fd
@@ -405,7 +437,8 @@ public struct RevertExecutor: Sendable {
             revertedPaths: revertedPaths,
             skippedCount: skippedCount,
             missingCount: missingCount,
-            totalTransfers: transfers.count
+            totalTransfers: transfers.count,
+            unavailableCount: unavailableCount
         )
     }
 

@@ -214,7 +214,8 @@ public final class MediaLookupIndex: @unchecked Sendable {
 }
 
 public enum MediaLookupPresenceEvaluator {
-    /// nil destinationPath → .notApplicable; exists → .present; missing → .missing; inaccessible → .unavailable. Never deletes, never follows a link.
+    /// nil or empty destinationPath → .notApplicable; exists → .present; inaccessible → .unavailable;
+    /// missing → .missing only when the hit's destinationRoot itself exists, otherwise .unavailable (D-FAA-184). Never deletes, never follows a link.
     public static func presence(of hit: MediaLookupHit, checker: any FilesystemPresenceChecking = POSIXFilesystemPresenceChecker()) -> MediaLookupPresence
 }
 ```
@@ -245,6 +246,7 @@ Errors thrown are a `MediaLookupIndexError` with no SQLite text in `localizedDes
 
 - `RevertExecutor.init` (`:229`) gains `presenceChecker: any FilesystemPresenceChecking = POSIXFilesystemPresenceChecker()` after `hasher`.
 - At `:375–380`, `if !fileManager.fileExists(atPath: destinationPath)` becomes a switch on `presenceChecker.presence(at: destinationPath)`: `.missing` → `missingCount += 1; continue` (as today); `.inaccessible` → `unavailableCount += 1`, `observer.onIssue` with a warning "Couldn't be checked (the drive or folder can't be reached): <path>", `continue`, **no open, no deletion attempt**; `.exists` → falls through to `safeRevert` unchanged. (lstat instead of `fileExists`: a dangling link now reaches `safeRevert`, whose `O_NOFOLLOW` open already refuses it. D-FAA-110.)
+- **2a (D-FAA-184).** Before the loop, `destinationUnreachable` is computed once: `destinationBoundary` is non-nil and `presenceChecker.presence(at: boundary.path) != .exists`. When it is true, a `.missing` entry is handled exactly like `.inaccessible` (a drive that is not mounted makes every path under it read as missing; none is known to be gone). With no boundary, or a reachable one, `.missing` is unchanged.
 - `RevertExecutionResult` (`:140–176`) gains `public let unavailableCount: Int`, last init parameter, default 0. `revertedCount` unchanged.
 - Plumbing, nothing else: `RunMetrics` (`RunModels.swift:189–297`) gains `unavailableCount: Int = 0` (tolerant decoder); `makeRevertStream` (`SwiftOrganizerEngine.swift:185–295`) forwards it (`:251`, `:259`) and adds it to the `stoppedEarly` sum (`:272`) so an unreachable drive is not reported as an early stop; `RunPhaseResult` carries it if that is how `missingCount` travels. Log lines `RunSessionStore.swift:853–855` and `EventEmitters.swift:199` append ", N couldn't be checked" only when N > 0; the JSON emitter (`:66–68`, `:120–122`) gains `"unavailable"`.
 
