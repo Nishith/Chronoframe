@@ -23,19 +23,27 @@ enum RunAnnouncementPlanner {
         var isCancelling: Bool
         /// The finished run reported failed, errored or unreadable files.
         var hasOutcomeIssues: Bool
+        /// An undo's counts: copies removed, and copies that could not be
+        /// checked because the drive or folder could not be reached.
+        var revertedCount: Int
+        var unavailableCount: Int
 
         init(
             status: RunStatus,
             phase: RunPhase?,
             progress: Double,
             isCancelling: Bool = false,
-            hasOutcomeIssues: Bool = false
+            hasOutcomeIssues: Bool = false,
+            revertedCount: Int = 0,
+            unavailableCount: Int = 0
         ) {
             self.status = status
             self.phase = phase
             self.progress = progress
             self.isCancelling = isCancelling
             self.hasOutcomeIssues = hasOutcomeIssues
+            self.revertedCount = revertedCount
+            self.unavailableCount = unavailableCount
         }
     }
 
@@ -82,6 +90,11 @@ enum RunAnnouncementPlanner {
                     message: String(localized: "Copy finished with problems. Your original files were left untouched.", bundle: .module),
                     priority: .high
                 )
+            }
+            if new.status == .reverted, new.unavailableCount > 0 {
+                // Never announce completion for copies that could not be checked.
+                let text = String(localized: "Undo not finished. Some copies could not be checked. Nothing there was removed.", bundle: .module)
+                return Announcement(message: text, priority: .high)
             }
             return Announcement(message: message, priority: .high)
         }

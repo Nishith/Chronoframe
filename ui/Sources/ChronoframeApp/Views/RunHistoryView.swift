@@ -35,7 +35,7 @@ enum HistoryFilter: String, CaseIterable, Identifiable {
         case .all:
             return true
         case .reports:
-            return entry.kind == .dryRunReport || entry.kind == .csvArtifact
+            return entry.kind == .dryRunReport || entry.kind == .csvArtifact || entry.kind == .runOutcome
         case .receipts:
             return entry.kind == .auditReceipt
                 || entry.kind == .dedupeAuditReceipt
@@ -53,7 +53,7 @@ enum HistoryFilter: String, CaseIterable, Identifiable {
         case .all, .other:
             return false
         case .reports:
-            return entry.kind == .dryRunReport || entry.kind == .csvArtifact
+            return entry.kind == .dryRunReport || entry.kind == .csvArtifact || entry.kind == .runOutcome
         case .receipts:
             return entry.kind == .auditReceipt
                 || entry.kind == .dedupeAuditReceipt
@@ -83,6 +83,7 @@ struct RunHistoryView: View {
     @State private var historyFilter: HistoryFilter = .all
     @State private var pendingRevertEntry: RunHistoryEntry?
     @State private var selectedReceiptEntry: RunHistoryEntry?
+    @State private var selectedOutcomeEntry: RunHistoryEntry?
     @State private var selectedTimelineMonth: String? = nil
     @State private var isTimelineScrubbing = false
     @State private var isReconnecting = false
@@ -146,6 +147,9 @@ struct RunHistoryView: View {
         }
         .sheet(item: $selectedReceiptEntry) { entry in
             ReceiptDetailSheet(entry: entry, appState: appState)
+        }
+        .sheet(item: $selectedOutcomeEntry) { entry in
+            RunOutcomeDetailSheet(appState: appState, recordPath: entry.path, accountingLine: nil, metrics: nil)
         }
     }
 
@@ -776,6 +780,8 @@ struct RunHistoryView: View {
             Button("Open") {
                 if entry.kind == .auditReceipt || entry.kind == .dedupeAuditReceipt || entry.kind == .reorganizeAuditReceipt {
                     selectedReceiptEntry = entry
+                } else if entry.kind == .runOutcome {
+                    selectedOutcomeEntry = entry
                 } else {
                     appState.openHistoryEntry(entry)
                 }
@@ -933,6 +939,8 @@ struct ReceiptDetailSheet: View {
         case matching = "Match"
         case mismatch = "Modified"
         case missing = "Missing"
+        /// The drive or folder could not be reached, so the file was not checked.
+        case unavailable = "Unavailable"
     }
 
     struct ReceiptVisualItem: Identifiable, Sendable {
@@ -1116,6 +1124,7 @@ struct ReceiptDetailSheet: View {
         case .matching: return DesignTokens.ColorSystem.statusSuccess
         case .mismatch: return DesignTokens.ColorSystem.statusWarning
         case .missing: return DesignTokens.ColorSystem.inkMuted
+        case .unavailable: return DesignTokens.ColorSystem.statusWarning
         }
     }
 
@@ -1175,7 +1184,7 @@ struct ReceiptDetailSheet: View {
                     status: receipt.status, schemaVersion: receipt.schemaVersion, totalFiles: receipt.items.count,
                     bytesReclaimed: nil, recoveryState: nil),
                 transfers: receipt.items.map {
-                    ReceiptVisualItem(source: $0.sourcePath, dest: $0.destinationPath, hash: $0.hash, sizeBytes: nil)
+                    ReceiptVisualItem(source: $0.sourcePath, dest: $0.destinationPath, hash: $0.hash, sizeBytes: FileIdentity(rawValue: $0.hash)?.size)
                 }
             )
         }
@@ -1190,7 +1199,7 @@ struct ReceiptDetailSheet: View {
                 status: receipt.status ?? "COMPLETED", schemaVersion: receipt.schemaVersion ?? 1,
                 totalFiles: receipt.transfers.count, bytesReclaimed: nil, recoveryState: nil),
             transfers: receipt.transfers.map {
-                ReceiptVisualItem(source: $0.source, dest: $0.dest, hash: $0.hash, sizeBytes: nil)
+                ReceiptVisualItem(source: $0.source, dest: $0.dest, hash: $0.hash, sizeBytes: FileIdentity(rawValue: $0.hash)?.size)
             }
         )
     }
@@ -1200,10 +1209,15 @@ struct ReceiptDetailSheet: View {
         defer { scope?.close() }
         isVerifying = true
         let items = transfers
+        let destinationRoot = receiptDestinationRoot
         await Task.detached(priority: .userInitiated) {
             var results: [String: VerificationStatus] = [:]
             for item in items {
-                results[item.dest] = Self.verifyStatus(forDestination: item.dest, expectedHash: item.hash)
+                results[item.dest] = Self.verifyStatus(
+                    forDestination: item.dest,
+                    expectedHash: item.hash,
+                    destinationRoot: destinationRoot
+                )
             }
             await MainActor.run {
                 self.verificationResults = results
@@ -1225,9 +1239,23 @@ struct ReceiptDetailSheet: View {
         forDestination dest: String,
         expectedHash: String,
         fileManager: FileManager = .default,
-        hasher: FileIdentityHasher = FileIdentityHasher()
+        hasher: FileIdentityHasher = FileIdentityHasher(),
+        presenceChecker: any FilesystemPresenceChecking = POSIXFilesystemPresenceChecker(),
+        destinationRoot: String? = nil
     ) -> VerificationStatus {
-        if !fileManager.fileExists(atPath: dest) {
+        // Presence is decided before any open (INV-30): a path that cannot be
+        // checked is "Unavailable", never "Missing". An unmounted drive makes
+        // every path under it read as missing, so a missing answer counts only
+        // while the destination folder itself can be reached (D-FAA-184).
+        switch presenceChecker.presence(at: dest) {
+        case .exists:
+            break
+        case .inaccessible:
+            return .unavailable
+        case .missing:
+            if let destinationRoot, presenceChecker.presence(at: destinationRoot) != .exists {
+                return .unavailable
+            }
             return .missing
         }
         if expectedHash.isEmpty {

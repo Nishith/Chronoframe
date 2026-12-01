@@ -139,6 +139,7 @@ private struct RunOutcomeSummaryCard: View {
     /// History picks the receipt up.
     let undoEntry: RunHistoryEntry?
     @State private var pendingUndoEntry: RunHistoryEntry?
+    @State private var showsEveryFile = false
 
     var body: some View {
         MeridianSurfaceCard(tint: model.heroState.tone.color) {
@@ -154,6 +155,14 @@ private struct RunOutcomeSummaryCard: View {
                         .buttonStyle(.bordered)
                         .controlSize(.small)
                         .accessibilityIdentifier(AccessibilityIdentifiers.runOutcomeUndoCopy)
+                    }
+                    if model.showsSeeEveryFile {
+                        Button("See Every File…") {
+                            showsEveryFile = true
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .accessibilityIdentifier(AccessibilityIdentifiers.runOutcomeSeeEveryFile)
                     }
                     Button("Open History") {
                         appState.navigate(to: .organize(.history))
@@ -209,6 +218,16 @@ private struct RunOutcomeSummaryCard: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Summary")
         .accessibilityIdentifier(AccessibilityIdentifiers.runOutcomeSummaryCard)
+        .sheet(isPresented: $showsEveryFile) {
+            if let recordPath = model.outcomeRecordPath {
+                RunOutcomeDetailSheet(
+                    appState: appState,
+                    recordPath: recordPath,
+                    accountingLine: model.accountingLine,
+                    metrics: model.outcomeMetrics
+                )
+            }
+        }
         .confirmationDialog(
             RunHistoryView.confirmationTitle(for: pendingUndoEntry),
             isPresented: Binding(

@@ -537,8 +537,9 @@ public final class MediaLookupIndex: @unchecked Sendable {
 }
 
 public enum MediaLookupPresenceEvaluator {
-    /// nil destinationPath → `.notApplicable`; exists → `.present`; missing → `.missing`;
-    /// inaccessible → `.unavailable`. Never deletes, never follows a link (INV-30, D-FAA-08).
+    /// nil destinationPath → `.notApplicable`; exists → `.present`; missing → `.missing` only when
+    /// the destination root itself exists, else `.unavailable` (D-FAA-184); inaccessible → `.unavailable`.
+    /// Never deletes, never follows a link (INV-30, D-FAA-08).
     public static func presence(
         of hit: MediaLookupHit,
         checker: any FilesystemPresenceChecking = POSIXFilesystemPresenceChecker()

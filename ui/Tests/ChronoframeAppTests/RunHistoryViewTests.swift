@@ -122,6 +122,21 @@ final class RunHistoryViewTests: XCTestCase {
         )
     }
 
+    /// A Copy Summary file is a report about a copy, so History's "Reports"
+    /// filter lists it; it is neither a receipt, a log nor "Other".
+    func testCopySummaryEntriesFilterUnderReports() {
+        let summary = makeEntry(kind: .runOutcome)
+        XCTAssertTrue(HistoryFilter.all.matches(summary))
+        XCTAssertTrue(HistoryFilter.reports.matches(summary))
+        XCTAssertFalse(HistoryFilter.receipts.matches(summary))
+        XCTAssertFalse(HistoryFilter.logs.matches(summary))
+        XCTAssertFalse(HistoryFilter.other.matches(summary))
+        XCTAssertEqual(RunHistoryEntryKind.runOutcome.title, "Copy Summary")
+        // Every other kind keeps its filter.
+        XCTAssertTrue(HistoryFilter.receipts.matches(makeEntry(kind: .auditReceipt)))
+        XCTAssertFalse(HistoryFilter.reports.matches(makeEntry(kind: .auditReceipt)))
+    }
+
     private func makeEntry(kind: RunHistoryEntryKind) -> RunHistoryEntry {
         RunHistoryEntry(
             kind: kind,

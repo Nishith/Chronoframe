@@ -189,6 +189,39 @@ enum PluralPhrases {
         )
     }
 
+    // MARK: Copy summary list
+
+    /// "This list and the summary differ by 3. Open History for the full record."
+    static func listDiffersFromSummary(_ difference: Int, bundle: Bundle = .module) -> String {
+        phrase(
+            difference,
+            one: "This list and the summary differ by 1. Open History for the full record.",
+            other: "This list and the summary differ by %@. Open History for the full record.",
+            bundle: bundle
+        )
+    }
+
+    /// "4 could not be confirmed. Preview again to see what is left to copy."
+    static func couldNotBeConfirmed(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(
+            count,
+            one: "1 could not be confirmed. Preview again to see what is left to copy.",
+            other: "%@ could not be confirmed. Preview again to see what is left to copy.",
+            bundle: bundle
+        )
+    }
+
+    /// "3 copies could not be checked because the drive or folder can't be reached. …"
+    /// The count is looked up as its own phrase ("1 copy" / "%@ copies") and
+    /// filled into the template afterwards.
+    static func copiesCouldNotBeChecked(_ count: Int, bundle: Bundle = .module) -> String {
+        AppLocalization.format(
+            "%@ could not be checked because the drive or folder can't be reached. Nothing there was removed. Reconnect it and choose Undo again.",
+            copies(count, bundle: bundle),
+            bundle: bundle
+        )
+    }
+
     private static func phrase(_ count: Int, one: String, other: String, locale: Locale? = nil, bundle: Bundle) -> String {
         count == 1
             ? AppLocalization.string(one, bundle: bundle)

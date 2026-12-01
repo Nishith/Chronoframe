@@ -34,13 +34,7 @@ struct RunHeroSection: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var announcementSnapshot: RunAnnouncementPlanner.Snapshot {
-        RunAnnouncementPlanner.Snapshot(
-            status: model.context.status,
-            phase: model.context.currentPhase,
-            progress: model.context.progress,
-            isCancelling: model.context.isCancelling,
-            hasOutcomeIssues: model.hasOutcomeIssues
-        )
+        RunAnnouncementPlanner.Snapshot(model: model)
     }
 
     /// Posts a VoiceOver announcement for meaningful run-state transitions
@@ -779,5 +773,21 @@ struct RunIdleOnboardingCard: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Step \(number): \(AppLocalization.string(title)). \(AppLocalization.string(message))")
+    }
+}
+
+extension RunAnnouncementPlanner.Snapshot {
+    /// What the hero section hands the planner. Kept apart from the view so a
+    /// test can check that the undo counts reach it.
+    init(model: RunWorkspaceModel) {
+        self.init(
+            status: model.context.status,
+            phase: model.context.currentPhase,
+            progress: model.context.progress,
+            isCancelling: model.context.isCancelling,
+            hasOutcomeIssues: model.hasOutcomeIssues,
+            revertedCount: model.outcomeMetrics.revertedCount,
+            unavailableCount: model.outcomeMetrics.unavailableCount
+        )
     }
 }

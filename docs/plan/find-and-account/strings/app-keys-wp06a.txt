@@ -1,0 +1,32 @@
+Every File in This Copy
+Waiting
+Left Out
+Search file names
+See Every File…
+Loading the list…
+Waiting for the next copy
+Sidecar not copied
+Not confirmed
+Sidecar
+Edited version
+Hidden file
+Not a photo or video
+System file
+Link or package
+Not downloaded from iCloud
+Outside the chosen folder
+Could not read folder
+Present
+Unavailable
+—
+This list covers only the files handled after the copy was continued.
+and %@ more
+This list and the summary differ by 1. Open History for the full record.
+This list and the summary differ by %@. Open History for the full record.
+1 could not be confirmed. Preview again to see what is left to copy.
+%@ could not be confirmed. Preview again to see what is left to copy.
+%@ could not be checked because the drive or folder can't be reached. Nothing there was removed. Reconnect it and choose Undo again.
+Undo not finished
+Some copies could not be checked, so they were left where they are.
+Undo not finished. Some copies could not be checked. Nothing there was removed.
+Chronoframe couldn't open the list for this copy. Your copies and the receipt are not affected.

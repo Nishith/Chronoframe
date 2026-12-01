@@ -47,6 +47,12 @@ enum AccessibilityIdentifiers {
     static let runOutcomeUndoCopy = "runOutcomeUndoCopy"
     static let runOutcomeAddFolder = "runOutcomeAddFolder"
     static let runOutcomeUnlockRest = "runOutcomeUnlockRest"
+    static let runOutcomeSeeEveryFile = "run.outcome.seeEveryFile"
+    static let runOutcomeDetailClose = "run.outcome.detail.close"
+    static let runOutcomeDetailFilter = "run.outcome.detail.filter"
+    static let runOutcomeDetailSearch = "run.outcome.detail.search"
+    static let runOutcomeDetailRebuildPreview = "run.outcome.detail.rebuildPreview"
+    static let runOutcomeDetailList = "run.outcome.detail.list"
     static let runPreviewSummary = "run.preview.summary"
     static let runDetailsDisclosure = "runDetailsDisclosure"
     /// `layoutPicture.<FolderStructure.rawValue>` for the three offered layouts.
@@ -213,6 +219,8 @@ enum AccessibilityIdentifiers {
         startTransferFromPreviewButton, runFreeMonthCopy, runFreeMonthMenu, runUnlockEverything,
         runWorkspaceTabs, runIdleOnboardingCard,
         runOutcomeSummaryCard, runOutcomeUndoCopy, runOutcomeAddFolder, runOutcomeUnlockRest,
+        runOutcomeSeeEveryFile, runOutcomeDetailClose, runOutcomeDetailFilter, runOutcomeDetailSearch,
+        runOutcomeDetailRebuildPreview, runOutcomeDetailList,
         runPreviewSummary, previewReviewFilter,
         runDetailsDisclosure, layoutPictureYearMonth, layoutPictureYearMonthDay, layoutPictureYear,
         refreshLibraryHealthButton, reorganizeDestinationButton,

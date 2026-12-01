@@ -828,6 +828,210 @@ final class RunWorkspaceModelTests: XCTestCase {
         )
     }
 
+    // MARK: - Outcome record button and Undo wording (FAA WP-06a)
+
+    private func outcomeModel(
+        status: RunStatus,
+        metrics: RunMetrics,
+        outcomeRecordPath: String?,
+        taskTitle: String = ""
+    ) -> RunWorkspaceModel {
+        RunWorkspaceModel(
+            context: RunWorkspaceContext(
+                status: status,
+                currentMode: nil,
+                currentTaskTitle: taskTitle,
+                currentPhase: nil,
+                progress: 0,
+                metrics: metrics,
+                summary: RunSummary(
+                    status: status,
+                    title: "",
+                    metrics: metrics,
+                    artifacts: RunArtifactPaths(
+                        destinationRoot: "/Dest",
+                        receiptPath: "/Dest/.organize_logs/audit_receipt_x.json",
+                        outcomeRecordPath: outcomeRecordPath
+                    )
+                ),
+                lastErrorMessage: nil,
+                warningCount: 0,
+                errorCount: 0,
+                issueCount: 0,
+                logEntries: [],
+                historyDestinationRoot: "",
+                currentSourceRoot: "",
+                canStartRun: true
+            )
+        )
+    }
+
+    func testSeeEveryFileOnlyWithOutcomeRecordPath() {
+        let metrics = RunMetrics(discoveredCount: 3, plannedCount: 3, copiedCount: 3)
+        let with = outcomeModel(
+            status: .finished, metrics: metrics,
+            outcomeRecordPath: "/Dest/.organize_logs/run_outcome_x.json"
+        )
+        XCTAssertEqual(with.outcomeRecordPath, "/Dest/.organize_logs/run_outcome_x.json")
+        XCTAssertTrue(with.showsSeeEveryFile)
+
+        let without = outcomeModel(status: .finished, metrics: metrics, outcomeRecordPath: nil)
+        XCTAssertNil(without.outcomeRecordPath)
+        XCTAssertFalse(without.showsSeeEveryFile)
+
+        // No summary at all (for example an idle workspace).
+        XCTAssertFalse(heroModel(status: .finished).showsSeeEveryFile)
+        XCTAssertEqual(AccessibilityIdentifiers.runOutcomeSeeEveryFile, "run.outcome.seeEveryFile")
+        XCTAssertTrue(AccessibilityIdentifiers.all.contains(AccessibilityIdentifiers.runOutcomeSeeEveryFile))
+    }
+
+    func testUndoCountsReachTheAnnouncementPlanner() {
+        let model = outcomeModel(
+            status: .reverted,
+            metrics: RunMetrics(revertedCount: 2, unavailableCount: 5),
+            outcomeRecordPath: nil
+        )
+        let snapshot = RunAnnouncementPlanner.Snapshot(model: model)
+        XCTAssertEqual(snapshot.revertedCount, 2)
+        XCTAssertEqual(snapshot.unavailableCount, 5)
+        XCTAssertEqual(snapshot.status, .reverted)
+        let old = RunAnnouncementPlanner.Snapshot(status: .running, phase: nil, progress: 1)
+        XCTAssertEqual(
+            RunAnnouncementPlanner.announcement(from: old, to: snapshot),
+            "Undo not finished. Some copies could not be checked. Nothing there was removed."
+        )
+    }
+
+    @MainActor
+    func testPartialUndoIsAlsoNotFinished() {
+        let partial = outcomeModel(
+            status: .reverted,
+            metrics: RunMetrics(revertedCount: 4, unavailableCount: 2),
+            outcomeRecordPath: nil,
+            taskTitle: "Revert complete"
+        )
+        XCTAssertEqual(partial.heroState.title, "Undo not finished")
+        XCTAssertEqual(partial.nowSummaryValue, "Undo not finished")
+        XCTAssertEqual(partial.throughputSummaryValue, "Needs attention")
+        XCTAssertEqual(partial.heroState.tone, .warning)
+        XCTAssertNotEqual(RunTimelineView(model: partial).subtitle, "Files restored to their original state.")
+    }
+
+    func testAccountingLineUnchangedByOutcomeRecord() {
+        let metrics = RunMetrics(
+            discoveredCount: 10, plannedCount: 6, alreadyInDestinationCount: 3, hashErrorCount: 1, copiedCount: 6
+        )
+        let with = outcomeModel(
+            status: .finished, metrics: metrics,
+            outcomeRecordPath: "/Dest/.organize_logs/run_outcome_x.json"
+        )
+        let without = outcomeModel(status: .finished, metrics: metrics, outcomeRecordPath: nil)
+        XCTAssertNotNil(with.accountingLine)
+        XCTAssertEqual(with.accountingLine, without.accountingLine)
+        XCTAssertEqual(
+            with.accountingLine,
+            RunAccountingText.finishedLine(RunAccounting.finished(metrics), isFreeBatch: false)
+        )
+    }
+
+    func testUndoMessageNamesUncheckedCopies() {
+        let some = outcomeModel(
+            status: .reverted,
+            metrics: RunMetrics(revertedCount: 4, unavailableCount: 3),
+            outcomeRecordPath: nil
+        )
+        let sentence = "3 copies could not be checked because the drive or folder can't be reached. Nothing there was removed. Reconnect it and choose Undo again."
+        XCTAssertEqual(some.outcomeSummaryMessage, sentence)
+        // An undo that must be repeated is not complete (D-FAA-197), and the
+        // message must not claim everything in the receipt was removed.
+        XCTAssertEqual(some.heroState.title, "Undo not finished")
+        XCTAssertEqual(some.heroState.message, sentence)
+
+        let one = outcomeModel(
+            status: .reverted,
+            metrics: RunMetrics(revertedCount: 4, unavailableCount: 1),
+            outcomeRecordPath: nil
+        )
+        XCTAssertEqual(
+            one.outcomeSummaryMessage,
+            "1 copy could not be checked because the drive or folder can't be reached. Nothing there was removed. Reconnect it and choose Undo again."
+        )
+
+        // Nothing unavailable: today's wording is unchanged.
+        let clean = outcomeModel(status: .reverted, metrics: RunMetrics(revertedCount: 4), outcomeRecordPath: nil)
+        XCTAssertEqual(clean.outcomeSummaryMessage, "Copies changed since the original copy were kept.")
+        XCTAssertEqual(clean.heroState.title, "Undo complete")
+        XCTAssertEqual(
+            clean.heroState.message,
+            "Chronoframe removed the copies listed in that receipt. Copies changed since then were kept."
+        )
+    }
+
+    @MainActor
+    func testUndoTitleNotFinishedWhenNothingCouldBeChecked() {
+        let none = outcomeModel(
+            status: .reverted,
+            metrics: RunMetrics(revertedCount: 0, unavailableCount: 5),
+            outcomeRecordPath: nil
+        )
+        let hero = none.heroState
+        XCTAssertEqual(hero.title, "Undo not finished")
+        XCTAssertEqual(
+            hero.message,
+            "5 copies could not be checked because the drive or folder can't be reached. Nothing there was removed. Reconnect it and choose Undo again."
+        )
+        XCTAssertFalse(hero.message.contains("removed the copies"))
+        XCTAssertNotEqual(hero.tone, .success)
+        XCTAssertNotEqual(hero.badgeTitle, "Undone")
+
+        // The hero's "Now" row shows the hero title, not the engine's "Revert complete".
+        let engineTitled = outcomeModel(
+            status: .reverted,
+            metrics: RunMetrics(revertedCount: 0, unavailableCount: 5),
+            outcomeRecordPath: nil,
+            taskTitle: "Revert complete"
+        )
+        XCTAssertEqual(engineTitled.nowSummaryValue, "Undo not finished")
+        // With nothing unavailable the row is exactly the engine title, as before.
+        let cleanEngineTitled = outcomeModel(
+            status: .reverted,
+            metrics: RunMetrics(revertedCount: 4),
+            outcomeRecordPath: nil,
+            taskTitle: "Revert complete"
+        )
+        XCTAssertEqual(cleanEngineTitled.nowSummaryValue, "Revert complete")
+        // The throughput tile does not say "Done" either.
+        XCTAssertEqual(engineTitled.throughputSummaryValue, "Needs attention")
+        XCTAssertEqual(cleanEngineTitled.throughputSummaryValue, "Done")
+
+        // The same words reach the timeline, so no surface claims the files were restored.
+        XCTAssertNotEqual(RunTimelineView(model: none).subtitle, "Files restored to their original state.")
+        XCTAssertEqual(
+            RunTimelineView(model: heroModel(status: .reverted)).subtitle,
+            "Files restored to their original state."
+        )
+
+        // The VoiceOver announcement does not say "Undo complete." either.
+        let old = RunAnnouncementPlanner.Snapshot(status: .running, phase: nil, progress: 1)
+        let unfinished = RunAnnouncementPlanner.Snapshot(
+            status: .reverted, phase: nil, progress: 1, revertedCount: 0, unavailableCount: 5
+        )
+        XCTAssertEqual(
+            RunAnnouncementPlanner.announcement(from: old, to: unfinished),
+            "Undo not finished. Some copies could not be checked. Nothing there was removed."
+        )
+        // Some copies removed, some not checked: still not finished.
+        let partial = RunAnnouncementPlanner.Snapshot(
+            status: .reverted, phase: nil, progress: 1, revertedCount: 2, unavailableCount: 5
+        )
+        XCTAssertEqual(
+            RunAnnouncementPlanner.announcement(from: old, to: partial),
+            "Undo not finished. Some copies could not be checked. Nothing there was removed."
+        )
+        let clean = RunAnnouncementPlanner.Snapshot(status: .reverted, phase: nil, progress: 1, revertedCount: 2)
+        XCTAssertEqual(RunAnnouncementPlanner.announcement(from: old, to: clean), "Undo complete.")
+    }
+
     // MARK: - Helpers
 
     private func makeModel(status: RunStatus, discoveredCount: Int = 0) -> RunWorkspaceModel {
