@@ -303,6 +303,7 @@ public struct RunArtifactPaths: Equatable, Codable, Sendable {
     public var logFilePath: String?
     public var logsDirectoryPath: String?
     public var receiptPath: String?
+    public var outcomeRecordPath: String? = nil
 
     public init(
         destinationRoot: String = "",
@@ -310,7 +311,8 @@ public struct RunArtifactPaths: Equatable, Codable, Sendable {
         previewReviewPath: String? = nil,
         logFilePath: String? = nil,
         logsDirectoryPath: String? = nil,
-        receiptPath: String? = nil
+        receiptPath: String? = nil,
+        outcomeRecordPath: String? = nil
     ) {
         self.destinationRoot = destinationRoot
         self.reportPath = reportPath
@@ -318,6 +320,7 @@ public struct RunArtifactPaths: Equatable, Codable, Sendable {
         self.logFilePath = logFilePath
         self.logsDirectoryPath = logsDirectoryPath
         self.receiptPath = receiptPath
+        self.outcomeRecordPath = outcomeRecordPath
     }
 }
 

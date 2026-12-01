@@ -48,3 +48,13 @@ Keep every invariant (INV-08, INV-09, INV-26 and the new INV-30 above all); fewe
 - **D-FAA-113 Undo wording with an unreachable drive.** When some copies could not be checked the message says so and that nothing there was removed; when none could be undone the title is "Undo not finished" instead of "Undo complete".
 - **D-FAA-114 German.** Model-translated in the "du" voice and gated by `script/check_german_localization.py`; there is no native reviewer.
 - **D-FAA-115 UI-test lane.** New controls carry identifiers and accessibility labels; `ui/Xcode/UITests/` and the accessibility baseline are not edited. Running that lane is owner row H-FAA-5.
+
+### Runtime decisions during the build (orchestrator, from implementer proposals)
+- **D-FAA-130 (WP-01).** `RunOutcomeRecordIOError { unsupportedVersion(Int), invalidStem }` is public. `invalidStem` refuses an empty stem or one with "/" or NUL, so the record cannot be written outside `.organize_logs`.
+- **D-FAA-131 (WP-01).** The new record types have public memberwise initialisers; AppCore builds them.
+- **D-FAA-132 (WP-01).** `RunOutcomeRecordIO.write` adds the `_resumed` suffix itself from `record.scope`; callers pass the plain stem.
+- **D-FAA-133 (WP-01).** Drop-manifest discovery also reports hidden, system and non-media entries, so a staged Photos source does not under-count what was left out. Reporting only.
+- **D-FAA-134 (WP-01).** A manifest entry outside the root, or a link or package in a manifest, is listed both as left out and as "couldn't be read", because the planner already raises a folder issue for it. The record is then not complete, which fails closed. The sheet must not show the same path twice.
+- **D-FAA-135 (WP-01).** Order: owner, its edited versions (each with its sidecars), the owner's sidecars, then leftovers by path. A duplicated source in the receipt or job input keeps its first entry.
+- **D-FAA-136 (WP-01).** Photos identifier matching resolves links only when the map is non-empty.
+

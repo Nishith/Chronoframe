@@ -20,8 +20,8 @@ Prefix `FAA`. Status values: todo, in-progress, review, done, blocked. After a c
 | WP | Title | Status | Compiled | Tested | Reviewer | Commit | Notes |
 |---|---|---|---|---|---|---|---|
 | WP-00 | Branch, baseline, plan refresh | done | build exit 0 | suite exit 0 | n/a | | |
-| WP-01 | Outcome record, builder, IO, discovery exclusions | todo | | | | | INV-30 tags |
-| WP-02 | Engine writes the record | todo | | | | | |
+| WP-01 | Outcome record, builder, IO, discovery exclusions | done | build exit 0 | 3 classes exit 0 (21, 14, 7 tests) | approved, round 1 | (this commit) | INV-30 tags on 2 tests; D-FAA-130 to 136; two `.runOutcome` switch cases added in `RunHistoryView.swift` to keep it compiling |
+| WP-02 | Engine writes the record | in-progress | | | | | |
 | WP-02b | Photos asset identifier | todo | | | | | |
 | WP-03 | Lookup index, presence | todo | | | | | |
 | WP-04 | Lookup store, History ingestion | todo | | | | | |
@@ -34,3 +34,4 @@ Prefix `FAA`. Status values: todo, in-progress, review, done, blocked. After a c
 
 ## Log
 - 2026-12-01: plan refreshed and approved (six owner answers, all the recommended option). Baseline build and suite exit 0.
+- 2026-12-01: WP-01 done. Orchestrator ran: `cf_swift.sh build` 0; `cf_swift.sh test ChronoframeCoreRunOutcomeRecordTests` 0; `ChronoframeCoreMediaDiscoveryTests` 0; `RunHistoryIndexerTests` 0; `git diff --check` 0. Reviewer approved with no blocking finding. Note for WP-06a: Copy Summary entries still fall under History's "Other" filter.

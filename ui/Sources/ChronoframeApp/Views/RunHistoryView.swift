@@ -883,7 +883,7 @@ struct RunHistoryView: View {
         switch kind {
         case .dryRunReport, .csvArtifact:
             return DesignTokens.ColorSystem.accentAction
-        case .auditReceipt, .jsonArtifact:
+        case .auditReceipt, .jsonArtifact, .runOutcome:
             return DesignTokens.ColorSystem.statusSuccess
         case .dedupeAuditReceipt, .reorganizeAuditReceipt:
             return DesignTokens.ColorSystem.accentWaypoint
@@ -901,7 +901,7 @@ struct RunHistoryView: View {
         switch kind {
         case .auditReceipt, .dedupeAuditReceipt, .reorganizeAuditReceipt:
             return DesignTokens.ColorSystem.statusSuccess
-        case .dryRunReport, .csvArtifact, .jsonArtifact:
+        case .dryRunReport, .csvArtifact, .jsonArtifact, .runOutcome:
             return DesignTokens.ColorSystem.accentAction
         case .runLog, .queueDatabase:
             return DesignTokens.ColorSystem.inkMuted

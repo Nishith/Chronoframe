@@ -99,6 +99,36 @@ final class RunHistoryIndexerTests: XCTestCase {
         XCTAssertEqual(dedupeEntries.first?.relativePath, ".organize_logs/dedupe_audit_receipt_20260420_140000.json")
     }
 
+    func testIndexerClassifiesRunOutcomeRecords() throws {
+        let logsDirectory = temporaryDirectoryURL.appendingPathComponent(".organize_logs", isDirectory: true)
+        try FileManager.default.createDirectory(at: logsDirectory, withIntermediateDirectories: true)
+
+        let record = logsDirectory.appendingPathComponent("run_outcome_20260413_121500_ABC.json")
+        let other = logsDirectory.appendingPathComponent("queue_summary.json")
+        try "{}".write(to: record, atomically: true, encoding: .utf8)
+        try "{}".write(to: other, atomically: true, encoding: .utf8)
+        try setModificationDate(Date(timeIntervalSince1970: 1), for: record)
+        try setModificationDate(Date(timeIntervalSince1970: 2), for: other)
+
+        let losAngeles = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
+        let indexer = RunHistoryIndexer(artifactTimestampTimeZone: losAngeles)
+        let entries = try indexer.index(destinationRoot: temporaryDirectoryURL.path)
+
+        let outcomeEntries = entries.filter { $0.kind == .runOutcome }
+        XCTAssertEqual(outcomeEntries.count, 1)
+        let entry = try XCTUnwrap(outcomeEntries.first)
+        XCTAssertEqual(entry.title, "Copy Summary")
+        XCTAssertEqual(entry.relativePath, ".organize_logs/run_outcome_20260413_121500_ABC.json")
+        XCTAssertEqual(RunHistoryEntryKind.runOutcome.systemImage, "list.bullet.rectangle")
+        XCTAssertEqual(entries.filter { $0.kind == .jsonArtifact }.map(\.relativePath), [".organize_logs/queue_summary.json"])
+
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = losAngeles
+        let components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: entry.createdAt)
+        XCTAssertEqual([components.year, components.month, components.day], [2026, 4, 13])
+        XCTAssertEqual([components.hour, components.minute, components.second], [12, 15, 0])
+    }
+
     func testFilenameTimestampsAreParsedInArtifactTimezone() throws {
         let logsDirectory = temporaryDirectoryURL.appendingPathComponent(".organize_logs", isDirectory: true)
         try FileManager.default.createDirectory(at: logsDirectory, withIntermediateDirectories: true)
