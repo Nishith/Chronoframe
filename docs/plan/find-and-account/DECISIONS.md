@@ -1,25 +1,50 @@
 # Find and account — decisions
 
-Status: not started (verified 2026-11-22 on main 8308aac: no `RunOutcomeRecord`, `MediaLookupIndex` or INV-30 tag exists). Intact. D-FAA-01 names the base branch; its precondition is met: `photos-import-resume` (#268, #270), `dedupe-persistence` (#267), `nas-v1` (#266) and clear-path (#269, #274) are all on `main`, so branch from `main` directly.
+Status: **plan approved 2026-12-01.** Refreshed against `origin/main` at d3ad03fe. "Approved" marks the owner's answers of 2026-12-01; "orchestrator" marks choices made by the tie-break rule, for the owner to review.
 
 Prefix `FAA`. Runtime decisions appended as `D-FAA-1NN`.
 
 ## Tie-break rule for new gaps
 Keep every invariant (INV-08, INV-09, INV-26 and the new INV-30 above all); fewest changed lines; copy the named reference pattern; fail closed (report unresolved rather than infer). Log as `D-FAA-1NN`.
 
-- **D-FAA-01 Branch.** `feature/find-and-account` from `main` after `feature/photos-import-resume` merged (or after `dedupe-persistence` if the owner reorders; edit this line). Never push. As of 2026-11-22 both are on `main` (#268/#270 and #267), as are nas-v1 (#266) and clear-path (#269, #274).
+- **D-FAA-01 Branch.** `feature/find-and-account` from `origin/main` at d3ad03fe (2026-12-01). `fix/release-2.1-second` is on it as squash merge #313. Never push.
 - **D-FAA-02 One index, two faces.** Reconciliation after a run and cross-run lookup read the same `RunOutcomeRecord`; the lookup index is a derived cache in Application Support rebuilt from records and receipts. Deleting `lookup/index.db` loses nothing.
 - **D-FAA-03 Receipt is the only proof of a copy.** The record never upgrades a `CopyJobs` COPIED row to `copiedVerified` without a receipt entry (AGENTS.md, "Organize crash recovery has two independent tracks"). Such a row becomes `unresolved` with detail "copied but not in the receipt; verify in History".
 - **D-FAA-04 Record is written by the engine, not the executor.** `SwiftOrganizerEngine` owns it so `TransferExecutor` (safety-critical) is untouched. The record is best-effort: a write failure is a warning, never a run failure.
 - **D-FAA-05 Record location.** `<destination>/.organize_logs/run_outcome_<stem>.json`, written with `DestinationMetadataFile.replaceFile` (INV-26). It is an artifact like the receipt and is indexed by `RunHistoryIndexer` as `runOutcome`.
-- **D-FAA-06 "Changed" outcome.** The executor already reports identity mismatches as failures with a message; the builder maps a FAILED job whose detail contains the executor's changed-identity wording to `.changed`, else `.failed`. The implementer records the exact wording it matched in a runtime decision.
+- **D-FAA-06 "Changed" outcome. Withdrawn 2026-12-01 (D-FAA-103).** `CopyJobs` has no message column, so a changed file cannot be told from another failure; both are `.failed`.
 - **D-FAA-07 Exclusions are counted fully and listed up to 5,000 paths.** Beyond that, counts only, and the record says so in the UI ("and N more").
 - **D-FAA-08 Presence never deletes and never follows links.** `POSIXFilesystemPresenceChecker` (lstat semantics) is the single presence primitive for revert, viewer and lookup.
 - **D-FAA-09 Revert change is reporting-only.** Inaccessible paths are skipped and counted as `unavailableCount`; nothing about the hash gate (INV-08) changes. The WP is still treated as safety-critical with an orchestrator diff review.
 - **D-FAA-10 Legacy receipts index as copiedVerified only.** Runs before this plan have no outcome record; their receipts are indexed so lookup works for old archives, with no claims about non-copied items.
 - **D-FAA-11 Search scope.** Substring, case-insensitive, over the original filename; optional source-folder prefix and date range. No fuzzy matching, no content search, no thumbnails.
-- **D-FAA-12 Multi-destination.** The index spans every destination the History tab has indexed. History itself stays single-root; the Files face shows the destination root per hit.
-- **D-FAA-13 Test placement.** Core: `ui/Tests/ChronoframeAppCoreTests/ChronoframeCoreRunOutcome*Tests.swift`, `ChronoframeCoreMediaLookupIndexTests.swift`; AppCore: `MediaLookupStoreTests.swift`, additions to `HistoryStoreTests.swift`; App: `RunOutcomeDetailSheetTests.swift`, `MediaLookupViewTests.swift`, additions to `ReceiptVerificationTests.swift`.
+- **D-FAA-12 Multi-destination.** The index spans every destination the History tab has indexed. History itself stays single-root; Find a Photo shows the destination per hit. A file in a destination the app cannot reach right now (not mounted, or outside the sandbox scope) reads "Unavailable", never "Missing".
+- **D-FAA-13 Test placement.** Core: `ui/Tests/ChronoframeAppCoreTests/ChronoframeCoreRunOutcome*Tests.swift`, `ChronoframeCoreMediaLookupIndexTests.swift`; AppCore: `MediaLookupStoreTests.swift`, additions to `HistoryStoreTests.swift`; App: `RunOutcomeCopyTests.swift`, `RunOutcomeDetailSheetTests.swift`, `MediaLookupViewTests.swift`, additions to `ReceiptVerificationTests.swift`, `RunWorkspaceModelTests.swift`, `RunHistoryViewTests.swift`.
 
 ## Runtime decisions
 - **D-FAA-100 Invariant number (2026-11-27).** INV-30 belongs to this plan. `edit-preservation` takes INV-31 for edited variants (D-EPR-12). Ids are permanent: whichever plan lands first, neither renumbers.
+
+### Owner answers, approved 2026-12-01
+- **D-FAA-120 One source for the headline (approved).** The accounted-for line shipped in first-run (`RunAccounting`, `RunAccountingText`) stays the only headline and is not changed. The outcome record sits under it as the per-file list and must reconcile with it (`RunOutcomeReconciliation`, C-01); a disagreement is shown, never hidden, and the sheet has no total of its own.
+- **D-FAA-121 Sidecars and edited versions (approved).** Each `.xmp`/`.aae` companion and each `-edited` version is its own item with a role and its owner's path. It is listed under its photo, found by its own name, and left out of the headline counts, which stay media-only. Sidecars that were not copied are listed with the reason.
+- **D-FAA-122 Record location and contents (approved).** `<destination>/.organize_logs/run_outcome_<stem>.json`, version 1, shown in History as a new kind. It holds the Photos asset identifier for Photos-import items (B11 needs it) and up to 5,000 left-out file paths.
+- **D-FAA-123 Where search lives (approved).** Inside History, a segmented control "Reports and Logs | Find a Photo". No new tab.
+- **D-FAA-124 Button wording (approved).** "See Every File…" on the Summary card; sheet title "Every File in This Copy".
+- **D-FAA-125 INV-30 and revert (approved).** INV-30 is added with the C-09 text unchanged. Revert counts an unreachable path as "couldn't be checked" instead of "already missing"; no deletion path changes (C-07).
+
+### Orchestrator decisions, 2026-12-01 (for owner review)
+- **D-FAA-101 Shipped vocabulary.** Outcome titles reuse shipped words: "Copied", "Already There", "Not copied", "Could not read file", "Waiting for the next copy"; an item without evidence is "Not confirmed" (the word card B11 uses). The History kind is "Copy Summary", not "Run Summary" (clear-path glossary). Exact copies are not a separate outcome because they are copied like any other file; the record keeps the preview status for a later badge.
+- **D-FAA-102 Free batch.** Files outside a free batch are `waiting`, not `unresolved`, matching the shipped "waiting for the next copy" sentence. The record's scope is `freeBatch`.
+- **D-FAA-103 No "changed" outcome.** See D-FAA-06.
+- **D-FAA-104 Resumed copies.** A continued copy has no preview in memory, so its record is built from job rows and receipts only, marked `resumed`, written beside the first record and never over it. The sheet says the list is partial; the index upserts those rows.
+- **D-FAA-105 Exclusions travel on the planning result.** The planner collects what discovery left out (counts complete, list capped at 5,000) and the paths of unreadable folders on `DryRunPlanningResult`, instead of threading a callback through `plan`/`planAsync`. Fewer changed lines, and the engine gets the folder paths that today are dropped.
+- **D-FAA-106 Photos items.** The identifier comes from the import checkpoint through an optional map on the run configuration; no export code changes. The original Photos file name is not persisted today, so search matches the staged name derived from it; rows say "From Apple Photos" because the staging folder is deleted after the copy. Persisting the true original name is left to B11.
+- **D-FAA-107 Which copy put it there.** A hit shows the finish date of its copy and opens that copy's receipt when it is in the current History list. A file copied once and seen again later yields two rows: "Copied on …" and "Already in your library on …".
+- **D-FAA-108 No record without a transfer.** The three early endings (empty free batch, unreadable-only, already up to date) write no record in this release: they hold no destination lease and no receipt. The Summary card then shows no "See Every File…" button. Follow-up candidate.
+- **D-FAA-109 Resume sets `receiptPath`.** `resumeTransfer` never set it, so Undo This Copy was not offered after a continued copy. WP-02 sets it together with `outcomeRecordPath`. Flagged because it changes shipped first-run behaviour.
+- **D-FAA-110 lstat in revert.** The presence check uses the lstat-based checker. A dangling link at a receipt path used to count as "already missing"; it now reaches `safeRevert`, whose `O_NOFOLLOW` open refuses it and counts it as preserved. Nothing is deleted in either case.
+- **D-FAA-111 No presence column in the sheet.** The sheet lists what the copy did; "is it still there" belongs to Find a Photo, which checks at most 200 rows per search. This keeps the sheet inside H-FAA-1's two seconds.
+- **D-FAA-112 One search field.** History's existing search field is reused in Find a Photo with a different prompt, so the UI test that takes the first search field keeps working.
+- **D-FAA-113 Undo wording with an unreachable drive.** When some copies could not be checked the message says so and that nothing there was removed; when none could be undone the title is "Undo not finished" instead of "Undo complete".
+- **D-FAA-114 German.** Model-translated in the "du" voice and gated by `script/check_german_localization.py`; there is no native reviewer.
+- **D-FAA-115 UI-test lane.** New controls carry identifiers and accessibility labels; `ui/Xcode/UITests/` and the accessibility baseline are not edited. Running that lane is owner row H-FAA-5.

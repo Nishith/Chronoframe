@@ -14,7 +14,7 @@ This file holds state and links only. Scope and order live in [`../next-half/REA
 
 | # | Item | Plan folder | State | PR | Owner checks | Notes |
 |---|---|---|---|---|---|---|
-| 1 | Find and account (rank 4) | [`find-and-account/`](../find-and-account/) | plan written | — | not defined yet | Plan dates from 2026-11-07 and must be refreshed against clear-path, first-run and edit preservation before approval. Reserves INV-30. |
+| 1 | Find and account (rank 4) | [`find-and-account/`](../find-and-account/) | plan approved | — | 6 rows defined (H-FAA-1 to 6), none run | Plan refreshed against d3ad03fe and approved 2026-12-01; building on `feature/find-and-account`. Reserves INV-30. |
 | 2 | B9 Verify my archive | `guardian-verify/` (to create) | card | — | — | Includes "start tracking this folder as it is today". |
 | 3 | B6 Batch camera-clock correction | `batch-clock/` (to create) | card | — | — | |
 | 4 | B11 Already-archived view in Photos import | `photos-archived-view/` (to create) | card | — | — | Needs item 1's index. |
@@ -27,7 +27,7 @@ This file holds state and links only. Scope and order live in [`../next-half/REA
 
 Already merged and counted in 2.1, awaiting owner checks only (section 2): dedupe persistence (#267), Photos import resume (#268, #270), clear path (#269, #274), edit preservation (#299), first-run experience (#307 to #311).
 
-In flight outside the feature list: branch `fix/release-2.1-second` (2.1 bug sweep, version bump and What's New draft), 15 commits ahead of `origin/main` on 2026-12-01, not merged.
+`fix/release-2.1-second` (2.1 bug sweep, version bump and What's New draft) merged as #313.
 
 ## 2. Owner checks
 
@@ -77,3 +77,4 @@ Run once, on the commit that will ship, after every feature row is `merged`.
 - 2026-12-01: tracker created. Owner-check counts read from the six ledgers; feature states read from each `PROGRESS.md` and `git log origin/main`. Nothing was built or run.
 - 2026-12-01: H1 diagnosed (D-NASP-130): the missing exclusive rename is a macOS SMB client limit. No code or ledger status changed.
 - 2026-12-01: owner chose option A (D-NASP-131). H1 reworded; it now awaits the owner's mark instead of reading fail.
+- 2026-12-01: find-and-account plan refreshed and approved; feature row set to `plan approved`. `fix/release-2.1-second` merged as #313.
