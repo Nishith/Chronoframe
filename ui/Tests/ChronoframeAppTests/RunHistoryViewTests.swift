@@ -122,6 +122,18 @@ final class RunHistoryViewTests: XCTestCase {
         )
     }
 
+    /// One search field serves both modes (D-FAA-112): only its prompt and the
+    /// text it edits change.
+    func testSearchPromptFollowsMode() {
+        XCTAssertEqual(RunHistoryView.searchPrompt(for: .reportsAndLogs), "Search reports and logs")
+        XCTAssertEqual(RunHistoryView.searchPrompt(for: .findAPhoto), "Original file name, for example IMG_1234")
+        XCTAssertEqual(HistoryViewMode.reportsAndLogs.title, "Reports and Logs")
+        XCTAssertEqual(HistoryViewMode.findAPhoto.title, "Find a Photo")
+        XCTAssertEqual(HistoryViewMode.allCases, [.reportsAndLogs, .findAPhoto])
+        XCTAssertEqual(AccessibilityIdentifiers.historyMode, "history.mode")
+        XCTAssertEqual(AccessibilityIdentifiers.historyFindRow, "history.find.row")
+    }
+
     /// A Copy Summary file is a report about a copy, so History's "Reports"
     /// filter lists it; it is neither a receipt, a log nor "Other".
     func testCopySummaryEntriesFilterUnderReports() {

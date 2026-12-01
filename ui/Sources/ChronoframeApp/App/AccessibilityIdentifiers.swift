@@ -125,6 +125,11 @@ enum AccessibilityIdentifiers {
     // MARK: - History
 
     static let historyFilterControl = "historyFilterControl"
+    static let historyMode = "history.mode"
+    /// Every Find a Photo result row carries this identifier.
+    static let historyFindRow = "history.find.row"
+    static let historyFindOpenReceipt = "history.find.openReceipt"
+    static let historyFindReveal = "history.find.reveal"
     static let recoveryCenterSection = "recoveryCenterSection"
     static let useHistoricalSourceButton = "useHistoricalSourceButton"
     static let revealHistoricalSourceButton = "revealHistoricalSourceButton"
@@ -234,7 +239,8 @@ enum AccessibilityIdentifiers {
         dedupeRestoredBanner, dedupeRestoredBannerDismiss, dedupeSavedReviewDiscard, dedupeSavedReviewResume,
         dedupeLanes, dedupeLanesAcceptSafe, dedupeLanesQuickReview,
         dedupeLanesQuickReviewNearlyIdentical, quickReviewAcceptRest, dedupeFreeBatchCommit, dedupeUnlockAll,
-        historyFilterControl, recoveryCenterSection, useHistoricalSourceButton,
+        historyFilterControl, historyMode, historyFindRow, historyFindOpenReceipt, historyFindReveal,
+        recoveryCenterSection, useHistoricalSourceButton,
         revealHistoricalSourceButton, receiptFileCount, receiptCloseButton, receiptItemList, receiptVerifyButton,
         activeProfileBadge,
         trialIndicatorOrganize, trialIndicatorDedupe,

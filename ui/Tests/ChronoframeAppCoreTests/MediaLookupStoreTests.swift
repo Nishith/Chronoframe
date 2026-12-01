@@ -154,6 +154,33 @@ final class MediaLookupStoreTests: XCTestCase {
         XCTAssertTrue(checker.callThreadWasMain.allSatisfy { !$0 }, "presence checks must not run on the main thread")
     }
 
+    func testLastCompletedNameIsSetOnlyWhenASearchCompletes() async throws {
+        let index = try makeIndex()
+        try index.ingest(
+            record: record(runID: UUID(), items: [item("IMG_0001.JPG")]),
+            relativePath: ".organize_logs/run_outcome_a.json",
+            fileSize: 10
+        )
+        let store = makeStore(index: index)
+        XCTAssertNil(store.lastCompletedName)
+
+        store.query.nameContains = "img_9999"
+        XCTAssertNil(store.lastCompletedName, "typing alone completes nothing")
+        await store.search()
+        XCTAssertEqual(store.lastCompletedName, "img_9999")
+        XCTAssertEqual(store.hits, [])
+
+        store.query.nameContains = "img_0001"
+        XCTAssertEqual(store.lastCompletedName, "img_9999", "until the new search completes, the old name stands")
+        await store.search()
+        XCTAssertEqual(store.lastCompletedName, "img_0001")
+
+        let failing = MediaLookupStore(index: { throw MediaLookupIndexError.storeFailed(diagnostic: "x") })
+        failing.query.nameContains = "img"
+        await failing.search()
+        XCTAssertNil(failing.lastCompletedName, "a failed search is not an answer of no match")
+    }
+
     func testEmptyQueryClearsHits() async throws {
         let index = try makeIndex()
         try index.ingest(

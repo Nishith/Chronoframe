@@ -65,6 +65,23 @@ enum HistoryFilter: String, CaseIterable, Identifiable {
     }
 }
 
+/// History's two modes (FAA C-11): today's reports and logs, and Find a Photo.
+enum HistoryViewMode: String, CaseIterable, Identifiable {
+    case reportsAndLogs
+    case findAPhoto
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .reportsAndLogs:
+            return String(localized: "Reports and Logs", bundle: .module)
+        case .findAPhoto:
+            return String(localized: "Find a Photo", bundle: .module)
+        }
+    }
+}
+
 private struct HistorySection: Identifiable {
     // Identify by `date` rather than a fresh UUID per instance, so that
     // when `groupedEntries` rebuilds (a search-text change, a filter
@@ -80,6 +97,11 @@ struct RunHistoryView: View {
     @ObservedObject private var historyStore: HistoryStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var searchText = ""
+    @State private var viewMode: HistoryViewMode = .reportsAndLogs
+    /// The name typed in Find a Photo. The one search field edits this or
+    /// `searchText`, depending on the mode; it is mirrored into the lookup
+    /// store's query, which MediaLookupView debounces into a search.
+    @State private var findText = ""
     @State private var historyFilter: HistoryFilter = .all
     @State private var pendingRevertEntry: RunHistoryEntry?
     @State private var selectedReceiptEntry: RunHistoryEntry?
@@ -101,32 +123,27 @@ struct RunHistoryView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: DesignTokens.Layout.sectionSpacing) {
-                headerStrip
+        VStack(spacing: 0) {
+            modePicker
 
-                if !heroStripIsEmpty {
-                    heroStrip
-                }
-
-                if let error = historyStore.lastRefreshError, !error.isEmpty {
-                    refreshErrorStrip(error)
-                }
-
-                reusableSourcesSection
-                    .disabled(historyUnavailable)
-                recoveryCenterSection
-                    .disabled(historyUnavailable)
-                archiveSection
-                    .disabled(historyUnavailable)
+            switch viewMode {
+            case .reportsAndLogs:
+                reportsAndLogsContent
+            case .findAPhoto:
+                MediaLookupView(
+                    store: appState.mediaLookupStore,
+                    historyEntries: historyStore.entries,
+                    historyDestinationRoot: historyStore.destinationRoot,
+                    onOpenReceipt: { selectedReceiptEntry = $0 }
+                )
             }
-            .padding(DesignTokens.Layout.contentPadding)
-            .frame(maxWidth: DesignTokens.Layout.archiveMaxWidth, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .center)
         }
         .darkroom()
         .navigationTitle("History")
-        .searchable(text: $searchText, prompt: "Search reports and logs")
+        .searchable(text: searchFieldText, prompt: Text(Self.searchPrompt(for: viewMode)))
+        .onChange(of: findText) { _, newValue in
+            appState.mediaLookupStore.query.nameContains = newValue
+        }
         .confirmationDialog(
             Self.confirmationTitle(for: pendingRevertEntry),
             isPresented: Binding(
@@ -150,6 +167,68 @@ struct RunHistoryView: View {
         }
         .sheet(item: $selectedOutcomeEntry) { entry in
             RunOutcomeDetailSheet(appState: appState, recordPath: entry.path, accountingLine: nil, metrics: nil)
+        }
+    }
+
+    private var reportsAndLogsContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: DesignTokens.Layout.sectionSpacing) {
+                headerStrip
+
+                if !heroStripIsEmpty {
+                    heroStrip
+                }
+
+                if let error = historyStore.lastRefreshError, !error.isEmpty {
+                    refreshErrorStrip(error)
+                }
+
+                reusableSourcesSection
+                    .disabled(historyUnavailable)
+                recoveryCenterSection
+                    .disabled(historyUnavailable)
+                archiveSection
+                    .disabled(historyUnavailable)
+            }
+            .padding(DesignTokens.Layout.contentPadding)
+            .frame(maxWidth: DesignTokens.Layout.archiveMaxWidth, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .center)
+        }
+    }
+
+    private var modePicker: some View {
+        Picker("History view", selection: $viewMode) {
+            ForEach(HistoryViewMode.allCases) { mode in
+                Text(mode.title).tag(mode)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(maxWidth: 360)
+        .padding(.horizontal, DesignTokens.Layout.contentPadding)
+        .padding(.top, DesignTokens.Spacing.md)
+        .frame(maxWidth: .infinity, alignment: .center)
+        .accessibilityLabel("History view")
+        .accessibilityIdentifier(AccessibilityIdentifiers.historyMode)
+    }
+
+    private var searchFieldText: Binding<String> {
+        switch viewMode {
+        case .reportsAndLogs:
+            return $searchText
+        case .findAPhoto:
+            return $findText
+        }
+    }
+
+    /// The one search field's prompt: it filters reports and logs, or names the
+    /// original file to find.
+    static func searchPrompt(for mode: HistoryViewMode) -> String {
+        switch mode {
+        case .reportsAndLogs:
+            return String(localized: "Search reports and logs", bundle: .module)
+        case .findAPhoto:
+            return String(localized: "Original file name, for example IMG_1234", bundle: .module)
         }
     }
 

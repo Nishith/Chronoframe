@@ -14,6 +14,10 @@ public final class MediaLookupStore: ObservableObject {
     @Published public private(set) var presence: [MediaLookupHit.ID: MediaLookupPresence] = [:]
     @Published public private(set) var isSearching = false
     @Published public private(set) var statusMessage: String?
+    /// The name of the last search that ran to an answer; nil before one has,
+    /// after a blank name, and after the index failed. A view may say "no match"
+    /// only when this equals the name now typed.
+    @Published public private(set) var lastCompletedName: String?
     @Published public var query = MediaLookupQuery()
 
     private static let presenceHitLimit = 200
@@ -55,6 +59,7 @@ public final class MediaLookupStore: ObservableObject {
         guard !lookup.nameContains.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             hits = []
             presence = [:]
+            lastCompletedName = nil
             isSearching = false
             return
         }
@@ -73,6 +78,7 @@ public final class MediaLookupStore: ObservableObject {
         case .failure:
             hits = []
             presence = [:]
+            lastCompletedName = nil
             statusMessage = Self.indexFailureMessage
             isSearching = false
             return
@@ -81,6 +87,7 @@ public final class MediaLookupStore: ObservableObject {
         statusMessage = nil
         hits = found
         presence = [:]
+        lastCompletedName = lookup.nameContains
 
         let limited = Array(found.prefix(Self.presenceHitLimit))
         var roots: [String] = []

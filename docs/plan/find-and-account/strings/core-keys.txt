@@ -1,0 +1,2 @@
+Chronoframe couldn't save the list of every file for this copy. Your copies and the receipt are not affected.
+Chronoframe couldn't open its file-name index. Your library and receipts are not affected.
