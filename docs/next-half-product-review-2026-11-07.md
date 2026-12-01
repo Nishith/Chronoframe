@@ -10,9 +10,11 @@
 > | 2 | Dedupe review survives relaunch | Done: #267 (UI-test isolation #276). |
 > | 3 | Visible, cancellable, resumable Photos import | Done in part: #268 "Stop and resume a Photos import", #270. Whether bounded staging and checkpoint-by-complete-asset are fully delivered is unverified; see `docs/plan/photos-import-resume/PROGRESS.md`. |
 > | 4 | Find and account (item-level reconciliation plus original-name lookup) | Not started on main (plan folder only). |
-> | 5 | First ten minutes (preflight, free batch, proof) | Not delivered as scoped; only wording changes landed (#278). |
+> | 5 | First ten minutes (preflight, free batch, proof) | Superseded 2026-11-28 by first-run experience, shipped in #307 to #311. |
 > | 6 (B11) | Already-archived view and date-range selection in Photos import | Not started. |
 > | 7 to 11 | Batch clock correction, protected folders then keeper preference, XMP companions, verify-my-archive (scrub-only Guardian), Takeout rescue | Not started. The conflicting-date review these build on shipped: #261, #272, #273. |
+>
+> **Update 2026-11-30:** XMP companions (rank 9) shipped in #299 together with edited Photos versions, so "Edited-appearance import from Photos" under "Decided against" below no longer holds. The remaining ranks are ordered for release 2.1 in `docs/plan/next-half/README.md`, "Release 2.1 scope and press lens"; that order supersedes the ranking below.
 >
 > Preconditions in the review are met or changed: build 508 is superseded; V2 is public and Free with a $14.99 unlock since 2026-10-22 (see `docs/APP_STORE_RELEASE.md`). Open PRs right now (#282 run-outcome accuracy, #283 marketing tooling, #284 German UI fit) are not part of this list.
 

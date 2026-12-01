@@ -1,5 +1,14 @@
 # Decisions
 
+## Release 2.1 scope and press lens (2026-11-30)
+
+- Owner: 2.1 ships when ranks 1 to 11 of the next-half review and anything added since are done; there is no date. Press outreach follows 2.1.
+- Owner, 2026-12-01: accepted the build order, the press scope additions and cards B12 (Shortcuts and Finder actions), B13 (reviewer sample library) and B14 (technical post and press page) in `docs/plan/next-half/README.md`, "Release 2.1 scope and press lens". NAS public is required for 2.1.
+- Agent's judgment, not challenged by the owner: Guardian mirror and restore stay deferred and B9 (scrub-only) is the press headline; card ingest, a library timeline, metadata-complete Photos export and direct iPhone import are declined for 2.1.
+- Owner, 2026-11-30: B12 gains a Finder Quick Action on folders that opens the Organize preview. Owner, 2026-12-01: B12 also gains a Quick Action on files that copies them into their dated place in the default destination. It completes from Finder only when every item has a certain date, no conflicting-date warning and no name collision; otherwise it opens the app's preview (full rules in the B12 card).
+- Owner, 2026-12-01: B9 gains an explicit "start tracking this folder as it is today" baseline through `GuardianManifestUpdater.accept`, which INV-23 already permits.
+- Owner, 2026-12-01: release state is tracked in `docs/plan/release-2.1/PROGRESS.md` (features, owner checks, release gates). Plan folders stay the source of truth; no GitHub Project or per-work-package issues.
+
 ## Release 2.1 bug sweep (2026-11-29)
 
 - Pair fan-out and unreviewed groups (INV-14; decided by the agent during the sweep, approved by the owner 2026-11-29): the commit plan is built from reviewed groups only, so a RAW or Live Photo partner sitting in an unreviewed group had no decision and was added to the plan while its own group showed it as kept. The planner now takes `fanoutProtectedPaths`; the store passes the members of unreviewed groups for the reviewed plan, the free removal batch and the lane summaries. A held-back partner stays until its own group is reviewed, which can leave a RAW without its JPEG. Planning over all groups is unchanged.

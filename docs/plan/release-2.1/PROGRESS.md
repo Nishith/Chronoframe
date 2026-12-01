@@ -1,0 +1,77 @@
+# Release 2.1 — tracker
+
+Status (2026-12-01): scope approved, no 2.1 feature plan started. 2.1 ships when every row in the three tables below is done; there is no date. Press outreach follows the release.
+
+This file holds state and links only. Scope and order live in [`../next-half/README.md`](../next-half/README.md), "Release 2.1 scope and press lens". Detail lives in each plan folder, which stays the source of truth: when this file and a plan's `PROGRESS.md` disagree, the plan is right and this file is stale.
+
+## How to update
+
+- An orchestrator updates its feature row at each gate and when its PR merges, through the data-entry agent.
+- Only Nishith moves an owner-check row to `pass` or `fail`; he records the result in the plan's `EVIDENCE_LEDGER.md` first, then the count here.
+- Feature states, in order: `card` → `plan written` → `plan approved` → `in progress` → `built` (final gate passed on the branch) → `merged` → `verified` (owner rows for that feature pass in the running app). "Merged" never implies "verified".
+
+## 1. Features
+
+| # | Item | Plan folder | State | PR | Owner checks | Notes |
+|---|---|---|---|---|---|---|
+| 1 | Find and account (rank 4) | [`find-and-account/`](../find-and-account/) | plan written | — | not defined yet | Plan dates from 2026-11-07 and must be refreshed against clear-path, first-run and edit preservation before approval. Reserves INV-30. |
+| 2 | B9 Verify my archive | `guardian-verify/` (to create) | card | — | — | Includes "start tracking this folder as it is today". |
+| 3 | B6 Batch camera-clock correction | `batch-clock/` (to create) | card | — | — | |
+| 4 | B11 Already-archived view in Photos import | `photos-archived-view/` (to create) | card | — | — | Needs item 1's index. |
+| 5 | B10 Takeout rescue | `takeout-dates/` (to create) | card | — | — | |
+| 6 | B7 Protected folders, then keeper preference | `protected-folders/` (to create) | card | — | — | |
+| 7 | B12 Shortcuts actions and Finder Quick Actions | `shortcuts-actions/` (to create) | card | — | — | Needs items 1, 2 and 3. |
+| 8 | B13 Reviewer sample library | `press-kit/` (to create) | card | — | — | Needs every item above. |
+| 9 | B14 Technical post and press page | `press-kit/` (to create) | card | — | — | No app code. |
+| — | NAS public (rank 1) | [`nas-public/`](../nas-public/) | merged (#266), flag off | #266 | 2 pass, 1 fail, 9 open | Required for 2.1. Blocked on H1, which failed on the Synology profile. |
+
+Already merged and counted in 2.1, awaiting owner checks only (section 2): dedupe persistence (#267), Photos import resume (#268, #270), clear path (#269, #274), edit preservation (#299), first-run experience (#307 to #311).
+
+In flight outside the feature list: branch `fix/release-2.1-second` (2.1 bug sweep, version bump and What's New draft), 15 commits ahead of `origin/main` on 2026-12-01, not merged.
+
+## 2. Owner checks
+
+Rows only Nishith can run: hardware, the running app, VoiceOver, a signed or MAS build. Counts were read from each ledger on 2026-12-01. Totals: 44 rows, 2 pass, 1 fail, 3 with an agent-run result awaiting the owner, 38 not run.
+
+| Plan | Ledger | Rows | Pass | Fail | Awaiting owner | Not run | What they cover |
+|---|---|---|---|---|---|---|---|
+| NAS public | [`nas-public/EVIDENCE_LEDGER.md`](../nas-public/EVIDENCE_LEDGER.md) | 12 | 2 (H-NASP-1, H-NASP-2) | 1 (H1) | 3 (H2, H6, H8) | 6 (H3, H4, H5, H7, H-NASP-3, FLAG) | Real-share probe, parity, relaunch and remount, read-only share, disconnect and sleep, verified copy, accessibility, performance, the flag flip |
+| Dedupe persistence | [`dedupe-persistence/EVIDENCE_LEDGER.md`](../dedupe-persistence/EVIDENCE_LEDGER.md) | 5 | 0 | 0 | 0 | 5 (H-DDP-1 to 5) | Review restored after relaunch, changed file re-enters review, commit, VoiceOver, app smoke |
+| Photos import resume | [`photos-import-resume/EVIDENCE_LEDGER.md`](../photos-import-resume/EVIDENCE_LEDGER.md) | 6 | 0 | 0 | 0 | 6 (H-PIR-1 to 6) | Stop and resume with iCloud assets, low space, destination mismatch, VoiceOver, app smoke |
+| Clear path | [`clear-path/EVIDENCE_LEDGER.md`](../clear-path/EVIDENCE_LEDGER.md) | 7 | 0 | 0 | 0 | 7 (H-CLP-1 to 7) | Sandboxed folder list, the real 65,000-file library, VoiceOver, UI-test lane, screenshot recapture, a first-time user session, store and site wording |
+| Edit preservation | [`edit-preservation/EVIDENCE_LEDGER.md`](../edit-preservation/EVIDENCE_LEDGER.md) | 6 | 0 | 0 | 0 | 6 (H-EPR-1 to 6) | Companions in dedupe, organize and revert; edited Photos versions; resume; wording |
+| First-run experience | [`first-run-experience/EVIDENCE_LEDGER.md`](../first-run-experience/EVIDENCE_LEDGER.md) | 8 | 0 | 0 | 0 | 8 (H-FRX-1 to 8) | MAS build on a clean account: accounted-for line and Undo, free limit, duplicate lanes, free removal, guided setup, a 20,000-file collection, existing-account layout, VoiceOver |
+
+Several rows overlap and can be run in one sitting: the VoiceOver rows (H7, H-DDP-4, H-PIR-5, H-CLP-3, H-FRX-8), the app-smoke rows (H-DDP-5, H-PIR-6), and the clean-account MAS rows (H-FRX-1 to 5).
+
+### Blocked items that name the owner
+
+Pointers only; read each file for its current state.
+
+| Plan | Item | Subject |
+|---|---|---|
+| First-run experience | [B-1](../first-run-experience/BLOCKED.md) | Planner fan-out fix (INV-32) is built and merged; only Nishith marks it resolved. |
+| Clear path | [B-5](../clear-path/BLOCKED.md) | App smoke screenshots could not be taken by the agent. |
+| Photos import resume | [B-1](../photos-import-resume/BLOCKED.md) | G2 app smoke not completed; screen access declined. |
+| Edit preservation | [B-2](../edit-preservation/BLOCKED.md) | Companion follow-ups left for a later release (see root `DECISIONS.md`). |
+
+## 3. Release gates
+
+Run once, on the commit that will ship, after every feature row is `merged`.
+
+| Gate | State | Evidence |
+|---|---|---|
+| Full SwiftPM suite, coverage gate, invariant script, all `script/check_*.sh` | todo | command and exit code |
+| Xcode build and UI-test lane | todo | command and exit code |
+| German strings for every new key; `check_german_localization.py` | todo | command and exit code |
+| What's New, English and German, rewritten for the final scope | draft exists for the current scope (ac29b36f); redo at the end | commit |
+| `docs/screenshots/` recaptured (also H-CLP-5) | todo | commit |
+| App Store metadata, site and compare page match the shipped labels (also H-CLP-7) | todo | note |
+| FAQ, TROUBLESHOOTING, SAFETY_AND_RECOVERY and TECHNICAL cover every new feature | todo | commit |
+| Reviewer sample library walkthrough run end to end on the release build | todo | notes |
+| Technical post and press page published | todo | links |
+| MAS archive built, uploaded and approved | todo | build number |
+
+## Log
+
+- 2026-12-01: tracker created. Owner-check counts read from the six ledgers; feature states read from each `PROGRESS.md` and `git log origin/main`. Nothing was built or run.
