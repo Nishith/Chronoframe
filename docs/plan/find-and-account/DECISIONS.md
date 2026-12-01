@@ -71,4 +71,11 @@ Keep every invariant (INV-08, INV-09, INV-26 and the new INV-30 above all); fewe
 - **D-FAA-164 (WP-03).** Index rows this version cannot interpret (written by a newer app) are left out of results, not guessed.
 - **D-FAA-165 (WP-03).** An empty destination path reads as "no copy", not as "Missing".
 - **D-FAA-166 (WP-03).** `MediaLookupIndexError` has one case; its text is English-only and never shown: the store shows its own localised sentence (C-06). `hasRecord` means "the run has any rows", so WP-04 decides which receipts are legacy from the History list itself (D-FAA-170).
+- **D-FAA-170 (WP-04).** Which receipts are "legacy" is decided once per History load from the file names in the list: a receipt is indexed on its own only when no Copy Summary file carries its run ID. Both receipts of an old stopped-and-continued copy are indexed.
+- **D-FAA-171 (WP-04).** `MediaLookupStore.defaultIndexURL()` is `nonisolated`.
+- **D-FAA-172 (WP-04).** A Copy Summary file that cannot be decoded still keeps its copy's receipts from being indexed on their own; the file is retried on the next load. Until then that copy's files are absent from search, and nothing wrong is claimed.
+- **D-FAA-173 (WP-04).** The index-failure message stays until a search succeeds.
+- **D-FAA-174 (WP-04).** A History entry with no known size is not indexed.
+- **D-FAA-175 (WP-04).** The History hook runs after entries are published, with the destination scope open and the destination lock already released; indexing reads the destination and writes only Application Support.
+- **D-FAA-176 (WP-04). Known gap: moved or renamed destination.** Records keep the destination path they were written with. After a rename, search rows for older copies still show the old path and read "Unavailable" or "Missing" there; the records are re-read once per app session. Rewriting rows to the current root is left for a follow-up (it needs an index API change). Found by the implementer and the WP-04 reviewer.
 

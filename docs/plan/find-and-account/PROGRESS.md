@@ -25,7 +25,7 @@ Prefix `FAA`. Status values: todo, in-progress, review, done, blocked. After a c
 | WP-02b | Photos asset identifier | done | build exit 0 | 3 classes exit 0; `check_photos_import_readonly.sh` 0 | approved, round 1 | (this commit) | D-FAA-150, 151 |
 | WP-03 | Lookup index, presence | done | build exit 0 | 25 tests exit 0 | approved, round 1; one follow-up applied | (this commit) | INV-30 tag; D-FAA-160 to 166 |
 | WP-04 | Lookup store, History ingestion | todo | | | | | |
-| WP-05 | Revert presence | todo | | | | | safety-critical; INV-8/30 |
+| WP-05 | Revert presence | in-progress | | | | | safety-critical; INV-8/30 |
 | G1 | INV-30, coverage scope | todo | | | n/a | | |
 | WP-06a | Sheet, Summary card, viewer | todo | | | | | |
 | WP-06b | Find a Photo | todo | | | | | |
@@ -38,3 +38,4 @@ Prefix `FAA`. Status values: todo, in-progress, review, done, blocked. After a c
 - 2026-12-01: WP-02 done. Orchestrator ran: `cf_swift.sh build` 0; `cf_swift.sh test SwiftOrganizerEngineOutcomeRecordTests` 0; `SwiftOrganizerEngine` 0; `EventEmitterTests` 0; `git diff --check` 0. Reviewer approved; its finding on Undo after a continued copy became D-FAA-144 and was fixed by the same implementer; the orchestrator read that diff. Reviewer's residual note: a session reset during unwinding can release the lease before the record (and the executor's own receipt finalisation) is written; pre-existing window, not changed here.
 - 2026-12-01: WP-02b done. Orchestrator ran: `cf_swift.sh build` 0; `cf_swift.sh test PhotosImportStoreTests` 0; `RunCoordinatorTests` 0; `SwiftOrganizerEngineOutcomeRecordTests` 0; `script/check_photos_import_readonly.sh` 0; `git diff --check` 0. Reviewer approved, no blocking finding.
 - 2026-12-01: WP-03 done. Orchestrator ran: `cf_swift.sh build` 0; `cf_swift.sh test ChronoframeCoreMediaLookupIndexTests` 0 (25 tests); `git diff --check` 0. Reviewer approved; its receipt-link recommendation became D-FAA-162 and was applied.
+- 2026-12-01: WP-04 done. Orchestrator ran: `cf_swift.sh build` 0; `cf_swift.sh test MediaLookupStoreTests` 0; `HistoryStoreTests` 0; `script/check_no_await_in_xctassert.sh` 0; `git diff --check` 0. Review round 1 required changes (a test that did not prove "once"; trailing-slash root re-read); round 2 approved. Known gap D-FAA-176.

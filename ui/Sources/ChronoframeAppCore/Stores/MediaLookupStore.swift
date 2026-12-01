@@ -1,0 +1,260 @@
+#if canImport(ChronoframeCore)
+import ChronoframeCore
+#endif
+import Combine
+import Foundation
+
+/// Cross-copy "Find a Photo" (FAA C-06). Owns the lookup index handle, feeds it
+/// from History entries, and answers name searches with presence checks. Every
+/// file and SQLite operation runs off the main actor; only the destination scope
+/// provider, which is main-actor by contract, is called on it.
+@MainActor
+public final class MediaLookupStore: ObservableObject {
+    @Published public private(set) var hits: [MediaLookupHit] = []
+    @Published public private(set) var presence: [MediaLookupHit.ID: MediaLookupPresence] = [:]
+    @Published public private(set) var isSearching = false
+    @Published public private(set) var statusMessage: String?
+    @Published public var query = MediaLookupQuery()
+
+    private static let presenceHitLimit = 200
+
+    private let indexHolder: LazyIndex
+    private let attempted = AttemptedFiles()
+    private let presenceChecker: any FilesystemPresenceChecking
+    private var destinationScopeProvider: (@MainActor (String) -> SecurityScopedFolderAccess?)?
+    private var searchGeneration = 0
+
+    nonisolated public static func defaultIndexURL() -> URL {
+        RuntimePaths.applicationSupportDirectory()
+            .appendingPathComponent("lookup", isDirectory: true)
+            .appendingPathComponent("index.db")
+    }
+
+    public init(
+        index: @escaping @Sendable () throws -> MediaLookupIndex = { try MediaLookupIndex(url: MediaLookupStore.defaultIndexURL()) },
+        presenceChecker: any FilesystemPresenceChecking = POSIXFilesystemPresenceChecker()
+    ) {
+        self.indexHolder = LazyIndex(factory: index)
+        self.presenceChecker = presenceChecker
+    }
+
+    public func setDestinationScopeProvider(_ provider: @escaping @MainActor (String) -> SecurityScopedFolderAccess?) {
+        destinationScopeProvider = provider
+    }
+
+    // MARK: - Search
+
+    /// Looks the name up off-main, publishes the hits, then checks presence for
+    /// the first 200 of them, off-main and inside each destination's scope. A
+    /// newer search supersedes this one: its results are never published.
+    public func search() async {
+        searchGeneration += 1
+        let generation = searchGeneration
+        let lookup = query
+
+        guard !lookup.nameContains.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            hits = []
+            presence = [:]
+            isSearching = false
+            return
+        }
+
+        isSearching = true
+        let holder = indexHolder
+        let result = await Task.detached(priority: .userInitiated) { () -> Result<[MediaLookupHit], Error> in
+            Result { try holder.get().search(lookup) }
+        }.value
+        guard generation == searchGeneration else { return }
+
+        let found: [MediaLookupHit]
+        switch result {
+        case let .success(value):
+            found = value
+        case .failure:
+            hits = []
+            presence = [:]
+            statusMessage = Self.indexFailureMessage
+            isSearching = false
+            return
+        }
+
+        statusMessage = nil
+        hits = found
+        presence = [:]
+
+        let limited = Array(found.prefix(Self.presenceHitLimit))
+        var roots: [String] = []
+        for hit in limited where !roots.contains(hit.destinationRoot) {
+            roots.append(hit.destinationRoot)
+        }
+        let checker = presenceChecker
+        for root in roots {
+            guard generation == searchGeneration else { return }
+            let scope = destinationScopeProvider?(root)
+            let group = limited.filter { $0.destinationRoot == root }
+            let checked = await Task.detached(priority: .userInitiated) { () -> [(MediaLookupHit.ID, MediaLookupPresence)] in
+                group.map { ($0.id, MediaLookupPresenceEvaluator.presence(of: $0, checker: checker)) }
+            }.value
+            scope?.close()
+            guard generation == searchGeneration else { return }
+            for (id, value) in checked {
+                presence[id] = value
+            }
+        }
+        isSearching = false
+    }
+
+    public func refreshPresence(for hit: MediaLookupHit) async {
+        let checker = presenceChecker
+        let scope = destinationScopeProvider?(hit.destinationRoot)
+        let value = await Task.detached(priority: .userInitiated) {
+            MediaLookupPresenceEvaluator.presence(of: hit, checker: checker)
+        }.value
+        scope?.close()
+        if hits.contains(where: { $0.id == hit.id }) {
+            presence[hit.id] = value
+        }
+    }
+
+    // MARK: - Ingest
+
+    /// Feeds the lookup index from a History listing. Runs after History has
+    /// loaded the destination, so the caller already holds its scope.
+    public func ingest(from entries: [RunHistoryEntry], destinationRoot: String) async {
+        let holder = indexHolder
+        let attempted = self.attempted
+        // The engine writes the standardized root into its records; History passes
+        // the raw profile string, so a trailing slash must not defeat `isIndexed`.
+        let root = URL(fileURLWithPath: destinationRoot).standardizedFileURL.path
+        let failed = await Task.detached(priority: .utility) {
+            Self.ingestOffMain(entries: entries, destinationRoot: root, holder: holder, attempted: attempted)
+        }.value
+        if failed {
+            statusMessage = Self.indexFailureMessage
+        }
+    }
+
+    /// Returns true when the index itself failed. A file that cannot be read is
+    /// skipped and left unmarked, so the next load tries it again.
+    nonisolated private static func ingestOffMain(
+        entries: [RunHistoryEntry],
+        destinationRoot: String,
+        holder: LazyIndex,
+        attempted: AttemptedFiles
+    ) -> Bool {
+        let index: MediaLookupIndex
+        do {
+            index = try holder.get()
+        } catch {
+            return true
+        }
+
+        // Computed once, from the list itself. Asking `hasRecord` per receipt
+        // would also be true after any legacy receipt of that run and would drop
+        // the second receipt of a stopped-and-continued copy (D-FAA-170).
+        let outcomeEntries = entries
+            .filter { $0.kind == .runOutcome }
+            .sorted { ($0.createdAt, $0.path) < ($1.createdAt, $1.path) }
+        let runIDsWithRecord = Set(outcomeEntries.compactMap { runID(inFileName: $0.path) })
+
+        for entry in outcomeEntries {
+            guard let size = fileSize(of: entry),
+                  !index.isIndexed(destinationRoot: destinationRoot, relativePath: entry.relativePath, fileSize: size),
+                  !attempted.contains(path: entry.path, size: size),
+                  let record = try? RunOutcomeRecordIO.read(at: URL(fileURLWithPath: entry.path))
+            else { continue }
+            do {
+                try index.ingest(record: record, relativePath: entry.relativePath, fileSize: size)
+                // A record whose own destination differs from this root (a moved or
+                // renamed destination) is marked indexed under that other root, so
+                // `isIndexed` stays false here; remember it for the session instead.
+                attempted.insert(path: entry.path, size: size)
+            } catch {
+                return true
+            }
+        }
+
+        let receiptEntries = entries
+            .filter { $0.kind == .auditReceipt }
+            .sorted { ($0.createdAt, $0.path) < ($1.createdAt, $1.path) }
+        for entry in receiptEntries {
+            if let id = runID(inFileName: entry.path), runIDsWithRecord.contains(id) { continue }
+            guard let size = fileSize(of: entry),
+                  !index.isIndexed(destinationRoot: destinationRoot, relativePath: entry.relativePath, fileSize: size),
+                  let receipt = try? RevertExecutor().loadReceipt(at: URL(fileURLWithPath: entry.path))
+            else { continue }
+            do {
+                try index.ingestLegacyReceipt(
+                    receipt,
+                    destinationRoot: destinationRoot,
+                    relativePath: entry.relativePath,
+                    fileSize: size,
+                    finishedAt: entry.createdAt
+                )
+            } catch {
+                return true
+            }
+        }
+        return false
+    }
+
+    nonisolated private static func fileSize(of entry: RunHistoryEntry) -> Int64? {
+        if let size = entry.fileSizeBytes { return size }
+        let attributes = try? FileManager.default.attributesOfItem(atPath: entry.path)
+        return (attributes?[.size] as? NSNumber)?.int64Value
+    }
+
+    /// The run's UUID inside `audit_receipt_<ts>_<UUID>[_2].json` or
+    /// `run_outcome_<ts>_<UUID>[_resumed[_2]].json`. A UUID has no underscore,
+    /// so splitting the stem on "_" isolates it.
+    nonisolated private static func runID(inFileName path: String) -> UUID? {
+        let stem = URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent
+        for part in stem.split(separator: "_") {
+            if let id = UUID(uuidString: String(part)) { return id }
+        }
+        return nil
+    }
+
+    private static var indexFailureMessage: String {
+        CoreL10n.text("Chronoframe couldn't open its file-name index. Your library and receipts are not affected.")
+    }
+}
+
+/// Opens the index on first use, off the main actor, and keeps the handle. A
+/// failed open is not cached, so a later search can try again.
+private final class LazyIndex: @unchecked Sendable {
+    private let lock = NSLock()
+    private let factory: @Sendable () throws -> MediaLookupIndex
+    private var cached: MediaLookupIndex?
+
+    init(factory: @escaping @Sendable () throws -> MediaLookupIndex) {
+        self.factory = factory
+    }
+
+    func get() throws -> MediaLookupIndex {
+        lock.lock()
+        defer { lock.unlock() }
+        if let cached { return cached }
+        let opened = try factory()
+        cached = opened
+        return opened
+    }
+}
+
+/// (path, size) of files already read and ingested this session.
+private final class AttemptedFiles: @unchecked Sendable {
+    private let lock = NSLock()
+    private var keys: Set<String> = []
+
+    func contains(path: String, size: Int64) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return keys.contains("\(size)|\(path)")
+    }
+
+    func insert(path: String, size: Int64) {
+        lock.lock()
+        keys.insert("\(size)|\(path)")
+        lock.unlock()
+    }
+}
