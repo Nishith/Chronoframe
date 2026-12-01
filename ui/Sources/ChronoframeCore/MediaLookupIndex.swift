@@ -1,0 +1,553 @@
+import CryptoKit
+import Foundation
+import SQLite3
+
+// Cross-copy lookup (FAA C-05): type an original file name, get back where the
+// file went, which copy put it there, and (by asking the filesystem) whether it
+// is still there. The index is a cache derived from run outcome records and old
+// receipts; deleting it loses nothing (D-FAA-02). It reads and writes only its
+// own file under Application Support and never touches a library.
+
+public struct MediaLookupQuery: Equatable, Sendable {
+    /// Case-insensitive substring of the original file name. LIKE wildcards in
+    /// the text are escaped. Empty or whitespace-only matches nothing.
+    public var nameContains: String
+    /// nil = every indexed destination.
+    public var destinationRoot: String?
+    public var sourceFolderPrefix: String?
+    public var finishedAfter: Date?
+    public var finishedBefore: Date?
+    /// Empty = all outcomes.
+    public var outcomes: Set<RunItemOutcome>
+    public var limit: Int
+
+    public init(
+        nameContains: String = "",
+        destinationRoot: String? = nil,
+        sourceFolderPrefix: String? = nil,
+        finishedAfter: Date? = nil,
+        finishedBefore: Date? = nil,
+        outcomes: Set<RunItemOutcome> = [],
+        limit: Int = 500
+    ) {
+        self.nameContains = nameContains
+        self.destinationRoot = destinationRoot
+        self.sourceFolderPrefix = sourceFolderPrefix
+        self.finishedAfter = finishedAfter
+        self.finishedBefore = finishedBefore
+        self.outcomes = outcomes
+        self.limit = limit
+    }
+}
+
+public struct MediaLookupHit: Equatable, Sendable, Identifiable {
+    public var id: String { "\(destinationRoot)|\(runID)|\(sourcePath)" }
+    public let destinationRoot: String
+    public let runID: UUID
+    public let sourcePath: String
+    public let sourceName: String
+    public let role: RunItemRole
+    public let ownerSourcePath: String?
+    public let identityRawValue: String?
+    public let outcome: RunItemOutcome
+    public let destinationPath: String?
+    public let runFinishedAt: Date
+    public let receiptRelativePath: String?
+    public let sourceKind: RunOutcomeSourceKind
+    public let photosAssetIdentifier: String?
+
+    public init(
+        destinationRoot: String,
+        runID: UUID,
+        sourcePath: String,
+        sourceName: String,
+        role: RunItemRole,
+        ownerSourcePath: String?,
+        identityRawValue: String?,
+        outcome: RunItemOutcome,
+        destinationPath: String?,
+        runFinishedAt: Date,
+        receiptRelativePath: String?,
+        sourceKind: RunOutcomeSourceKind,
+        photosAssetIdentifier: String?
+    ) {
+        self.destinationRoot = destinationRoot
+        self.runID = runID
+        self.sourcePath = sourcePath
+        self.sourceName = sourceName
+        self.role = role
+        self.ownerSourcePath = ownerSourcePath
+        self.identityRawValue = identityRawValue
+        self.outcome = outcome
+        self.destinationPath = destinationPath
+        self.runFinishedAt = runFinishedAt
+        self.receiptRelativePath = receiptRelativePath
+        self.sourceKind = sourceKind
+        self.photosAssetIdentifier = photosAssetIdentifier
+    }
+}
+
+public enum MediaLookupPresence: Equatable, Sendable { case present, missing, unavailable, notApplicable }
+
+/// Plain-language failure from the lookup index. `localizedDescription` and
+/// `description` never carry SQLite text, error codes or paths; the raw reason
+/// stays in `diagnostic` for logs only and must not be shown to a customer.
+public enum MediaLookupIndexError: Error, LocalizedError, CustomStringConvertible, Equatable, Sendable {
+    case storeFailed(diagnostic: String)
+
+    public var diagnostic: String {
+        switch self {
+        case let .storeFailed(diagnostic): return diagnostic
+        }
+    }
+
+    public var errorDescription: String? {
+        "Chronoframe couldn't use its list of copied files on this Mac. Your photos, copies and receipts are not affected."
+    }
+
+    public var description: String { errorDescription ?? "" }
+}
+
+public final class MediaLookupIndex: @unchecked Sendable {
+    private var database: OpaquePointer?
+    private let lock = NSLock()
+
+    public init(url: URL) throws {
+        do {
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+        } catch {
+            throw MediaLookupIndexError.storeFailed(diagnostic: error.localizedDescription)
+        }
+
+        // Same anchor sequence as NASAssessmentStore and OrganizerDatabase:
+        // open without following links, then confirm SQLite opened that file.
+        let anchor: DestinationMetadataFile.Anchor
+        do {
+            anchor = try DestinationMetadataFile.openAnchor(at: url)
+        } catch {
+            throw MediaLookupIndexError.storeFailed(diagnostic: error.localizedDescription)
+        }
+
+        let flags = SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX
+        var handle: OpaquePointer?
+        guard sqlite3_open_v2(url.path, &handle, flags, nil) == SQLITE_OK else {
+            let message = Self.errorMessage(from: handle)
+            sqlite3_close(handle)
+            throw MediaLookupIndexError.storeFailed(diagnostic: message)
+        }
+
+        do {
+            try anchor.confirmPathStillRefersToFile()
+        } catch {
+            sqlite3_close(handle)
+            throw MediaLookupIndexError.storeFailed(diagnostic: error.localizedDescription)
+        }
+
+        database = handle
+
+        do {
+            try execute("PRAGMA busy_timeout=30000;")
+            // The index lives outside any library, so WAL is allowed.
+            try execute("PRAGMA journal_mode=WAL;")
+            try execute("PRAGMA synchronous=FULL;")
+            try initializeSchema()
+        } catch {
+            close()
+            throw error
+        }
+    }
+
+    deinit {
+        close()
+    }
+
+    private func close() {
+        lock.lock()
+        defer { lock.unlock() }
+        if let database {
+            sqlite3_close(database)
+            self.database = nil
+        }
+    }
+
+    // MARK: - Ingest
+
+    /// Idempotent. A `.full` or `.freeBatch` record replaces every row of
+    /// (destination_root, run_id). A `.resumed` record upserts its rows and
+    /// leaves the others.
+    public func ingest(record: RunOutcomeRecord, relativePath: String, fileSize: Int64) throws {
+        let destinationRoot = record.destinationRoot
+        let runID = record.runID.uuidString
+        // A record that joins several receipts cannot say which one lists a
+        // file, so it links to none (fail closed).
+        let receipt = record.receiptRelativePaths.count == 1 ? record.receiptRelativePaths.first : nil
+        let rows: [[Value]] = record.items.map { item in
+            [
+                .text(destinationRoot), .text(runID), .text(item.sourcePath),
+                .text(item.sourceName.lowercased()), .text(item.role.rawValue), Self.optional(item.ownerSourcePath),
+                Self.optional(item.identityRawValue), .text(item.outcome.rawValue), Self.optional(item.destinationPath),
+                .double(record.finishedAt.timeIntervalSince1970), Self.optional(receipt), .text(record.sourceKind.rawValue),
+                Self.optional(item.photosAssetIdentifier),
+            ]
+        }
+        try locked {
+            try inTransaction {
+                if record.scope != .resumed {
+                    try run(
+                        "DELETE FROM Mappings WHERE destination_root = ? AND run_id = ?;",
+                        [.text(destinationRoot), .text(runID)]
+                    )
+                }
+                try runBatch(Self.insertSQL(verb: "INSERT OR REPLACE"), rows)
+                try markIndexed(destinationRoot: destinationRoot, relativePath: relativePath, fileSize: fileSize)
+            }
+        }
+    }
+
+    /// Receipts older than outcome records: every transfer becomes
+    /// `copiedVerified` with the receipt hash as identity (D-FAA-10). Rows
+    /// already present for the same run are never overwritten, so an outcome
+    /// record's richer row always wins over its own receipt.
+    public func ingestLegacyReceipt(
+        _ receipt: RevertReceipt,
+        destinationRoot: String,
+        relativePath: String,
+        fileSize: Int64,
+        finishedAt: Date
+    ) throws {
+        let runID = (receipt.reservationRunID ?? receipt.runID
+            ?? Self.derivedRunID(destinationRoot: destinationRoot, relativePath: relativePath)).uuidString
+        let rows: [[Value]] = receipt.transfers.map { transfer in
+            let name = URL(fileURLWithPath: transfer.source).lastPathComponent
+            return [
+                .text(destinationRoot), .text(runID), .text(transfer.source),
+                .text(name.lowercased()),
+                .text((MediaLibraryRules.isCompanionFile(path: transfer.dest) ? RunItemRole.companion : .media).rawValue),
+                .null,
+                .text(transfer.hash), .text(RunItemOutcome.copiedVerified.rawValue), .text(transfer.dest),
+                .double(finishedAt.timeIntervalSince1970), .text(relativePath), .text(RunOutcomeSourceKind.folder.rawValue),
+                .null,
+            ]
+        }
+        try locked {
+            try inTransaction {
+                try runBatch(Self.insertSQL(verb: "INSERT OR IGNORE"), rows)
+                try markIndexed(destinationRoot: destinationRoot, relativePath: relativePath, fileSize: fileSize)
+            }
+        }
+    }
+
+    public func isIndexed(destinationRoot: String, relativePath: String, fileSize: Int64) -> Bool {
+        let size = try? locked {
+            try queryOne(
+                "SELECT file_size FROM IndexedRecords WHERE destination_root = ? AND relative_path = ?;",
+                [.text(destinationRoot), .text(relativePath)]
+            ) { Self.int64($0, 0) }
+        }
+        return size == fileSize
+    }
+
+    /// True when the run has any rows for this destination, including rows
+    /// that came from a legacy receipt rather than an outcome record.
+    public func hasRecord(destinationRoot: String, runID: UUID) -> Bool {
+        let found = try? locked {
+            try queryOne(
+                "SELECT 1 FROM Mappings WHERE destination_root = ? AND run_id = ? LIMIT 1;",
+                [.text(destinationRoot), .text(runID.uuidString)]
+            ) { Self.int64($0, 0) }
+        }
+        return found != nil
+    }
+
+    // MARK: - Search
+
+    /// Newest copy first, then by name. Rows this version cannot interpret are
+    /// left out rather than guessed.
+    public func search(_ lookup: MediaLookupQuery) throws -> [MediaLookupHit] {
+        let needle = lookup.nameContains.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !needle.isEmpty, lookup.limit > 0 else { return [] }
+
+        var conditions = ["source_name_lower LIKE ? ESCAPE '\\'"]
+        var values: [Value] = [.text("%\(Self.escapeLike(needle))%")]
+        if let destinationRoot = lookup.destinationRoot {
+            conditions.append("destination_root = ?")
+            values.append(.text(destinationRoot))
+        }
+        if let prefix = lookup.sourceFolderPrefix, !prefix.isEmpty {
+            conditions.append("source_path LIKE ? ESCAPE '\\'")
+            values.append(.text("\(Self.escapeLike(prefix))%"))
+        }
+        if let after = lookup.finishedAfter {
+            conditions.append("run_finished_at >= ?")
+            values.append(.double(after.timeIntervalSince1970))
+        }
+        if let before = lookup.finishedBefore {
+            conditions.append("run_finished_at <= ?")
+            values.append(.double(before.timeIntervalSince1970))
+        }
+        if !lookup.outcomes.isEmpty {
+            let outcomes = lookup.outcomes.map(\.rawValue).sorted()
+            conditions.append("outcome IN (\(Array(repeating: "?", count: outcomes.count).joined(separator: ", ")))")
+            values.append(contentsOf: outcomes.map { Value.text($0) })
+        }
+        values.append(.int(Int64(lookup.limit)))
+
+        let sql = """
+        SELECT destination_root, run_id, source_path, role, owner_source_path, identity, outcome,
+               destination_path, run_finished_at, receipt_relative_path, source_kind, photos_asset_id
+        FROM Mappings
+        WHERE \(conditions.joined(separator: " AND "))
+        ORDER BY run_finished_at DESC, source_name_lower ASC, source_path ASC, run_id ASC
+        LIMIT ?;
+        """
+        return try locked {
+            try query(sql, values) { statement in Self.hit(from: statement) }.compactMap { $0 }
+        }
+    }
+
+    public func forget(destinationRoot: String) throws {
+        try locked {
+            try inTransaction {
+                try run("DELETE FROM Mappings WHERE destination_root = ?;", [.text(destinationRoot)])
+                try run("DELETE FROM IndexedRecords WHERE destination_root = ?;", [.text(destinationRoot)])
+            }
+        }
+    }
+
+    // MARK: - Internals
+
+    private enum Value {
+        case int(Int64)
+        case double(Double)
+        case text(String)
+        case null
+    }
+
+    private static func optional(_ text: String?) -> Value {
+        text.map { Value.text($0) } ?? .null
+    }
+
+    private static func insertSQL(verb: String) -> String {
+        """
+        \(verb) INTO Mappings (
+            destination_root, run_id, source_path, source_name_lower, role, owner_source_path,
+            identity, outcome, destination_path, run_finished_at, receipt_relative_path, source_kind, photos_asset_id)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+        """
+    }
+
+    private func markIndexed(destinationRoot: String, relativePath: String, fileSize: Int64) throws {
+        try run(
+            "INSERT OR REPLACE INTO IndexedRecords (destination_root, relative_path, file_size) VALUES (?, ?, ?);",
+            [.text(destinationRoot), .text(relativePath), .int(fileSize)]
+        )
+    }
+
+    /// Backslash-escapes `\`, `%` and `_` so user text matches literally under `LIKE ... ESCAPE '\'`.
+    private static func escapeLike(_ text: String) -> String {
+        var escaped = ""
+        for character in text {
+            if character == "\\" || character == "%" || character == "_" {
+                escaped.append("\\")
+            }
+            escaped.append(character)
+        }
+        return escaped
+    }
+
+    /// A stable run ID for a receipt that names none: SHA-256 of the destination
+    /// and the receipt's relative path, laid out as a version 5 UUID. Re-ingesting
+    /// the same receipt therefore lands on the same rows.
+    private static func derivedRunID(destinationRoot: String, relativePath: String) -> UUID {
+        let digest = Array(SHA256.hash(data: Data("chronoframe.legacy-receipt|\(destinationRoot)|\(relativePath)".utf8)))
+        var bytes = Array(digest.prefix(16))
+        bytes[6] = (bytes[6] & 0x0F) | 0x50
+        bytes[8] = (bytes[8] & 0x3F) | 0x80
+        return UUID(uuid: (
+            bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+            bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]
+        ))
+    }
+
+    private static func hit(from statement: OpaquePointer) -> MediaLookupHit? {
+        guard let destinationRoot = text(statement, 0),
+              let runID = text(statement, 1).flatMap(UUID.init(uuidString:)),
+              let sourcePath = text(statement, 2),
+              let role = text(statement, 3).flatMap(RunItemRole.init(rawValue:)),
+              let outcome = text(statement, 6).flatMap(RunItemOutcome.init(rawValue:)),
+              let sourceKind = text(statement, 10).flatMap(RunOutcomeSourceKind.init(rawValue:))
+        else {
+            return nil
+        }
+        return MediaLookupHit(
+            destinationRoot: destinationRoot,
+            runID: runID,
+            sourcePath: sourcePath,
+            sourceName: URL(fileURLWithPath: sourcePath).lastPathComponent,
+            role: role,
+            ownerSourcePath: text(statement, 4),
+            identityRawValue: text(statement, 5),
+            outcome: outcome,
+            destinationPath: text(statement, 7),
+            runFinishedAt: Date(timeIntervalSince1970: sqlite3_column_double(statement, 8)),
+            receiptRelativePath: text(statement, 9),
+            sourceKind: sourceKind,
+            photosAssetIdentifier: text(statement, 11)
+        )
+    }
+
+    private func locked<T>(_ body: () throws -> T) throws -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        guard database != nil else {
+            throw MediaLookupIndexError.storeFailed(diagnostic: "The lookup index is closed.")
+        }
+        return try body()
+    }
+
+    private func inTransaction<T>(_ body: () throws -> T) throws -> T {
+        try execute("BEGIN IMMEDIATE;")
+        do {
+            let result = try body()
+            try execute("COMMIT;")
+            return result
+        } catch {
+            sqlite3_exec(database, "ROLLBACK;", nil, nil, nil)
+            throw error
+        }
+    }
+
+    private func initializeSchema() throws {
+        let statements = [
+            """
+            CREATE TABLE IF NOT EXISTS Mappings (
+                destination_root TEXT NOT NULL, run_id TEXT NOT NULL, source_path TEXT NOT NULL,
+                source_name_lower TEXT NOT NULL, role TEXT NOT NULL, owner_source_path TEXT,
+                identity TEXT, outcome TEXT NOT NULL, destination_path TEXT,
+                run_finished_at REAL NOT NULL, receipt_relative_path TEXT, source_kind TEXT NOT NULL,
+                photos_asset_id TEXT,
+                PRIMARY KEY (destination_root, run_id, source_path));
+            """,
+            "CREATE INDEX IF NOT EXISTS idx_mappings_name ON Mappings(source_name_lower);",
+            "CREATE INDEX IF NOT EXISTS idx_mappings_finished ON Mappings(run_finished_at);",
+            "CREATE INDEX IF NOT EXISTS idx_mappings_asset ON Mappings(photos_asset_id);",
+            "CREATE TABLE IF NOT EXISTS IndexedRecords (destination_root TEXT NOT NULL, relative_path TEXT NOT NULL, file_size INTEGER NOT NULL, PRIMARY KEY (destination_root, relative_path));",
+        ]
+        try inTransaction {
+            for statement in statements {
+                try execute(statement)
+            }
+        }
+    }
+
+    // MARK: SQLite plumbing
+
+    private func execute(_ sql: String) throws {
+        var errorPointer: UnsafeMutablePointer<CChar>?
+        guard sqlite3_exec(database, sql, nil, nil, &errorPointer) == SQLITE_OK else {
+            let message = errorPointer.map { String(cString: $0) } ?? Self.errorMessage(from: database)
+            sqlite3_free(errorPointer)
+            throw MediaLookupIndexError.storeFailed(diagnostic: message)
+        }
+    }
+
+    private func prepare(_ sql: String) throws -> OpaquePointer {
+        var statement: OpaquePointer?
+        guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
+            let message = Self.errorMessage(from: database)
+            sqlite3_finalize(statement)
+            throw MediaLookupIndexError.storeFailed(diagnostic: message)
+        }
+        return statement
+    }
+
+    /// Every value reaches SQLite through a bound parameter, never through the SQL text.
+    private func bind(_ values: [Value], to statement: OpaquePointer) throws {
+        let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+        for (offset, value) in values.enumerated() {
+            let index = Int32(offset + 1)
+            let status: Int32
+            switch value {
+            case let .int(number): status = sqlite3_bind_int64(statement, index, number)
+            case let .double(number): status = sqlite3_bind_double(statement, index, number)
+            case let .text(string): status = sqlite3_bind_text(statement, index, string, -1, transient)
+            case .null: status = sqlite3_bind_null(statement, index)
+            }
+            guard status == SQLITE_OK else {
+                throw MediaLookupIndexError.storeFailed(diagnostic: Self.errorMessage(from: database))
+            }
+        }
+    }
+
+    private func run(_ sql: String, _ values: [Value]) throws {
+        try runBatch(sql, [values])
+    }
+
+    private func runBatch(_ sql: String, _ batch: [[Value]]) throws {
+        guard !batch.isEmpty else { return }
+        let statement = try prepare(sql)
+        defer { sqlite3_finalize(statement) }
+        for values in batch {
+            sqlite3_reset(statement)
+            sqlite3_clear_bindings(statement)
+            try bind(values, to: statement)
+            guard sqlite3_step(statement) == SQLITE_DONE else {
+                throw MediaLookupIndexError.storeFailed(diagnostic: Self.errorMessage(from: database))
+            }
+        }
+    }
+
+    private func query<T>(_ sql: String, _ values: [Value], row: (OpaquePointer) throws -> T) throws -> [T] {
+        let statement = try prepare(sql)
+        defer { sqlite3_finalize(statement) }
+        try bind(values, to: statement)
+        var results: [T] = []
+        while true {
+            let status = sqlite3_step(statement)
+            if status == SQLITE_ROW {
+                results.append(try row(statement))
+            } else if status == SQLITE_DONE {
+                return results
+            } else {
+                throw MediaLookupIndexError.storeFailed(diagnostic: Self.errorMessage(from: database))
+            }
+        }
+    }
+
+    private func queryOne<T>(_ sql: String, _ values: [Value], row: (OpaquePointer) throws -> T) throws -> T? {
+        try query(sql, values, row: row).first
+    }
+
+    private static func errorMessage(from handle: OpaquePointer?) -> String {
+        guard let handle, let message = sqlite3_errmsg(handle) else { return "Unknown SQLite error." }
+        return String(cString: message)
+    }
+
+    private static func text(_ statement: OpaquePointer, _ column: Int32) -> String? {
+        guard let pointer = sqlite3_column_text(statement, column) else { return nil }
+        return String(cString: pointer)
+    }
+
+    private static func int64(_ statement: OpaquePointer, _ column: Int32) -> Int64 {
+        sqlite3_column_int64(statement, column)
+    }
+}
+
+public enum MediaLookupPresenceEvaluator {
+    /// nil destinationPath → `.notApplicable`; exists → `.present`; missing → `.missing`;
+    /// inaccessible → `.unavailable`. Never deletes, never follows a link (INV-30, D-FAA-08).
+    public static func presence(
+        of hit: MediaLookupHit,
+        checker: any FilesystemPresenceChecking = POSIXFilesystemPresenceChecker()
+    ) -> MediaLookupPresence {
+        guard let path = hit.destinationPath, !path.isEmpty else { return .notApplicable }
+        switch checker.presence(at: path) {
+        case .exists: return .present
+        case .missing: return .missing
+        case .inaccessible: return .unavailable
+        }
+    }
+}

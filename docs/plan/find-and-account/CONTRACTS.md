@@ -238,7 +238,7 @@ Errors thrown are a `MediaLookupIndexError` with no SQLite text in `localizedDes
     public func ingest(from entries: [RunHistoryEntry], destinationRoot: String) async
 }
 ```
-- `ingest`: for each `.runOutcome` entry not yet indexed (`isIndexed` by relative path and size) → read and ingest, in `createdAt` order; for each `.auditReceipt` entry whose run ID has no record (`hasRecord`) and that is not yet indexed → `ingestLegacyReceipt` (`finishedAt = entry.createdAt`). A file that cannot be read is skipped, never fatal. Failure of the index itself sets `statusMessage` to `CoreL10n.text("Chronoframe couldn't open its file-name index. Your library and receipts are not affected.")`.
+- `ingest`: for each `.runOutcome` entry not yet indexed (`isIndexed` by relative path and size) → read and ingest, in `createdAt` order; for each `.auditReceipt` entry that is not yet indexed and whose run ID does not appear in the file name of any `.runOutcome` entry in the same list → `ingestLegacyReceipt` (`finishedAt = entry.createdAt`). The set of run IDs that have a record is computed once from the list before the loop, never by asking `hasRecord` per receipt (D-FAA-170). A file that cannot be read is skipped, never fatal. Failure of the index itself sets `statusMessage` to `CoreL10n.text("Chronoframe couldn't open its file-name index. Your library and receipts are not affected.")`.
 - `HistoryStore.loadEntries()` (`HistoryStore.swift:77`) gains `public var onEntriesLoaded: (@MainActor ([RunHistoryEntry], String) async -> Void)?` (nil by default), awaited after `indexer.index` returns and **before** the destination scope is closed. No other HistoryStore change.
 
 ## C-07 Revert presence (WP-05, safety-critical: INV-08, INV-30) — `RevertExecutor.swift`

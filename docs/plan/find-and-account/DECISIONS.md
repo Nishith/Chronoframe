@@ -64,4 +64,11 @@ Keep every invariant (INV-08, INV-09, INV-26 and the new INV-30 above all); fewe
 - **D-FAA-144 (WP-02, revises D-FAA-109).** A continued copy sets `receiptPath` only when its run ID has exactly one receipt. A real stop-and-continue leaves two receipts, and Undo This Copy would have undone only the second part, so in that case the path stays unset, as it was before this plan, and Undo is offered per receipt in History. `outcomeRecordPath` is always set. Found by the WP-02 reviewer.
 - **D-FAA-150 (WP-02b).** The staged-path-to-asset map is built inline where `PhotosImportStore` builds the import context; the checkpoint file and format are untouched. A continued import keeps identifiers for assets exported before the stop.
 - **D-FAA-151 (WP-02b).** `RunConfiguration` is never written to disk or logged, so asset identifiers reach disk only through the outcome record and the existing Photos checkpoint.
+- **D-FAA-160 (WP-03).** A legacy receipt is indexed under its own run ID; one without a run ID gets a stable ID derived from its destination and file name, so indexing it twice changes nothing.
+- **D-FAA-161 (WP-03).** A legacy receipt never overwrites a row that came from an outcome record.
+- **D-FAA-162 (WP-03).** A search hit links to a receipt only when its record joins exactly one receipt. A copy that was stopped and continued has two, the record cannot say which lists a given file, so those hits carry no link and the customer uses History. Found by the WP-03 reviewer.
+- **D-FAA-163 (WP-03).** Search dates are inclusive; the source-folder filter is a string prefix and, like the name match, ignores ASCII case; results are fully ordered.
+- **D-FAA-164 (WP-03).** Index rows this version cannot interpret (written by a newer app) are left out of results, not guessed.
+- **D-FAA-165 (WP-03).** An empty destination path reads as "no copy", not as "Missing".
+- **D-FAA-166 (WP-03).** `MediaLookupIndexError` has one case; its text is English-only and never shown: the store shows its own localised sentence (C-06). `hasRecord` means "the run has any rows", so WP-04 decides which receipts are legacy from the History list itself (D-FAA-170).
 
