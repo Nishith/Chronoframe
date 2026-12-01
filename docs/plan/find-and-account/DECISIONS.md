@@ -62,4 +62,6 @@ Keep every invariant (INV-08, INV-09, INV-26 and the new INV-30 above all); fewe
 - **D-FAA-142 (WP-02).** A continued copy whose job rows carry no run ID (rows older than run IDs) gets a record built from receipts only.
 - **D-FAA-143 (WP-02).** The warning is emitted just before the copy completes, with the other issues.
 - **D-FAA-144 (WP-02, revises D-FAA-109).** A continued copy sets `receiptPath` only when its run ID has exactly one receipt. A real stop-and-continue leaves two receipts, and Undo This Copy would have undone only the second part, so in that case the path stays unset, as it was before this plan, and Undo is offered per receipt in History. `outcomeRecordPath` is always set. Found by the WP-02 reviewer.
+- **D-FAA-150 (WP-02b).** The staged-path-to-asset map is built inline where `PhotosImportStore` builds the import context; the checkpoint file and format are untouched. A continued import keeps identifiers for assets exported before the stop.
+- **D-FAA-151 (WP-02b).** `RunConfiguration` is never written to disk or logged, so asset identifiers reach disk only through the outcome record and the existing Photos checkpoint.
 

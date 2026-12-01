@@ -525,6 +525,36 @@ final class PhotosImportStoreTests: XCTestCase {
         XCTAssertEqual(offStore.editedVersionCounts?.includedEditedVersions, false)
     }
 
+    /// WP-02b (find-and-account C-12): the context maps every staged path, the
+    /// edited render included, to its Photos asset identifier.
+    @MainActor
+    func testContextMapsStagedFilesAndEditedFileToAssetIdentifiers() async throws {
+        let staging = stagingParent()
+        defer { try? FileManager.default.removeItem(at: staging) }
+        let exporter = StubExporter()
+        exporter.editedAssets = ["a"]
+        let store = selectedStore(ids: ["a", "b"], exporter: exporter, staging: staging)
+        store.includeEditedVersions = true
+
+        let contextRaw = await store.prepareImport(destination: destination)
+        let context = try XCTUnwrap(contextRaw)
+
+        let checkpoint = try XCTUnwrap(PhotosImportFileCheckpointStore().load(in: context.stagingDirectoryURL))
+        var expected: [String: String] = [:]
+        for record in checkpoint.completed {
+            for file in record.files { expected[file.path] = record.assetID }
+            if let edited = record.editedFile { expected[edited.path] = record.assetID }
+        }
+        XCTAssertEqual(expected.count, 3, "Two originals and one edited render")
+        XCTAssertEqual(context.assetIdentifiersByStagedPath, expected)
+        XCTAssertEqual(Set(context.assetIdentifiersByStagedPath.values), ["a", "b"])
+        let editedPath = try XCTUnwrap(checkpoint.completed.first { $0.assetID == "a" }?.editedFile?.path)
+        XCTAssertEqual(context.assetIdentifiersByStagedPath[editedPath], "a")
+        for path in context.assetIdentifiersByStagedPath.keys {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: path), "\(path) is a staged file")
+        }
+    }
+
     /// D-EPR-119: not-included edits are recorded in the checkpoint, so the
     /// count a Resume reports covers the assets prepared before the stop.
     @MainActor

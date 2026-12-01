@@ -222,6 +222,52 @@ final class SwiftOrganizerEngineOutcomeRecordTests: XCTestCase {
         XCTAssertEqual(record.receiptRelativePaths, [".organize_logs/" + URL(fileURLWithPath: receiptPath).lastPathComponent])
     }
 
+    func testPhotosRunRecordCarriesAssetIdentifiersAndSourceKind() async throws {
+        let (source, destination) = try makeFolders()
+        let photo = source.appendingPathComponent("IMG_20240102_101010.jpg")
+        let sidecar = source.appendingPathComponent("IMG_20240102_101010.xmp")
+        try Data("photo".utf8).write(to: photo)
+        try Data("<xmp/>".utf8).write(to: sidecar)
+
+        var configuration = transferConfiguration(source, destination)
+        configuration.sourceAssetIdentifiers = [photo.path: "ASSET-1/L0/001"]
+        let events = try await collect(try makeEngine().start(configuration))
+        let summary = try completeSummary(events)
+        let record = try RunOutcomeRecordIO.read(at: URL(fileURLWithPath: try XCTUnwrap(summary.artifacts.outcomeRecordPath)))
+
+        XCTAssertEqual(record.sourceKind, .applePhotos)
+        let item = try XCTUnwrap(record.items.first { $0.sourcePath == photo.path })
+        XCTAssertEqual(item.photosAssetIdentifier, "ASSET-1/L0/001")
+        let companion = try XCTUnwrap(record.items.first { $0.sourcePath == sidecar.path })
+        XCTAssertNil(companion.photosAssetIdentifier, "Only mapped paths carry an identifier")
+    }
+
+    func testResumedPhotosRunRecordCarriesAssetIdentifiers() async throws {
+        let (source, destination) = try makeFolders()
+        let file = try seedPendingJob(source: source, destination: destination, runID: UUID())
+        var configuration = transferConfiguration(source, destination)
+        configuration.sourceAssetIdentifiers = [file.path: "ASSET-2"]
+
+        let events = try await collect(try makeEngine().resume(configuration))
+        let summary = try completeSummary(events)
+        let record = try RunOutcomeRecordIO.read(at: URL(fileURLWithPath: try XCTUnwrap(summary.artifacts.outcomeRecordPath)))
+
+        XCTAssertEqual(record.scope, .resumed)
+        XCTAssertEqual(record.sourceKind, .applePhotos)
+        XCTAssertEqual(record.items.first { $0.sourcePath == file.path }?.photosAssetIdentifier, "ASSET-2")
+    }
+
+    func testRunConfigurationDecodesWithoutAssetIdentifiers() throws {
+        let legacy = try JSONDecoder().decode(RunConfiguration.self, from: Data(#"{"mode":"transfer"}"#.utf8))
+        XCTAssertEqual(legacy.sourceAssetIdentifiers, [:])
+
+        var configuration = RunConfiguration(mode: .transfer)
+        configuration.sourceAssetIdentifiers = ["/staging/a.jpg": "ASSET-3"]
+        let decoded = try JSONDecoder().decode(RunConfiguration.self, from: JSONEncoder().encode(configuration))
+        XCTAssertEqual(decoded, configuration)
+        XCTAssertEqual(decoded.sourceAssetIdentifiers, ["/staging/a.jpg": "ASSET-3"])
+    }
+
     func testResumedTransferWithTwoReceiptsLeavesReceiptPathNil() async throws {
         let (source, destination) = try makeFolders()
         let runID = UUID()

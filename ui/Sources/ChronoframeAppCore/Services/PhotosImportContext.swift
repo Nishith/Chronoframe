@@ -32,6 +32,10 @@ public struct PhotosImportContext: Equatable, Sendable {
     /// already populated by the time the context exists.
     public let assetIDs: [String]
     public let sourceDateHints: [String: SourceDateHint]
+    /// Staged file path (each original resource and the edited render) → the
+    /// Photos asset local identifier it was exported from. Read-only metadata
+    /// for the run's outcome record; the export itself never consults it.
+    public var assetIdentifiersByStagedPath: [String: String] = [:]
 
     public init(
         importID: UUID,
@@ -39,7 +43,8 @@ public struct PhotosImportContext: Equatable, Sendable {
         destinationPath: String,
         destinationBookmarkKeys: [String],
         assetIDs: [String],
-        sourceDateHints: [String: SourceDateHint] = [:]
+        sourceDateHints: [String: SourceDateHint] = [:],
+        assetIdentifiersByStagedPath: [String: String] = [:]
     ) {
         self.importID = importID
         self.stagingDirectoryURL = stagingDirectoryURL
@@ -47,5 +52,6 @@ public struct PhotosImportContext: Equatable, Sendable {
         self.destinationBookmarkKeys = destinationBookmarkKeys
         self.assetIDs = assetIDs
         self.sourceDateHints = sourceDateHints
+        self.assetIdentifiersByStagedPath = assetIdentifiersByStagedPath
     }
 }

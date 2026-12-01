@@ -357,6 +357,22 @@ final class RunCoordinatorTests: XCTestCase {
     }
 
     @MainActor
+    func testPhotosConfigurationCarriesAssetIdentifiers() async throws {
+        let harness = AppStateHarness()
+        let coordinator = makePhotosCoordinator(harness: harness)
+        var context = try makePhotosContext(destinationPath: "/tmp/profile-dest")
+        defer { try? FileManager.default.removeItem(at: context.stagingDirectoryURL) }
+        let stagedPath = context.stagingDirectoryURL.appendingPathComponent("IMG_0001.jpg").path
+        context.assetIdentifiersByStagedPath = [stagedPath: "a-1"]
+
+        await coordinator.startPreview(photosImportContext: context)
+        let finished = await waitForCondition { harness.runSessionStore.summary != nil }
+        XCTAssertTrue(finished)
+
+        XCTAssertEqual(harness.engine.preflightConfigurations.last?.sourceAssetIdentifiers, [stagedPath: "a-1"])
+    }
+
+    @MainActor
     func testPhotosTransferUsesContextCleansStagingAndClears() async throws {
         let harness = AppStateHarness()
         harness.setupStore.destinationPath = "/tmp/photos-dest"

@@ -1035,8 +1035,7 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
             unresolvedCompanions: result.copyPlan.unresolvedCompanions,
             batchSourcePaths: retainedBatchSourcePaths,
             exclusions: result.exclusions,
-            // WP-02b: `configuration.sourceAssetIdentifiers` goes here.
-            photosAssetIdentifiers: [:],
+            photosAssetIdentifiers: configuration.sourceAssetIdentifiers,
             database: database,
             logsDirectoryPath: summaryArtifacts.logsDirectoryPath,
             writer: outcomeRecordWriter,
@@ -1259,7 +1258,7 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
             unresolvedCompanions: [],
             batchSourcePaths: nil,
             exclusions: RunDiscoveryExclusions(),
-            photosAssetIdentifiers: [:],
+            photosAssetIdentifiers: configuration.sourceAssetIdentifiers,
             database: database,
             logsDirectoryPath: summaryArtifacts.logsDirectoryPath,
             writer: outcomeRecordWriter,

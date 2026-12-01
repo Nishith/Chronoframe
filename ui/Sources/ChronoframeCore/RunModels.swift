@@ -335,6 +335,8 @@ public struct RunConfiguration: Equatable, Codable, Sendable {
     public var folderStructure: FolderStructure
     public var eventSuggestionMode: EventSuggestionMode
     public var sourceDateHints: [String: SourceDateHint]
+    /// Staged source path → Photos asset local identifier. Empty for every run that is not an Apple Photos import.
+    public var sourceAssetIdentifiers: [String: String]
 
     public init(
         mode: RunMode,
@@ -346,7 +348,8 @@ public struct RunConfiguration: Equatable, Codable, Sendable {
         workerCount: Int = 8,
         folderStructure: FolderStructure = .yyyyMMDD,
         eventSuggestionMode: EventSuggestionMode = .off,
-        sourceDateHints: [String: SourceDateHint] = [:]
+        sourceDateHints: [String: SourceDateHint] = [:],
+        sourceAssetIdentifiers: [String: String] = [:]
     ) {
         self.mode = mode
         self.sourcePath = sourcePath
@@ -358,10 +361,11 @@ public struct RunConfiguration: Equatable, Codable, Sendable {
         self.folderStructure = folderStructure
         self.eventSuggestionMode = eventSuggestionMode
         self.sourceDateHints = sourceDateHints
+        self.sourceAssetIdentifiers = sourceAssetIdentifiers
     }
 
     private enum CodingKeys: String, CodingKey {
-        case mode, sourcePath, destinationPath, profileName, verifyCopies, parallelTransferEnabled, workerCount, folderStructure, eventSuggestionMode, sourceDateHints
+        case mode, sourcePath, destinationPath, profileName, verifyCopies, parallelTransferEnabled, workerCount, folderStructure, eventSuggestionMode, sourceDateHints, sourceAssetIdentifiers
     }
 
     public init(from decoder: Decoder) throws {
@@ -376,6 +380,7 @@ public struct RunConfiguration: Equatable, Codable, Sendable {
         self.folderStructure = try container.decodeIfPresent(FolderStructure.self, forKey: .folderStructure) ?? .yyyyMMDD
         self.eventSuggestionMode = try container.decodeIfPresent(EventSuggestionMode.self, forKey: .eventSuggestionMode) ?? .off
         self.sourceDateHints = try container.decodeIfPresent([String: SourceDateHint].self, forKey: .sourceDateHints) ?? [:]
+        self.sourceAssetIdentifiers = try container.decodeIfPresent([String: String].self, forKey: .sourceAssetIdentifiers) ?? [:]
     }
 }
 
