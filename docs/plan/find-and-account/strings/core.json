@@ -1,0 +1,10 @@
+[
+  {
+    "key": "Chronoframe couldn't save the list of every file for this copy. Your copies and the receipt are not affected.",
+    "de": "Chronoframe konnte die Liste aller Dateien dieses Kopiervorgangs nicht speichern. Deine Kopien und der Beleg sind nicht betroffen."
+  },
+  {
+    "key": "Chronoframe couldn't open its file-name index. Your library and receipts are not affected.",
+    "de": "Chronoframe konnte seinen Dateinamen-Index nicht öffnen. Deine Mediathek und die Belege sind nicht betroffen."
+  }
+]
