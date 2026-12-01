@@ -207,20 +207,22 @@ struct RapidTriageView: View {
             HStack(spacing: 6) {
                 ForEach(cluster.members) { member in
                     let isKeeper = cluster.suggestedKeeperIDs.prefix(1).contains(member.id)
-                    let glyph: DedupeDecisionGlyph = isKeeper ? .keep : .delete
+                    // What Accept will store (a protected edited variant is kept).
+                    let isKept = sessionStore.suggestedDecision(for: member, in: cluster) == .keep
+                    let glyph: DedupeDecisionGlyph = isKept ? .keep : .delete
                     // Triage shows the cluster's *suggestion* — nothing is
                     // committed until the user accepts/skips — so the label is
                     // phrased as a suggestion, not a final keep/delete decision.
-                    let suggestionLabel = isKeeper ? "Suggested keeper" : "Suggested for removal"
+                    let suggestionLabel = isKept ? "Suggested keeper" : "Suggested for removal"
                     DedupeThumbnailView(
                         path: member.path,
                         size: CGSize(width: 56, height: 56),
                         loader: thumbnailLoader
                     )
-                    .opacity(isKeeper ? 1.0 : 0.6)
+                    .opacity(isKept ? 1.0 : 0.6)
                     .overlay(
                         RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .stroke(isKeeper ? DesignTokens.ColorSystem.statusSuccess : Color.clear, lineWidth: 2)
+                            .stroke(isKept ? DesignTokens.ColorSystem.statusSuccess : Color.clear, lineWidth: 2)
                     )
                     // Non-color cue: a glyph badge so the suggested keeper is
                     // distinguishable without relying on the green stroke.
@@ -228,7 +230,7 @@ struct RapidTriageView: View {
                         Image(systemName: glyph.symbolName)
                             .font(.system(size: 14))
                             .foregroundStyle(
-                                isKeeper ? DesignTokens.ColorSystem.statusSuccess : DesignTokens.ColorSystem.inkMuted,
+                                isKept ? DesignTokens.ColorSystem.statusSuccess : DesignTokens.ColorSystem.inkMuted,
                                 Color.white
                             )
                             .padding(2)

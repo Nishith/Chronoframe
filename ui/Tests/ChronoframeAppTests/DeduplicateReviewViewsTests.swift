@@ -353,6 +353,8 @@ final class DeduplicateReviewViewsTests: XCTestCase {
         XCTAssertEqual(DeduplicateFooterCopy.freeBatchCommitTitle(fileCount: 1), "Move 1 File to Trash Free")
         XCTAssertEqual(DeduplicateFooterCopy.unlockAllTitle(count: 4), "Unlock to Remove All 4")
         XCTAssertEqual(DeduplicateFooterCopy.unlockAllTitle(count: 1_200), "Unlock to Remove All \(1_200.formatted())")
+        // One duplicate has no "all": it must not read "Remove All 1".
+        XCTAssertEqual(DeduplicateFooterCopy.unlockAllTitle(count: 1), "Unlock to Remove 1 Duplicate")
 
         // The line appears only when the allowance applies and the reviewed plan exceeds it.
         XCTAssertTrue(DeduplicateFooterCopy.showsFreeRemoval(remaining: 2, reviewedCount: 4))
@@ -514,5 +516,11 @@ final class DeduplicateReviewViewsTests: XCTestCase {
         XCTAssertEqual(DeduplicateFooterCopy.menuQuickReviewLane(nearlyIdenticalGroups: 3), .nearlyIdentical)
         XCTAssertEqual(DeduplicateFooterCopy.menuQuickReviewLane(nearlyIdenticalGroups: 1), .nearlyIdentical)
         XCTAssertEqual(DeduplicateFooterCopy.menuQuickReviewLane(nearlyIdenticalGroups: 0), .lookAtEach)
+    }
+
+    func testUnlockAllTitleIsGermanAndSingularForOne() throws {
+        let de = try germanAppBundle()
+        XCTAssertEqual(DeduplicateFooterCopy.unlockAllTitle(count: 4, bundle: de), "Freischalten, um alle 4 zu entfernen")
+        XCTAssertEqual(DeduplicateFooterCopy.unlockAllTitle(count: 1, bundle: de), "Freischalten, um 1 Duplikat zu entfernen")
     }
 }

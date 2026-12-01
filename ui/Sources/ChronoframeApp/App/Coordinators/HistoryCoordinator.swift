@@ -48,7 +48,7 @@ final class HistoryCoordinator {
     /// its own commit-progress surface.
     func revertHistoryEntry(_ entry: RunHistoryEntry) {
         guard !runSessionStore.isRunning, !deduplicateSessionStore.isWorking else {
-            reportTransientError("Stop the current run before reverting history.")
+            reportTransientError(String(localized: "Stop the current run before reverting history.", bundle: .module))
             return
         }
 

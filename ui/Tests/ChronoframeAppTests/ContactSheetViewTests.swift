@@ -117,11 +117,29 @@ final class ContactSheetViewTests: XCTestCase {
         )
         XCTAssertEqual(
             ContactSheetLayout.emptyResultMessage(foundMediaCount: 1),
-            "Found 1 media file, but previews couldn't be created for them."
+            "Found 1 media file, but a preview couldn't be created for it."
         )
         XCTAssertEqual(
             ContactSheetLayout.emptyResultMessage(foundMediaCount: 12),
             "Found 12 media files, but previews couldn't be created for them."
+        )
+    }
+
+    /// A count of 1 says "a preview … for it", and a large count gets the
+    /// locale's grouping like every other count in the app.
+    func testEmptyResultMessageSingularAndGroupedCounts() throws {
+        XCTAssertEqual(
+            ContactSheetLayout.emptyResultMessage(foundMediaCount: 1_234),
+            "Found \(1_234.formatted()) media files, but previews couldn't be created for them."
+        )
+        let de = try germanAppBundle()
+        XCTAssertEqual(
+            ContactSheetLayout.emptyResultMessage(foundMediaCount: 1, bundle: de),
+            "1 Mediendatei gefunden, aber es konnte keine Vorschau erstellt werden."
+        )
+        XCTAssertEqual(
+            ContactSheetLayout.emptyResultMessage(foundMediaCount: 12, bundle: de),
+            "12 Mediendateien gefunden, aber es konnten keine Vorschaubilder erstellt werden."
         )
     }
 

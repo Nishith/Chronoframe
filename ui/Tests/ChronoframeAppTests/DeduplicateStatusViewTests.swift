@@ -586,4 +586,15 @@ final class DeduplicateStatusViewTests: XCTestCase {
             "daniel-stiel-dlkVbwOITY8-unsplash copy.jpg"
         )
     }
+
+    /// Counts on the Deduplicate screen use the locale's grouping like the rest
+    /// of the app ("1,234", "1.234"), not a bare `String(count)`.
+    func testLargeCountsAreGroupedLikeTheRestOfTheApp() {
+        let grouped = 12_345.formatted()
+        XCTAssertNotEqual(grouped, "12345", "The test locale must group digits for this check to mean anything")
+        XCTAssertEqual(DeduplicateView.committingTitle(fileCount: 12_345), "Moving \(grouped) files to Trash…")
+        XCTAssertEqual(CommitFooterButtonDensity.full.commitTitle(fileCount: 12_345), "Move \(grouped) Files to Trash")
+        let summary = DeduplicateSummary(totalCandidatesScanned: 12_345)
+        XCTAssertTrue(DeduplicateView.emptyResultsMessage(summary).contains("Scanned \(grouped) files"))
+    }
 }

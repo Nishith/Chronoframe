@@ -4,11 +4,14 @@ import ChronoframeCore
 import Foundation
 
 enum MatchReasonFormatter {
-    static func summary(_ annotation: ClusterAnnotation, in cluster: DuplicateCluster? = nil) -> String {
+    /// Every function that prints a decimal takes `locale` so the separator
+    /// follows the user's language ("1,5 min" in German). Digits and rounding
+    /// are unchanged: see `decimal(_:_:locale:)`.
+    static func summary(_ annotation: ClusterAnnotation, in cluster: DuplicateCluster? = nil, locale: Locale = .current) -> String {
         if let evidence = annotation.videoEvidence {
-            return videoEvidenceSummary(evidence)
+            return videoEvidenceSummary(evidence, locale: locale)
         }
-        return summary(annotation.matchReason, in: cluster)
+        return summary(annotation.matchReason, in: cluster, locale: locale)
     }
 
     /// `cluster` makes the edited-variant wording media-aware ("same photo" /
@@ -19,22 +22,23 @@ enum MatchReasonFormatter {
     static func summary(
         _ reason: MatchReason,
         in cluster: DuplicateCluster? = nil,
-        videoEvidence: VideoMatchEvidence? = nil
+        videoEvidence: VideoMatchEvidence? = nil,
+        locale: Locale = .current
     ) -> String {
         switch reason.kind {
         case .exactDuplicate:
             return String(localized: "Identical file content", bundle: .module)
         case .burst:
-            return burstSummary(reason)
+            return burstSummary(reason, locale: locale)
         case .nearDuplicate:
-            return nearDuplicateSummary(reason, videoEvidence: videoEvidence)
+            return nearDuplicateSummary(reason, videoEvidence: videoEvidence, locale: locale)
         case .editedVariant:
             let noun = cluster.map(DeduplicateAccessibilityText.mediaNoun) ?? String(localized: "item", bundle: .module)
             return String(localized: "Edited version of the same \(String(noun))", bundle: .module)
         }
     }
 
-    static func oneLiner(_ annotation: ClusterAnnotation) -> String {
+    static func oneLiner(_ annotation: ClusterAnnotation, locale: Locale = .current) -> String {
         if let evidence = annotation.videoEvidence {
             return String(localized: "\(String(evidence.agreeingSamples)) of \(String(evidence.usableSamples)) sampled frames match", bundle: .module)
         }
@@ -45,12 +49,12 @@ enum MatchReasonFormatter {
         case .burst:
             guard let similarity else {
                 if let delta = annotation.matchReason.timeDeltaSeconds {
-                    return String(localized: "Possible match, \(String(formattedTimeDelta(delta))) apart — review", bundle: .module)
+                    return String(localized: "Possible match, \(String(formattedTimeDelta(delta, locale: locale))) apart — review", bundle: .module)
                 }
                 return String(localized: "Possible burst match — review", bundle: .module)
             }
             if let delta = annotation.matchReason.timeDeltaSeconds {
-                return String(localized: "\(String(similarity)) similar, \(String(formattedTimeDelta(delta))) apart", bundle: .module)
+                return String(localized: "\(String(similarity)) similar, \(String(formattedTimeDelta(delta, locale: locale))) apart", bundle: .module)
             }
             return String(localized: "\(String(similarity)) similar burst", bundle: .module)
         case .nearDuplicate:
@@ -64,20 +68,20 @@ enum MatchReasonFormatter {
         }
     }
 
-    static func keeperSummary(_ reason: KeeperReason) -> String {
+    static func keeperSummary(_ reason: KeeperReason, locale: Locale = .current) -> String {
         guard !reason.factors.isEmpty else { return String(localized: "Best overall quality", bundle: .module) }
-        let parts = reason.factors.map(factorDescription)
+        let parts = reason.factors.map { factorDescription($0, locale: locale) }
         return String(localized: "Kept: ", bundle: .module) + parts.joined(separator: ", ")
     }
 
-    static func warningSummary(_ warning: SafetyWarning) -> String {
+    static func warningSummary(_ warning: SafetyWarning, locale: Locale = .current) -> String {
         switch warning {
         case .differentPeople(let delta):
             return String(localized: "Different number of faces detected (±\(String(delta)))", bundle: .module)
         case .differentFraming(let delta):
-            return String(format: String(localized: "Different framing (%.0f%% crop difference)", bundle: .module), delta * 100)
+            return decimal(String(localized: "Different framing (%.0f%% crop difference)", bundle: .module), delta * 100, locale: locale)
         case .largeTimeGap(let seconds):
-            return String(localized: "Taken \(String(formattedTimeDelta(seconds))) apart", bundle: .module)
+            return String(localized: "Taken \(String(formattedTimeDelta(seconds, locale: locale))) apart", bundle: .module)
         case .textOverlayDetected:
             return String(localized: "Text overlay detected in one version", bundle: .module)
         case .significantExposureDifference:
@@ -96,18 +100,18 @@ enum MatchReasonFormatter {
         }
     }
 
-    static func videoEvidenceSummary(_ evidence: VideoMatchEvidence) -> String {
+    static func videoEvidenceSummary(_ evidence: VideoMatchEvidence, locale: Locale = .current) -> String {
         let frameWord = evidence.usableSamples == 1 ? String(localized: "frame", bundle: .module) : String(localized: "frames", bundle: .module)
-        let duration = String(format: "%.1f", evidence.durationDeltaSeconds)
+        let duration = decimal("%.1f", evidence.durationDeltaSeconds, locale: locale)
         return String(localized: "\(String(evidence.agreeingSamples)) of \(String(evidence.usableSamples)) sampled \(String(frameWord)) agree. Video lengths differ by \(String(duration)) seconds.", bundle: .module)
     }
 
     // MARK: - Private
 
-    private static func burstSummary(_ reason: MatchReason) -> String {
+    private static func burstSummary(_ reason: MatchReason, locale: Locale) -> String {
         var parts: [String] = []
         if let delta = reason.timeDeltaSeconds {
-            parts.append(String(localized: "taken \(String(formattedTimeDelta(delta))) apart", bundle: .module))
+            parts.append(String(localized: "taken \(String(formattedTimeDelta(delta, locale: locale))) apart", bundle: .module))
         }
         if let similarity = similarityPercentage(reason) {
             parts.append(similarity + String(localized: " visually similar", bundle: .module))
@@ -117,26 +121,26 @@ enum MatchReasonFormatter {
         return parts.joined(separator: ", ").prefix(1).uppercased() + parts.joined(separator: ", ").dropFirst()
     }
 
-    private static func nearDuplicateSummary(_ reason: MatchReason, videoEvidence: VideoMatchEvidence?) -> String {
+    private static func nearDuplicateSummary(_ reason: MatchReason, videoEvidence: VideoMatchEvidence?, locale: Locale) -> String {
         if let evidence = videoEvidence {
-            return videoFrameSummary(evidence)
+            return videoFrameSummary(evidence, locale: locale)
         }
         guard let pct = similarityPercentage(reason) else {
             if let delta = reason.timeDeltaSeconds {
-                return String(localized: "Possible visual match, taken \(String(formattedTimeDelta(delta))) apart — review to confirm", bundle: .module)
+                return String(localized: "Possible visual match, taken \(String(formattedTimeDelta(delta, locale: locale))) apart — review to confirm", bundle: .module)
             }
             return unconfirmedSimilaritySummary
         }
         if let delta = reason.timeDeltaSeconds {
-            return String(localized: "\(String(pct)) visually similar, taken \(String(formattedTimeDelta(delta))) apart", bundle: .module)
+            return String(localized: "\(String(pct)) visually similar, taken \(String(formattedTimeDelta(delta, locale: locale))) apart", bundle: .module)
         }
         return String(localized: "\(String(pct)) visually similar", bundle: .module)
     }
 
-    private static func videoFrameSummary(_ evidence: VideoMatchEvidence) -> String {
+    private static func videoFrameSummary(_ evidence: VideoMatchEvidence, locale: Locale) -> String {
         let frames = String(localized: "\(String(evidence.agreeingSamples)) of \(String(evidence.usableSamples)) sample frames matched", bundle: .module)
         if evidence.durationDeltaSeconds >= 0.1 {
-            return String(localized: "\(String(frames)) · \(String(String(format: "%.1fs", evidence.durationDeltaSeconds))) duration difference", bundle: .module)
+            return String(localized: "\(String(frames)) · \(String(secondsText(evidence.durationDeltaSeconds, fractionDigits: 1, locale: locale))) duration difference", bundle: .module)
         }
         return frames
     }
@@ -166,20 +170,47 @@ enum MatchReasonFormatter {
         return "\(pct)%"
     }
 
-    private static func formattedTimeDelta(_ seconds: TimeInterval) -> String {
+    private static func formattedTimeDelta(_ seconds: TimeInterval, locale: Locale) -> String {
         let abs = Swift.abs(seconds)
         if abs < 2 { return String(localized: "< 1s", bundle: .module) }
-        if abs < 60 { return String(format: "%.0fs", abs) }
-        if abs < 3600 { return String(format: "%.1f min", abs / 60) }
-        return String(format: String(localized: "%.1f hr", bundle: .module), abs / 3600)
+        if abs < 60 { return secondsText(abs, fractionDigits: 0, locale: locale) }
+        if abs < 3600 { return decimal(String(localized: "%.1f min", bundle: .module), abs / 60, locale: locale) }
+        return decimal(String(localized: "%.1f hr", bundle: .module), abs / 3600, locale: locale)
     }
 
-    private static func factorDescription(_ factor: KeeperFactor) -> String {
+    /// "12s" / "1.5s": the number is formatted here and the unit comes from the
+    /// shared `%@s` template ("12 s" in German).
+    private static func secondsText(_ value: Double, fractionDigits: Int, locale: Locale) -> String {
+        let number = decimal("%.\(fractionDigits)f", value, locale: locale)
+        return String(localized: "\(String(number))s", bundle: .module)
+    }
+
+    /// Fills the first `%.Nf` in `template` (and turns `%%` into `%`).
+    ///
+    /// The digits come from printf, exactly as before, so English output and
+    /// rounding are unchanged; only the decimal separator is swapped for the
+    /// locale's. `String(format:locale:)` is not used because it also adds
+    /// grouping separators and rounds some halves differently from printf
+    /// (0.35 gives "0,4", not "0,3").
+    static func decimal(_ template: String, _ value: Double, locale: Locale) -> String {
+        guard let range = template.range(of: #"%\.\d+f"#, options: .regularExpression) else {
+            return template.replacingOccurrences(of: "%%", with: "%")
+        }
+        var digits = String(format: String(template[range]), value)
+        if let separator = locale.decimalSeparator, separator != "." {
+            digits = digits.replacingOccurrences(of: ".", with: separator)
+        }
+        var filled = template
+        filled.replaceSubrange(range, with: digits)
+        return filled.replacingOccurrences(of: "%%", with: "%")
+    }
+
+    private static func factorDescription(_ factor: KeeperFactor, locale: Locale) -> String {
         switch factor {
         case .sharperFaces(let delta):
-            return String(format: String(localized: "sharper faces (+%.1f)", bundle: .module), delta)
+            return decimal(String(localized: "sharper faces (+%.1f)", bundle: .module), delta, locale: locale)
         case .higherResolution(let factor):
-            return String(format: String(localized: "%.1f× resolution", bundle: .module), factor)
+            return decimal(String(localized: "%.1f× resolution", bundle: .module), factor, locale: locale)
         case .isRaw:
             return String(localized: "RAW format", bundle: .module)
         case .largerFile(let delta):
@@ -187,13 +218,13 @@ enum MatchReasonFormatter {
             formatter.countStyle = .file
             return String(localized: "larger file (+\(String(formatter.string(fromByteCount: delta))))", bundle: .module)
         case .betterSharpness(let delta):
-            return String(format: String(localized: "sharper (+%.2f)", bundle: .module), delta)
+            return decimal(String(localized: "sharper (+%.2f)", bundle: .module), delta, locale: locale)
         case .eyesOpen:
             return String(localized: "eyes open", bundle: .module)
         case .betterExpression(let delta):
-            return String(format: String(localized: "better expression (+%.1f)", bundle: .module), delta)
+            return decimal(String(localized: "better expression (+%.1f)", bundle: .module), delta, locale: locale)
         case .betterOverallQuality(let delta):
-            return String(format: String(localized: "better quality (+%.2f)", bundle: .module), delta)
+            return decimal(String(localized: "better quality (+%.2f)", bundle: .module), delta, locale: locale)
         }
     }
 }

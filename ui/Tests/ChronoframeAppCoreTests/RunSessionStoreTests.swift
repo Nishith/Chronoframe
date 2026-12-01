@@ -525,6 +525,277 @@ final class RunSessionStoreTests: XCTestCase {
         XCTAssertNil(store.lastRefusal, "A stale refusal would make the next failure look like a paywall")
     }
 
+    // MARK: - Not Now leaves a finished preview alone (FRX H-FRX-2)
+
+    private struct SessionPicture: Equatable {
+        var status: RunStatus
+        var currentMode: RunMode?
+        var currentTaskTitle: String
+        var currentPhase: RunPhase?
+        var progress: Double
+        var metrics: RunMetrics
+        var artifacts: RunArtifactPaths
+        var summary: RunSummary?
+        var promptTitle: String?
+        var lastPreflight: RunPreflight?
+        var lastErrorMessage: String?
+        var latestPreviewReviewPath: String?
+        var logLines: [String]
+    }
+
+    @MainActor
+    private func picture(of store: RunSessionStore) -> SessionPicture {
+        SessionPicture(
+            status: store.status,
+            currentMode: store.currentMode,
+            currentTaskTitle: store.currentTaskTitle,
+            currentPhase: store.currentPhase,
+            progress: store.progress,
+            metrics: store.metrics,
+            artifacts: store.artifacts,
+            summary: store.summary,
+            promptTitle: store.prompt?.title,
+            lastPreflight: store.lastPreflight,
+            lastErrorMessage: store.lastErrorMessage,
+            latestPreviewReviewPath: store.latestPreviewReviewPath,
+            logLines: store.logLines
+        )
+    }
+
+    private func configuration(_ mode: RunMode) -> RunConfiguration {
+        RunConfiguration(mode: mode, sourcePath: "/tmp/source", destinationPath: tempDestinationURL.path)
+    }
+
+    private func preflight(_ mode: RunMode) -> RunPreflight {
+        let configuration = configuration(mode)
+        return RunPreflight(
+            configuration: configuration,
+            resolvedSourcePath: configuration.sourcePath,
+            resolvedDestinationPath: configuration.destinationPath
+        )
+    }
+
+    private func monthRefusal() -> TrialAuthorizationError {
+        let transfer = PlannedTransfer(
+            sourcePath: "/tmp/source/a.jpg",
+            destinationPath: tempDestinationURL.appendingPathComponent("2026/03/a.jpg").path,
+            identity: FileIdentity(size: 1, digest: "a"),
+            dateBucket: "2026-03",
+            isDuplicate: false
+        )
+        return TrialAuthorizationError(
+            refusal: .allowanceSpent(TrialRefusal(meter: .organize, requested: 40, remaining: 12)),
+            offeredBatch: FreeTestBatch(included: [transfer], deferredCount: 39, monthKey: "2026-03", wasRequested: true)
+        )
+    }
+
+    private func monthRequest() -> FreeTestBatchSelection {
+        FreeTestBatchSelection(requestingMonth: FreeMonthRequest(key: "2026-03", limit: 12))
+    }
+
+    /// A ready preview with distinctive values in every field a new request resets.
+    @MainActor
+    private func makeFinishedPreview(engine: MockOrganizerEngine) async -> RunSessionStore {
+        let reviewPath = tempDestinationURL.appendingPathComponent(".organize_logs/preview_review_1.jsonl").path
+        let summary = RunSummary(
+            status: .dryRunFinished,
+            title: "Preview complete",
+            metrics: RunMetrics(
+                discoveredCount: 55,
+                plannedCount: 40,
+                errorCount: 1,
+                newFilesByMonth: ["2026-03": 25, "2026-04": 15]
+            ),
+            artifacts: RunArtifactPaths(
+                destinationRoot: tempDestinationURL.path,
+                reportPath: tempDestinationURL.appendingPathComponent(".organize_logs/report.csv").path,
+                previewReviewPath: reviewPath,
+                logFilePath: tempDestinationURL.appendingPathComponent(".organize_log.txt").path,
+                logsDirectoryPath: tempDestinationURL.appendingPathComponent(".organize_logs", isDirectory: true).path
+            )
+        )
+        engine.preflightResult = .success(preflight(.preview))
+        engine.startMode = .events([
+            .startup,
+            .issue(RunIssue(severity: .warning, message: "Two files have no date")),
+            .complete(summary),
+        ])
+        let store = RunSessionStore(engine: engine, logStore: logStore, historyStore: historyStore)
+        await store.requestRun(mode: .preview, configuration: configuration(.preview))
+        let ready = await waitForCondition { store.status == .dryRunFinished && store.latestPreviewReviewPath != nil }
+        XCTAssertTrue(ready)
+        return store
+    }
+
+    /// FRX H-FRX-2: "Not Now changes nothing". The month request clears the
+    /// session before the engine refuses it, so closing the sheet has to put the
+    /// finished preview back exactly as it was.
+    @MainActor
+    func testNotNowOnAMonthProposalRestoresTheFinishedPreview() async throws {
+        let engine = MockOrganizerEngine(preflightResult: .success(preflight(.preview)))
+        let store = await makeFinishedPreview(engine: engine)
+        let before = picture(of: store)
+        XCTAssertEqual(before.metrics.newFilesByMonth, ["2026-03": 25, "2026-04": 15])
+
+        engine.preflightResult = .success(preflight(.transfer))
+        engine.startMode = .fails(monthRefusal())
+        await store.requestRun(mode: .transfer, configuration: configuration(.transfer), batch: monthRequest())
+        let refused = await waitForCondition { store.lastRefusal != nil }
+        XCTAssertTrue(refused)
+        XCTAssertEqual(store.status, .idle, "While the sheet is open nothing is running")
+        XCTAssertNotNil(store.lastOfferedBatch)
+
+        // The destination lock is never held while the sheet is open.
+        let lease = try DestinationOperationLock.acquire(
+            destinationRoot: engine.lockRoot,
+            surface: "test",
+            operation: "while-sheet-open"
+        )
+        lease.release()
+
+        store.dismissRefusal()
+
+        XCTAssertNil(store.lastRefusal)
+        XCTAssertNil(store.lastOfferedBatch)
+        XCTAssertEqual(picture(of: store), before, "Not Now must leave the preview exactly as it was")
+        XCTAssertEqual(engine.startBatches.count, 1, "Dismissing must not start a run")
+    }
+
+    /// The person confirms the month instead: the run proceeds as it always did
+    /// and nothing of the old preview is brought back.
+    @MainActor
+    func testConfirmingTheMonthProposalRunsAndRestoresNothing() async throws {
+        let engine = MockOrganizerEngine(preflightResult: .success(preflight(.preview)))
+        let store = await makeFinishedPreview(engine: engine)
+
+        engine.preflightResult = .success(preflight(.transfer))
+        engine.startMode = .fails(monthRefusal())
+        await store.requestRun(mode: .transfer, configuration: configuration(.transfer), batch: monthRequest())
+        let refused = await waitForCondition { store.lastRefusal != nil }
+        XCTAssertTrue(refused)
+
+        let finished = RunSummary(
+            status: .finished,
+            title: "Copy complete",
+            metrics: RunMetrics(plannedCount: 12, copiedCount: 12),
+            artifacts: RunArtifactPaths(destinationRoot: tempDestinationURL.path)
+        )
+        engine.startMode = .events([.startup, .complete(finished)])
+
+        // What `AppState.runOfferedFreeTestBatch` does: close the refusal, then restart.
+        store.dismissRefusal()
+        await store.requestRun(mode: .transfer, configuration: configuration(.transfer), batch: monthRequest())
+        let done = await waitForCondition { store.status == .finished }
+        XCTAssertTrue(done)
+
+        XCTAssertEqual(store.summary?.status, .finished)
+        XCTAssertEqual(store.metrics.copiedCount, 12)
+        XCTAssertEqual(store.metrics.newFilesByMonth, [:])
+        XCTAssertNil(store.latestPreviewReviewPath)
+        XCTAssertEqual(store.currentMode, .transfer)
+
+        // Nothing is left to restore later.
+        let afterRun = picture(of: store)
+        store.dismissRefusal()
+        XCTAssertEqual(picture(of: store), afterRun)
+    }
+
+    /// Unlock-and-retry restarts without going through the batch sheet.
+    @MainActor
+    func testRetryingAfterARefusedRunNeverBringsTheOldPreviewBack() async throws {
+        let engine = MockOrganizerEngine(preflightResult: .success(preflight(.preview)))
+        let store = await makeFinishedPreview(engine: engine)
+
+        engine.preflightResult = .success(preflight(.transfer))
+        engine.startMode = .fails(TrialAuthorizationError(refusal: .requiresUnlock))
+        await store.requestRun(mode: .transfer, configuration: configuration(.transfer))
+        let prompted = await waitForCondition { store.prompt != nil }
+        XCTAssertTrue(prompted)
+        store.confirmPrompt()
+        let refused = await waitForCondition { store.lastRefusal != nil }
+        XCTAssertTrue(refused)
+
+        engine.startMode = .events([.startup, .complete(RunSummary(
+            status: .finished,
+            title: "Copy complete",
+            metrics: RunMetrics(plannedCount: 40, copiedCount: 40),
+            artifacts: RunArtifactPaths(destinationRoot: tempDestinationURL.path)
+        ))])
+        store.dismissRefusal()
+        await store.requestRun(mode: .transfer, configuration: configuration(.transfer))
+        let prompted2 = await waitForCondition { store.prompt != nil }
+        XCTAssertTrue(prompted2)
+        store.confirmPrompt()
+        let done = await waitForCondition { store.status == .finished }
+        XCTAssertTrue(done)
+
+        XCTAssertEqual(store.summary?.metrics.copiedCount, 40)
+        XCTAssertNil(store.latestPreviewReviewPath)
+    }
+
+    /// With no finished preview behind the request there is nothing to put back:
+    /// dismissing only clears the refusal, as before.
+    @MainActor
+    func testNotNowWithoutAFinishedPreviewRestoresNothing() async throws {
+        let engine = MockOrganizerEngine(
+            preflightResult: .success(preflight(.transfer)),
+            startMode: .fails(monthRefusal())
+        )
+        let store = RunSessionStore(engine: engine, logStore: logStore, historyStore: historyStore)
+
+        await store.requestRun(mode: .transfer, configuration: configuration(.transfer), batch: monthRequest())
+        let refused = await waitForCondition { store.lastRefusal != nil }
+        XCTAssertTrue(refused)
+        let whileOpen = picture(of: store)
+
+        store.dismissRefusal()
+
+        XCTAssertNil(store.lastRefusal)
+        XCTAssertEqual(picture(of: store), whileOpen)
+        XCTAssertEqual(store.status, .idle)
+        XCTAssertNil(store.summary)
+        XCTAssertEqual(store.metrics, RunMetrics())
+    }
+
+    /// Only a copy request made from a ready preview restores it. A refused
+    /// request to build a new preview, or a request made after a finished copy,
+    /// keeps today's behaviour.
+    @MainActor
+    func testNotNowAfterOtherRequestsStillRestoresNothing() async throws {
+        let engine = MockOrganizerEngine(preflightResult: .success(preflight(.preview)))
+        let store = await makeFinishedPreview(engine: engine)
+
+        // A new preview being refused: the old one was replaced by that request.
+        engine.startMode = .fails(TrialAuthorizationError(refusal: .requiresUnlock))
+        await store.requestRun(mode: .preview, configuration: configuration(.preview))
+        var refused = await waitForCondition { store.lastRefusal != nil }
+        XCTAssertTrue(refused)
+        var whileOpen = picture(of: store)
+        store.dismissRefusal()
+        XCTAssertEqual(picture(of: store), whileOpen)
+        XCTAssertNil(store.summary)
+
+        // A request made after a finished copy.
+        engine.preflightResult = .success(preflight(.transfer))
+        engine.startMode = .events([.startup, .complete(RunSummary(
+            status: .finished,
+            title: "Copy complete",
+            metrics: RunMetrics(plannedCount: 3, copiedCount: 3),
+            artifacts: RunArtifactPaths(destinationRoot: tempDestinationURL.path)
+        ))])
+        await store.requestRun(mode: .transfer, configuration: configuration(.transfer), batch: monthRequest())
+        let finished = await waitForCondition { store.status == .finished }
+        XCTAssertTrue(finished)
+        engine.startMode = .fails(monthRefusal())
+        await store.requestRun(mode: .transfer, configuration: configuration(.transfer), batch: monthRequest())
+        refused = await waitForCondition { store.lastRefusal != nil }
+        XCTAssertTrue(refused)
+        whileOpen = picture(of: store)
+        store.dismissRefusal()
+        XCTAssertEqual(picture(of: store), whileOpen)
+        XCTAssertNil(store.summary)
+    }
+
     /// The Copied card must report files that actually landed. Copy progress
     /// carries both the attempted-job count (which drives the progress fraction)
     /// and the executor's running copied count; crediting attempts used to show

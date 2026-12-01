@@ -810,14 +810,25 @@ struct TrustProofItem: Identifiable, Equatable {
     let tone: TrustProofTone
     let accessibilityLabel: String
     let actionLabel: String?
+    /// True when `message` is a finished sentence that names something at
+    /// runtime (a folder), already localized. It is shown verbatim: looking it
+    /// up as a catalog key can never match, and `Text(LocalizedStringKey:)`
+    /// would read the folder name as Markdown. False means `message` is a
+    /// catalog key.
+    var messageIsResolved = false
 
     static func == (lhs: TrustProofItem, rhs: TrustProofItem) -> Bool {
-        lhs.id == rhs.id && lhs.title == rhs.title && lhs.message == rhs.message && lhs.symbol == rhs.symbol && lhs.tone == rhs.tone && lhs.accessibilityLabel == rhs.accessibilityLabel && lhs.actionLabel == rhs.actionLabel
+        lhs.id == rhs.id && lhs.title == rhs.title && lhs.message == rhs.message && lhs.symbol == rhs.symbol && lhs.tone == rhs.tone && lhs.accessibilityLabel == rhs.accessibilityLabel && lhs.actionLabel == rhs.actionLabel && lhs.messageIsResolved == rhs.messageIsResolved
+    }
+
+    /// The message as a plain string, for help text.
+    var localizedMessage: String {
+        messageIsResolved ? message : AppLocalization.string(message)
     }
 }
 
 struct TrustProofModel {
-    static func setupSafetySummary(source: String, destination: String, verifyCopies: Bool) -> [TrustProofItem] {
+    static func setupSafetySummary(source: String, destination: String, verifyCopies: Bool, bundle: Bundle = .module) -> [TrustProofItem] {
         var items: [TrustProofItem] = []
 
         // 1. Local Processing Guarantee
@@ -832,15 +843,24 @@ struct TrustProofModel {
         ))
 
         // 2. Source Safe Protection
-        let sourceName = source.isEmpty ? "the folders you choose" : URL(fileURLWithPath: source).lastPathComponent
+        // The sentence is looked up as a `%@` template and filled afterwards,
+        // so the folder name never has to match a catalog key.
+        let sourceName = source.isEmpty
+            ? AppLocalization.string("the folders you choose", bundle: bundle)
+            : URL(fileURLWithPath: source).lastPathComponent
         items.append(TrustProofItem(
             id: "source_safe",
             title: "Original Photos Protected",
-            message: "Your originals in \(sourceName) are opened as read-only. Original files are never modified, moved, or deleted.",
+            message: AppLocalization.format(
+                "Your originals in %@ are opened as read-only. Original files are never modified, moved, or deleted.",
+                sourceName,
+                bundle: bundle
+            ),
             symbol: "lock.shield",
             tone: .success,
             accessibilityLabel: "Your original files are read-only and safe",
-            actionLabel: nil
+            actionLabel: nil,
+            messageIsResolved: true
         ))
 
         // 3. Copy Verification Status
@@ -1194,9 +1214,18 @@ struct TrustProofSurface: View {
                     .foregroundStyle(item.tone.color)
             }
             .fixedSize()
-            .help(AppLocalization.string(item.message))
+            .help(item.localizedMessage)
             .accessibilityElement(children: .combine)
             .accessibilityLabel(AppLocalization.string(item.accessibilityLabel))
+        }
+    }
+
+    @ViewBuilder
+    private func messageText(for item: TrustProofItem) -> some View {
+        if item.messageIsResolved {
+            Text(verbatim: item.message)
+        } else {
+            Text(LocalizedStringKey(item.message), bundle: .module)
         }
     }
 
@@ -1214,7 +1243,7 @@ struct TrustProofSurface: View {
                             .scaledFont(.body, weight: .semibold)
                             .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
 
-                        Text(LocalizedStringKey(item.message), bundle: .module)
+                        messageText(for: item)
                             .scaledFont(.body)
                             .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
                             .fixedSize(horizontal: false, vertical: true)

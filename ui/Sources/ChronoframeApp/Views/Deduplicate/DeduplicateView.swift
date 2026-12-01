@@ -567,7 +567,7 @@ struct DeduplicateView: View {
         .confirmationDialog(
             confirmationCount == 1
                 ? String(localized: "Move 1 file to Trash?", bundle: .module)
-                : String(localized: "Move \(String(confirmationCount)) files to Trash?", bundle: .module),
+                : String(localized: "Move \(String(confirmationCount.formatted())) files to Trash?", bundle: .module),
             isPresented: $showingCommitConfirmation
         ) {
             Button("Move to Trash", role: .destructive) {
@@ -651,8 +651,8 @@ struct DeduplicateView: View {
         if count == 0 {
             return String(localized: "No deletions in reviewed groups", bundle: .module)
         }
-        let files = count == 1 ? String(localized: "1 file", bundle: .module) : String(localized: "\(String(count)) files", bundle: .module)
-        let groups = reviewed == 1 ? String(localized: "1 reviewed group", bundle: .module) : String(localized: "\(String(reviewed)) reviewed groups", bundle: .module)
+        let files = count == 1 ? String(localized: "1 file", bundle: .module) : String(localized: "\(String(count.formatted())) files", bundle: .module)
+        let groups = reviewed == 1 ? String(localized: "1 reviewed group", bundle: .module) : String(localized: "\(String(reviewed.formatted())) reviewed groups", bundle: .module)
         return String(localized: "Move \(files) from \(groups) to Trash?", bundle: .module)
     }
 
@@ -810,7 +810,7 @@ struct DeduplicateView: View {
                 Divider()
                 Button(reviewedCount == 1
                     ? String(localized: "Move Reviewed to Trash (1 group)", bundle: .module)
-                    : String(localized: "Move Reviewed to Trash (\(String(reviewedCount)) groups)", bundle: .module)) {
+                    : String(localized: "Move Reviewed to Trash (\(String(reviewedCount.formatted())) groups)", bundle: .module)) {
                     sessionStore.prepareReviewedCommitPlan()
                     showingCommitReviewedConfirmation = true
                 }
@@ -1131,7 +1131,7 @@ struct DeduplicateView: View {
         let count = summary.totalCandidatesScanned
         var parts = [count == 1
             ? String(localized: "Scanned 1 file in \(formattedDuration(summary.scanDuration)). No duplicate groups found.", bundle: .module)
-            : String(localized: "Scanned \(String(count)) files in \(formattedDuration(summary.scanDuration)). No duplicate groups found.", bundle: .module)]
+            : String(localized: "Scanned \(String(count.formatted())) files in \(formattedDuration(summary.scanDuration)). No duplicate groups found.", bundle: .module)]
         if let note = videoAnalysisNote(for: summary) {
             parts.append(note)
         }
@@ -1200,7 +1200,7 @@ extension DeduplicateView {
     static func committingTitle(fileCount: Int) -> String {
         if fileCount == 1 { return String(localized: "Moving 1 file to Trash…", bundle: .module) }
         return fileCount > 0
-            ? String(localized: "Moving \(String(fileCount)) files to Trash…", bundle: .module)
+            ? String(localized: "Moving \(String(fileCount.formatted())) files to Trash…", bundle: .module)
             : String(localized: "Moving files to Trash…", bundle: .module)
     }
 
@@ -1351,7 +1351,7 @@ enum CommitFooterButtonDensity {
         case .full:
             if fileCount == 1 { return String(localized: "Move 1 File to Trash", bundle: .module) }
             return fileCount > 0
-                ? String(localized: "Move \(String(fileCount)) Files to Trash", bundle: .module)
+                ? String(localized: "Move \(String(fileCount.formatted())) Files to Trash", bundle: .module)
                 : String(localized: "Move to Trash", bundle: .module)
         case .compact:
             return String(localized: "Move to Trash", bundle: .module)

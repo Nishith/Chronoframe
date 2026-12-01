@@ -142,6 +142,44 @@ final class DeduplicationPlannerPropertyTests: XCTestCase {
         }
     }
 
+    /// Only some groups are reviewed (as in the app's reviewed plan). Pairs cross
+    /// reviewed and unreviewed groups; pair fan-out must never reach a file that
+    /// only an unreviewed group lists. Direct deletes of a reviewed group's own
+    /// members are unchanged.
+    // AGENTS-INVARIANT: 14
+    func testPropertyFanoutNeverReachesAnUnreviewedGroupsMember() {
+        var prng = SeededPRNG(seed: 0x0A11_E0F1_A5ED_F00D)
+        var exercisedCrossPairs = 0
+        for iteration in 0..<(Self.iterations * 4) {
+            let scenario = randomScenario(prng: &prng, crossClusterStructure: true)
+            let reviewed = scenario.clusters.filter { _ in prng.bool() }
+            let reviewedIDs = Set(reviewed.map(\.id))
+            let reviewedPaths = Set(reviewed.flatMap { $0.members.map(\.path) })
+            let protectedPaths = Set(
+                scenario.clusters.filter { !reviewedIDs.contains($0.id) }.flatMap { $0.members.map(\.path) }
+            )
+            let plan = DeduplicationPlanner.plan(
+                decisions: scenario.decisions,
+                clusters: reviewed,
+                configuration: scenario.configuration,
+                snapshot: testScanSnapshot(for: scenario.clusters),
+                fanoutProtectedPaths: protectedPaths
+            )
+            for item in plan.items where !reviewedPaths.contains(item.path) {
+                XCTAssertFalse(
+                    protectedPaths.contains(item.path),
+                    "iteration \(iteration): \(item.path) belongs to an unreviewed group but was planned (origin \(String(describing: item.pairOrigin)))"
+                )
+            }
+            exercisedCrossPairs += reviewed.reduce(0) { total, cluster in
+                total + cluster.members.filter { member in
+                    member.pairedPath.map { protectedPaths.contains($0) && !reviewedPaths.contains($0) } ?? false
+                }.count
+            }
+        }
+        XCTAssertGreaterThan(exercisedCrossPairs, 50, "the generator must build pairs across reviewed and unreviewed groups")
+    }
+
     /// Per-pair-kind toggles are independent.
     /// AGENTS.md: "disabling RAW pairing must not affect Live Photo
     /// behaviour and vice versa."

@@ -374,6 +374,50 @@ final class SetupScreenModelTests: XCTestCase {
         XCTAssertEqual(itemsNoVerify[2].tone, .warning)
     }
 
+    /// The source sentence names a folder at runtime, so it is looked up as a
+    /// template and filled afterwards. The result is flagged as resolved so the
+    /// view shows it verbatim instead of reading the folder name as Markdown.
+    func testSetupSafetySummaryNamesTheSourceFolderVerbatim() throws {
+        let items = TrustProofModel.setupSafetySummary(source: "/Volumes/*Card*_1", destination: "/Volumes/Archive", verifyCopies: true)
+        let source = try XCTUnwrap(items.first { $0.id == "source_safe" })
+        XCTAssertEqual(
+            source.message,
+            "Your originals in *Card*_1 are opened as read-only. Original files are never modified, moved, or deleted."
+        )
+        XCTAssertTrue(source.messageIsResolved)
+        XCTAssertEqual(source.localizedMessage, source.message)
+        // The other cards stay catalog keys, rendered through the catalog as before.
+        XCTAssertEqual(items.filter(\.messageIsResolved).map(\.id), ["source_safe"])
+
+        let fallback = try XCTUnwrap(
+            TrustProofModel.setupSafetySummary(source: "", destination: "", verifyCopies: true).first { $0.id == "source_safe" }
+        )
+        XCTAssertEqual(
+            fallback.message,
+            "Your originals in the folders you choose are opened as read-only. Original files are never modified, moved, or deleted."
+        )
+    }
+
+    func testSetupSafetySummaryIsTranslatedIncludingTheFallbackFolderPhrase() throws {
+        let de = try germanAppBundle()
+        let named = try XCTUnwrap(
+            TrustProofModel.setupSafetySummary(source: "/Volumes/Card", destination: "", verifyCopies: true, bundle: de)
+                .first { $0.id == "source_safe" }
+        )
+        XCTAssertEqual(
+            named.message,
+            "Deine Originale in Card werden schreibgeschützt geöffnet. Originaldateien werden nie verändert, verschoben oder gelöscht."
+        )
+        let fallback = try XCTUnwrap(
+            TrustProofModel.setupSafetySummary(source: "", destination: "", verifyCopies: true, bundle: de)
+                .first { $0.id == "source_safe" }
+        )
+        XCTAssertEqual(
+            fallback.message,
+            "Deine Originale in deinen gewählten Ordnern werden schreibgeschützt geöffnet. Originaldateien werden nie verändert, verschoben oder gelöscht."
+        )
+    }
+
     /// The preview reassurance must not claim zero disk writes: planning
     /// writes `.organize_logs/dry_run_report_*.csv`,
     /// `.organize_logs/preview_review_*.jsonl` and `.organize_cache.db` rows.

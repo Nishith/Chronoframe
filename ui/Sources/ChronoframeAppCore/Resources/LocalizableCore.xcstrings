@@ -2862,6 +2862,23 @@
         }
       }
     },
+    "The resumed transfer did not finish: %lld failed and 1 was skipped. Originals were left untouched.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der fortgesetzte Kopiervorgang wurde nicht abgeschlossen: %lld fehlgeschlagen und 1 übersprungen. Die Originale blieben unangetastet."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The resumed transfer did not finish: %lld failed and 1 was skipped. Originals were left untouched."
+          }
+        }
+      }
+    },
     "The selected revert receipt could not be found. It may have been moved or deleted. Receipt: %@.": {
       "extractionState": "manual",
       "localizations": {
@@ -2911,6 +2928,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "O recibo de reversão selecionado não pôde ser encontrado. Pode ter sido movido ou excluído. Recibo: %@."
+          }
+        }
+      }
+    },
+    "The transfer did not finish: %lld failed and 1 was skipped. Originals were left untouched.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Kopiervorgang wurde nicht abgeschlossen: %lld fehlgeschlagen und 1 übersprungen. Die Originale blieben unangetastet."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The transfer did not finish: %lld failed and 1 was skipped. Originals were left untouched."
           }
         }
       }

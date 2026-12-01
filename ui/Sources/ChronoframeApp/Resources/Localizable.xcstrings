@@ -435,6 +435,23 @@
         }
       }
     },
+    "%@ need review" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ zu prüfen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ need review"
+          }
+        }
+      }
+    },
     "1 more is waiting. Your choices are saved; scan again to continue." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1092,6 +1109,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 is waiting for the next copy"
+          }
+        }
+      }
+    },
+    "1 needs review" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 zu prüfen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 needs review"
           }
         }
       }
@@ -3077,6 +3111,23 @@
         }
       }
     },
+    "Chronoframe can’t currently access “%@”. Choose this same folder again to restore access and load History. Reconnecting does not change your media files." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe kann derzeit nicht auf „%@“ zugreifen. Wähle genau diesen Ordner erneut, um den Zugriff wiederherzustellen und den Verlauf zu laden. Das erneute Verbinden ändert deine Mediendateien nicht."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe can’t currently access “%@”. Choose this same folder again to restore access and load History. Reconnecting does not change your media files."
+          }
+        }
+      }
+    },
     "Chronoframe copies your photos out of Apple Photos into this folder. Your Photos library is never changed." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3301,6 +3352,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chronoframe prüft deine Ordner, bevor es beginnt."
+          }
+        }
+      }
+    },
+    "Found 1 media file, but a preview couldn't be created for it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Mediendatei gefunden, aber es konnte keine Vorschau erstellt werden."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Found 1 media file, but a preview couldn't be created for it."
+          }
+        }
+      }
+    },
+    "Library shape: %@ healthy, %@, %@ critical" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zustand der Mediathek: %@ einwandfrei, %@, %@ kritisch"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Library shape: %@ healthy, %@, %@ critical"
+          }
+        }
+      }
+    },
+    "the folders you choose" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "deinen gewählten Ordnern"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the folders you choose"
+          }
+        }
+      }
+    },
+    "Unlock to Remove 1 Duplicate" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freischalten, um 1 Duplikat zu entfernen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlock to Remove 1 Duplicate"
           }
         }
       }
@@ -11992,6 +12111,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Deine Originale werden nicht verändert, während du diese Probleme behebst."
+          }
+        }
+      }
+    },
+    "Your originals in %@ are opened as read-only. Original files are never modified, moved, or deleted." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Originale in %@ werden schreibgeschützt geöffnet. Originaldateien werden nie verändert, verschoben oder gelöscht."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your originals in %@ are opened as read-only. Original files are never modified, moved, or deleted."
           }
         }
       }

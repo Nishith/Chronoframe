@@ -73,6 +73,12 @@ struct UnlockSheet: View {
         }
     }
 
+    /// Whether Return presses this action. Decided by the model so that only
+    /// the action the sheet leads with ever carries the default shortcut.
+    private func isDefault(_ action: UnlockSheetAction) -> Bool {
+        model.defaultAction == action
+    }
+
     /// The one-line purchase terms the model chose for this refusal, if any.
     var termsLine: String? { model.purchaseTermsLine }
 
@@ -166,7 +172,7 @@ struct UnlockSheet: View {
                 Text("\(displayName) · \(displayPrice)")
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .keyboardShortcut(.defaultAction)
+            .keyboardShortcut(isDefault(action) ? .defaultAction : nil)
             .disabled(model.isBusy)
             .accessibilityIdentifier("unlockSheet.buy")
 
@@ -240,6 +246,7 @@ struct UnlockSheet: View {
                 Button(PluralPhrases.copyTheseFiles(fileCount)) {
                     onRunFreeTestBatch()
                 }
+                .keyboardShortcut(isDefault(action) ? .defaultAction : nil)
                 .disabled(!model.isBatchEnabled)
                 .accessibilityIdentifier("unlockSheet.runBatch")
             }
@@ -259,6 +266,7 @@ struct UnlockSheet: View {
                 Button(DeduplicateFooterCopy.freeBatchCommitTitle(fileCount: fileCount)) {
                     onRunFreeDedupeBatch()
                 }
+                .keyboardShortcut(isDefault(action) ? .defaultAction : nil)
                 .disabled(!model.isBatchEnabled)
                 .accessibilityIdentifier("unlockSheet.runDedupeBatch")
             }

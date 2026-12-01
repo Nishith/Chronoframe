@@ -197,4 +197,19 @@ final class RunHistoryViewTests: XCTestCase {
         let filteredNone = RunHistoryView.filterEntries(allEntries, filter: .all, searchText: "", selectedTimelineMonth: nil)
         XCTAssertEqual(filteredNone.count, 4)
     }
+
+    /// The reconnect body names the archive folder, so the sentence is a
+    /// `%@` template looked up first; as an interpolated `String` it stayed
+    /// English in German.
+    func testReconnectBodyIsATranslatedTemplateWithTheFolderNameFilledIn() throws {
+        XCTAssertEqual(
+            RunHistoryView.reconnectBody(folderName: "Trips"),
+            "Chronoframe can’t currently access “Trips”. Choose this same folder again to restore access and load History. Reconnecting does not change your media files."
+        )
+        let de = try germanAppBundle()
+        XCTAssertEqual(
+            RunHistoryView.reconnectBody(folderName: "Reisen", bundle: de),
+            "Chronoframe kann derzeit nicht auf „Reisen“ zugreifen. Wähle genau diesen Ordner erneut, um den Zugriff wiederherzustellen und den Verlauf zu laden. Das erneute Verbinden ändert deine Mediendateien nicht."
+        )
+    }
 }

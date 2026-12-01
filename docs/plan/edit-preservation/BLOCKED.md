@@ -29,7 +29,7 @@ Rule: log it, then continue with the next independent WP. Only Nishith marks an 
 - **Tried:** confirmed none needs a cache or receipt schema change and none breaks an AGENTS.md invariant (no overwrite, no deletion); WP-04 proceeds.
 - **Options:** 1) Follow-up PR: widen the tmp regex to `\.[a-zA-Z0-9]+(?:\.[a-zA-Z0-9]+)?` before the UUID, and teach `parseFileBucket` to strip a known companion extension first. 2) Map appended-form companions to stem form in the destination (contradicts C-03.4 and breaks darktable's naming).
 - **Recommendation:** Option 1 as a small follow-up PR with tests, since both are one-line pattern changes in safety-adjacent files that deserve their own review.
-- **Status:** open
+- **Status:** partly built, awaiting the owner's mark. Items 1 and 2 (temp pattern, `parseFileBucket`) are in `1c2c6633` on `fix/release-2.1-followups`. Item 4 (skip a companion whose owner did not finalize) and item 3 (`_collision_N`) are not built: copy jobs carry no owner link, and owner and companion can be prepared in the same concurrent batch, so both need the same design decision (in-memory link passed to the executor, a `CopyJobs` column, or ordering companions after their owner).
 
 ### B-3 — Review panes can label a protected edited variant "Suggested for removal" (non-blocking)
 - **WP:** WP-08
@@ -38,4 +38,4 @@ Rule: log it, then continue with the next independent WP. Only Nishith marks an 
 - **Tried:** confirmed outside WP-08's owned paths (D-EPR-122 covers the store only); not folded in.
 - **Options:** 1) Follow-up PR routing those panes through `DedupeDecisions.keepersForCluster` (or a shared effective-decision helper) with an App test. 2) Leave as is.
 - **Recommendation:** Option 1, a small follow-up so the review UI never contradicts the plan.
-- **Status:** open
+- **Status:** fix built, awaiting the owner's mark. `5379edf7` on `fix/release-2.1-followups`: the panes read `DedupeDecisions.effectiveDecision`.

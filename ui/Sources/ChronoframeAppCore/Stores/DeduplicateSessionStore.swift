@@ -88,6 +88,11 @@ public final class DeduplicateSessionStore: ObservableObject {
         }
     }
 
+    /// Undo closures capture one scan's decisions and group IDs; they must not outlive it.
+    private func discardUndoHistory() {
+        undoManager?.removeAllActions(withTarget: self)
+    }
+
     private let engine: any DeduplicateEngine
     private let runHistoryStore: any DeduplicateRunHistoryStoring
     private var streamTask: Task<Void, Never>?
@@ -185,6 +190,13 @@ public final class DeduplicateSessionStore: ObservableObject {
         clusters.filter { approvedClusterIDs.contains($0.id) }
     }
 
+    /// Members of groups the person has not reviewed. A reviewed group's pair
+    /// fan-out never reaches them: their own group decides when it is reviewed.
+    private var unreviewedMemberPaths: Set<String> {
+        let approved = approvedClusterIDs
+        return Set(clusters.lazy.filter { !approved.contains($0.id) }.flatMap { $0.members.lazy.map(\.path) })
+    }
+
     /// Deletion plan scoped to reviewed clusters only.
     public func reviewedDeletionPlan() -> DeduplicationPlan {
         guard let configuration = lastScanConfiguration else {
@@ -194,7 +206,8 @@ public final class DeduplicateSessionStore: ObservableObject {
             decisions: decisions,
             clusters: reviewedClusters,
             configuration: configuration,
-            snapshot: summary?.scanSnapshot ?? DeduplicateScanSnapshot()
+            snapshot: summary?.scanSnapshot ?? DeduplicateScanSnapshot(),
+            fanoutProtectedPaths: unreviewedMemberPaths
         )
     }
 
@@ -245,6 +258,7 @@ public final class DeduplicateSessionStore: ObservableObject {
             reviewedClusters: reviewedClusters,
             configuration: configuration,
             snapshot: summary?.scanSnapshot ?? DeduplicateScanSnapshot(),
+            fanoutProtectedPaths: unreviewedMemberPaths,
             limit: remaining
         )
         freeBatchOfferCache = (decisions, approvedClusterIDs, remaining, offer)
@@ -376,6 +390,7 @@ public final class DeduplicateSessionStore: ObservableObject {
     ) {
         flushPendingReviewSave()
         cancelStream()
+        discardUndoHistory()
         self.securityScope = securityScope
         clusters = []
         summary = nil
@@ -628,6 +643,7 @@ public final class DeduplicateSessionStore: ObservableObject {
         reviewHasUserChanges = false
         engine.cancelCurrentScan()
         cancelStream()
+        discardUndoHistory()
         clusters = []
         summary = nil
         preparedCommitPlan = nil
@@ -813,6 +829,7 @@ public final class DeduplicateSessionStore: ObservableObject {
             // no per-item path attached.
             issues.append(DeduplicateIssue(severity: .error, message: message))
         case let .complete(summary):
+            discardUndoHistory()
             commitSummary = summary
             if !isHandlingRevert, let destinationPath = activeCommitConfiguration?.destinationPath {
                 runHistory = runHistoryStore.recordRun(
@@ -847,11 +864,15 @@ public final class DeduplicateSessionStore: ObservableObject {
         var result: [DeduplicateReviewLane: DeduplicateLaneSummary] = [:]
         for lane in DeduplicateReviewLane.allCases {
             let laneClusters = unreviewedByLane[lane] ?? []
+            // Accepting this lane leaves the other lanes unreviewed, so fan-out
+            // from here cannot reach their files.
+            let otherLanePaths = Set(unreviewedByLane.filter { $0.key != lane }.values.flatMap { $0.flatMap { $0.members.map(\.path) } })
             let plan = DeduplicationPlanner.plan(
                 decisions: suggestedDecisions(for: laneClusters),
                 clusters: laneClusters,
                 configuration: configuration,
-                snapshot: snapshot
+                snapshot: snapshot,
+                fanoutProtectedPaths: otherLanePaths
             )
             result[lane] = DeduplicateLaneSummary(groups: laneClusters.count, files: plan.count, bytes: plan.totalBytes)
         }
@@ -884,6 +905,11 @@ public final class DeduplicateSessionStore: ObservableObject {
         )
     }
 
+    /// The decision "Accept" will store for `member`; Quick Review shows this.
+    public func suggestedDecision(for member: PhotoCandidate, in cluster: DuplicateCluster) -> DedupeDecision {
+        suggestedDecisions(for: [cluster]).byPath[member.path] ?? .keep
+    }
+
     private func automaticDecisions(for clusters: [DuplicateCluster]) -> DedupeDecisions {
         guard let configuration = lastScanConfiguration else {
             return DedupeDecisions(byPath: [:])
@@ -900,16 +926,22 @@ extension DedupeDecisions {
     /// falling back to the cluster's suggested keepers for any member with
     /// no explicit decision.
     public func keepersForCluster(_ cluster: DuplicateCluster) -> [String] {
+        cluster.members.compactMap { member in
+            effectiveDecision(for: member, in: cluster) == .keep ? member.path : nil
+        }
+    }
+
+    /// What the plan does with `member`: its explicit decision, else the
+    /// planner's default. Review panes use this for any member with no
+    /// explicit decision so the screen never contradicts the plan.
+    public func effectiveDecision(for member: PhotoCandidate, in cluster: DuplicateCluster) -> DedupeDecision {
         let suggestedKeepers = Set(cluster.suggestedKeeperIDs.prefix(1))
         let autoSelectable = DeduplicationPlanner.isAutomaticCommitEligible(cluster)
-        return cluster.members.compactMap { member in
-            // INV-31: without an explicit decision a protected variant is Keep.
-            let decision = byPath[member.path]
-                ?? (autoSelectable && !member.isProtectedEditedVariant
-                    ? (suggestedKeepers.contains(member.id) ? .keep : .delete)
-                    : .keep)
-            return decision == .keep ? member.path : nil
-        }
+        // INV-31: without an explicit decision a protected variant is Keep.
+        return byPath[member.path]
+            ?? (autoSelectable && !member.isProtectedEditedVariant
+                ? (suggestedKeepers.contains(member.id) ? .keep : .delete)
+                : .keep)
     }
 }
 

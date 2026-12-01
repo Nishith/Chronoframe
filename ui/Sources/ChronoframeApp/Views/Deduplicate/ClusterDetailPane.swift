@@ -299,7 +299,7 @@ struct ClusterDetailPane: View {
 
     private func comparisonPane(member: PhotoCandidate, role: ComparisonRole, cluster: DuplicateCluster) -> some View {
         let isFocused = member.path == focusedMemberPath
-        let decision = sessionStore.decisions.byPath[member.path] ?? (isSuggestedKeeper(member, in: cluster) ? .keep : .delete)
+        let decision = sessionStore.decisions.effectiveDecision(for: member, in: cluster)
         return Button {
             focusedMemberPath = member.path
         } label: {
@@ -387,7 +387,7 @@ struct ClusterDetailPane: View {
         .accessibilityValue(member.map { selectedMember in
             DeduplicateAccessibilityText.photoPreviewDetail(
                 member: selectedMember,
-                decision: sessionStore.decisions.byPath[selectedMember.path] ?? (isSuggestedKeeper(selectedMember, in: cluster) ? .keep : .delete),
+                decision: sessionStore.decisions.effectiveDecision(for: selectedMember, in: cluster),
                 isSuggestedKeeper: isSuggestedKeeper(selectedMember, in: cluster),
                 confidence: cluster.annotation?.confidence,
                 keeperReason: cluster.annotation?.keeperReason
@@ -599,7 +599,7 @@ struct ClusterDetailPane: View {
     }
 
     private func decisionControls(for member: PhotoCandidate, cluster: DuplicateCluster) -> some View {
-        let current = sessionStore.decisions.byPath[member.path] ?? (isSuggestedKeeper(member, in: cluster) ? .keep : .delete)
+        let current = sessionStore.decisions.effectiveDecision(for: member, in: cluster)
         return Picker("Decision", selection: Binding<DedupeDecision>(
             get: { current },
             set: { newValue in sessionStore.setDecision(newValue, forPath: member.path) }
@@ -615,7 +615,7 @@ struct ClusterDetailPane: View {
     }
 
     private func memberThumb(member: PhotoCandidate, cluster: DuplicateCluster, thumbnailSize: CGFloat) -> some View {
-        let decision = sessionStore.decisions.byPath[member.path] ?? (isSuggestedKeeper(member, in: cluster) ? .keep : .delete)
+        let decision = sessionStore.decisions.effectiveDecision(for: member, in: cluster)
         let isFocused = member.path == focusedMemberPath
         return Button {
             focusedMemberPath = member.path

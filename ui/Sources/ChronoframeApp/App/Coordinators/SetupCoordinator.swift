@@ -563,17 +563,17 @@ final class SetupCoordinator {
     func saveCurrentPathsAsProfile() {
         let name = setupStore.newProfileName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else {
-            setTransientErrorMessage("Enter a profile name before saving.")
+            setTransientErrorMessage(String(localized: "Enter a profile name before saving.", bundle: .module))
             return
         }
 
         guard setupStore.sourceItems.count <= 1 else {
-            setTransientErrorMessage("A saved profile holds one folder. Keep this list as it is (Chronoframe remembers it), or remove the extra folders to save a profile.")
+            setTransientErrorMessage(String(localized: "A saved profile holds one folder. Keep this list as it is (Chronoframe remembers it), or remove the extra folders to save a profile.", bundle: .module))
             return
         }
 
         guard !setupStore.sourcePath.isEmpty, !setupStore.destinationPath.isEmpty else {
-            setTransientErrorMessage("Choose both a source and destination before saving a profile.")
+            setTransientErrorMessage(String(localized: "Choose both a source and destination before saving a profile.", bundle: .module))
             return
         }
 

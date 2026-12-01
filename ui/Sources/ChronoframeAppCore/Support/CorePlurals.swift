@@ -37,6 +37,22 @@ enum CorePlurals {
             : CoreL10n.text("\(count) items couldn't be read and were skipped. Your Photos library was not changed.", bundle: bundle)
     }
 
+    /// "…2 failed and 1 was skipped." The verb follows the skipped count; the
+    /// failed count is a number followed by "failed", which reads the same at
+    /// any count.
+    static func transferDidNotFinish(failed: Int, skipped: Int, resumed: Bool = false, bundle: Bundle = .module) -> String {
+        switch (resumed, skipped == 1) {
+        case (false, true):
+            return CoreL10n.text("The transfer did not finish: \(failed) failed and 1 was skipped. Originals were left untouched.", bundle: bundle)
+        case (false, false):
+            return CoreL10n.text("The transfer did not finish: \(failed) failed and \(skipped) were skipped. Originals were left untouched.", bundle: bundle)
+        case (true, true):
+            return CoreL10n.text("The resumed transfer did not finish: \(failed) failed and 1 was skipped. Originals were left untouched.", bundle: bundle)
+        case (true, false):
+            return CoreL10n.text("The resumed transfer did not finish: \(failed) failed and \(skipped) were skipped. Originals were left untouched.", bundle: bundle)
+        }
+    }
+
     static func importStopped(completed: Int, total: Int, bundle: Bundle = .module) -> String {
         let done = completed.formatted()
         return total == 1

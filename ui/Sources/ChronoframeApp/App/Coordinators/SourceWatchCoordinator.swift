@@ -649,7 +649,7 @@ final class SourceWatchCoordinator {
             destinationPaths: [setupStore.destinationPath, deduplicateDestinationPath()],
             existingWatchedPaths: store.states.map(\.source.path)
         ) {
-            reportTransientError(conflict.errorDescription ?? "That folder can't be watched.")
+            reportTransientError(conflict.errorDescription ?? String(localized: "That folder can't be watched.", bundle: .module))
             return
         }
 
@@ -722,7 +722,7 @@ final class SourceWatchCoordinator {
             destinationPaths: [setupStore.destinationPath, deduplicateDestinationPath()],
             existingWatchedPaths: otherPaths
         ) {
-            reportTransientError(conflict.errorDescription ?? "That folder can't be watched.")
+            reportTransientError(conflict.errorDescription ?? String(localized: "That folder can't be watched.", bundle: .module))
             return
         }
 
@@ -779,7 +779,7 @@ final class SourceWatchCoordinator {
                 try runScan(rootURL, scanTime)
             }.value
             guard let result = scanResult, result.completeness.isComplete else {
-                reportTransientError("Chronoframe couldn't fully check this folder, so it can't safely ignore its items yet. Try again once the folder is readable.")
+                reportTransientError(String(localized: "Chronoframe couldn't fully check this folder, so it can't safely ignore its items yet. Try again once the folder is readable.", bundle: .module))
                 return
             }
             entries = result.entries
@@ -810,12 +810,12 @@ final class SourceWatchCoordinator {
         }
         let destination = setupStore.destinationPath.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !destination.isEmpty else {
-            reportTransientError("Choose a destination folder in Organize → Choose Folders first; watched folders import into it.")
+            reportTransientError(String(localized: "Choose a destination folder in Organize → Choose Folders first; watched folders import into it.", bundle: .module))
             return
         }
         guard let bookmark = preferencesStore.bookmark(for: Self.bookmarkKey(for: id)) else {
             store.setAvailability(id: id, .accessLost)
-            reportTransientError("Chronoframe lost access to this folder. Choose it again to keep watching.")
+            reportTransientError(String(localized: "Chronoframe lost access to this folder. Choose it again to keep watching.", bundle: .module))
             return
         }
 

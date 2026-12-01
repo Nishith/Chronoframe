@@ -581,7 +581,14 @@ public struct ReorganizeExecutor: Sendable {
     /// - `YYYY-MM-DD_NNN.ext` (or wider sequence) — dated bucket
     /// - `Unknown_NNN.ext` — unknown-date bucket
     private func parseFileBucket(filename: String) -> (bucket: String, isUnknown: Bool)? {
-        let stem = (filename as NSString).deletingPathExtension
+        var stem = (filename as NSString).deletingPathExtension
+
+        // Appended-form companion (`<managed name>.<media ext>.xmp`): bucket it
+        // with its photo by dropping the photo's extension as well.
+        if MediaLibraryRules.isCompanionFile(path: filename),
+           MediaLibraryRules.isSupportedMediaFile(path: stem) {
+            stem = (stem as NSString).deletingPathExtension
+        }
 
         // Unknown_ prefix
         if stem.hasPrefix(namingRules.unknownFilenamePrefix) {
