@@ -1,0 +1,38 @@
+[
+  {
+    "key": "Some folders couldn't be read, so this check is incomplete. No file was marked missing and nothing was changed.",
+    "de": "Einige Ordner konnten nicht gelesen werden, daher ist diese Prüfung unvollständig. Keine Datei wurde als fehlend markiert, und es wurde nichts verändert."
+  },
+  {
+    "key": "Chronoframe couldn't record this folder. Your files were not changed.",
+    "de": "Chronoframe konnte diesen Ordner nicht erfassen. Deine Dateien wurden nicht verändert."
+  },
+  {
+    "key": "Chronoframe couldn't update its record for these files. Your files were not changed.",
+    "de": "Chronoframe konnte seinen Eintrag für diese Dateien nicht aktualisieren. Deine Dateien wurden nicht verändert."
+  },
+  {
+    "key": "Choose a location outside the archive folder. Chronoframe doesn't write into the folder it checks.",
+    "de": "Wähle einen Ort außerhalb des Archivordners. Chronoframe schreibt nicht in den Ordner, den es prüft."
+  },
+  {
+    "key": "Chronoframe couldn't save the list. Your files were not changed.",
+    "de": "Chronoframe konnte die Liste nicht speichern. Deine Dateien wurden nicht verändert."
+  },
+  {
+    "key": "Chronoframe couldn't finish checking this folder. Your files were not changed.",
+    "de": "Chronoframe konnte die Prüfung dieses Ordners nicht abschließen. Deine Dateien wurden nicht verändert."
+  },
+  {
+    "key": "Some folders couldn't be read, so Chronoframe didn't start tracking. Check that Chronoframe can open the whole folder and try again. Nothing was changed.",
+    "de": "Einige Ordner konnten nicht gelesen werden, daher hat Chronoframe die Erfassung nicht gestartet. Prüfe, ob Chronoframe den gesamten Ordner öffnen kann, und versuche es erneut. Es wurde nichts verändert."
+  },
+  {
+    "key": "Every file in this folder is already tracked or waiting for your review. Nothing was changed.",
+    "de": "Jede Datei in diesem Ordner ist bereits erfasst oder wartet auf deine Prüfung. Es wurde nichts verändert."
+  },
+  {
+    "key": "Choose Folder to Check",
+    "de": "Ordner zur Prüfung wählen"
+  }
+]

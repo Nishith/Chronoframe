@@ -65,6 +65,12 @@ Important SQLite tables:
 | `DedupeMutationIdentities` | Path, size, mtime, and content identity recorded for dedupe mutation targets |
 | `ReviewOverrides` | User date and event corrections (including `date_conflict_accepted` for conflicting-date review) for future preview and transfer planning |
 
+Verify (the read-only folder check) keeps its records outside the folder it checks, under Application Support (`Chronoframe/guardian/<libraryUUID>/`), beside Guardian's `manifest.db`:
+
+| Path | Purpose |
+| :--- | :--- |
+| `guardian/<libraryUUID>/verify_changes.json` | Verify change log: when each changed or missing file was first found and last seen. Versioned JSON; an unreadable log is treated as empty, which can only make a "change found" date later, never lose a finding |
+
 State kept outside the destination: [Saved Deduplicate Reviews](#saved-deduplicate-reviews), NAS assessment ([Application Support Layout](#application-support-layout)), Apple Photos import staging (see [Apple Photos Import](#apple-photos-import)), and Watched Sources, which keep their SQLite store (`WatchedSources` and `Checkpoint` tables) at `watched_sources.db` in Application Support.
 
 ### Saved Deduplicate Reviews

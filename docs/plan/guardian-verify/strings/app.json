@@ -1,0 +1,186 @@
+[
+  {
+    "key": "Choose the archive folder to check.",
+    "de": "Wähle den Archivordner, der geprüft werden soll."
+  },
+  {
+    "key": "Chronoframe hasn't recorded this folder yet.",
+    "de": "Chronoframe hat diesen Ordner noch nicht erfasst."
+  },
+  {
+    "key": "To notice changes later, Chronoframe first records what every file looks like today.",
+    "de": "Damit Änderungen später auffallen, erfasst Chronoframe zuerst, wie jede Datei heute aussieht."
+  },
+  {
+    "key": "Start Tracking This Folder as It Is Today",
+    "de": "Diesen Ordner im heutigen Zustand erfassen"
+  },
+  {
+    "key": "This records today's state of each file. It can't tell whether a file was already damaged before today.",
+    "de": "Dabei wird der heutige Zustand jeder Datei erfasst. Ob eine Datei schon vor heute beschädigt war, lässt sich daraus nicht erkennen."
+  },
+  {
+    "key": "Start tracking this folder?",
+    "de": "Erfassung dieses Ordners starten?"
+  },
+  {
+    "key": "Start Tracking",
+    "de": "Erfassung starten"
+  },
+  {
+    "key": "Check Now",
+    "de": "Jetzt prüfen"
+  },
+  {
+    "key": "Checking files…",
+    "de": "Dateien werden geprüft…"
+  },
+  {
+    "key": "Nothing in this folder is changed while Chronoframe checks it.",
+    "de": "Während der Prüfung wird in diesem Ordner nichts verändert."
+  },
+  {
+    "key": "Every tracked file matches its record.",
+    "de": "Jede erfasste Datei stimmt mit ihrem Eintrag überein."
+  },
+  {
+    "key": "Restore changed or missing files from your backup. Chronoframe doesn't change or replace files in this folder.",
+    "de": "Stelle veränderte oder fehlende Dateien aus deinem Backup wieder her. Chronoframe verändert oder ersetzt keine Dateien in diesem Ordner."
+  },
+  {
+    "key": "Last verified",
+    "de": "Zuletzt überprüft"
+  },
+  {
+    "key": "Change found",
+    "de": "Änderung gefunden"
+  },
+  {
+    "key": "Changed",
+    "de": "Verändert"
+  },
+  {
+    "key": "Couldn't check",
+    "de": "Nicht prüfbar"
+  },
+  {
+    "key": "Not tracked",
+    "de": "Nicht erfasst"
+  },
+  {
+    "key": "Never",
+    "de": "Nie"
+  },
+  {
+    "key": "Mark as Expected…",
+    "de": "Als erwartet markieren…"
+  },
+  {
+    "key": "Mark these files as expected?",
+    "de": "Diese Dateien als erwartet markieren?"
+  },
+  {
+    "key": "Mark as Expected",
+    "de": "Als erwartet markieren"
+  },
+  {
+    "key": "Export List…",
+    "de": "Liste exportieren…"
+  },
+  {
+    "key": "Check automatically while Chronoframe is open",
+    "de": "Automatisch prüfen, solange Chronoframe geöffnet ist"
+  },
+  {
+    "key": "Every week",
+    "de": "Jede Woche"
+  },
+  {
+    "key": "Every month",
+    "de": "Jeden Monat"
+  },
+  {
+    "key": "%@ match Chronoframe's copy receipts and will be tracked from them.",
+    "de": "%@ stimmen mit den Kopierbelegen von Chronoframe überein und werden anhand dieser Belege erfasst."
+  },
+  {
+    "key": "%@ matches Chronoframe's copy receipts and will be tracked from it.",
+    "de": "%@ stimmt mit den Kopierbelegen von Chronoframe überein und wird anhand dieses Belegs erfasst."
+  },
+  {
+    "key": "Chronoframe will record %@ as they are today. Nothing in the folder is changed.",
+    "de": "Chronoframe erfasst %@ im heutigen Zustand. Im Ordner wird nichts verändert."
+  },
+  {
+    "key": "Chronoframe will record %@ as it is today. Nothing in the folder is changed.",
+    "de": "Chronoframe erfasst %@ im heutigen Zustand. Im Ordner wird nichts verändert."
+  },
+  {
+    "key": "Tracking %1$@ as of %2$@. The next check compares every file against this record.",
+    "de": "%1$@ erfasst, Stand: %2$@. Die nächste Prüfung vergleicht jede Datei mit diesem Eintrag."
+  },
+  {
+    "key": "Last checked %@",
+    "de": "Zuletzt geprüft: %@"
+  },
+  {
+    "key": "Next check %@",
+    "de": "Nächste Prüfung: %@"
+  },
+  {
+    "key": "%@ unchanged",
+    "de": "%@ unverändert"
+  },
+  {
+    "key": "%@ couldn't be checked",
+    "de": "%@ nicht prüfbar"
+  },
+  {
+    "key": "%@ not tracked yet",
+    "de": "%@ noch nicht erfasst"
+  },
+  {
+    "key": "Chronoframe will record the current state of %@ as correct, and stop expecting files that were removed. Use this only for changes you made on purpose.",
+    "de": "Chronoframe speichert den aktuellen Zustand von %@ als korrekt und erwartet entfernte Dateien nicht mehr. Verwende das nur für Änderungen, die du absichtlich vorgenommen hast."
+  },
+  {
+    "key": "Content changed, date unchanged",
+    "de": "Inhalt verändert, Datum unverändert"
+  },
+  {
+    "key": "Content and modification date changed",
+    "de": "Inhalt und Änderungsdatum verändert"
+  },
+  {
+    "key": "Couldn't be read",
+    "de": "Nicht lesbar"
+  },
+  {
+    "key": "Not downloaded from iCloud",
+    "de": "Nicht aus iCloud heruntergeladen"
+  },
+  {
+    "key": "Changed while being checked",
+    "de": "Während der Prüfung verändert"
+  },
+  {
+    "key": "Not tracked yet",
+    "de": "Noch nicht erfasst"
+  },
+  {
+    "key": "Verify found changes",
+    "de": "Prüfung hat Änderungen gefunden"
+  },
+  {
+    "key": "%1$@ in %2$@ changed or went missing since the last check. Nothing in the folder was changed.",
+    "de": "Seit der letzten Prüfung verändert oder fehlend: %1$@ in %2$@. Im Ordner wurde nichts verändert."
+  },
+  {
+    "key": "Verify",
+    "de": "Überprüfen"
+  },
+  {
+    "key": "Check your archive for changed or missing files",
+    "de": "Archiv auf veränderte oder fehlende Dateien prüfen"
+  }
+]

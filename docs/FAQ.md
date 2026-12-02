@@ -158,6 +158,10 @@ A: Yes. Chronoframe detects existing files and won't overwrite them. If a destin
 
 A: Yes, but **slowly**. Cloud drives aren't optimized for the file operations Chronoframe does. Use local or external drives for best performance.
 
+**Q: What does "Start Tracking This Folder as It Is Today" mean in Verify?**
+
+A: It records what each file that isn't tracked yet looks like right now, so later checks can tell you which files changed or went missing. Files that match a completed Chronoframe copy receipt are recorded from that receipt; the rest are recorded as they are today. It does not prove that any file was undamaged before you started tracking, because there is nothing earlier to compare against. It also does not change your files: Verify only reads the folder and keeps its records in Application Support. If some folders couldn't be read, tracking doesn't start. See [Safety and Recovery](./SAFETY_AND_RECOVERY.md#verify).
+
 **Q: Can I import from my Apple Photos library?**
 
 A: Yes. Open the **Photos** tab, grant read access, pick photos and videos, and choose **Review & Import**. Chronoframe copies the originals into your organized library through the same preview → confirm → verified-copy flow as everything else. It only ever *reads* your Photos library — it never changes, moves, favorites, or deletes anything there. Live Photos keep their photo and movie together, and iCloud-only originals are downloaded on demand. Imports land in your active organize destination, so set that up first.

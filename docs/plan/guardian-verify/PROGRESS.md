@@ -14,7 +14,7 @@ Plan approved 2026-12-02 (owner answers in `DECISIONS.md`).
 | WP-04 | Verify store and preferences | done | f1b35e74 | export refusal safety-critical |
 | G1 | INV-33, guard script, coverage scope | done | | |
 | WP-05 | Verify workspace in the app | done | (this commit) | reviewer approved; 5 test classes, 4 guards, build, xcode, diff-check all 0 |
-| WP-06 | Documentation and strings | todo | | |
+| WP-06 | Documentation and strings | done | (this commit) | review changes applied; 55 keys added (46 app, 9 core), 0 lost or changed; loc build 0, German check 0, SwiftPM build 0, diff-check 0 |
 | G2 | Final gate and app check | todo | | |
 
 ## Log
