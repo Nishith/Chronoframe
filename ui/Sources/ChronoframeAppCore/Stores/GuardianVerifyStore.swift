@@ -1,0 +1,366 @@
+#if canImport(ChronoframeCore)
+import ChronoframeCore
+#endif
+import Combine
+import Foundation
+
+/// Seam the App target implements to post "Verify found changes". Called only for a
+/// scheduled check that found changed or missing files.
+public protocol GuardianVerifyNotifying: Sendable {
+    func notifyVerifyFindings(folderName: String, changed: Int, missing: Int)
+}
+
+/// View-model for the Verify workspace: one folder at a time, its last check, the
+/// explicit "start tracking" and "mark as expected" actions, the CSV export and the
+/// in-app schedule. All checking and recording is delegated to a
+/// `GuardianVerifyEngine` off the main actor.
+///
+/// Verify never writes the folder it checks (INV-33). The store's only write of its
+/// own is the CSV, and it refuses any location inside the checked folder. The
+/// scheduled check only ever calls `verify`; it never starts tracking and never
+/// marks anything as expected.
+@MainActor
+public final class GuardianVerifyStore: ObservableObject {
+    public enum Phase: Equatable { case noFolder, idle, checking, tracking }
+
+    @Published public private(set) var phase: Phase = .noFolder
+    @Published public private(set) var libraryURL: URL?
+    @Published public private(set) var libraryIdentity: GuardianLibraryIdentity?
+    @Published public private(set) var outcome: GuardianVerifyOutcome?
+    @Published public private(set) var trackingResult: GuardianVerifyTrackingResult?
+    @Published public private(set) var scheduleState: GuardianScheduleState = GuardianScheduleState()
+    /// A plain, reassuring status/error line. Never raw error text.
+    @Published public private(set) var statusMessage: String?
+    @Published public var selectedPaths: Set<String> = []
+
+    private let engine: any GuardianVerifyEngine
+    private let scheduler: GuardianScheduler
+    private let schedulePersistence: any GuardianSchedulePersisting
+    private let notifier: (any GuardianVerifyNotifying)?
+    private let writeExport: @Sendable (Data, URL) throws -> Void
+    private var activeToken: GuardianCancellationToken?
+    /// Bumped whenever the configured folder changes or is cleared. An engine call
+    /// captures it at the start; a result that comes back under a different value
+    /// belongs to a folder the user has left and is discarded (D-GVF-117).
+    private var folderGeneration = 0
+
+    public init(
+        engine: any GuardianVerifyEngine,
+        scheduler: GuardianScheduler = GuardianScheduler(),
+        schedulePersistence: any GuardianSchedulePersisting = GuardianFileSchedulePersistence(),
+        notifier: (any GuardianVerifyNotifying)? = nil,
+        writeExport: @escaping @Sendable (Data, URL) throws -> Void = { try $0.write(to: $1, options: .atomic) }
+    ) {
+        self.engine = engine
+        self.scheduler = scheduler
+        self.schedulePersistence = schedulePersistence
+        self.notifier = notifier
+        self.writeExport = writeExport
+    }
+
+    // MARK: - Configuration
+
+    /// Point the store at a folder. When the folder actually changes, the previous
+    /// folder's check, tracking result, selection and message are discarded and any
+    /// engine call still in flight for it is cancelled and its result ignored.
+    public func configure(libraryIdentity: GuardianLibraryIdentity, libraryURL: URL) {
+        let changed = self.libraryIdentity != libraryIdentity
+            || self.libraryURL?.standardizedFileURL.path != libraryURL.standardizedFileURL.path
+        if changed {
+            discardFolderState()
+            phase = .idle
+        }
+        self.libraryIdentity = libraryIdentity
+        self.libraryURL = libraryURL
+        scheduleState = schedulePersistence.load(for: libraryIdentity)
+    }
+
+    /// Forget the folder (the user has none selected).
+    public func clearFolder() {
+        discardFolderState()
+        libraryIdentity = nil
+        libraryURL = nil
+        scheduleState = GuardianScheduleState()
+        phase = .noFolder
+    }
+
+    private func discardFolderState() {
+        activeToken?.cancel()
+        activeToken = nil
+        folderGeneration += 1
+        outcome = nil
+        trackingResult = nil
+        selectedPaths = []
+        statusMessage = nil
+    }
+
+    // MARK: - Check
+
+    /// Check the configured folder against its record. Reads the folder; writes only
+    /// Application Support state (inside the engine).
+    public func verify() async {
+        guard phase == .idle, let libraryIdentity, let libraryURL else { return }
+        _ = await runVerify(libraryIdentity: libraryIdentity, libraryURL: libraryURL)
+    }
+
+    /// Cancel an in-flight check.
+    public func cancel() {
+        activeToken?.cancel()
+    }
+
+    /// Runs one check and returns its outcome, or `nil` when it failed, was cancelled
+    /// or its folder was switched away while it ran (in which case nothing was stored).
+    private func runVerify(libraryIdentity: GuardianLibraryIdentity, libraryURL: URL) async -> GuardianVerifyOutcome? {
+        let generation = folderGeneration
+        phase = .checking
+        statusMessage = nil
+        let token = GuardianCancellationToken()
+        activeToken = token
+
+        do {
+            let result = try await engine.verify(
+                libraryURL: libraryURL,
+                libraryIdentity: libraryIdentity,
+                isCancelled: { token.isCancelled() }
+            )
+            guard generation == folderGeneration else { return nil }
+            activeToken = nil
+            outcome = result
+            selectedPaths = []
+            phase = .idle
+            if !result.summary.isComplete {
+                statusMessage = CoreL10n.text("Some folders couldn't be read, so this check is incomplete. No file was marked missing and nothing was changed.")
+            }
+            return result
+        } catch {
+            guard generation == folderGeneration else { return nil }
+            activeToken = nil
+            phase = .idle
+            if !(error is CancellationError) {
+                statusMessage = Self.verifyFailureMessage(for: error)
+            }
+            return nil
+        }
+    }
+
+    // MARK: - Start tracking (explicit only)
+
+    /// True after a complete check that left files with no baseline to record.
+    public var canStartTracking: Bool {
+        guard let baseline = outcome?.baseline else { return false }
+        return baseline.isComplete && !baseline.startTrackingPaths.isEmpty
+    }
+
+    /// Record the files that have no baseline as they are today. The engine repeats
+    /// every eligibility check at write time; the store only forwards a reviewed,
+    /// eligible check and reports the result.
+    public func startTracking() async {
+        guard phase == .idle, let outcome, let libraryIdentity, let libraryURL else { return }
+        // Defence in depth: an ineligible check never reaches the engine; the user is
+        // told which situation it is, with the engine's own wording.
+        guard canStartTracking else {
+            statusMessage = (outcome.baseline.isComplete
+                ? GuardianVerifyEngineError.nothingToTrack
+                : GuardianVerifyEngineError.incompleteScan).errorDescription
+            return
+        }
+        let generation = folderGeneration
+        phase = .tracking
+        statusMessage = nil
+
+        do {
+            let result = try await engine.startTracking(
+                libraryURL: libraryURL,
+                outcome: outcome,
+                libraryIdentity: libraryIdentity
+            )
+            guard generation == folderGeneration else { return }
+            trackingResult = result
+            self.outcome = nil
+            selectedPaths = []
+            phase = .idle
+            // Remember that this folder has a baseline, so a relaunch can run the
+            // catch-up check without a manual check first (D-GVF-121).
+            scheduleState.lastSucceededAt = result.trackedAt
+            schedulePersistence.save(scheduleState, for: libraryIdentity)
+        } catch {
+            guard generation == folderGeneration else { return }
+            phase = .idle
+            if error is CancellationError { return }
+            if let engineError = error as? GuardianVerifyEngineError, engineError != .failed {
+                statusMessage = engineError.errorDescription
+            } else {
+                statusMessage = CoreL10n.text("Chronoframe couldn't record this folder. Your files were not changed.")
+            }
+        }
+    }
+
+    // MARK: - Mark as expected (explicit only)
+
+    /// True when the selection is non-empty and every selected path is a changed or
+    /// missing row of the current check.
+    public var canMarkExpected: Bool {
+        guard let outcome, !selectedPaths.isEmpty else { return false }
+        let markable = Set(outcome.rows.filter { $0.kind == .changed || $0.kind == .missing }.map(\.relativePath))
+        return selectedPaths.isSubset(of: markable)
+    }
+
+    /// Record the selected changed files as expected and stop expecting the selected
+    /// missing ones, then check again.
+    public func markSelectedExpected() async {
+        guard phase == .idle, canMarkExpected, let outcome, let libraryIdentity, let libraryURL else { return }
+        let generation = folderGeneration
+        let paths = selectedPaths
+        phase = .tracking
+        statusMessage = nil
+
+        do {
+            try await engine.markExpected(relativePaths: paths, outcome: outcome, libraryIdentity: libraryIdentity)
+        } catch {
+            guard generation == folderGeneration else { return }
+            phase = .idle
+            if !(error is CancellationError) {
+                statusMessage = CoreL10n.text("Chronoframe couldn't update its record for these files. Your files were not changed.")
+            }
+            return
+        }
+        guard generation == folderGeneration else { return }
+        selectedPaths = []
+        _ = await runVerify(libraryIdentity: libraryIdentity, libraryURL: libraryURL)
+    }
+
+    // MARK: - Export
+
+    /// Save the current list as CSV. Refuses (returns `false`, writes nothing) when
+    /// the destination is the checked folder or anywhere inside it (INV-33).
+    ///
+    /// The destination and its parent are canonicalised through the nearest existing
+    /// ancestor, so a symlinked folder, a symlinked file, a path with `..` or a
+    /// folder that does not exist yet cannot reach into the checked folder. Names
+    /// are compared without case, so a case-insensitive volume cannot slip past; the
+    /// only cost of that is an occasional needless refusal on a case-sensitive one.
+    @discardableResult
+    public func exportCSV(to destination: URL) -> Bool {
+        guard let libraryURL, let outcome else { return false }
+
+        // Fail closed: a path that cannot be resolved is refused like one inside the folder.
+        let parentPath = (destination.path as NSString).deletingLastPathComponent
+        guard let library = Self.canonicalPath(libraryURL),
+              let target = Self.canonicalPath(destination),
+              let parent = Self.canonicalPath(URL(fileURLWithPath: parentPath)),
+              !Self.isEqualOrInside(target, root: library),
+              !Self.isEqualOrInside(parent, root: library)
+        else {
+            statusMessage = CoreL10n.text("Choose a location outside the archive folder. Chronoframe doesn't write into the folder it checks.")
+            return false
+        }
+
+        do {
+            try writeExport(Data(GuardianVerifyCSV.render(rows: outcome.rows).utf8), destination)
+        } catch {
+            statusMessage = CoreL10n.text("Chronoframe couldn't save the list. Your files were not changed.")
+            return false
+        }
+        statusMessage = nil
+        return true
+    }
+
+    // MARK: - Scheduling (in-app + catch-up)
+
+    /// Called on launch, on becoming active and on each in-app tick. When a check is
+    /// due (including one missed while the app was quit) it runs a single check,
+    /// re-anchors the schedule and notifies only if something changed or went
+    /// missing. Returns `true` when a check ran.
+    ///
+    /// A baseline must be known: the last check found one (`baseline.hasBaseline`),
+    /// this session just started tracking the folder (`trackingResult`), or the
+    /// persisted schedule records a success (`lastSucceededAt`, set by tracking and by
+    /// each complete check), which is how a relaunch knows (D-GVF-121). A folder
+    /// nobody has started tracking is never checked on a timer, so an untracked
+    /// folder is not hashed every week for nothing. Never starts tracking and never
+    /// marks anything as expected.
+    @discardableResult
+    public func runDueCheckIfNeeded(
+        interval: TimeInterval,
+        enabled: Bool,
+        now: Date = Date()
+    ) async -> Bool {
+        guard phase == .idle, let libraryIdentity, let libraryURL else { return false }
+        guard outcome?.baseline.hasBaseline == true || trackingResult != nil || scheduleState.lastSucceededAt != nil else { return false }
+        let decision = scheduler.scrubDecision(
+            state: scheduleState,
+            interval: interval,
+            autoScrubEnabled: enabled,
+            now: now
+        )
+        guard decision == .run else { return false }
+
+        let generation = folderGeneration
+        let result = await runVerify(libraryIdentity: libraryIdentity, libraryURL: libraryURL)
+        guard generation == folderGeneration else { return false }
+
+        scheduleState = scheduler.advance(
+            state: scheduleState,
+            interval: interval,
+            attemptedAt: now,
+            succeeded: result?.summary.isComplete == true
+        )
+        schedulePersistence.save(scheduleState, for: libraryIdentity)
+
+        if let summary = result?.summary, summary.changed + summary.missing > 0 {
+            notifier?.notifyVerifyFindings(
+                folderName: libraryURL.lastPathComponent,
+                changed: summary.changed,
+                missing: summary.missing
+            )
+        }
+        return true
+    }
+
+    // MARK: - Helpers
+
+    private static func verifyFailureMessage(for error: Error) -> String {
+        if let engineError = error as? GuardianVerifyEngineError, let description = engineError.errorDescription {
+            return description
+        }
+        return GuardianVerifyEngineError.failed.errorDescription
+            ?? CoreL10n.text("Chronoframe couldn't finish checking this folder. Your files were not changed.")
+    }
+
+    /// The path the system would really write to, or `nil` when it cannot be worked
+    /// out (the caller then refuses).
+    ///
+    /// The nearest existing ancestor (found with `lstat`, so a dangling symlink counts
+    /// as existing) is resolved with `realpath`, which follows symlinks and `..`
+    /// physically (`link/..` is the parent of what `link` points at, not the folder
+    /// holding `link`). It then goes through `GuardianMultiRootLock.canonicalPath`,
+    /// and the not-yet-created tail is appended and collapsed.
+    private static func canonicalPath(_ url: URL) -> String? {
+        let components = url.path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        var count = components.count
+        while count > 0, !Self.entryExists("/" + components[0..<count].joined(separator: "/")) {
+            count -= 1
+        }
+        let ancestor = "/" + components[0..<count].joined(separator: "/")
+        var buffer = [CChar](repeating: 0, count: Int(PATH_MAX) + 1)
+        guard realpath(ancestor, &buffer) != nil else { return nil }
+        var resolved = URL(fileURLWithPath: GuardianMultiRootLock.canonicalPath(URL(fileURLWithPath: String(cString: buffer))))
+        for component in components[count...] {
+            resolved.appendPathComponent(component)
+        }
+        return resolved.standardizedFileURL.path
+    }
+
+    private static func entryExists(_ path: String) -> Bool {
+        var info = stat()
+        return lstat(path, &info) == 0
+    }
+
+    /// Whether `path` is `root` or lies inside it, compared by path components and
+    /// without case (`/a/b` does not match `/a/bc`; `/A/B` matches `/a/b`).
+    private static func isEqualOrInside(_ path: String, root: String) -> Bool {
+        let pathParts = URL(fileURLWithPath: path).pathComponents.map { $0.lowercased() }
+        let rootParts = URL(fileURLWithPath: root).pathComponents.map { $0.lowercased() }
+        return Array(pathParts.prefix(rootParts.count)) == rootParts
+    }
+}

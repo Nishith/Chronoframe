@@ -10,8 +10,8 @@ Plan approved 2026-12-02 (owner answers in `DECISIONS.md`).
 | WP-00 | Plan and baseline | done | 05c6fbf8 | build exit 0; suite exit 0 (2814 test cases passed, 0 failed) |
 | WP-01 | Capability, sidebar case, baseline planner, receipt reader | done | 7d8b9138 | safety-critical; compiled + tested |
 | WP-02 | Change log, report builder, CSV | done | | |
-| WP-03 | Verify engine | done | (see log) | safety-critical; compiled + tested |
-| WP-04 | Verify store and preferences | todo | | export refusal safety-critical |
+| WP-03 | Verify engine | done | 16b7d5e7 | safety-critical; compiled + tested |
+| WP-04 | Verify store and preferences | done | (see log) | export refusal safety-critical |
 | G1 | INV-33, guard script, coverage scope | todo | | |
 | WP-05 | Verify workspace in the app | todo | | |
 | WP-06 | Documentation and strings | todo | | |
@@ -23,3 +23,4 @@ Plan approved 2026-12-02 (owner answers in `DECISIONS.md`).
 - 2026-12-02: WP-01 implemented (cf-implementer), reviewer verdict approved (adversarial). Orchestrator diff review: every changed line in GuardianVerifyBaseline.swift and GuardianVerifyCapability.swift traces to C-01/C-02; ProfileModels.swift change is SidebarDestination only; App switch edits are the minimal `.verify` cases; three exact-list tests extended, none weakened. Gates run by orchestrator: `cf_swift.sh test ChronoframeCoreGuardianVerifyBaselineTests` 0, `cf_swift.sh build` 0, `git diff --check` 0.
 - 2026-12-02: WP-02 implemented; review approved with 3 follow-ups (D-GVF-106, test gaps) applied by the same implementer and re-checked by the orchestrator. Gates: `cf_swift.sh test ChronoframeCoreGuardianVerifyReportTests` 0 (18 tests), `cf_swift.sh build` 0, `git diff --check` 0.
 - 2026-12-02: WP-03 implemented; adversarial review approved; follow-ups D-GVF-117/118 and two tests applied by the same implementer (seen failing first). Orchestrator diff review: every write in SwiftGuardianVerifyEngine.swift is under the resolved state directory (manifest store, durablyWrite); no library write, no Mirror/Restore reference; GuardianPaths.swift change is `verifyChangeLogURL` only; each changed line traces to C-05 or a logged decision (D-GVF-109 to 120). Gates: `cf_swift.sh test SwiftGuardianVerifyEngineTests` 0 (21 tests), `cf_swift.sh test ChronoframeCoreGuardianScanTests` 0, `cf_swift.sh build` 0, `git diff --check` 0.
+- 2026-12-02: WP-04 implemented; follow-up D-GVF-121 (relaunch catch-up); adversarial review approved (export refusal probed against the real filesystem); pinning tests, generation-guard tests and D-GVF-124 added by the same implementer; export canonicalisation rewritten (D-GVF-123) and read in full by the orchestrator: `realpath` on the deepest existing ancestor, only non-existent components appended, unresolvable paths refused; every line traces to C-06 or D-GVF-121 to 126. Gates: `cf_swift.sh test GuardianVerifyStoreTests` 0 (34 tests), `PreferencesStoreTests` 0, `GuardianStoreTests` 0, `cf_swift.sh build` 0, `script/check_no_await_in_xctassert.sh` 0, `git diff --check` 0.
