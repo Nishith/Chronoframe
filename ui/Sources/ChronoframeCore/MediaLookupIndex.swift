@@ -412,6 +412,62 @@ public final class MediaLookupIndex: @unchecked Sendable {
         }
     }
 
+    /// Forgets one record file that no longer exists (C-16): in one transaction,
+    /// the rows of its run ID under `destinationRoot`, and every indexed mark
+    /// under that root whose relative path carries the same run ID, so a
+    /// surviving record of the same run is read again. A path with no run ID
+    /// forgets only its own mark.
+    public func forgetRecord(destinationRoot: String, relativePath: String) throws {
+        try locked {
+            try inTransaction {
+                guard let runID = Self.runID(inRelativePath: relativePath) else {
+                    try run(
+                        "DELETE FROM IndexedRecords WHERE destination_root = ? AND relative_path = ?;",
+                        [.text(destinationRoot), .text(relativePath)]
+                    )
+                    return
+                }
+                try run(
+                    "DELETE FROM Mappings WHERE destination_root = ? AND run_id = ?;",
+                    [.text(destinationRoot), .text(runID.uuidString)]
+                )
+                let marks = try query(
+                    "SELECT relative_path FROM IndexedRecords WHERE destination_root = ?;",
+                    [.text(destinationRoot)]
+                ) { Self.text($0, 0) }.compactMap { $0 }
+                for mark in marks where mark == relativePath || Self.runID(inRelativePath: mark) == runID {
+                    try run(
+                        "DELETE FROM IndexedRecords WHERE destination_root = ? AND relative_path = ?;",
+                        [.text(destinationRoot), .text(mark)]
+                    )
+                }
+            }
+        }
+    }
+
+    /// Relative paths of every record file marked as indexed under the root.
+    /// Empty when the index cannot be read.
+    public func indexedRecordPaths(destinationRoot: String) -> [String] {
+        let paths = try? locked {
+            try query(
+                "SELECT relative_path FROM IndexedRecords WHERE destination_root = ? ORDER BY relative_path;",
+                [.text(destinationRoot)]
+            ) { Self.text($0, 0) }.compactMap { $0 }
+        }
+        return paths ?? []
+    }
+
+    /// The run ID inside `…/run_outcome_<ts>_<UUID>[_resumed[_2]].json`. A UUID
+    /// has no underscore, so splitting the file name on "_" isolates it.
+    private static func runID(inRelativePath relativePath: String) -> UUID? {
+        let name = relativePath.split(separator: "/").last.map(String.init) ?? relativePath
+        let stem = name.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? name
+        for part in stem.split(separator: "_") {
+            if let id = UUID(uuidString: String(part)) { return id }
+        }
+        return nil
+    }
+
     // MARK: - Internals
 
     private enum Value {

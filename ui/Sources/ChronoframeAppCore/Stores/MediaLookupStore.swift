@@ -142,8 +142,9 @@ public final class MediaLookupStore: ObservableObject {
         // The engine writes the standardized root into its records; History passes
         // the raw profile string, so a trailing slash must not defeat `isIndexed`.
         let root = URL(fileURLWithPath: destinationRoot).standardizedFileURL.path
+        let checker = presenceChecker
         let failed = await Task.detached(priority: .utility) {
-            Self.ingestOffMain(entries: entries, destinationRoot: root, holder: holder)
+            Self.ingestOffMain(entries: entries, destinationRoot: root, holder: holder, checker: checker)
         }.value
         if failed {
             statusMessage = Self.indexFailureMessage
@@ -155,13 +156,37 @@ public final class MediaLookupStore: ObservableObject {
     nonisolated private static func ingestOffMain(
         entries: [RunHistoryEntry],
         destinationRoot: String,
-        holder: LazyIndex
+        holder: LazyIndex,
+        checker: any FilesystemPresenceChecking
     ) -> Bool {
         let index: MediaLookupIndex
         do {
             index = try holder.get()
         } catch {
             return true
+        }
+
+        // A record file that was removed (a newer no-copy summary replaced it, or
+        // the person deleted it) takes its rows with it. Only a reachable logs
+        // folder that confirms the file is missing forgets anything: a drive that
+        // dropped off must never empty the index (C-16, D-FAA-256, INV-30).
+        let listedPaths = Set(entries.map(\.relativePath))
+        let logsFolder = URL(fileURLWithPath: destinationRoot).appendingPathComponent(".organize_logs").path
+        var logsFolderIsReachable: Bool?
+        for relativePath in index.indexedRecordPaths(destinationRoot: destinationRoot).sorted()
+        where !listedPaths.contains(relativePath)
+            && URL(fileURLWithPath: relativePath).lastPathComponent.hasPrefix(RunOutcomeRecord.filenamePrefix) {
+            if logsFolderIsReachable == nil {
+                logsFolderIsReachable = checker.presence(at: logsFolder) == .exists
+            }
+            guard logsFolderIsReachable == true else { break }
+            let path = URL(fileURLWithPath: destinationRoot).appendingPathComponent(relativePath).path
+            guard checker.presence(at: path) == .missing else { continue }
+            do {
+                try index.forgetRecord(destinationRoot: destinationRoot, relativePath: relativePath)
+            } catch {
+                return true
+            }
         }
 
         // Computed once, from the list itself. Asking `hasRecord` per receipt

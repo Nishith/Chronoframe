@@ -558,6 +558,85 @@ final class SwiftOrganizerEngineOutcomeRecordTests: XCTestCase {
         XCTAssertEqual(try recordFiles(in: destination).count, 1, "Only the first copy's record exists")
     }
 
+    // MARK: - One no-copy record per source folder (WP-11, C-16, D-FAA-251)
+
+    /// A source whose only file the destination already holds, so every copy of
+    /// it is an "Already up to date" ending.
+    private func makeAlreadyThereFolders() throws -> (source: URL, destination: URL) {
+        let (source, destination) = try makeFolders()
+        try Data("existing-bytes".utf8).write(to: source.appendingPathComponent("IMG_20230505_101010.jpg"))
+        let alreadyThere = destination.appendingPathComponent("2023/05/05/2023-05-05_001.jpg")
+        try FileManager.default.createDirectory(at: alreadyThere.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("existing-bytes".utf8).write(to: alreadyThere)
+        return (source, destination)
+    }
+
+    func testSecondAlreadyUpToDateCopyLeavesOneRecord() async throws {
+        let (source, destination) = try makeAlreadyThereFolders()
+        let engine = makeEngine()
+
+        let first = try completeSummary(try await collect(try engine.start(transferConfiguration(source, destination))))
+        XCTAssertEqual(first.status, .nothingToCopy)
+        let firstRecord = try XCTUnwrap(first.artifacts.outcomeRecordPath)
+        XCTAssertEqual(try recordFiles(in: destination).count, 1)
+
+        let second = try completeSummary(try await collect(try engine.start(transferConfiguration(source, destination))))
+        XCTAssertEqual(second.status, .nothingToCopy)
+        let secondRecord = try XCTUnwrap(second.artifacts.outcomeRecordPath)
+
+        XCTAssertNotEqual(firstRecord, secondRecord)
+        XCTAssertEqual(try recordFiles(in: destination), [URL(fileURLWithPath: secondRecord).lastPathComponent])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: firstRecord))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: secondRecord))
+        XCTAssertEqual(try receiptFiles(in: destination), [], "No receipt is written or removed")
+    }
+
+    func testAlreadyUpToDateCopyKeepsTheRecordOfTheRealCopy() async throws {
+        let (source, destination) = try makeFolders()
+        try Data("alpha".utf8).write(to: source.appendingPathComponent("IMG_20240102_101010.jpg"))
+        let engine = makeEngine()
+
+        let real = try completeSummary(try await collect(try engine.start(transferConfiguration(source, destination))))
+        XCTAssertEqual(real.status, .finished)
+        let realRecord = try XCTUnwrap(real.artifacts.outcomeRecordPath)
+        let realReceipt = try XCTUnwrap(real.artifacts.receiptPath)
+
+        let second = try completeSummary(try await collect(try engine.start(transferConfiguration(source, destination))))
+        XCTAssertEqual(second.status, .nothingToCopy)
+        let secondRecord = try XCTUnwrap(second.artifacts.outcomeRecordPath)
+        XCTAssertEqual(try recordFiles(in: destination).count, 2)
+
+        let third = try completeSummary(try await collect(try engine.start(transferConfiguration(source, destination))))
+        XCTAssertEqual(third.status, .nothingToCopy)
+        let thirdRecord = try XCTUnwrap(third.artifacts.outcomeRecordPath)
+
+        XCTAssertEqual(
+            try recordFiles(in: destination),
+            [realRecord, thirdRecord].map { URL(fileURLWithPath: $0).lastPathComponent }.sorted()
+        )
+        XCTAssertTrue(FileManager.default.fileExists(atPath: realRecord))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: realReceipt))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: secondRecord))
+        XCTAssertEqual(try RunOutcomeRecordIO.read(at: URL(fileURLWithPath: realRecord)).count(.copiedVerified, includingCompanions: true), 1)
+    }
+
+    func testFailedNoCopyWriteRemovesNothing() async throws {
+        let (source, destination) = try makeAlreadyThereFolders()
+        let engine = makeEngine()
+        let first = try completeSummary(try await collect(try engine.start(transferConfiguration(source, destination))))
+        let firstRecord = try XCTUnwrap(first.artifacts.outcomeRecordPath)
+        engine.outcomeRecordWriter = { _, _, _ in
+            throw NSError(domain: NSCocoaErrorDomain, code: 1)
+        }
+
+        let second = try completeSummary(try await collect(try engine.start(transferConfiguration(source, destination))))
+
+        XCTAssertEqual(second.status, .nothingToCopy)
+        XCTAssertNil(second.artifacts.outcomeRecordPath)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: firstRecord), "A failed write must not remove the earlier record")
+        XCTAssertEqual(try recordFiles(in: destination), [URL(fileURLWithPath: firstRecord).lastPathComponent])
+    }
+
     func testResumeWithNothingPendingStillWritesNoRecord() async throws {
         let (source, destination) = try makeFolders()
         let summary = try completeSummary(try await collect(try makeEngine().resume(transferConfiguration(source, destination))))

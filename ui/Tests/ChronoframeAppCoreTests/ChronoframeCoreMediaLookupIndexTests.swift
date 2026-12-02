@@ -765,6 +765,45 @@ final class ChronoframeCoreMediaLookupIndexTests: XCTestCase {
         XCTAssertEqual(try index.search(MediaLookupQuery(nameContains: ".jpg")).count, 2)
     }
 
+    func testForgetRecordRemovesItsRowsAndMarksOfThatRun() throws {
+        let index = try makeIndex()
+        let runR = UUID()
+        let runS = UUID()
+        let first = ".organize_logs/run_outcome_20240101_120000_\(runR.uuidString).json"
+        let resumed = ".organize_logs/run_outcome_20240101_120000_\(runR.uuidString)_resumed.json"
+        let other = ".organize_logs/run_outcome_20240102_120000_\(runS.uuidString).json"
+        try index.ingest(record: record(runID: runR, receipts: [], items: [item("a.jpg", outcome: .alreadyPresent)]), relativePath: first, fileSize: 10)
+        try index.ingest(
+            record: record(runID: runR, scope: .resumed, receipts: [], items: [item("b.jpg", outcome: .alreadyPresent)]),
+            relativePath: resumed,
+            fileSize: 11
+        )
+        try index.ingest(record: record(runID: runS, receipts: [], items: [item("c.jpg", outcome: .alreadyPresent)]), relativePath: other, fileSize: 12)
+        // The same run under another destination is a different record on a different drive.
+        try index.ingest(
+            record: record(runID: runR, destination: destinationB, receipts: [], items: [item("d.jpg", destination: nil)]),
+            relativePath: first,
+            fileSize: 10
+        )
+        XCTAssertEqual(index.indexedRecordPaths(destinationRoot: destinationA).sorted(), [first, other, resumed].sorted())
+
+        try index.forgetRecord(destinationRoot: destinationA, relativePath: first)
+
+        XCTAssertEqual(index.indexedRecordPaths(destinationRoot: destinationA), [other])
+        XCTAssertFalse(index.hasRecord(destinationRoot: destinationA, runID: runR))
+        XCTAssertTrue(index.hasRecord(destinationRoot: destinationA, runID: runS))
+        XCTAssertTrue(index.hasRecord(destinationRoot: destinationB, runID: runR))
+        XCTAssertEqual(index.indexedRecordPaths(destinationRoot: destinationB), [first])
+        XCTAssertEqual(Set(names(try index.search(MediaLookupQuery(nameContains: ".jpg")))), ["c.jpg", "d.jpg"])
+        XCTAssertFalse(index.isIndexed(destinationRoot: destinationA, relativePath: resumed, fileSize: 11), "A surviving record of the same run is read again")
+
+        // A path with no run ID forgets only its own mark.
+        try index.ingest(record: record(receipts: [], items: [item("e.jpg")]), relativePath: "plain.json", fileSize: 1)
+        try index.forgetRecord(destinationRoot: destinationA, relativePath: "plain.json")
+        XCTAssertEqual(index.indexedRecordPaths(destinationRoot: destinationA), [other])
+        XCTAssertTrue(index.hasRecord(destinationRoot: destinationA, runID: runS))
+    }
+
     func testIndexSurvivesReopening() throws {
         let runID = UUID()
         do {

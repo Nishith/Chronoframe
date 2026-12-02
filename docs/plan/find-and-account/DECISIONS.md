@@ -121,3 +121,12 @@ Keep every invariant (INV-08, INV-09, INV-26 and the new INV-30 above all); fewe
 - **D-FAA-237 (WP-09). Process.** WP-09 needed three review rounds; after the second "changes required" the orchestrator applied the reviewer's two fixes itself (BLOCKED B-2).
 - **D-FAA-241 (WP-10).** The search asks for one row more than it shows to know whether the list was cut off; the note names the number of rows shown.
 
+## Owner answers, third batch (approved 2026-12-01)
+- **D-FAA-250 (approved).** WP-09 is accepted as built, with D-FAA-233 and D-FAA-234. BLOCKED B-2 stays for Nishith to mark.
+- **D-FAA-251 (approved).** Keep only the newest no-copy Copy Summary per source folder: WP-11, C-16. Records of copies that copied files are never touched.
+- **D-FAA-252 (approved).** "See Every File…" appears after a failed copy whenever a Copy Summary exists: WP-12, C-17. Replaces the last sentence of D-FAA-221.
+- **D-FAA-253 (approved).** Rows under an in-between destination name after a rename and rename back stay a known limit (D-FAA-236).
+- **D-FAA-254 (orchestrator, WP-11).** "Same source folder" means equal `sourceRoot`, `scope` and `sourceKind`. A free-batch ending and a full ending keep one record each. An Apple Photos import stages to a new folder each time, so its records never match and are all kept.
+- **D-FAA-255 (orchestrator, WP-11).** A record whose run has any receipt file on disk is skipped by file name, without being read: a copy whose receipt could not be read lists no receipt in its record and must not be mistaken for a no-copy ending. This also keeps the pass from reading large records.
+- **D-FAA-256 (orchestrator, WP-11).** Find a Photo forgets a removed record's rows only when the logs folder is reachable and the file is confirmed missing. This also covers a record the person deleted by hand.
+- **D-FAA-257 (orchestrator, WP-11, from review).** A Copy Summary with any item that could not be confirmed (`unresolved`) is never removed either. This covers a copy whose receipt could not be read and was later deleted by hand; a clean no-copy ending never has such an item (D-FAA-222).

@@ -683,6 +683,100 @@ final class MediaLookupStoreTests: XCTestCase {
         XCTAssertEqual(try index.search(MediaLookupQuery(nameContains: "second_read")).count, 0, "nor by a new store")
     }
 
+    // MARK: - Removed records (WP-11, C-16, D-FAA-256)
+
+    func testRemovedRecordIsForgottenWhenLogsFolderIsReachable() async throws {
+        let index = try makeIndex()
+        let goneRun = UUID()
+        let keptRun = UUID()
+        let goneEntry = try writeRecordEntry(
+            record(runID: goneRun, items: [item("GONE_0001.JPG")]), stem: stem(goneRun), createdAt: 1
+        )
+        let keptEntry = try writeRecordEntry(
+            record(runID: keptRun, finishedAt: 5, items: [item("KEPT_0001.JPG")]), stem: stem(keptRun), createdAt: 5
+        )
+        let store = makeStore(index: index)
+        await store.ingest(from: [goneEntry, keptEntry], destinationRoot: destination.path)
+        XCTAssertEqual(try index.search(MediaLookupQuery(nameContains: "_0001")).count, 2)
+
+        // The person (or a newer copy) removed the file; History no longer lists it.
+        try FileManager.default.removeItem(atPath: goneEntry.path)
+        await store.ingest(from: [keptEntry], destinationRoot: destination.path)
+
+        XCTAssertEqual(names(try index.search(MediaLookupQuery(nameContains: "_0001"))), ["KEPT_0001.JPG"])
+        XCTAssertFalse(index.hasRecord(destinationRoot: destination.path, runID: goneRun))
+        XCTAssertFalse(index.isIndexed(
+            destinationRoot: destination.path, relativePath: goneEntry.relativePath, fileSize: goneEntry.fileSizeBytes ?? -1
+        ))
+        XCTAssertTrue(index.hasRecord(destinationRoot: destination.path, runID: keptRun))
+        XCTAssertNil(store.statusMessage)
+    }
+
+    func testHandDeletedRecordWithASurvivingReceiptKeepsItsCopiedRows() async throws {
+        let index = try makeIndex()
+        let run = UUID()
+        let recordEntry = try writeRecordEntry(
+            record(runID: run, items: [item("IMG_0001.JPG")]), stem: stem(run), createdAt: 1
+        )
+        let receiptEntry = try writeReceiptEntry(runID: run, transfers: [transfer("IMG_0001.JPG")], createdAt: 1)
+        let store = makeStore(index: index)
+        await store.ingest(from: [receiptEntry, recordEntry], destinationRoot: destination.path)
+        XCTAssertFalse(index.isIndexed(
+            destinationRoot: destination.path, relativePath: receiptEntry.relativePath, fileSize: receiptEntry.fileSizeBytes ?? -1
+        ), "the receipt is skipped while the run has a record")
+
+        // The person deletes the Copy Summary by hand; History now lists only the receipt.
+        try FileManager.default.removeItem(atPath: recordEntry.path)
+        await store.ingest(from: [receiptEntry], destinationRoot: destination.path)
+
+        let hits = try index.search(MediaLookupQuery(nameContains: "img_0001"))
+        XCTAssertEqual(hits.count, 1)
+        XCTAssertEqual(hits.first?.outcome, .copiedVerified)
+        XCTAssertEqual(hits.first?.runID, run)
+        XCTAssertEqual(hits.first?.receiptRelativePath, receiptEntry.relativePath, "the rows now come from the receipt")
+        XCTAssertFalse(index.isIndexed(
+            destinationRoot: destination.path, relativePath: recordEntry.relativePath, fileSize: recordEntry.fileSizeBytes ?? -1
+        ))
+        XCTAssertTrue(index.isIndexed(
+            destinationRoot: destination.path, relativePath: receiptEntry.relativePath, fileSize: receiptEntry.fileSizeBytes ?? -1
+        ))
+        XCTAssertNil(store.statusMessage)
+    }
+
+    // AGENTS-INVARIANT: 30
+    func testNothingIsForgottenWhenTheDestinationIsUnreachable() async throws {
+        let index = try makeIndex()
+        let run = UUID()
+        let other = UUID()
+        let entry = try writeRecordEntry(
+            record(runID: run, items: [item("IMG_0001.JPG")]), stem: stem(run), createdAt: 1
+        )
+        let otherEntry = try writeRecordEntry(
+            record(runID: other, finishedAt: 5, items: [item("IMG_0002.JPG")]), stem: stem(other), createdAt: 5
+        )
+        await makeStore(index: index).ingest(from: [entry, otherEntry], destinationRoot: destination.path)
+        let size = entry.fileSizeBytes ?? -1
+        // The file really is gone, as it looks when a drive drops off.
+        try FileManager.default.removeItem(atPath: entry.path)
+
+        let logs = destination.appendingPathComponent(".organize_logs").path
+        let scenarios: [(String, @Sendable (String) -> FilesystemPresence)] = [
+            ("the logs folder cannot be read", { path in path == logs ? .inaccessible : .missing }),
+            ("the logs folder is missing", { _ in .missing }),
+            ("the file cannot be checked", { path in path == logs ? .exists : .inaccessible }),
+            ("everything is inaccessible", { _ in .inaccessible }),
+        ]
+        for (label, answer) in scenarios {
+            let store = makeStore(index: index, checker: ScriptedPresenceChecker(answer))
+            await store.ingest(from: [otherEntry], destinationRoot: destination.path)
+
+            XCTAssertTrue(index.hasRecord(destinationRoot: destination.path, runID: run), label)
+            XCTAssertTrue(index.isIndexed(destinationRoot: destination.path, relativePath: entry.relativePath, fileSize: size), label)
+            XCTAssertEqual(try index.search(MediaLookupQuery(nameContains: "IMG_0001")).count, 1, label)
+            XCTAssertNil(store.statusMessage, label)
+        }
+    }
+
     func testUnreadableRecordIsSkippedNotFatal() async throws {
         let index = try makeIndex()
         let badRun = UUID()
@@ -762,6 +856,15 @@ private final class RecordingPresenceChecker: FilesystemPresenceChecking, @unche
         lock.unlock()
         return real.presence(at: path)
     }
+}
+
+/// Answers each path from a closure, so a test can make a drive look unreachable.
+private final class ScriptedPresenceChecker: FilesystemPresenceChecking, @unchecked Sendable {
+    private let answer: @Sendable (String) -> FilesystemPresence
+
+    init(_ answer: @escaping @Sendable (String) -> FilesystemPresence) { self.answer = answer }
+
+    func presence(at path: String) -> FilesystemPresence { answer(path) }
 }
 
 /// Tracks which destination scopes are open, safely from any thread.

@@ -824,6 +824,19 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
             if let warning = outcomeRecord.warning {
                 continuation.yield(.issue(warning))
             }
+            // Only the newest no-copy Copy Summary per source folder is kept (C-16).
+            // After a successful write only; nothing is shown, the names go to the log.
+            if let writtenPath = outcomeRecord.path,
+               let written = try? RunOutcomeRecordIO.read(at: URL(fileURLWithPath: writtenPath)) {
+                let removed = RunOutcomeRecordIO.removeSupersededNoCopyRecords(
+                    keeping: URL(fileURLWithPath: writtenPath),
+                    record: written,
+                    destinationRoot: destinationURL
+                )
+                if !removed.isEmpty {
+                    runLogger.log("Removed older no-copy Copy Summary file(s): \(removed.map(\.lastPathComponent).joined(separator: ", "))")
+                }
+            }
             return artifacts
         }
 

@@ -468,6 +468,197 @@ final class ChronoframeCoreRunOutcomeRecordTests: XCTestCase {
         XCTAssertEqual(try RunOutcomeRecordIO.read(at: url), record)
     }
 
+    // MARK: - Superseded no-copy records (C-16)
+
+    func testSupersededNoCopyRecordForSameSourceIsRemoved() throws {
+        let destination = temporaryDirectoryURL.appendingPathComponent("dest", isDirectory: true)
+        let older = try writeNoCopyRecord(destination, finishedOffset: -120)
+        let oldest = try writeNoCopyRecord(destination, finishedOffset: -240)
+        let newest = try writeNoCopyRecord(destination, finishedOffset: 0)
+        let record = try RunOutcomeRecordIO.read(at: newest)
+
+        let removed = RunOutcomeRecordIO.removeSupersededNoCopyRecords(
+            keeping: newest, record: record, destinationRoot: destination
+        )
+
+        XCTAssertEqual(Set(removed.map(\.lastPathComponent)), [older.lastPathComponent, oldest.lastPathComponent])
+        XCTAssertEqual(removed.count, 2)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: older.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: oldest.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: newest.path))
+    }
+
+    // AGENTS-INVARIANT: 30
+    func testRecordOfACopyWithAReceiptFileIsNeverRemoved() throws {
+        let destination = temporaryDirectoryURL.appendingPathComponent("dest", isDirectory: true)
+        let copyRunID = UUID()
+        // A copy whose receipt could not be read lists no receipt in its record.
+        let unreadableReceiptCopy = try writeNoCopyRecord(destination, runID: copyRunID, finishedOffset: -120)
+        let logs = destination.appendingPathComponent(".organize_logs", isDirectory: true)
+        // The receipt is never read: any receipt file name carrying the run ID is enough.
+        let receipt = logs.appendingPathComponent("audit_receipt_20231114_221320_\(copyRunID.uuidString)_2.json")
+        try Data("not json".utf8).write(to: receipt)
+        let newest = try writeNoCopyRecord(destination, finishedOffset: 0)
+        let record = try RunOutcomeRecordIO.read(at: newest)
+
+        let removed = RunOutcomeRecordIO.removeSupersededNoCopyRecords(
+            keeping: newest, record: record, destinationRoot: destination
+        )
+
+        XCTAssertEqual(removed, [])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: unreadableReceiptCopy.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: receipt.path))
+    }
+
+    // AGENTS-INVARIANT: 30
+    func testRecordWithACopiedItemIsNeverRemoved() throws {
+        let destination = temporaryDirectoryURL.appendingPathComponent("dest", isDirectory: true)
+        let copied = try writeNoCopyRecord(
+            destination,
+            finishedOffset: -120,
+            receiptTransfers: [RevertReceiptTransfer(source: "/src/a.jpg", dest: "/dst/a.jpg", hash: "1_a")]
+        )
+        let onDisk = try RunOutcomeRecordIO.read(at: copied)
+        XCTAssertEqual(onDisk.count(.copiedVerified, includingCompanions: true), 1)
+        XCTAssertEqual(onDisk.receiptRelativePaths, [])
+        let newest = try writeNoCopyRecord(destination, finishedOffset: 0)
+        let record = try RunOutcomeRecordIO.read(at: newest)
+
+        let removed = RunOutcomeRecordIO.removeSupersededNoCopyRecords(
+            keeping: newest, record: record, destinationRoot: destination
+        )
+
+        XCTAssertEqual(removed, [])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: copied.path))
+    }
+
+    // AGENTS-INVARIANT: 30
+    func testRecordWithAnUnresolvedItemIsNeverRemoved() throws {
+        let destination = temporaryDirectoryURL.appendingPathComponent("dest", isDirectory: true)
+        // A copy whose receipt could not be read and was later deleted by hand
+        // leaves a record with a file that could not be confirmed.
+        let unconfirmed = try writeNoCopyRecord(destination, unresolvedItem: true, finishedOffset: -120)
+        let onDisk = try RunOutcomeRecordIO.read(at: unconfirmed)
+        XCTAssertEqual(onDisk.count(.unresolved, includingCompanions: true), 1)
+        XCTAssertEqual(onDisk.receiptRelativePaths, [])
+        XCTAssertEqual(onDisk.count(.copiedVerified, includingCompanions: true), 0)
+        let newest = try writeNoCopyRecord(destination, finishedOffset: 0)
+        let record = try RunOutcomeRecordIO.read(at: newest)
+
+        let removed = RunOutcomeRecordIO.removeSupersededNoCopyRecords(
+            keeping: newest, record: record, destinationRoot: destination
+        )
+
+        XCTAssertEqual(removed, [])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: unconfirmed.path))
+    }
+
+    func testRecordForAnotherSourceScopeOrKindIsKept() throws {
+        let destination = temporaryDirectoryURL.appendingPathComponent("dest", isDirectory: true)
+        let otherSource = try writeNoCopyRecord(destination, sourceRoot: "/elsewhere", finishedOffset: -120)
+        let freeBatch = try writeNoCopyRecord(destination, scope: .freeBatch, finishedOffset: -120)
+        let photos = try writeNoCopyRecord(destination, applePhotos: true, finishedOffset: -120)
+        let resumed = try writeNoCopyRecord(destination, scope: .resumed, finishedOffset: -120)
+        let newest = try writeNoCopyRecord(destination, finishedOffset: 0)
+        let record = try RunOutcomeRecordIO.read(at: newest)
+
+        let removed = RunOutcomeRecordIO.removeSupersededNoCopyRecords(
+            keeping: newest, record: record, destinationRoot: destination
+        )
+
+        XCTAssertEqual(removed, [])
+        for url in [otherSource, freeBatch, photos, resumed, newest] {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), url.lastPathComponent)
+        }
+    }
+
+    func testUnreadableNewerVersionAndLinkedRecordsAreKept() throws {
+        let destination = temporaryDirectoryURL.appendingPathComponent("dest", isDirectory: true)
+        let logs = destination.appendingPathComponent(".organize_logs", isDirectory: true)
+        let matching = try writeNoCopyRecord(destination, finishedOffset: -120)
+        let matchingData = try Data(contentsOf: matching)
+        try FileManager.default.removeItem(at: matching)
+
+        func name(_ id: UUID = UUID()) -> String { "run_outcome_20231114_221320_\(id.uuidString).json" }
+
+        // Garbage JSON.
+        let garbage = logs.appendingPathComponent(name())
+        try Data("{ not json".utf8).write(to: garbage)
+
+        // A file written by a newer version.
+        let newer = logs.appendingPathComponent(name())
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: matchingData) as? [String: Any])
+        object["version"] = RunOutcomeRecord.version + 1
+        try JSONSerialization.data(withJSONObject: object).write(to: newer)
+
+        // A symlink to a matching record: neither the link nor its target may go.
+        let linkTarget = destination.appendingPathComponent("linked-target.json")
+        try matchingData.write(to: linkTarget)
+        let symlink = logs.appendingPathComponent(name())
+        try FileManager.default.createSymbolicLink(at: symlink, withDestinationURL: linkTarget)
+
+        // A hard-linked matching record: both names share one inode.
+        let hardOne = logs.appendingPathComponent(name())
+        let hardTwo = logs.appendingPathComponent(name())
+        try matchingData.write(to: hardOne)
+        try FileManager.default.linkItem(at: hardOne, to: hardTwo)
+
+        let newest = try writeNoCopyRecord(destination, finishedOffset: 0)
+        let record = try RunOutcomeRecordIO.read(at: newest)
+
+        let removed = RunOutcomeRecordIO.removeSupersededNoCopyRecords(
+            keeping: newest, record: record, destinationRoot: destination
+        )
+
+        XCTAssertEqual(removed, [])
+        for url in [garbage, newer, hardOne, hardTwo, linkTarget, newest] {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), url.lastPathComponent)
+        }
+        XCTAssertNotNil(try? FileManager.default.destinationOfSymbolicLink(atPath: symlink.path))
+        XCTAssertEqual(try Data(contentsOf: linkTarget), matchingData)
+    }
+
+    func testNewerRecordIsKept() throws {
+        let destination = temporaryDirectoryURL.appendingPathComponent("dest", isDirectory: true)
+        let later = try writeNoCopyRecord(destination, finishedOffset: 300)
+        let written = try writeNoCopyRecord(destination, finishedOffset: 0)
+        let record = try RunOutcomeRecordIO.read(at: written)
+
+        let removed = RunOutcomeRecordIO.removeSupersededNoCopyRecords(
+            keeping: written, record: record, destinationRoot: destination
+        )
+
+        XCTAssertEqual(removed, [])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: later.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: written.path))
+    }
+
+    func testRecordThatListsAReceiptRemovesNothing() throws {
+        let destination = temporaryDirectoryURL.appendingPathComponent("dest", isDirectory: true)
+        let older = try writeNoCopyRecord(destination, finishedOffset: -120)
+
+        let withReceipt = try writeNoCopyRecord(
+            destination,
+            finishedOffset: 0,
+            receiptRelativePaths: [".organize_logs/audit_receipt_20231114_221320_X.json"],
+            receiptTransfers: [RevertReceiptTransfer(source: "/src/a.jpg", dest: "/dst/a.jpg", hash: "1_a")]
+        )
+        let receiptRecord = try RunOutcomeRecordIO.read(at: withReceipt)
+        XCTAssertEqual(
+            RunOutcomeRecordIO.removeSupersededNoCopyRecords(keeping: withReceipt, record: receiptRecord, destinationRoot: destination),
+            []
+        )
+
+        let resumed = try writeNoCopyRecord(destination, scope: .resumed, finishedOffset: 0)
+        let resumedRecord = try RunOutcomeRecordIO.read(at: resumed)
+        XCTAssertEqual(
+            RunOutcomeRecordIO.removeSupersededNoCopyRecords(keeping: resumed, record: resumedRecord, destinationRoot: destination),
+            []
+        )
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: older.path))
+    }
+
     // MARK: - Helpers
 
     private func makeInput(
@@ -535,6 +726,41 @@ final class ChronoframeCoreRunOutcomeRecordTests: XCTestCase {
             runID: runID,
             actualDestinationPath: actualDestination
         )
+    }
+
+    /// Writes a record shaped like a "nothing was copied" ending (or, with
+    /// `receiptTransfers`, a copy whose receipt was not listed) under
+    /// `<destination>/.organize_logs`, named like the engine names it.
+    private func writeNoCopyRecord(
+        _ destination: URL,
+        runID id: UUID = UUID(),
+        sourceRoot: String = "/src",
+        scope: RunOutcomeScope = .full,
+        applePhotos: Bool = false,
+        unresolvedItem: Bool = false,
+        finishedOffset: TimeInterval,
+        receiptRelativePaths: [String] = [],
+        receiptTransfers: [RevertReceiptTransfer] = []
+    ) throws -> URL {
+        var input = makeInput(
+            scope: scope == .resumed ? .resumed : .full,
+            previewItems: scope == .resumed ? [] : [
+                unresolvedItem
+                    ? preview("/src/a.jpg")
+                    : preview("/src/a.jpg", status: .alreadyInDestination, destination: "/dst/a.jpg"),
+            ],
+            batchSourcePaths: scope == .freeBatch ? [] : nil,
+            jobs: scope == .resumed ? [job("/src/a.jpg", .pending)] : [],
+            receiptRelativePaths: receiptRelativePaths,
+            receiptTransfers: receiptTransfers,
+            photosAssetIdentifiers: applePhotos ? ["/src/a.jpg": "ASSET"] : [:]
+        )
+        input.runID = id
+        input.sourceRoot = sourceRoot
+        input.finishedAt = finished.addingTimeInterval(finishedOffset)
+        let record = RunOutcomeRecordBuilder.build(input)
+        XCTAssertEqual(record.scope, scope)
+        return try RunOutcomeRecordIO.write(record, destinationRoot: destination, stem: "20231114_221320_\(id.uuidString)")
     }
 
     /// Writes a record (or a minimal valid one) through the real writer, then

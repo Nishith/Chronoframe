@@ -117,7 +117,10 @@ files it left out. **See Every File…** on the completion summary and the
   File…**; after a copy that found nothing it could read, open the Copy Summary
   from History. In an empty free batch the files that were planned read Waiting
   for the next copy. A continued copy with nothing left to copy still writes
-  none.
+  none. Only the newest of these is kept for each source folder: writing a
+  new one removes the older ones for the same folder, and a Copy Summary of a
+  copy that copied anything, that has a receipt, or that lists a file it could not
+  confirm is never removed.
 
 What each label means:
 

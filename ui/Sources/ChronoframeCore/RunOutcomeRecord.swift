@@ -535,6 +535,74 @@ public enum RunOutcomeRecordIO {
         return try decoder.decode(RunOutcomeRecord.self, from: data)
     }
 
+    /// Keeps only the newest Copy Summary of a copy that copied nothing, per
+    /// source folder (C-16, D-FAA-251). Returns the files it removed. It never
+    /// throws, and anything it cannot fully decide is left in place.
+    ///
+    /// Does nothing unless the new record lists no receipt and is not `.resumed`.
+    /// A candidate is a `run_outcome_*.json` other than `written` whose name carries
+    /// a run ID that no `audit_receipt_*` name in the same listing carries; that is
+    /// decided from names alone, before any file is read (D-FAA-255). It is removed
+    /// only when it is a plain file with one link, reads as a version this build
+    /// understands, lists no receipt and no `copiedVerified` or `unresolved` item (D-FAA-257), matches the new
+    /// record's `sourceRoot`, `scope` and `sourceKind`, and is not newer (INV-26, INV-30).
+    public static func removeSupersededNoCopyRecords(
+        keeping written: URL,
+        record: RunOutcomeRecord,
+        destinationRoot: URL
+    ) -> [URL] {
+        guard record.receiptRelativePaths.isEmpty, record.scope != .resumed else { return [] }
+        let logsDirectory = destinationRoot.appendingPathComponent(".organize_logs", isDirectory: true)
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: logsDirectory.path) else { return [] }
+
+        let receiptRunIDs = Set(
+            names.filter { $0.hasPrefix("audit_receipt_") }.flatMap { runIDs(inFileName: $0) }
+        )
+        var removed: [URL] = []
+        for name in names.sorted() {
+            guard name.hasPrefix(RunOutcomeRecord.filenamePrefix), name.hasSuffix(".json"),
+                  name != written.lastPathComponent else { continue }
+            let ids = runIDs(inFileName: name)
+            guard !ids.isEmpty, ids.isDisjoint(with: receiptRunIDs) else { continue }
+
+            let url = logsDirectory.appendingPathComponent(name)
+            guard let before = plainSingleLinkFile(at: url) else { continue }
+            guard let candidate = try? read(at: url),
+                  candidate.receiptRelativePaths.isEmpty,
+                  !candidate.items.contains(where: { $0.outcome == .copiedVerified || $0.outcome == .unresolved }),
+                  candidate.sourceRoot == record.sourceRoot,
+                  candidate.scope == record.scope,
+                  candidate.sourceKind == record.sourceKind,
+                  candidate.finishedAt <= record.finishedAt
+            else { continue }
+
+            // Checked again immediately before the unlink: the same plain file, still one link.
+            guard let after = plainSingleLinkFile(at: url),
+                  after.st_dev == before.st_dev, after.st_ino == before.st_ino
+            else { continue }
+            if unlink(url.path) == 0 { removed.append(url) }
+        }
+        return removed
+    }
+
+    /// The `lstat` of `url` when it is a regular file with exactly one link; nil
+    /// for a symlink, a hard-linked file, anything else, or a failed `lstat`.
+    private static func plainSingleLinkFile(at url: URL) -> stat? {
+        var status = stat()
+        guard lstat(url.path, &status) == 0,
+              (status.st_mode & S_IFMT) == S_IFREG,
+              status.st_nlink == 1
+        else { return nil }
+        return status
+    }
+
+    /// Every UUID in `<prefix>_<timestamp>_<UUID>[_suffix].<ext>`. A UUID has no
+    /// underscore, so splitting the name on "_" isolates it.
+    private static func runIDs(inFileName name: String) -> Set<UUID> {
+        let stem = name.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init) ?? name
+        return Set(stem.split(separator: "_").compactMap { UUID(uuidString: String($0)) })
+    }
+
     private struct VersionProbe: Decodable {
         let version: Int
     }

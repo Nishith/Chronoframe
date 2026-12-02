@@ -110,5 +110,22 @@ Every implementer WP: tests first with the exact names below, seen failing or no
 ### Gate G3 (orchestrator)
 Apply the new string with `add_translated_keys.py`; then every G2 command again (suite, coverage, invariants, guards against `origin/main`, Xcode build, German check, `git diff --check`). Commit `FAA G3: follow-ups gate`. Tracker row back to `built`.
 
+## Follow-ups approved 2026-12-01, third batch (run order: WP-11 → WP-12 → G4)
+
+### WP-11 — One no-copy Copy Summary per source folder
+- **Owned paths:** `ui/Sources/ChronoframeCore/RunOutcomeRecord.swift` (`RunOutcomeRecordIO` only), `ui/Sources/ChronoframeAppCore/Services/SwiftOrganizerEngine.swift` (`noCopyArtifacts` only), `ui/Sources/ChronoframeCore/MediaLookupIndex.swift` (two new methods), `ui/Sources/ChronoframeAppCore/Stores/MediaLookupStore.swift` (`ingest` only), `ui/Tests/ChronoframeAppCoreTests/ChronoframeCoreRunOutcomeRecordTests.swift`, `SwiftOrganizerEngineOutcomeRecordTests.swift`, `ChronoframeCoreMediaLookupIndexTests.swift`, `MediaLookupStoreTests.swift`, `docs/SAFETY_AND_RECOVERY.md` and `docs/TECHNICAL.md` (one sentence each on this rule).
+- **Contracts:** C-16. **Decisions:** D-FAA-251, 254, 255, 256.
+- **Acceptance:** record: `testSupersededNoCopyRecordForSameSourceIsRemoved`, `testRecordOfACopyWithAReceiptFileIsNeverRemoved`, `testRecordWithACopiedItemIsNeverRemoved`, `testRecordWithAnUnresolvedItemIsNeverRemoved`, `testRecordForAnotherSourceScopeOrKindIsKept`, `testUnreadableNewerVersionAndLinkedRecordsAreKept`, `testNewerRecordIsKept`, `testRecordThatListsAReceiptRemovesNothing`; engine: `testSecondAlreadyUpToDateCopyLeavesOneRecord`, `testAlreadyUpToDateCopyKeepsTheRecordOfTheRealCopy`, `testFailedNoCopyWriteRemovesNothing`; index: `testForgetRecordRemovesItsRowsAndMarksOfThatRun`; store: `testRemovedRecordIsForgottenWhenLogsFolderIsReachable`, `testNothingIsForgottenWhenTheDestinationIsUnreachable`, `testHandDeletedRecordWithASurvivingReceiptKeepsItsCopiedRows`. The two "never removed" record tests and the unreachable store test carry `// AGENTS-INVARIANT: 30`.
+- **Done when:** `cf_swift.sh test` for the four classes exit 0; `cf_swift.sh test SwiftOrganizerEngine` exit 0; build exit 0.
+
+### WP-12 — "See Every File…" after a copy that failed
+- **Owned paths:** `ui/Sources/ChronoframeApp/Views/Run/CurrentRunView.swift`, `ui/Sources/ChronoframeApp/Views/Run/RunWorkspaceModel.swift`, `ui/Tests/ChronoframeAppTests/RunWorkspaceModelTests.swift`, `ui/Tests/ChronoframeAppTests/AccessibilityTests.swift`, `docs/SAFETY_AND_RECOVERY.md` (the sentence that says this summary opens from History only).
+- **Contracts:** C-17. **Decisions:** D-FAA-252.
+- **Acceptance:** `RunWorkspaceModelTests/testFailedCopyWithARecordOffersSeeEveryFile`, `testFailedCopyWithoutARecordOffersNoButton`, `testFailedCopyStillShowsNoSummaryCard`.
+- **Done when:** `cf_swift.sh test RunWorkspaceModelTests`, `cf_swift.sh test AccessibilityTests` exit 0; `script/check_no_raw_animations.sh` exit 0; build exit 0.
+
+### Gate G4 (orchestrator)
+Every G2 command again. Commit `FAA G4: third-batch gate`. Tracker row back to `built`.
+
 ## Owner handoff (todo-hardware)
 H-FAA-1 to H-FAA-6 in `EVIDENCE_LEDGER.md`.
