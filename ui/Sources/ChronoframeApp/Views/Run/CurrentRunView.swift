@@ -13,6 +13,9 @@ struct CurrentRunView: View {
     /// Observed so the free-limit lines follow the allowance as it is read and spent.
     @ObservedObject private var trialStatusStore: TrialStatusStore
     @State private var workspaceTab: RunWorkspaceTab = .overview
+    /// One sheet serves "See Every File…" on the Summary card and on the
+    /// failed state, so it hangs off the screen rather than either button.
+    @State private var showsEveryFile = false
     @Environment(\.undoManager) private var undoManager
 
     init(appState: AppState) {
@@ -45,6 +48,18 @@ struct CurrentRunView: View {
             VStack(alignment: .leading, spacing: DesignTokens.Layout.sectionSpacing) {
                 RunHeroSection(model: model, workspaceTab: $workspaceTab, appState: appState)
 
+                if model.showsSeeEveryFileAfterFailure {
+                    HStack {
+                        Button("See Every File…") {
+                            showsEveryFile = true
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .accessibilityIdentifier(AccessibilityIdentifiers.runOutcomeSeeEveryFile)
+                        Spacer()
+                    }
+                }
+
                 if model.nextStep != nil {
                     RunNextStepCard(model: model, appState: appState)
                 }
@@ -54,7 +69,12 @@ struct CurrentRunView: View {
                 TrialIndicatorLabel(appState: appState, meter: .organize)
 
                 if model.showsOutcomeSummary {
-                    RunOutcomeSummaryCard(model: model, appState: appState, undoEntry: appState.lastCopyUndoEntry)
+                    RunOutcomeSummaryCard(
+                        model: model,
+                        appState: appState,
+                        undoEntry: appState.lastCopyUndoEntry,
+                        showsEveryFile: $showsEveryFile
+                    )
                 }
 
                 if model.showsPreviewReview {
@@ -93,6 +113,16 @@ struct CurrentRunView: View {
         }
         .darkroom()
         .navigationTitle("Preview & Copy")
+        .sheet(isPresented: $showsEveryFile) {
+            if let recordPath = model.outcomeRecordPath {
+                RunOutcomeDetailSheet(
+                    appState: appState,
+                    recordPath: recordPath,
+                    accountingLine: model.accountingLine,
+                    metrics: model.outcomeMetrics
+                )
+            }
+        }
         .onAppear {
             // Bind the window's undo manager so Preview Triage edits are ⌘Z-able.
             previewReviewStore.undoManager = undoManager
@@ -138,8 +168,9 @@ private struct RunOutcomeSummaryCard: View {
     /// Passed in, not read from `appState` here, so the card redraws when
     /// History picks the receipt up.
     let undoEntry: RunHistoryEntry?
+    /// Owned by `CurrentRunView`, which presents the sheet.
+    @Binding var showsEveryFile: Bool
     @State private var pendingUndoEntry: RunHistoryEntry?
-    @State private var showsEveryFile = false
 
     var body: some View {
         MeridianSurfaceCard(tint: model.heroState.tone.color) {
@@ -218,16 +249,6 @@ private struct RunOutcomeSummaryCard: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Summary")
         .accessibilityIdentifier(AccessibilityIdentifiers.runOutcomeSummaryCard)
-        .sheet(isPresented: $showsEveryFile) {
-            if let recordPath = model.outcomeRecordPath {
-                RunOutcomeDetailSheet(
-                    appState: appState,
-                    recordPath: recordPath,
-                    accountingLine: model.accountingLine,
-                    metrics: model.outcomeMetrics
-                )
-            }
-        }
         .confirmationDialog(
             RunHistoryView.confirmationTitle(for: pendingUndoEntry),
             isPresented: Binding(

@@ -885,6 +885,51 @@ final class RunWorkspaceModelTests: XCTestCase {
         XCTAssertTrue(AccessibilityIdentifiers.all.contains(AccessibilityIdentifiers.runOutcomeSeeEveryFile))
     }
 
+    // MARK: - See Every File after a copy that failed (FAA WP-12, C-17)
+
+    func testFailedCopyWithARecordOffersSeeEveryFile() {
+        let model = outcomeModel(
+            status: .failed,
+            metrics: RunMetrics(discoveredCount: 3, failedCount: 3),
+            outcomeRecordPath: "/Dest/.organize_logs/run_outcome_x.json"
+        )
+        XCTAssertTrue(model.showsSeeEveryFile)
+        XCTAssertTrue(model.showsSeeEveryFileAfterFailure)
+
+        // The finished card keeps its own gating and never uses the failure one.
+        let finished = outcomeModel(
+            status: .finished,
+            metrics: RunMetrics(discoveredCount: 3, copiedCount: 3),
+            outcomeRecordPath: "/Dest/.organize_logs/run_outcome_x.json"
+        )
+        XCTAssertTrue(finished.showsSeeEveryFile)
+        XCTAssertFalse(finished.showsSeeEveryFileAfterFailure)
+    }
+
+    func testFailedCopyWithoutARecordOffersNoButton() {
+        let metrics = RunMetrics(discoveredCount: 3, failedCount: 3)
+        XCTAssertFalse(
+            outcomeModel(status: .failed, metrics: metrics, outcomeRecordPath: nil)
+                .showsSeeEveryFileAfterFailure
+        )
+        XCTAssertFalse(
+            outcomeModel(status: .failed, metrics: metrics, outcomeRecordPath: "")
+                .showsSeeEveryFileAfterFailure
+        )
+        // No summary at all.
+        XCTAssertFalse(heroModel(status: .failed).showsSeeEveryFileAfterFailure)
+    }
+
+    func testFailedCopyStillShowsNoSummaryCard() {
+        let model = outcomeModel(
+            status: .failed,
+            metrics: RunMetrics(discoveredCount: 3, failedCount: 3),
+            outcomeRecordPath: "/Dest/.organize_logs/run_outcome_x.json"
+        )
+        XCTAssertFalse(model.showsOutcomeSummary)
+        XCTAssertTrue(model.showsSeeEveryFileAfterFailure)
+    }
+
     func testUndoCountsReachTheAnnouncementPlanner() {
         let model = outcomeModel(
             status: .reverted,

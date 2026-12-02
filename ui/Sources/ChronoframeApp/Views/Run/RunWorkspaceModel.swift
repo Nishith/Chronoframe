@@ -738,6 +738,12 @@ struct RunWorkspaceModel {
         return false
     }
 
+    /// A copy that failed has no Summary card, but when it still wrote a Copy
+    /// Summary the Run screen offers the same "See Every File…" button.
+    var showsSeeEveryFileAfterFailure: Bool {
+        context.status == .failed && showsSeeEveryFile
+    }
+
     var showsOutcomeSummary: Bool {
         switch context.status {
         case .finished, .nothingToCopy, .reverted, .reorganized, .nothingToReorganize:

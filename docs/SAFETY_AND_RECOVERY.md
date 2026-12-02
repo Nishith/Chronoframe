@@ -114,8 +114,8 @@ files it left out. **See Every File…** on the completion summary and the
   ("Already up to date"), an empty free batch, or a copy that finds nothing it
   can copy because the files could not be read, each writes a Copy Summary with
   no receipt. After the first two the completion summary shows **See Every
-  File…**; after a copy that found nothing it could read, open the Copy Summary
-  from History. In an empty free batch the files that were planned read Waiting
+  File…**; after a copy that found nothing it could read, the Run screen shows
+  the same button, and the Copy Summary is also in History. In an empty free batch the files that were planned read Waiting
   for the next copy. A continued copy with nothing left to copy still writes
   none. Only the newest of these is kept for each source folder: writing a
   new one removes the older ones for the same folder, and a Copy Summary of a
