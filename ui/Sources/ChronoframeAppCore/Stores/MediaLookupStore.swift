@@ -23,7 +23,6 @@ public final class MediaLookupStore: ObservableObject {
     private static let presenceHitLimit = 200
 
     private let indexHolder: LazyIndex
-    private let attempted = AttemptedFiles()
     private let presenceChecker: any FilesystemPresenceChecking
     private var destinationScopeProvider: (@MainActor (String) -> SecurityScopedFolderAccess?)?
     private var searchGeneration = 0
@@ -129,12 +128,11 @@ public final class MediaLookupStore: ObservableObject {
     /// loaded the destination, so the caller already holds its scope.
     public func ingest(from entries: [RunHistoryEntry], destinationRoot: String) async {
         let holder = indexHolder
-        let attempted = self.attempted
         // The engine writes the standardized root into its records; History passes
         // the raw profile string, so a trailing slash must not defeat `isIndexed`.
         let root = URL(fileURLWithPath: destinationRoot).standardizedFileURL.path
         let failed = await Task.detached(priority: .utility) {
-            Self.ingestOffMain(entries: entries, destinationRoot: root, holder: holder, attempted: attempted)
+            Self.ingestOffMain(entries: entries, destinationRoot: root, holder: holder)
         }.value
         if failed {
             statusMessage = Self.indexFailureMessage
@@ -146,8 +144,7 @@ public final class MediaLookupStore: ObservableObject {
     nonisolated private static func ingestOffMain(
         entries: [RunHistoryEntry],
         destinationRoot: String,
-        holder: LazyIndex,
-        attempted: AttemptedFiles
+        holder: LazyIndex
     ) -> Bool {
         let index: MediaLookupIndex
         do {
@@ -167,15 +164,12 @@ public final class MediaLookupStore: ObservableObject {
         for entry in outcomeEntries {
             guard let size = fileSize(of: entry),
                   !index.isIndexed(destinationRoot: destinationRoot, relativePath: entry.relativePath, fileSize: size),
-                  !attempted.contains(path: entry.path, size: size),
                   let record = try? RunOutcomeRecordIO.read(at: URL(fileURLWithPath: entry.path))
             else { continue }
             do {
-                try index.ingest(record: record, relativePath: entry.relativePath, fileSize: size)
-                // A record whose own destination differs from this root (a moved or
-                // renamed destination) is marked indexed under that other root, so
-                // `isIndexed` stays false here; remember it for the session instead.
-                attempted.insert(path: entry.path, size: size)
+                // A record written for another root (a moved or renamed destination)
+                // is stored under this one, so it is marked indexed here too.
+                try index.ingest(record: record, relativePath: entry.relativePath, fileSize: size, destinationRoot: destinationRoot)
             } catch {
                 return true
             }
@@ -245,23 +239,5 @@ private final class LazyIndex: @unchecked Sendable {
         let opened = try factory()
         cached = opened
         return opened
-    }
-}
-
-/// (path, size) of files already read and ingested this session.
-private final class AttemptedFiles: @unchecked Sendable {
-    private let lock = NSLock()
-    private var keys: Set<String> = []
-
-    func contains(path: String, size: Int64) -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return keys.contains("\(size)|\(path)")
-    }
-
-    func insert(path: String, size: Int64) {
-        lock.lock()
-        keys.insert("\(size)|\(path)")
-        lock.unlock()
     }
 }

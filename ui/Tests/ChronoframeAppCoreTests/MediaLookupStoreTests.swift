@@ -549,7 +549,56 @@ final class MediaLookupStoreTests: XCTestCase {
         ))
     }
 
-    func testMismatchedRootRecordIsReadOncePerSession() async throws {
+    func testRenamedDestinationShowsCurrentPaths() async throws {
+        let index = try makeIndex()
+        let run = UUID()
+        // The record was written for the old name of the destination.
+        let oldRoot = "/Volumes/OldName/Library"
+        let written = RunOutcomeRecord(
+            runID: run, scope: .full, sourceKind: .folder, receiptRelativePaths: [],
+            sourceRoot: "/Users/test/Camera", destinationRoot: oldRoot,
+            startedAt: date(-60), finishedAt: date(0), runStatus: "finished",
+            items: [item("IMG_0001.JPG", destinationPath: "\(oldRoot)/2024/IMG_0001.JPG")],
+            exclusions: RunDiscoveryExclusions()
+        )
+        let entry = try writeRecordEntry(written, stem: stem(run))
+        let present = destination.appendingPathComponent("2024/IMG_0001.JPG")
+        try FileManager.default.createDirectory(at: present.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: present)
+        let store = makeStore(index: index)
+
+        await store.ingest(from: [entry], destinationRoot: destination.path)
+        store.query.nameContains = "img_0001"
+        await store.search()
+
+        let hit = try XCTUnwrap(store.hits.first)
+        XCTAssertEqual(store.hits.count, 1)
+        XCTAssertEqual(hit.destinationRoot, destination.path)
+        XCTAssertEqual(hit.destinationPath, present.path)
+        XCTAssertEqual(store.presence[hit.id], .present, "The row points at the file where it is now")
+        XCTAssertFalse(index.hasRecord(destinationRoot: oldRoot, runID: run))
+    }
+
+    func testRenameBackRestoresRows() async throws {
+        let index = try makeIndex()
+        let run = UUID()
+        let entry = try writeRecordEntry(record(runID: run, items: [item("IMG_0001.JPG")]), stem: stem(run))
+        let store = makeStore(index: index)
+        let renamed = "/Volumes/Renamed/Library"
+
+        await store.ingest(from: [entry], destinationRoot: destination.path)
+        await store.ingest(from: [entry], destinationRoot: renamed)
+        XCTAssertEqual(try index.search(MediaLookupQuery(nameContains: "img_0001", destinationRoot: renamed)).count, 1)
+        XCTAssertEqual(try index.search(MediaLookupQuery(nameContains: "img_0001", destinationRoot: destination.path)).count, 0)
+
+        // The folder is renamed back and History shows it again.
+        await store.ingest(from: [entry], destinationRoot: destination.path)
+        let restored = try index.search(MediaLookupQuery(nameContains: "img_0001", destinationRoot: destination.path))
+        XCTAssertEqual(restored.count, 1, "The rows are read again, not lost")
+        XCTAssertEqual(restored.first?.destinationPath, destination.appendingPathComponent("2024/IMG_0001.JPG").path)
+    }
+
+    func testMismatchedRootRecordIsIndexedOnceUnderTheCurrentRoot() async throws {
         let index = try makeIndex()
         let run = UUID()
         // The record names the destination it was written for; the destination has since moved.
@@ -565,6 +614,7 @@ final class MediaLookupStoreTests: XCTestCase {
 
         await store.ingest(from: [entry], destinationRoot: destination.path)
         XCTAssertEqual(try index.search(MediaLookupQuery(nameContains: "img_0001")).count, 1)
+        XCTAssertTrue(index.isIndexed(destinationRoot: destination.path, relativePath: entry.relativePath, fileSize: try XCTUnwrap(entry.fileSizeBytes)))
 
         var changed = moved
         changed = RunOutcomeRecord(
@@ -574,14 +624,14 @@ final class MediaLookupStoreTests: XCTestCase {
             items: [item("IMG_0001.JPG"), item("SECOND_READ.JPG")], exclusions: changed.exclusions
         )
         try RunOutcomeRecordIO.write(changed, destinationRoot: destination, stem: stem(run))
+        // The listing still carries the size from before the rewrite, as History's does within one load.
         await store.ingest(from: [entry], destinationRoot: destination.path)
+        XCTAssertEqual(try index.search(MediaLookupQuery(nameContains: "second_read")).count, 0, "not read again in this session")
 
-        XCTAssertEqual(try index.search(MediaLookupQuery(nameContains: "second_read")).count, 0, "read twice in one session")
-
-        // A new session (a new store) reads it again.
+        // A new session (a new store) does not read it again either.
         let nextSession = makeStore(index: index)
         await nextSession.ingest(from: [entry], destinationRoot: destination.path)
-        XCTAssertEqual(try index.search(MediaLookupQuery(nameContains: "second_read")).count, 1)
+        XCTAssertEqual(try index.search(MediaLookupQuery(nameContains: "second_read")).count, 0, "nor by a new store")
     }
 
     func testUnreadableRecordIsSkippedNotFatal() async throws {

@@ -193,6 +193,111 @@ final class ChronoframeCoreMediaLookupIndexTests: XCTestCase {
         XCTAssertEqual(untouched.runFinishedAt, date(0))
     }
 
+    // MARK: - Ingest under another root (D-FAA-214)
+
+    func testIngestUnderAnotherRootRewritesDestinationPaths() throws {
+        let index = try makeIndex()
+        let moved = record(items: [
+            item("inside.jpg"),
+            item("atRoot.jpg", destination: destinationA),
+            item("waiting.jpg", outcome: .waiting, destination: nil),
+        ])
+        try index.ingest(record: moved, relativePath: "r.json", fileSize: 1, destinationRoot: destinationB)
+
+        let hits = try index.search(MediaLookupQuery(nameContains: ".jpg"))
+        let byName = Dictionary(uniqueKeysWithValues: hits.map { ($0.sourceName, $0) })
+        XCTAssertEqual(Set(byName.keys), ["inside.jpg", "atRoot.jpg", "waiting.jpg"])
+        XCTAssertTrue(hits.allSatisfy { $0.destinationRoot == destinationB })
+        XCTAssertEqual(byName["inside.jpg"]?.destinationPath, "\(destinationB)/2024/01/inside.jpg")
+        XCTAssertEqual(byName["atRoot.jpg"]?.destinationPath, destinationB)
+        XCTAssertNil(byName["waiting.jpg"]?.destinationPath)
+        XCTAssertEqual(byName["inside.jpg"]?.sourcePath, "/Users/test/Camera/inside.jpg", "Source paths are never rewritten")
+    }
+
+    func testIngestUnderAnotherRootRemovesRowsOfTheOldRoot() throws {
+        let index = try makeIndex()
+        let runID = UUID()
+        let original = record(runID: runID, items: [item("a.jpg"), item("b.jpg")])
+        let other = record(items: [item("other.jpg")])
+        try index.ingest(record: original, relativePath: "r.json", fileSize: 1)
+        try index.ingest(record: other, relativePath: "other.json", fileSize: 1)
+        XCTAssertTrue(index.hasRecord(destinationRoot: destinationA, runID: runID))
+
+        try index.ingest(record: original, relativePath: "r.json", fileSize: 1, destinationRoot: destinationB)
+
+        XCTAssertFalse(index.hasRecord(destinationRoot: destinationA, runID: runID))
+        XCTAssertTrue(index.hasRecord(destinationRoot: destinationB, runID: runID))
+        XCTAssertEqual(rawCount("SELECT COUNT(*) FROM Mappings WHERE destination_root = '\(destinationA)' AND run_id = '\(runID.uuidString)';"), 0)
+        XCTAssertEqual(rawCount("SELECT COUNT(*) FROM Mappings WHERE destination_root = '\(destinationB)';"), 2)
+        XCTAssertEqual(rawCount("SELECT COUNT(*) FROM Mappings WHERE destination_root = '\(destinationA)';"), 1, "Another run of the old root is not touched")
+        XCTAssertEqual(Set(names(try index.search(MediaLookupQuery(nameContains: ".jpg")))), ["a.jpg", "b.jpg", "other.jpg"])
+    }
+
+    func testIngestUnderAnotherRootMarksIndexedUnderThatRoot() throws {
+        let index = try makeIndex()
+        try index.ingest(record: record(items: [item("a.jpg")]), relativePath: "r.json", fileSize: 7, destinationRoot: destinationB)
+
+        XCTAssertTrue(index.isIndexed(destinationRoot: destinationB, relativePath: "r.json", fileSize: 7))
+        XCTAssertFalse(index.isIndexed(destinationRoot: destinationA, relativePath: "r.json", fileSize: 7))
+        XCTAssertEqual(rawCount("SELECT COUNT(*) FROM IndexedRecords;"), 1)
+    }
+
+    func testIngestWithSameOrNoRootIsUnchanged() throws {
+        let index = try makeIndex()
+        let noRoot = record(items: [item("none.jpg", destination: "/elsewhere/none.jpg")])
+        let sameRoot = record(items: [item("same.jpg", destination: "/elsewhere/same.jpg")])
+        try index.ingest(record: noRoot, relativePath: "none.json", fileSize: 1)
+        try index.ingest(record: sameRoot, relativePath: "same.json", fileSize: 1, destinationRoot: destinationA)
+
+        let hits = try index.search(MediaLookupQuery(nameContains: ".jpg"))
+        XCTAssertEqual(Set(names(hits)), ["none.jpg", "same.jpg"])
+        XCTAssertTrue(hits.allSatisfy { $0.destinationRoot == destinationA })
+        XCTAssertEqual(Set(hits.compactMap(\.destinationPath)), ["/elsewhere/none.jpg", "/elsewhere/same.jpg"])
+        XCTAssertTrue(index.isIndexed(destinationRoot: destinationA, relativePath: "same.json", fileSize: 1))
+        XCTAssertEqual(rawCount("SELECT COUNT(*) FROM IndexedRecords;"), 2)
+
+        // Same root, same run: the old replace semantics still apply.
+        let runID = UUID()
+        try index.ingest(record: record(runID: runID, items: [item("x.jpg"), item("y.jpg")]), relativePath: "r.json", fileSize: 1, destinationRoot: destinationA)
+        try index.ingest(record: record(runID: runID, items: [item("y.jpg")]), relativePath: "r.json", fileSize: 2, destinationRoot: destinationA)
+        XCTAssertEqual(rawCount("SELECT COUNT(*) FROM Mappings WHERE run_id = '\(runID.uuidString)';"), 1)
+    }
+
+    // D-FAA-214: a duplicated library, or a rename and rename back.
+    func testDuplicatedLibraryKeepsRowsForWhicheverRootWasLoadedLast() throws {
+        let index = try makeIndex()
+        let original = record(items: [item("a.jpg")])
+        try index.ingest(record: original, relativePath: "r.json", fileSize: 5)                                   // loaded as A
+        try index.ingest(record: original, relativePath: "r.json", fileSize: 5, destinationRoot: destinationB)    // then as B
+        XCTAssertEqual(rawCount("SELECT COUNT(*) FROM Mappings WHERE destination_root = '\(destinationA)';"), 0)
+        XCTAssertFalse(index.isIndexed(destinationRoot: destinationA, relativePath: "r.json", fileSize: 5), "A must be read again the next time History shows it")
+        XCTAssertTrue(index.isIndexed(destinationRoot: destinationB, relativePath: "r.json", fileSize: 5))
+
+        // A loads again: the record is read again and its rows are back under A.
+        try index.ingest(record: original, relativePath: "r.json", fileSize: 5)
+        let underA = try index.search(MediaLookupQuery(nameContains: "a.jpg", destinationRoot: destinationA))
+        XCTAssertEqual(underA.map(\.destinationPath), ["\(destinationA)/2024/01/a.jpg"])
+        XCTAssertTrue(index.isIndexed(destinationRoot: destinationA, relativePath: "r.json", fileSize: 5))
+    }
+
+    func testPathOutsideTheRecordRootIsNotRewritten() throws {
+        let index = try makeIndex()
+        let outside = [
+            "/Volumes/Archive/PhotosExtra/near.jpg",   // shares the prefix, not at a path boundary
+            "/volumes/archive/photos/case.jpg",         // different case: exact string comparison
+            "/Volumes/Archive/Photo/short.jpg",         // shorter than the root
+            "/elsewhere/other.jpg",
+        ]
+        let items = outside.map { path in
+            item(URL(fileURLWithPath: path).lastPathComponent, destination: path)
+        }
+        try index.ingest(record: record(items: items), relativePath: "r.json", fileSize: 1, destinationRoot: destinationB)
+
+        let hits = try index.search(MediaLookupQuery(nameContains: ".jpg"))
+        XCTAssertEqual(Set(hits.compactMap(\.destinationPath)), Set(outside))
+        XCTAssertTrue(hits.allSatisfy { $0.destinationRoot == destinationB })
+    }
+
     func testLegacyReceiptIngestsAsCopiedVerified() throws {
         let index = try makeIndex()
         let runID = UUID()
@@ -227,6 +332,61 @@ final class ChronoframeCoreMediaLookupIndexTests: XCTestCase {
         XCTAssertEqual(sidecar.role, .companion, "Role comes from the destination name")
         XCTAssertTrue(index.isIndexed(destinationRoot: destinationA, relativePath: relative, fileSize: 77))
         XCTAssertTrue(index.hasRecord(destinationRoot: destinationA, runID: runID))
+    }
+
+    // D-FAA-234
+    func testLegacyReceiptReingestedUnderNewRootDoesNotDuplicate() throws {
+        let index = try makeIndex()
+        let runID = UUID()
+        let relative = ".organize_logs/audit_receipt_20240101_120000_X.json"
+        func receipt(_ root: String, _ run: UUID) -> RevertReceipt {
+            RevertReceipt(schemaVersion: 3, status: "COMPLETED", transfers: [
+                RevertReceiptTransfer(source: "/Users/test/Camera/IMG_0100.HEIC", dest: "\(root)/2024/IMG_0100.HEIC", hash: "h1"),
+            ], runID: run)
+        }
+        // An unrelated receipt under A with the same file name but another run, and the same run in a third place.
+        try index.ingestLegacyReceipt(receipt(destinationA, UUID()), destinationRoot: destinationA, relativePath: ".organize_logs/audit_receipt_other.json", fileSize: 1, finishedAt: date(0))
+        try index.ingestLegacyReceipt(receipt(destinationA, runID), destinationRoot: destinationA, relativePath: relative, fileSize: 77, finishedAt: date(0))
+        XCTAssertEqual(rawCount("SELECT COUNT(*) FROM Mappings;"), 2)
+
+        // The destination was renamed to B; History now shows B and re-reads the receipt.
+        try index.ingestLegacyReceipt(receipt(destinationA, runID), destinationRoot: destinationB, relativePath: relative, fileSize: 77, finishedAt: date(0))
+
+        XCTAssertEqual(rawCount("SELECT COUNT(*) FROM Mappings WHERE run_id = '\(runID.uuidString)';"), 1, "The renamed destination does not list the receipt's files twice")
+        XCTAssertEqual(rawCount("SELECT COUNT(*) FROM Mappings WHERE destination_root = '\(destinationB)';"), 1)
+        XCTAssertFalse(index.hasRecord(destinationRoot: destinationA, runID: runID))
+        XCTAssertFalse(index.isIndexed(destinationRoot: destinationA, relativePath: relative, fileSize: 77))
+        XCTAssertTrue(index.isIndexed(destinationRoot: destinationB, relativePath: relative, fileSize: 77))
+        XCTAssertTrue(index.isIndexed(destinationRoot: destinationA, relativePath: ".organize_logs/audit_receipt_other.json", fileSize: 1), "Another receipt of the old root is untouched")
+        XCTAssertEqual(rawCount("SELECT COUNT(*) FROM Mappings WHERE destination_root = '\(destinationA)';"), 1)
+    }
+
+    func testLegacyReingestNeverRemovesRowsThatCameFromAnOutcomeRecord() throws {
+        let index = try makeIndex()
+        let runID = UUID()
+        let relative = ".organize_logs/audit_receipt_20240101_120000_R.json"
+        // Root A holds the copy's outcome record, which joins exactly this receipt.
+        try index.ingest(
+            record: record(runID: runID, receipts: [relative], items: [
+                item("IMG_0200.JPG", identity: "from-record"),
+                item("IMG_0201.JPG", outcome: .alreadyPresent, identity: "from-record"),
+            ]),
+            relativePath: ".organize_logs/run_outcome_20240101_120000_R.json", fileSize: 9
+        )
+        XCTAssertEqual(rawCount("SELECT COUNT(*) FROM Mappings WHERE destination_root = '\(destinationA)';"), 2)
+
+        // A copy of the library under B has only the receipt (its record file is gone).
+        let receipt = RevertReceipt(schemaVersion: 3, status: "COMPLETED", transfers: [
+            RevertReceiptTransfer(source: "/Users/test/Camera/IMG_0200.JPG", dest: "\(destinationA)/2024/01/IMG_0200.JPG", hash: "from-receipt"),
+        ], runID: runID)
+        try index.ingestLegacyReceipt(receipt, destinationRoot: destinationB, relativePath: relative, fileSize: 77, finishedAt: date(0))
+
+        XCTAssertEqual(
+            rawCount("SELECT COUNT(*) FROM Mappings WHERE destination_root = '\(destinationA)' AND identity = 'from-record';"), 2,
+            "Rows from an outcome record under another root are never removed by a legacy receipt"
+        )
+        XCTAssertTrue(index.isIndexed(destinationRoot: destinationA, relativePath: ".organize_logs/run_outcome_20240101_120000_R.json", fileSize: 9))
+        XCTAssertEqual(rawCount("SELECT COUNT(*) FROM Mappings WHERE destination_root = '\(destinationB)';"), 1)
     }
 
     func testLegacyReceiptWithoutRunIDGetsStableDerivedRunID() throws {
@@ -385,6 +545,139 @@ final class ChronoframeCoreMediaLookupIndexTests: XCTestCase {
         let many = (0..<520).map { item(String(format: "bulk_%04d.jpg", $0)) }
         try index.ingest(record: record(finishedAt: date(30), items: many), relativePath: "bulk.json", fileSize: 1)
         XCTAssertEqual(try index.search(MediaLookupQuery(nameContains: "bulk_")).count, 500)
+    }
+
+    // MARK: - One "seen again" row per file (D-FAA-223)
+
+    private func runID(_ number: Int) -> UUID {
+        UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", number))!
+    }
+
+    func testSearchShowsOnlyTheNewestSeenAgainRowPerFile() throws {
+        let index = try makeIndex()
+        func ingest(_ n: Int, at seconds: TimeInterval, _ outcome: RunItemOutcome, root: String? = nil, folder: String = "/Users/test/Camera") throws {
+            try index.ingest(
+                record: record(runID: runID(n), destination: root, finishedAt: date(seconds), items: [item("IMG_0001.JPG", folder: folder, outcome: outcome)]),
+                relativePath: "r\(n).json", fileSize: 1
+            )
+        }
+        try ingest(1, at: 10, .alreadyPresent)
+        try ingest(2, at: 30, .skipped)
+        try ingest(3, at: 20, .alreadyPresent)
+        // Another destination and another source folder are other files.
+        try ingest(4, at: 5, .alreadyPresent, root: destinationB)
+        try ingest(5, at: 6, .alreadyPresent, folder: "/Users/test/Other")
+
+        let hits = try index.search(MediaLookupQuery(nameContains: "img_0001"))
+        XCTAssertEqual(hits.count, 3)
+        let main = try XCTUnwrap(hits.first { $0.destinationRoot == destinationA && $0.sourcePath == "/Users/test/Camera/IMG_0001.JPG" })
+        XCTAssertEqual(main.runID, runID(2))
+        XCTAssertEqual(main.outcome, .skipped)
+        XCTAssertEqual(main.runFinishedAt, date(30))
+        XCTAssertNotNil(hits.first { $0.destinationRoot == destinationB })
+        XCTAssertNotNil(hits.first { $0.sourcePath == "/Users/test/Other/IMG_0001.JPG" })
+        XCTAssertEqual(rawCount("SELECT COUNT(*) FROM Mappings;"), 5, "Every row is still stored")
+    }
+
+    func testSearchBreaksATieBetweenSeenAgainRowsByGreatestRunID() throws {
+        let index = try makeIndex()
+        for n in [2, 3, 1] {
+            try index.ingest(
+                record: record(runID: runID(n), finishedAt: date(10), items: [item("IMG_0001.JPG", outcome: .alreadyPresent)]),
+                relativePath: "r\(n).json", fileSize: 1
+            )
+        }
+        let hits = try index.search(MediaLookupQuery(nameContains: "img_0001"))
+        XCTAssertEqual(hits.map(\.runID), [runID(3)])
+    }
+
+    func testSearchKeepsEveryCopiedRow() throws {
+        let index = try makeIndex()
+        for (n, seconds) in [(1, 10.0), (2, 20.0), (3, 30.0)] {
+            try index.ingest(
+                record: record(runID: runID(n), finishedAt: date(seconds), items: [item("IMG_0001.JPG")]),
+                relativePath: "c\(n).json", fileSize: 1
+            )
+        }
+        try index.ingest(record: record(runID: runID(4), finishedAt: date(35), items: [item("IMG_0001.JPG", outcome: .alreadyPresent)]), relativePath: "o4.json", fileSize: 1)
+        try index.ingest(record: record(runID: runID(5), finishedAt: date(40), items: [item("IMG_0001.JPG", outcome: .skipped)]), relativePath: "o5.json", fileSize: 1)
+
+        let hits = try index.search(MediaLookupQuery(nameContains: "img_0001"))
+        XCTAssertEqual(hits.map(\.runID), [runID(5), runID(3), runID(2), runID(1)], "All copied rows plus only the newest of the others")
+        XCTAssertEqual(hits.filter { $0.outcome == .copiedVerified }.count, 3)
+    }
+
+    // D-FAA-233
+    func testOlderFailureIsHiddenAfterALaterCopy() throws {
+        let index = try makeIndex()
+        try index.ingest(record: record(runID: runID(1), finishedAt: date(10), items: [item("IMG_0001.JPG", outcome: .failed, destination: nil), item("IMG_0002.JPG", outcome: .waiting, destination: nil), item("IMG_0003.JPG", outcome: .failed, destination: nil)]), relativePath: "1.json", fileSize: 1)
+        try index.ingest(record: record(runID: runID(2), finishedAt: date(20), items: [item("IMG_0001.JPG")]), relativePath: "2.json", fileSize: 1)
+        // Same finish time counts as later-or-equal.
+        try index.ingest(record: record(runID: runID(3), finishedAt: date(10), items: [item("IMG_0002.JPG")]), relativePath: "3.json", fileSize: 1)
+
+        let hits = try index.search(MediaLookupQuery(nameContains: "img_000"))
+        XCTAssertEqual(Set(hits.map { "\($0.sourceName)|\($0.outcome.rawValue)" }),
+                       ["IMG_0001.JPG|copiedVerified", "IMG_0002.JPG|copiedVerified", "IMG_0003.JPG|failed"])
+
+        // Another destination's copy of the same source does not hide this destination's failure.
+        try index.ingest(record: record(runID: runID(4), destination: destinationB, finishedAt: date(50), items: [item("IMG_0003.JPG", destination: "\(destinationB)/IMG_0003.JPG")]), relativePath: "4.json", fileSize: 1)
+        let other = try index.search(MediaLookupQuery(nameContains: "img_0003"))
+        XCTAssertEqual(Set(other.map { "\($0.destinationRoot)|\($0.outcome.rawValue)" }),
+                       ["\(destinationA)|failed", "\(destinationB)|copiedVerified"])
+
+        // The copy has to be among the rows that pass the filters: asking for failures shows them.
+        let failures = try index.search(MediaLookupQuery(nameContains: "img_0001", outcomes: [.failed]))
+        XCTAssertEqual(failures.map(\.runID), [runID(1)])
+    }
+
+    // D-FAA-233
+    func testSeenAgainAfterTheCopyIsStillShown() throws {
+        let index = try makeIndex()
+        try index.ingest(record: record(runID: runID(1), finishedAt: date(10), items: [item("IMG_0001.JPG")]), relativePath: "1.json", fileSize: 1)
+        try index.ingest(record: record(runID: runID(2), finishedAt: date(20), items: [item("IMG_0001.JPG", outcome: .alreadyPresent)]), relativePath: "2.json", fileSize: 1)
+        try index.ingest(record: record(runID: runID(3), finishedAt: date(30), items: [item("IMG_0001.JPG", outcome: .alreadyPresent)]), relativePath: "3.json", fileSize: 1)
+
+        let hits = try index.search(MediaLookupQuery(nameContains: "img_0001"))
+        XCTAssertEqual(hits.map(\.runID), [runID(3), runID(1)], "The copy and the newest later row; the older seen-again row is dropped")
+    }
+
+    func testNewestSeenAgainRowIsChosenBeforeTheLimit() throws {
+        let index = try makeIndex()
+        // File A was seen again twice, newer than file B's only row. Trimming to
+        // two rows first would keep both of A's and drop B.
+        try index.ingest(record: record(runID: runID(1), finishedAt: date(20), items: [item("A.JPG", outcome: .alreadyPresent)]), relativePath: "1.json", fileSize: 1)
+        try index.ingest(record: record(runID: runID(2), finishedAt: date(19), items: [item("A.JPG", outcome: .alreadyPresent)]), relativePath: "2.json", fileSize: 1)
+        try index.ingest(record: record(runID: runID(3), finishedAt: date(10), items: [item("B.JPG", outcome: .alreadyPresent)]), relativePath: "3.json", fileSize: 1)
+
+        let hits = try index.search(MediaLookupQuery(nameContains: ".jpg", limit: 2))
+        XCTAssertEqual(hits.map(\.sourceName), ["A.JPG", "B.JPG"])
+        XCTAssertEqual(hits.first?.runID, runID(1))
+    }
+
+    func testSeenAgainRowIsChosenAmongRowsThatPassTheFilters() throws {
+        let index = try makeIndex()
+        try index.ingest(record: record(runID: runID(1), finishedAt: date(10), items: [item("IMG_0001.JPG", outcome: .failed, destination: nil)]), relativePath: "1.json", fileSize: 1)
+        try index.ingest(record: record(runID: runID(2), finishedAt: date(900), items: [item("IMG_0001.JPG", outcome: .alreadyPresent)]), relativePath: "2.json", fileSize: 1)
+
+        // A date range or an outcome filter never hides the only answer: the
+        // newest row is picked among the rows that match, not among all rows.
+        let early = try index.search(MediaLookupQuery(nameContains: "img_0001", finishedBefore: date(500)))
+        XCTAssertEqual(early.map(\.runID), [runID(1)])
+        let failedOnly = try index.search(MediaLookupQuery(nameContains: "img_0001", outcomes: [.failed]))
+        XCTAssertEqual(failedOnly.map(\.runID), [runID(1)])
+        let late = try index.search(MediaLookupQuery(nameContains: "img_0001", finishedAfter: date(500)))
+        XCTAssertEqual(late.map(\.runID), [runID(2)])
+        XCTAssertEqual(try index.search(MediaLookupQuery(nameContains: "img_0001")).map(\.runID), [runID(2)])
+    }
+
+    func testSeenAgainRowOfAnOutcomeThisVersionCannotReadDoesNotHideOlderRows() throws {
+        let index = try makeIndex()
+        try index.ingest(record: record(runID: runID(1), finishedAt: date(10), items: [item("IMG_0001.JPG", outcome: .alreadyPresent)]), relativePath: "1.json", fileSize: 1)
+        rawExecute("""
+        INSERT INTO Mappings (destination_root, run_id, source_path, source_name_lower, role, outcome, run_finished_at, source_kind)
+        VALUES ('\(destinationA)', '\(runID(2).uuidString)', '/Users/test/Camera/IMG_0001.JPG', 'img_0001.jpg', 'media', 'someOutcomeFromTheFuture', 99999999999, 'folder');
+        """)
+        XCTAssertEqual(try index.search(MediaLookupQuery(nameContains: "img_0001")).map(\.runID), [runID(1)])
     }
 
     func testHitCarriesReceiptPathRoleAndAssetIdentifier() throws {
@@ -556,11 +849,12 @@ final class ChronoframeCoreMediaLookupIndexTests: XCTestCase {
         let checker = Stub(answers: [
             directory.path: .exists,
             "/dest/here.jpg": .exists,
-            "/dest/gone.jpg": .missing,
+            "\(directory.path)/gone.jpg": .missing,
             "/Volumes/Offline/locked.jpg": .inaccessible,
         ])
         XCTAssertEqual(MediaLookupPresenceEvaluator.presence(of: hit(destinationPath: "/dest/here.jpg"), checker: checker), .present)
-        XCTAssertEqual(MediaLookupPresenceEvaluator.presence(of: hit(destinationPath: "/dest/gone.jpg"), checker: checker), .missing)
+        // D-FAA-235: "missing" needs the path to be inside the hit's root, so the fixture's path is.
+        XCTAssertEqual(MediaLookupPresenceEvaluator.presence(of: hit(destinationPath: "\(directory.path)/gone.jpg"), checker: checker), .missing)
         XCTAssertEqual(
             MediaLookupPresenceEvaluator.presence(of: hit(destinationPath: "/Volumes/Offline/locked.jpg"), checker: checker),
             .unavailable,
@@ -607,6 +901,41 @@ final class ChronoframeCoreMediaLookupIndexTests: XCTestCase {
                 of: hit(destinationPath: "/dest/Library/gone.jpg", destinationRoot: "/dest/Library"),
                 checker: checker
             ),
+            .missing
+        )
+    }
+
+    // AGENTS-INVARIANT: 30
+    func testMissingPathOutsideTheHitRootIsUnavailable() {
+        struct Stub: FilesystemPresenceChecking {
+            let answers: [String: FilesystemPresence]
+            func presence(at path: String) -> FilesystemPresence { answers[path] ?? .missing }
+        }
+        // The destination was renamed: its root exists, but this old receipt still names the old location.
+        let checker = Stub(answers: ["/dest/Renamed": .exists])
+        for path in ["/dest/Library/a.jpg", "/dest/RenamedExtra/a.jpg", "/dest/renamed/a.jpg"] {
+            XCTAssertEqual(
+                MediaLookupPresenceEvaluator.presence(of: hit(destinationPath: path, destinationRoot: "/dest/Renamed"), checker: checker),
+                .unavailable,
+                "\(path) is not under the hit's root, so Chronoframe cannot say the file is gone"
+            )
+        }
+        // A path that does exist is still present wherever it is.
+        let existing = Stub(answers: ["/dest/Library/a.jpg": .exists])
+        XCTAssertEqual(
+            MediaLookupPresenceEvaluator.presence(of: hit(destinationPath: "/dest/Library/a.jpg", destinationRoot: "/dest/Renamed"), checker: existing),
+            .present
+        )
+    }
+
+    func testMissingPathInsideAReachableRootIsStillMissing() {
+        struct Stub: FilesystemPresenceChecking {
+            let answers: [String: FilesystemPresence]
+            func presence(at path: String) -> FilesystemPresence { answers[path] ?? .missing }
+        }
+        let checker = Stub(answers: ["/dest/Renamed": .exists])
+        XCTAssertEqual(
+            MediaLookupPresenceEvaluator.presence(of: hit(destinationPath: "/dest/Renamed/2024/gone.jpg", destinationRoot: "/dest/Renamed"), checker: checker),
             .missing
         )
     }

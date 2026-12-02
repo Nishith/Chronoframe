@@ -32,8 +32,8 @@ Prefix `FAA`. Status values: todo, in-progress, review, done, blocked. After a c
 | WP-07 | Docs, strings | done | n/a (docs, JSON) | `git diff --check` 0; JSON parse 0 | changes required round 1, approved round 2 | (this commit) | 45 App + 2 Core keys with German; D-FAA-205 to 207 |
 | G2 | Final gate | done | suite exit 0; Xcode build exit 0 | coverage exit 0 (96.27%); invariants 0; guards 0 (14 of 14); German check 0 | n/a | (this commit) | app smoke not done: B-1 |
 | WP-08 | Copy Summary for endings that copy nothing | done | build exit 0 | 3 filters exit 0 (19, 62, 47 tests) | code approved round 1; two doc sentences fixed | (this commit) | D-FAA-213, 220 to 222 |
-| WP-09 | Rows follow the destination History shows | in-progress | | | | | D-FAA-214 |
-| WP-10 | Cut-off note in Find a Photo | todo | | | | | D-FAA-215 |
+| WP-09 | Rows follow the destination History shows | done | build exit 0 | 3 classes exit 0 (45, 22, 11 tests); invariants 0 | changes required rounds 1 and 2; orchestrator fix; approved round 3 | (this commit) | D-FAA-214, 223, 230 to 237; INV-30 tag; BLOCKED B-2 |
+| WP-10 | Cut-off note in Find a Photo | in-progress | | | | | D-FAA-215 |
 | G3 | Follow-ups gate | todo | | | n/a | | |
 
 ## Log
@@ -54,3 +54,4 @@ Prefix `FAA`. Status values: todo, in-progress, review, done, blocked. After a c
 - 2026-12-01: G2 step 4, app smoke: **not done**. The request to control the app was declined (BLOCKED B-1). No screenshot exists and nothing is claimed as verified. Partial evidence from a command-line run: `evidence/cli-run.md`.
 - 2026-12-01: owner reviewed the build's decisions (second batch of questions). Approved as built: D-FAA-184, 197, 144, 106; B-1 to be closed by owner rows. Three follow-ups approved for this branch: D-FAA-213 (WP-08), D-FAA-214 (WP-09), D-FAA-215 (WP-10). Plan files updated: CONTRACTS C-13 to C-15, IMPLEMENTATION_PLAN follow-ups section, DECISIONS D-FAA-210 to 217.
 - 2026-12-01: WP-08 done. Orchestrator ran: `cf_swift.sh build` 0; `cf_swift.sh test SwiftOrganizerEngineOutcomeRecordTests` 0; `SwiftOrganizerEngine` 0; `FreeTestBatch` 0; `git diff --check` 0. Reviewer: code and tests pass every check; two doc sentences were wrong and were fixed (the orchestrator read the result). The review showed that re-runs would repeat a file in Find a Photo; D-FAA-223 adds the fix to WP-09 and leaves the record-file growth for the owner.
+- 2026-12-01: WP-09 done. Orchestrator ran: `cf_swift.sh build` 0; `cf_swift.sh test ChronoframeCoreMediaLookupIndexTests` 0 (45); `MediaLookupStoreTests` 0 (22); `MediaLookupViewTests` 0 (11); `script/check_agents_invariants_have_tests.sh` 0; `git diff --check` 0. Round 1: old-root mark survived a move. Round 2: two orchestrator-added refinements were wrong (a quadratic search query, measured by the reviewer at 71 s on 80,000 rows; a cleanup that could remove record rows). The orchestrator wrote the fix under the failed-twice rule; round 3 approved it and measured the new query at 0.21 s on 80,000 rows and 1.08 s on 400,000. One test was written after its fix and not seen failing first.

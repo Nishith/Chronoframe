@@ -198,10 +198,15 @@ None of these removes or overwrites a file.
   **Undo This Copy…** button, because it would undo only the second part. Undo
   each receipt from History instead. For the same reason, a Find a Photo row for
   such a copy has no **Open Receipt** button.
-- **A renamed or moved destination.** Records keep the destination path they
-  were written with. After you rename or move the destination folder, Find a
-  Photo still shows the old paths for older copies, and they read Unavailable
-  or Missing there.
+- **A renamed or moved destination.** After you rename or move the destination
+  folder and open it in History, Find a Photo follows it for copies that have a
+  Copy Summary and shows their current paths. Receipts older than Copy Summary
+  records keep the paths written in them, so the files of those copies read
+  Unavailable, never Missing, until they are copied again. If you duplicate a
+  library folder, its copies are indexed under whichever folder History showed
+  last. A file that later copies saw again is listed once for those copies, with
+  the newest date, and is never listed as not copied once a later copy of it
+  succeeded; every copy that placed it is still listed.
 - **A destination that is a link to an unmounted drive.** The check that the
   destination can be reached does not follow links, so files under such a link
   can read Missing when the drive is not mounted. Undo and the receipt viewer

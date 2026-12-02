@@ -178,17 +178,34 @@ public final class MediaLookupIndex: @unchecked Sendable {
     /// Idempotent. A `.full` or `.freeBatch` record replaces every row of
     /// (destination_root, run_id). A `.resumed` record upserts its rows and
     /// leaves the others.
-    public func ingest(record: RunOutcomeRecord, relativePath: String, fileSize: Int64) throws {
-        let destinationRoot = record.destinationRoot
+    ///
+    /// `destinationRoot` is the destination History is showing (D-FAA-214). When
+    /// it differs from the root the record was written with (the destination was
+    /// renamed or moved), rows and the indexed mark go under the given root, the
+    /// record's root prefix on each destination path is replaced by it, and the
+    /// rows and the indexed mark the run had under the old root are removed in
+    /// the same transaction.
+    public func ingest(
+        record: RunOutcomeRecord,
+        relativePath: String,
+        fileSize: Int64,
+        destinationRoot givenRoot: String? = nil
+    ) throws {
+        let recordRoot = record.destinationRoot
+        let destinationRoot = givenRoot ?? recordRoot
+        let isMoved = destinationRoot != recordRoot
         let runID = record.runID.uuidString
         // A record that joins several receipts cannot say which one lists a
         // file, so it links to none (fail closed).
         let receipt = record.receiptRelativePaths.count == 1 ? record.receiptRelativePaths.first : nil
         let rows: [[Value]] = record.items.map { item in
-            [
+            let path = isMoved
+                ? item.destinationPath.map { Self.replacingRoot(of: $0, from: recordRoot, to: destinationRoot) }
+                : item.destinationPath
+            return [
                 .text(destinationRoot), .text(runID), .text(item.sourcePath),
                 .text(item.sourceName.lowercased()), .text(item.role.rawValue), Self.optional(item.ownerSourcePath),
-                Self.optional(item.identityRawValue), .text(item.outcome.rawValue), Self.optional(item.destinationPath),
+                Self.optional(item.identityRawValue), .text(item.outcome.rawValue), Self.optional(path),
                 .double(record.finishedAt.timeIntervalSince1970), Self.optional(receipt), .text(record.sourceKind.rawValue),
                 Self.optional(item.photosAssetIdentifier),
             ]
@@ -201,10 +218,32 @@ public final class MediaLookupIndex: @unchecked Sendable {
                         [.text(destinationRoot), .text(runID)]
                     )
                 }
+                if isMoved {
+                    try run(
+                        "DELETE FROM Mappings WHERE destination_root = ? AND run_id = ?;",
+                        [.text(recordRoot), .text(runID)]
+                    )
+                    // The old root has no rows now, so it must be read again the next
+                    // time History shows it (a rename back, a duplicated library).
+                    try run(
+                        "DELETE FROM IndexedRecords WHERE destination_root = ? AND relative_path = ?;",
+                        [.text(recordRoot), .text(relativePath)]
+                    )
+                }
                 try runBatch(Self.insertSQL(verb: "INSERT OR REPLACE"), rows)
                 try markIndexed(destinationRoot: destinationRoot, relativePath: relativePath, fileSize: fileSize)
             }
         }
+    }
+
+    /// A path equal to `oldRoot`, or under it at a "/" boundary, moves under
+    /// `newRoot`; any other path is returned unchanged. Compared as exact UTF-8
+    /// bytes: no case folding and no Unicode normalisation.
+    private static func replacingRoot(of path: String, from oldRoot: String, to newRoot: String) -> String {
+        if path.utf8.elementsEqual(oldRoot.utf8) { return newRoot }
+        let prefix = oldRoot + "/"
+        guard path.utf8.starts(with: prefix.utf8) else { return path }
+        return newRoot + String(decoding: path.utf8.dropFirst(oldRoot.utf8.count), as: UTF8.self)
     }
 
     /// Receipts older than outcome records: every transfer becomes
@@ -234,6 +273,30 @@ public final class MediaLookupIndex: @unchecked Sendable {
         }
         try locked {
             try inTransaction {
+                // The same receipt already indexed under another root (the destination
+                // was renamed) is moved here, not listed twice (D-FAA-234). Only roots
+                // that marked this receipt as a legacy one are touched, so rows that
+                // came from an outcome record elsewhere are never removed.
+                let oldRoots = try query(
+                    """
+                    SELECT DISTINCT destination_root FROM Mappings
+                    WHERE destination_root IN (
+                        SELECT destination_root FROM IndexedRecords
+                        WHERE relative_path = ? AND destination_root <> ?)
+                      AND run_id = ? AND receipt_relative_path = ?;
+                    """,
+                    [.text(relativePath), .text(destinationRoot), .text(runID), .text(relativePath)]
+                ) { Self.text($0, 0) }.compactMap { $0 }
+                for oldRoot in oldRoots {
+                    try run(
+                        "DELETE FROM Mappings WHERE destination_root = ? AND run_id = ? AND receipt_relative_path = ?;",
+                        [.text(oldRoot), .text(runID), .text(relativePath)]
+                    )
+                    try run(
+                        "DELETE FROM IndexedRecords WHERE destination_root = ? AND relative_path = ?;",
+                        [.text(oldRoot), .text(relativePath)]
+                    )
+                }
                 try runBatch(Self.insertSQL(verb: "INSERT OR IGNORE"), rows)
                 try markIndexed(destinationRoot: destinationRoot, relativePath: relativePath, fileSize: fileSize)
             }
@@ -270,8 +333,14 @@ public final class MediaLookupIndex: @unchecked Sendable {
         let needle = lookup.nameContains.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !needle.isEmpty, lookup.limit > 0 else { return [] }
 
-        var conditions = ["source_name_lower LIKE ? ESCAPE '\\'"]
-        var values: [Value] = [.text("%\(Self.escapeLike(needle))%")]
+        // Outcomes this version can read only: a row it would drop afterwards
+        // (D-FAA-164) must not be the "newest" one that hides an older, readable row.
+        let known = RunItemOutcome.allCases.map(\.rawValue).sorted()
+        var conditions = [
+            "source_name_lower LIKE ? ESCAPE '\\'",
+            "outcome IN (\(Array(repeating: "?", count: known.count).joined(separator: ", ")))",
+        ]
+        var values: [Value] = [.text("%\(Self.escapeLike(needle))%")] + known.map { Value.text($0) }
         if let destinationRoot = lookup.destinationRoot {
             conditions.append("destination_root = ?")
             values.append(.text(destinationRoot))
@@ -293,13 +362,39 @@ public final class MediaLookupIndex: @unchecked Sendable {
             conditions.append("outcome IN (\(Array(repeating: "?", count: outcomes.count).joined(separator: ", ")))")
             values.append(contentsOf: outcomes.map { Value.text($0) })
         }
+        values.append(.text(RunItemOutcome.copiedVerified.rawValue))
+        values.append(.text(RunItemOutcome.copiedVerified.rawValue))
+        values.append(.text(RunItemOutcome.copiedVerified.rawValue))
         values.append(.int(Int64(lookup.limit)))
 
+        // One "seen again" row per file (D-FAA-223, D-FAA-233). The filters pick the
+        // candidate rows first. Every copiedVerified candidate stays; of the other
+        // candidates only the newest per (destination_root, source_path) does, ties
+        // going to the greatest run_id, and not even that one when a copiedVerified
+        // candidate for the same file finished at the same time or later. All of it
+        // happens before LIMIT, with window functions only: a correlated subquery
+        // over the candidates is quadratic on a large index.
         let sql = """
+        WITH candidates AS (
+            SELECT destination_root, run_id, source_path, source_name_lower, role, owner_source_path, identity,
+                   outcome, destination_path, run_finished_at, receipt_relative_path, source_kind, photos_asset_id
+            FROM Mappings
+            WHERE \(conditions.joined(separator: " AND "))
+        ), ranked AS (
+            SELECT *, ROW_NUMBER() OVER (
+                PARTITION BY destination_root, source_path, (outcome = ?)
+                ORDER BY run_finished_at DESC, run_id DESC
+            ) AS recency,
+            MAX(CASE WHEN outcome = ? THEN run_finished_at END) OVER (
+                PARTITION BY destination_root, source_path
+            ) AS last_copy
+            FROM candidates
+        )
         SELECT destination_root, run_id, source_path, role, owner_source_path, identity, outcome,
                destination_path, run_finished_at, receipt_relative_path, source_kind, photos_asset_id
-        FROM Mappings
-        WHERE \(conditions.joined(separator: " AND "))
+        FROM ranked
+        WHERE outcome = ?
+           OR (recency = 1 AND (last_copy IS NULL OR last_copy < run_finished_at))
         ORDER BY run_finished_at DESC, source_name_lower ASC, source_path ASC, run_id ASC
         LIMIT ?;
         """
@@ -548,6 +643,12 @@ public enum MediaLookupPresenceEvaluator {
         switch checker.presence(at: path) {
         case .exists: return .present
         case .missing:
+            // A path outside the hit's root (a receipt older than Copy Summary records
+            // keeps the location it was written at after a rename) is never "gone":
+            // Chronoframe cannot say where the file is now (D-FAA-235).
+            let isInsideRoot = path.utf8.elementsEqual(hit.destinationRoot.utf8)
+                || path.utf8.starts(with: (hit.destinationRoot + "/").utf8)
+            guard isInsideRoot else { return .unavailable }
             // An unreachable destination makes every path under it read as missing.
             return checker.presence(at: hit.destinationRoot) == .exists ? .missing : .unavailable
         case .inaccessible: return .unavailable
