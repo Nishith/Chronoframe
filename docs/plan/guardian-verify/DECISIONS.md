@@ -26,3 +26,9 @@ Keep every invariant (INV-23 and the new INV-33 above all); never edit an existi
 - **D-GVF-14 Change detail keeps corrupt vs modified.** Both are "changed" in counts and CSV `status`; the row detail and CSV `detail` column keep the classifier's distinction ("content changed, date unchanged" reads as silent damage).
 
 ## Runtime decisions
+- **D-GVF-100 (WP-01) Held-for-review counts once.** A finding whose trust state is `changedPendingReview` counts only in `heldForReviewCount`, whatever its status.
+- **D-GVF-101 (WP-01) Extra fail-closed check.** A `.new` finding that itself reports `trusted` is refused; the manifest lookup tries the raw path, then its NFC key.
+- **D-GVF-102 (WP-01) Receipt `dest` must be absolute**; a conflicting path stays dropped even if a later receipt agrees with one side.
+- **D-GVF-103 (WP-01) Reader skip counting.** A non-directory `.organize_logs` (including a link) gives an empty result with `skippedCount` 1; non-regular `audit_receipt_*.json` entries and well-formed non-COMPLETED receipts count as skipped; `dedupe_`, `reorganize_` and `.spool` names are filtered by name and not counted. `openForReading` also refuses FIFOs and hard links after open (`O_NOFOLLOW | O_NONBLOCK`, `st_nlink <= 1`).
+- **D-GVF-104 (WP-01) Sidebar icon** `checkmark.shield`, the same symbol as the hidden Guardian item (Guardian is never visible alongside it in release).
+- **D-GVF-105 (WP-01 review) Follow-ups folded into WP-03 tests:** pin the reader against a symlinked `.organize_logs`, a FIFO and a hard-linked receipt (`testReaderRefusesLinkedLogsFifoAndHardLink` in `SwiftGuardianVerifyEngineTests`), and cap a receipt read at 64 MB in the engine's use of the reader is **not** added (RevertExecutor has the same unbounded read; flagged, not folded in).

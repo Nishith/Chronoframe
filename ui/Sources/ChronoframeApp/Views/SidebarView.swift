@@ -174,6 +174,8 @@ struct SidebarView: View {
                 return DesignTokens.ColorSystem.accentAction
             }
             return DesignTokens.ColorSystem.inkSecondary
+        case .verify:
+            return DesignTokens.ColorSystem.inkSecondary
         case .guardian:
             return DesignTokens.ColorSystem.inkSecondary
         case .profiles:
@@ -188,6 +190,7 @@ struct SidebarView: View {
         case .organize: return runSessionStore.isRunning
         case .photos: return false
         case .deduplicate: return deduplicateSessionStore.isWorking
+        case .verify: return false
         case .guardian: return false
         case .profiles: return false
         case .nasLibrary:
@@ -216,6 +219,8 @@ struct SidebarView: View {
                 status: deduplicateSessionStore.status,
                 lastSeenToken: lastSeenDeduplicateAttentionToken
             )
+        case .verify:
+            return false
         case .guardian:
             return false
         case .profiles:
@@ -257,6 +262,8 @@ struct SidebarView: View {
             default:
                 return DesignTokens.ColorSystem.inkSecondary
             }
+        case .verify:
+            return DesignTokens.ColorSystem.inkSecondary
         case .guardian:
             return DesignTokens.ColorSystem.inkSecondary
         case .profiles:

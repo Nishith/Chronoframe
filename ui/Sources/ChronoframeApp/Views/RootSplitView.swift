@@ -148,6 +148,8 @@ struct RootSplitView: View {
             )
         case .deduplicate:
             DeduplicateView(appState: appState)
+        case .verify:
+            EmptyView()
         case .guardian:
             GuardianView(appState: appState)
         case .profiles:

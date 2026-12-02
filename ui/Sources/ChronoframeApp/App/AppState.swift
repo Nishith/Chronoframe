@@ -686,6 +686,8 @@ final class AppState: ObservableObject {
             runCoordinator.cancelRun()
         case .deduplicate:
             deduplicateSessionStore.cancel()
+        case .verify:
+            break
         case .guardian:
             guardianStore.cancelScan()
         case .profiles:
