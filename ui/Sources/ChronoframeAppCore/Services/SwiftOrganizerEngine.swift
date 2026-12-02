@@ -786,6 +786,47 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
         // checkpoint) must see that same subset, not what was merely offered.
         let retainedBatchSourcePaths: Set<String>? = batch != nil ? Set(result.transfers.map(\.sourcePath)) : nil
 
+        // One ID for the whole run, minted here and threaded down through the
+        // trial reservation, the queued rows, the executor, and the audit
+        // receipt — which is what lets crash recovery and refunds match a
+        // reservation to the work that actually happened. Minted before the
+        // endings that copy nothing so their Copy Summary carries the ID this
+        // copy would have used (find-and-account C-13); nothing else reads it
+        // before the gate below, so a real transfer's ID is unchanged.
+        let runID = UUID()
+
+        // The three endings below never reach the executor. Each writes the
+        // Copy Summary record through the same path as a real transfer, inside
+        // the lease taken in `prepare`, with no job rows and no receipts, and
+        // returns the artifacts for its summary (C-13, D-FAA-213). A failed
+        // write is one warning, emitted just before `.complete`.
+        func noCopyArtifacts(status: RunStatus) -> RunArtifactPaths {
+            var artifacts = transferExecutor.artifactPaths(destinationRoot: destinationURL)
+            let outcomeRecord = writeOutcomeRecord(
+                runID: runID,
+                scope: batch != nil ? .freeBatch : .full,
+                sourceRoot: configuration.sourcePath,
+                destinationURL: destinationURL,
+                startedAt: startedAt,
+                runStatus: status,
+                previewItems: result.previewReviewItems,
+                companionOwners: result.companionOwners,
+                unresolvedCompanions: result.copyPlan.unresolvedCompanions,
+                batchSourcePaths: retainedBatchSourcePaths,
+                exclusions: result.exclusions,
+                photosAssetIdentifiers: configuration.sourceAssetIdentifiers,
+                database: database,
+                logsDirectoryPath: artifacts.logsDirectoryPath,
+                writer: outcomeRecordWriter,
+                runLogger: runLogger
+            )
+            artifacts.outcomeRecordPath = outcomeRecord.path
+            if let warning = outcomeRecord.warning {
+                continuation.yield(.issue(warning))
+            }
+            return artifacts
+        }
+
         emitPostPlanningEvents(for: result, into: continuation)
         runLogger.log(
             "Classification: \(result.counts.alreadyInDestinationCount) already in dest, \(result.counts.newCount) new, \(result.counts.duplicateCount) internal dups, \(result.counts.hashErrorCount) hash errors"
@@ -824,6 +865,7 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
             let message = CoreL10n.text("None of the files in that batch are still where they were when you confirmed it, so nothing was copied. Your originals were left untouched. Run a preview to see what is there now.")
             runLogger.warn("Free test batch matched no planned transfers; nothing was enqueued or copied.")
             continuation.yield(.issue(RunIssue(severity: .warning, message: message)))
+            let artifacts = noCopyArtifacts(status: .nothingToCopy)
             continuation.yield(
                 .complete(
                     RunSummary(
@@ -837,7 +879,7 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
                             hashErrorCount: result.counts.hashErrorCount,
                             dateHistogram: result.dateHistogram
                         ),
-                        artifacts: transferExecutor.artifactPaths(destinationRoot: destinationURL),
+                        artifacts: artifacts,
                         copiedBatchSourcePaths: retainedBatchSourcePaths
                     )
                 )
@@ -853,6 +895,7 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
             // reporting success would be a lie.
             if result.counts.hashErrorCount > 0 {
                 runLogger.warn("Nothing planned to copy, but \(result.counts.hashErrorCount) source file(s) could not be read")
+                let artifacts = noCopyArtifacts(status: .failed)
                 continuation.yield(
                     .complete(
                         RunSummary(
@@ -866,7 +909,7 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
                                 hashErrorCount: result.counts.hashErrorCount,
                                 dateHistogram: result.dateHistogram
                             ),
-                            artifacts: transferExecutor.artifactPaths(destinationRoot: destinationURL),
+                            artifacts: artifacts,
                             failureMessage: CorePlurals.unreadableSourceFiles(result.counts.hashErrorCount)
                         )
                     )
@@ -875,6 +918,7 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
                 return
             }
             runLogger.log("Nothing to copy — all files already in destination")
+            let artifacts = noCopyArtifacts(status: .nothingToCopy)
             continuation.yield(
                 .complete(
                     RunSummary(
@@ -888,19 +932,13 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
                             hashErrorCount: result.counts.hashErrorCount,
                             dateHistogram: result.dateHistogram
                         ),
-                        artifacts: transferExecutor.artifactPaths(destinationRoot: destinationURL)
+                        artifacts: artifacts
                     )
                 )
             )
             continuation.finish()
             return
         }
-
-        // One ID for the whole run, minted here and threaded down through the
-        // trial reservation, the queued rows, the executor, and the audit
-        // receipt — which is what lets crash recovery and refunds match a
-        // reservation to the work that actually happened.
-        let runID = UUID()
 
         // The gate. It sits after planning and after the zero-transfer branches
         // — planning and preview are free and must stay free — and before the

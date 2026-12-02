@@ -1,6 +1,6 @@
 # Find and account — progress
 
-Status: **built** 2026-12-01 on `feature/find-and-account`. Every work package and both gates are done. Not pushed, no pull request. Nothing is verified in the running app (BLOCKED B-1); owner rows H-FAA-1 to H-FAA-6 are not run.
+Status: built 2026-12-01; **three owner-approved follow-ups in progress** (WP-08 to WP-10, then gate G3). Every earlier work package and both gates are done. Not pushed, no pull request. Nothing is verified in the running app (BLOCKED B-1); owner rows H-FAA-1 to H-FAA-6 are not run.
 
 Prefix `FAA`. Status values: todo, in-progress, review, done, blocked. After a context compaction: re-read `../next-half/AGENT_RULES.md`, this file and `BLOCKED.md`, then continue from the first WP that is not done.
 
@@ -31,6 +31,10 @@ Prefix `FAA`. Status values: todo, in-progress, review, done, blocked. After a c
 | WP-06b | Find a Photo | done | build exit 0 | 5 classes exit 0 (11, 11, 64, 8, 20 tests); 2 guards 0 | approved, round 1; one follow-up applied | (this commit) | INV-30 tag; D-FAA-200 to 204; 12 new App string keys in `strings/app-keys-wp06b.txt` |
 | WP-07 | Docs, strings | done | n/a (docs, JSON) | `git diff --check` 0; JSON parse 0 | changes required round 1, approved round 2 | (this commit) | 45 App + 2 Core keys with German; D-FAA-205 to 207 |
 | G2 | Final gate | done | suite exit 0; Xcode build exit 0 | coverage exit 0 (96.27%); invariants 0; guards 0 (14 of 14); German check 0 | n/a | (this commit) | app smoke not done: B-1 |
+| WP-08 | Copy Summary for endings that copy nothing | done | build exit 0 | 3 filters exit 0 (19, 62, 47 tests) | code approved round 1; two doc sentences fixed | (this commit) | D-FAA-213, 220 to 222 |
+| WP-09 | Rows follow the destination History shows | in-progress | | | | | D-FAA-214 |
+| WP-10 | Cut-off note in Find a Photo | todo | | | | | D-FAA-215 |
+| G3 | Follow-ups gate | todo | | | n/a | | |
 
 ## Log
 - 2026-12-01: plan refreshed and approved (six owner answers, all the recommended option). Baseline build and suite exit 0.
@@ -48,3 +52,5 @@ Prefix `FAA`. Status values: todo, in-progress, review, done, blocked. After a c
 - 2026-12-01: G2, first run. Strings applied with `add_translated_keys.py` (45 App, 2 Core, exit 0 each); `CLAUDE.md` on-disk table updated. `cf_swift.sh suite` **1** and `cf_swift.sh coverage` **1**: the SwiftPM build failed generating string symbols for the catalog key "—" (an em dash alone is not a valid key). Guards, invariants, both Xcode builds and the German check were 0 in that run. Root cause fixed: the key was removed from the catalog and `strings/app.json` (44 App keys), and `RunOutcomeCopy.presenceTitle(.notApplicable)` returns the dash without a lookup (WP-06a implementer).
 - 2026-12-01: G2, second run, all 0: `cf_swift.sh suite`; `cf_swift.sh coverage` (96.27%; `RunOutcomeRecord.swift` 97.6%, `MediaLookupIndex.swift` 97.8%); `script/check_agents_invariants_have_tests.sh` (32 invariants); `cf_swift.sh guards origin/main` (14 guards, each 0); `cf_swift.sh xcode`; `xcodebuild … SWIFT_EMIT_LOC_STRINGS=YES build`; `python3 script/check_german_localization.py --baseline-ref origin/main --stringsdata-directory …` ("zero missing German keys"; app 1890, core 335); `git diff --check`.
 - 2026-12-01: G2 step 4, app smoke: **not done**. The request to control the app was declined (BLOCKED B-1). No screenshot exists and nothing is claimed as verified. Partial evidence from a command-line run: `evidence/cli-run.md`.
+- 2026-12-01: owner reviewed the build's decisions (second batch of questions). Approved as built: D-FAA-184, 197, 144, 106; B-1 to be closed by owner rows. Three follow-ups approved for this branch: D-FAA-213 (WP-08), D-FAA-214 (WP-09), D-FAA-215 (WP-10). Plan files updated: CONTRACTS C-13 to C-15, IMPLEMENTATION_PLAN follow-ups section, DECISIONS D-FAA-210 to 217.
+- 2026-12-01: WP-08 done. Orchestrator ran: `cf_swift.sh build` 0; `cf_swift.sh test SwiftOrganizerEngineOutcomeRecordTests` 0; `SwiftOrganizerEngine` 0; `FreeTestBatch` 0; `git diff --check` 0. Reviewer: code and tests pass every check; two doc sentences were wrong and were fixed (the orchestrator read the result). The review showed that re-runs would repeat a file in Find a Photo; D-FAA-223 adds the fix to WP-09 and leaves the record-file growth for the owner.

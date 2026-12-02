@@ -341,20 +341,229 @@ final class SwiftOrganizerEngineOutcomeRecordTests: XCTestCase {
         XCTAssertFalse(record.isComplete)
     }
 
-    func testAlreadyUpToDateWritesNoRecord() async throws {
+    // MARK: - Endings that copy nothing (WP-08, C-13, D-FAA-213)
+
+    func testAlreadyUpToDateWritesRecordOfAlreadyPresentFiles() async throws {
         let (source, destination) = try makeFolders()
-        try Data("alpha".utf8).write(to: source.appendingPathComponent("IMG_20240102_101010.jpg"))
+        let photo = source.appendingPathComponent("IMG_20240102_101010.jpg")
+        let sidecar = source.appendingPathComponent("IMG_20240102_101010.xmp")
+        try Data("alpha".utf8).write(to: photo)
+        try Data("<xmp/>".utf8).write(to: sidecar)
         let engine = makeEngine()
 
         let first = try completeSummary(try await collect(try engine.start(transferConfiguration(source, destination))))
         XCTAssertEqual(first.status, .finished)
         let afterFirst = try recordFiles(in: destination)
         XCTAssertEqual(afterFirst.count, 1)
+        let receiptsAfterFirst = try receiptFiles(in: destination)
 
         let second = try completeSummary(try await collect(try engine.start(transferConfiguration(source, destination))))
         XCTAssertEqual(second.status, .nothingToCopy)
-        XCTAssertNil(second.artifacts.outcomeRecordPath)
-        XCTAssertEqual(try recordFiles(in: destination), afterFirst, "An up-to-date copy writes no record (D-FAA-108)")
+        XCTAssertEqual(second.title, "Already up to date")
+        XCTAssertNil(second.artifacts.receiptPath)
+        let recordURL = URL(fileURLWithPath: try XCTUnwrap(second.artifacts.outcomeRecordPath))
+        let afterSecond = try recordFiles(in: destination)
+        XCTAssertEqual(afterSecond.count, 2, "The first copy's record is never replaced")
+        XCTAssertTrue(Set(afterFirst).isSubset(of: Set(afterSecond)))
+        XCTAssertEqual(try receiptFiles(in: destination), receiptsAfterFirst, "No receipt is written")
+
+        let record = try RunOutcomeRecordIO.read(at: recordURL)
+        XCTAssertEqual(record.scope, .full)
+        XCTAssertEqual(record.runStatus, RunStatus.nothingToCopy.rawValue)
+        XCTAssertEqual(record.receiptRelativePaths, [])
+        XCTAssertEqual(record.sourceRoot, source.path)
+        XCTAssertEqual(record.destinationRoot, destination.path)
+        XCTAssertEqual(
+            recordURL.lastPathComponent,
+            "run_outcome_\(Self.stampFormatter.string(from: record.startedAt))_\(record.runID.uuidString).json"
+        )
+        let media = record.items.filter { $0.role != .companion }
+        XCTAssertEqual(media.count, 1)
+        XCTAssertTrue(media.allSatisfy { $0.outcome == .alreadyPresent })
+        XCTAssertEqual(media.first?.sourcePath, photo.path)
+        XCTAssertNotNil(media.first?.destinationPath)
+        XCTAssertEqual(record.count(.copiedVerified, includingCompanions: true), 0)
+
+        let reconciliation = RunOutcomeReconciliation.check(record, against: RunAccounting.finished(second.metrics))
+        XCTAssertTrue(reconciliation.agrees, "difference \(reconciliation.difference)")
+        // The sidecar is already in the destination too, so the plan has no entry
+        // for it: the record lists only what the plan lists, and claims nothing more.
+        XCTAssertEqual(record.items.map(\.sourcePath), [photo.path])
+        XCTAssertTrue(record.isComplete, "Every file found is accounted for")
+    }
+
+    func testUnreadableOnlyCopyWritesRecord() async throws {
+        let (source, destination) = try makeFolders()
+        let bad = source.appendingPathComponent("camera/IMG_20240102_101010.jpg")
+        try FileManager.default.createDirectory(at: bad.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("unreadable".utf8).write(to: bad)
+        try FileManager.default.setAttributes([.posixPermissions: NSNumber(value: 0o000)], ofItemAtPath: bad.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: NSNumber(value: 0o644)], ofItemAtPath: bad.path) }
+        let logs = destination.appendingPathComponent(".organize_logs", isDirectory: true)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: logs.path), "A first copy into an empty destination has no logs folder yet")
+
+        let summary = try completeSummary(try await collect(try makeEngine().start(transferConfiguration(source, destination))))
+
+        XCTAssertEqual(summary.status, .failed)
+        XCTAssertEqual(summary.title, "Some files couldn't be read")
+        XCTAssertNil(summary.artifacts.receiptPath)
+        let recordURL = URL(fileURLWithPath: try XCTUnwrap(summary.artifacts.outcomeRecordPath))
+        XCTAssertEqual(recordURL.deletingLastPathComponent().path, logs.path)
+        XCTAssertEqual(try receiptFiles(in: destination), [])
+
+        let record = try RunOutcomeRecordIO.read(at: recordURL)
+        XCTAssertEqual(record.scope, .full)
+        XCTAssertEqual(record.runStatus, RunStatus.failed.rawValue)
+        XCTAssertEqual(record.receiptRelativePaths, [])
+        XCTAssertEqual(record.items.map(\.sourcePath), [bad.path])
+        XCTAssertEqual(record.items.first?.outcome, .unreadable)
+        XCTAssertEqual(record.count(.unreadable, includingCompanions: true), 1)
+        XCTAssertTrue(record.isComplete, "Unreadable is an accounted outcome, not an unresolved one")
+        let reconciliation = RunOutcomeReconciliation.check(record, against: RunAccounting.finished(summary.metrics))
+        XCTAssertTrue(reconciliation.agrees, "difference \(reconciliation.difference)")
+    }
+
+    func testEmptyFreeBatchWritesFreeBatchRecordWithWaitingItems() async throws {
+        let (source, destination) = try makeFolders()
+        let planned = source.appendingPathComponent("IMG_20240102_101010.jpg")
+        let alreadyThere = source.appendingPathComponent("IMG_20230505_101010.jpg")
+        try Data("alpha".utf8).write(to: planned)
+        try Data("existing-bytes".utf8).write(to: alreadyThere)
+        let existing = destination.appendingPathComponent("2023/05/05/2023-05-05_001.jpg")
+        try FileManager.default.createDirectory(at: existing.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("existing-bytes".utf8).write(to: existing)
+        // The confirmed file has since gone: the batch reduces to nothing.
+        let gone = source.appendingPathComponent("IMG_20240103_101010.jpg")
+        let batch = FreeTestBatchSelection(confirmedIdentities: [
+            gone.path: try FileIdentityHasher().hashIdentity(at: planned),
+        ])
+
+        let summary = try completeSummary(try await collect(try makeEngine().start(transferConfiguration(source, destination), batch: batch)))
+
+        XCTAssertEqual(summary.status, .nothingToCopy)
+        XCTAssertEqual(summary.title, "Nothing left to copy")
+        XCTAssertEqual(summary.copiedBatchSourcePaths, [])
+        XCTAssertNil(summary.artifacts.receiptPath)
+        let record = try RunOutcomeRecordIO.read(at: URL(fileURLWithPath: try XCTUnwrap(summary.artifacts.outcomeRecordPath)))
+        XCTAssertEqual(record.scope, .freeBatch)
+        XCTAssertEqual(record.receiptRelativePaths, [])
+        XCTAssertEqual(record.items.first { $0.sourcePath == planned.path }?.outcome, .waiting)
+        XCTAssertEqual(record.items.first { $0.sourcePath == alreadyThere.path }?.outcome, .alreadyPresent)
+        XCTAssertEqual(record.count(.waiting, includingCompanions: true), 1)
+        XCTAssertEqual(record.count(.copiedVerified, includingCompanions: true), 0)
+        XCTAssertFalse(record.isComplete)
+        XCTAssertEqual(try receiptFiles(in: destination), [])
+    }
+
+    func testNoCopyEndingKeepsStatusTitleAndMetrics() async throws {
+        // Already up to date.
+        do {
+            let (source, destination) = try makeFolders()
+            try Data("alpha".utf8).write(to: source.appendingPathComponent("IMG_20240102_101010.jpg"))
+            let engine = makeEngine()
+            _ = try await collect(try engine.start(transferConfiguration(source, destination)))
+            let events = try await collect(try engine.start(transferConfiguration(source, destination)))
+            let summary = try completeSummary(events)
+            XCTAssertEqual(summary.status, .nothingToCopy)
+            XCTAssertEqual(summary.title, "Already up to date")
+            XCTAssertNil(summary.failureMessage)
+            XCTAssertNil(summary.copiedBatchSourcePaths)
+            XCTAssertEqual(summary.metrics, RunMetrics(
+                discoveredCount: 1, plannedCount: 0, alreadyInDestinationCount: 1,
+                duplicateCount: 0, hashErrorCount: 0, dateHistogram: summary.metrics.dateHistogram
+            ))
+            try await assertNoCopyArtifactsAndEvents(destination: destination, events: events, summary: summary) { engine in
+                try await self.collect(try engine.start(self.transferConfiguration(source, destination)))
+            }
+            try? FileManager.default.removeItem(at: source)
+            try? FileManager.default.removeItem(at: destination)
+        }
+
+        // Unreadable only.
+        do {
+            let (source, destination) = try makeFolders()
+            let bad = source.appendingPathComponent("IMG_20240102_101010.jpg")
+            try Data("unreadable".utf8).write(to: bad)
+            try FileManager.default.setAttributes([.posixPermissions: NSNumber(value: 0o000)], ofItemAtPath: bad.path)
+            defer { try? FileManager.default.setAttributes([.posixPermissions: NSNumber(value: 0o644)], ofItemAtPath: bad.path) }
+            let events = try await collect(try makeEngine().start(transferConfiguration(source, destination)))
+            let summary = try completeSummary(events)
+            XCTAssertEqual(summary.status, .failed)
+            XCTAssertEqual(summary.title, "Some files couldn't be read")
+            XCTAssertEqual(summary.failureMessage, CorePlurals.unreadableSourceFiles(1))
+            XCTAssertNil(summary.copiedBatchSourcePaths)
+            XCTAssertEqual(summary.metrics, RunMetrics(
+                discoveredCount: 1, plannedCount: 0, alreadyInDestinationCount: 0,
+                duplicateCount: 0, hashErrorCount: 1, dateHistogram: summary.metrics.dateHistogram
+            ))
+            try await assertNoCopyArtifactsAndEvents(destination: destination, events: events, summary: summary) { engine in
+                try await self.collect(try engine.start(self.transferConfiguration(source, destination)))
+            }
+            try? FileManager.default.setAttributes([.posixPermissions: NSNumber(value: 0o644)], ofItemAtPath: bad.path)
+            try? FileManager.default.removeItem(at: source)
+            try? FileManager.default.removeItem(at: destination)
+        }
+
+        // Empty free batch.
+        do {
+            let (source, destination) = try makeFolders()
+            let planned = source.appendingPathComponent("IMG_20240102_101010.jpg")
+            try Data("alpha".utf8).write(to: planned)
+            let batch = FreeTestBatchSelection(confirmedIdentities: [
+                source.appendingPathComponent("gone.jpg").path: try FileIdentityHasher().hashIdentity(at: planned),
+            ])
+            let events = try await collect(try makeEngine().start(transferConfiguration(source, destination), batch: batch))
+            let summary = try completeSummary(events)
+            XCTAssertEqual(summary.status, .nothingToCopy)
+            XCTAssertEqual(summary.title, "Nothing left to copy")
+            XCTAssertNil(summary.failureMessage)
+            XCTAssertEqual(summary.copiedBatchSourcePaths, [])
+            XCTAssertEqual(summary.metrics, RunMetrics(
+                discoveredCount: 1, plannedCount: 0, alreadyInDestinationCount: 0,
+                duplicateCount: 0, hashErrorCount: 0, dateHistogram: summary.metrics.dateHistogram
+            ))
+            try await assertNoCopyArtifactsAndEvents(destination: destination, events: events, summary: summary) { engine in
+                try await self.collect(try engine.start(self.transferConfiguration(source, destination), batch: batch))
+            }
+        }
+    }
+
+    func testNoCopyRecordWriteFailureIsOneWarning() async throws {
+        let (source, destination) = try makeFolders()
+        try Data("alpha".utf8).write(to: source.appendingPathComponent("IMG_20240102_101010.jpg"))
+        let engine = makeEngine()
+        _ = try await collect(try engine.start(transferConfiguration(source, destination)))
+        engine.outcomeRecordWriter = { _, _, _ in
+            throw NSError(domain: NSPOSIXErrorDomain, code: 13, userInfo: [NSLocalizedDescriptionKey: "Permission denied (errno 13)"])
+        }
+
+        let events = try await collect(try engine.start(transferConfiguration(source, destination)))
+        let summary = try completeSummary(events)
+
+        XCTAssertEqual(summary.status, .nothingToCopy)
+        XCTAssertEqual(summary.title, "Already up to date")
+        XCTAssertNil(summary.artifacts.outcomeRecordPath)
+        XCTAssertEqual(summary.metrics.errorCount, 0)
+        let expected = CoreL10n.text("Chronoframe couldn't save the list of every file for this copy. Your copies and the receipt are not affected.")
+        let warnings = events.compactMap { event -> RunIssue? in
+            if case let .issue(issue) = event, issue.severity == .warning, issue.message == expected { return issue }
+            return nil
+        }
+        XCTAssertEqual(warnings.count, 1)
+        XCTAssertFalse(try XCTUnwrap(warnings.first).message.contains("errno"))
+        // Just before the copy completes.
+        guard case .issue = events[events.count - 2], case .complete = events[events.count - 1] else {
+            return XCTFail("The warning must be the event just before .complete")
+        }
+        XCTAssertEqual(try recordFiles(in: destination).count, 1, "Only the first copy's record exists")
+    }
+
+    func testResumeWithNothingPendingStillWritesNoRecord() async throws {
+        let (source, destination) = try makeFolders()
+        let summary = try completeSummary(try await collect(try makeEngine().resume(transferConfiguration(source, destination))))
+        XCTAssertEqual(summary.status, .nothingToCopy)
+        XCTAssertNil(summary.artifacts.outcomeRecordPath)
+        XCTAssertEqual(try recordFiles(in: destination), [])
     }
 
     func testReceiptURLsListsEveryReceiptOfARunSortedByName() throws {
@@ -445,6 +654,67 @@ final class SwiftOrganizerEngineOutcomeRecordTests: XCTestCase {
         let logs = destination.appendingPathComponent(".organize_logs", isDirectory: true)
         try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
         try Data(contents.utf8).write(to: logs.appendingPathComponent(name))
+    }
+
+    private static let stampFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyyMMdd_HHmmss"
+        return formatter
+    }()
+
+    private func receiptFiles(in destination: URL) throws -> [String] {
+        let logs = destination.appendingPathComponent(".organize_logs", isDirectory: true)
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: logs.path)) ?? []
+        return names.filter { $0.hasPrefix("audit_receipt_") }.sorted()
+    }
+
+    private func eventLabel(_ event: RunEvent) -> String {
+        switch event {
+        case .startup: return "startup"
+        case let .phaseStarted(phase, _): return "phaseStarted:\(phase)"
+        case let .phaseProgress(phase, _, _, _, _, _, _): return "phaseProgress:\(phase)"
+        case let .phaseCompleted(phase, _): return "phaseCompleted:\(phase)"
+        case .copyPlanReady: return "copyPlanReady"
+        case .dateHistogram: return "dateHistogram"
+        case let .issue(issue): return "issue:\(issue.severity):\(issue.message)"
+        case .prompt: return "prompt"
+        case .complete: return "complete"
+        }
+    }
+
+    /// The artifacts other than the record path are what the ending produced
+    /// before this change (the executor's `artifactPaths`). With the record write
+    /// failing, the same ending emits the same events plus one warning just
+    /// before `.complete`, and the same summary apart from the record path.
+    private func assertNoCopyArtifactsAndEvents(
+        destination: URL,
+        events: [RunEvent],
+        summary: RunSummary,
+        rerunWithFailingWriter: (SwiftOrganizerEngine) async throws -> [RunEvent],
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async throws {
+        var artifacts = summary.artifacts
+        XCTAssertNotNil(artifacts.outcomeRecordPath, file: file, line: line)
+        artifacts.outcomeRecordPath = nil
+        XCTAssertEqual(artifacts, TransferExecutor().artifactPaths(destinationRoot: destination), file: file, line: line)
+
+        let failing = makeEngine()
+        failing.outcomeRecordWriter = { _, _, _ in throw NSError(domain: NSCocoaErrorDomain, code: 1) }
+        let failedEvents = try await rerunWithFailingWriter(failing)
+        let failedSummary = try completeSummary(failedEvents)
+        XCTAssertEqual(failedSummary.status, summary.status, file: file, line: line)
+        XCTAssertEqual(failedSummary.title, summary.title, file: file, line: line)
+        XCTAssertEqual(failedSummary.metrics, summary.metrics, file: file, line: line)
+        XCTAssertEqual(failedSummary.failureMessage, summary.failureMessage, file: file, line: line)
+        XCTAssertEqual(failedSummary.copiedBatchSourcePaths, summary.copiedBatchSourcePaths, file: file, line: line)
+        XCTAssertNil(failedSummary.artifacts.outcomeRecordPath, file: file, line: line)
+
+        let warning = "issue:warning:" + CoreL10n.text("Chronoframe couldn't save the list of every file for this copy. Your copies and the receipt are not affected.")
+        var expected = events.map(eventLabel)
+        expected.insert(warning, at: expected.count - 1)
+        XCTAssertEqual(failedEvents.map(eventLabel), expected, file: file, line: line)
     }
 
     private func recordFiles(in destination: URL) throws -> [String] {

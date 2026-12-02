@@ -98,3 +98,19 @@ Keep every invariant (INV-08, INV-09, INV-26 and the new INV-30 above all); fewe
 - **D-FAA-206 (WP-07).** German: the "could not be checked" sentence is number-neutral ("Nicht geprüft: %@, weil …") because the count arrives as "1 Kopie" or "%@ Kopien"; "could not be confirmed" adds "Datei/Dateien". 47 new keys, model-translated and model-reviewed (D-FAA-114).
 - **D-FAA-207 (WP-07). Known items, not fixed.** Find a Photo returns at most 500 rows per search and shows no "more results" note (documented in `SAFETY_AND_RECOVERY.md`); the warning revert raises for an unchecked path is English-only because `ChronoframeCore` has no localisation, like its neighbours; History's search matches kind titles in English only; `docs/TECHNICAL.md` lines 346 and 350 list event keys that were already stale before this plan.
 
+### Owner review of the build, approved 2026-12-01 (second batch)
+- **D-FAA-210 (approved).** D-FAA-184 stays as built: a path under an unreachable destination is "couldn't be checked" in revert and in search.
+- **D-FAA-211 (approved).** D-FAA-197 stays: "Undo not finished" whenever any copy could not be checked.
+- **D-FAA-212 (approved).** D-FAA-144 stays: no Undo This Copy on the Summary card for a continued copy; each receipt is undone from History.
+- **D-FAA-213 (approved, reverses D-FAA-108).** The three endings that copy nothing ("Already up to date", an empty free batch, an unreadable-only copy) also write a Copy Summary. Built as WP-08.
+- **D-FAA-214 (approved, closes D-FAA-176).** Find a Photo follows a renamed or moved destination: rows are stored under the destination History is showing. Built as WP-09. Receipts older than Copy Summary records keep the paths written in them.
+- **D-FAA-215 (approved).** When a search is cut off at 500 rows the list says so. Built as WP-10.
+- **D-FAA-216 (approved).** D-FAA-106 stays: the true original Photos file name is left to B11.
+- **D-FAA-217 (approved).** BLOCKED B-1 is closed by the owner running H-FAA-1 and H-FAA-2; it stays open until he records them.
+
+### Runtime decisions, follow-ups
+- **D-FAA-220 (WP-08).** The run ID is created before the three no-copy endings so their record can carry it; a real copy still uses that one ID for its reservation, job rows and receipt. A no-copy ending never reserves or charges anything.
+- **D-FAA-221 (WP-08).** After "Already up to date" and an empty free batch the Summary card shows "See Every File…". After a copy that could read nothing the status is "failed", which shows no Summary card, so that Copy Summary is opened from History. Changing the card for failed copies is not part of this plan.
+- **D-FAA-222 (WP-08).** In a clean re-run a sidecar beside an already-present photo is not listed (the planner does not plan it), so the list never says something "could not be confirmed" after a clean re-run. An empty-free-batch list shows the planned photos as waiting but not their sidecars.
+- **D-FAA-223 (WP-09, orchestrator; consequence of D-FAA-213).** Every re-run of a folder now writes a record, so the same file would appear in Find a Photo once per re-run. Search shows every "Copied" row but only the newest row of any other kind per file and destination. **For owner review, not changed:** each re-run still adds a record file to `.organize_logs` (the WP-08 reviewer estimates about 350 bytes per file, so about 7 MB per re-run of a 20,000-file folder; not measured). Options are to keep only the newest no-copy record per source folder, or to stop writing one when nothing changed since the last.
+

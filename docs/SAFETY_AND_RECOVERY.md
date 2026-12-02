@@ -92,8 +92,8 @@ important library, especially before a large first run or filesystem migration.
 
 ### The Copy Summary record
 
-After a copy that wrote files, Chronoframe saves a **Copy Summary** beside the
-receipt, in `.organize_logs/run_outcome_*.json`. It lists every photo, video and
+After a copy, Chronoframe saves a **Copy Summary**, beside the receipt when
+there is one, in `.organize_logs/run_outcome_*.json`. It lists every photo, video and
 sidecar file Chronoframe found, one line each, with what became of it, and the
 files it left out. **See Every File…** on the completion summary and the
 **Copy Summary** entry in History open it as **Every File in This Copy**.
@@ -110,10 +110,14 @@ files it left out. **See Every File…** on the completion summary and the
   destination is still locked. If it cannot be written, the copy still finishes,
   your copies and the receipt are untouched, and Chronoframe adds a warning that
   it couldn't save the list. A missing Copy Summary never means a copy failed.
-- **Not every ending writes one.** A copy that has nothing to copy ("Already up
-  to date"), an empty free batch, or a copy that finds nothing it can copy
-  because the files could not be read, copies nothing, so it writes no Copy
-  Summary and the completion summary shows no **See Every File…** button.
+- **Endings that copy nothing write one too.** A copy that has nothing to copy
+  ("Already up to date"), an empty free batch, or a copy that finds nothing it
+  can copy because the files could not be read, each writes a Copy Summary with
+  no receipt. After the first two the completion summary shows **See Every
+  File…**; after a copy that found nothing it could read, open the Copy Summary
+  from History. In an empty free batch the files that were planned read Waiting
+  for the next copy. A continued copy with nothing left to copy still writes
+  none.
 
 What each label means:
 

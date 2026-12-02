@@ -87,5 +87,28 @@ Every implementer WP: tests first with the exact names below, seen failing or no
 5. Commit `FAA G2: strings and evidence`. Set the tracker row to `built`.
 - **Pass when:** every command exits 0; INV-30 tagged; owner rows stay `todo-hardware`.
 
+## Follow-ups approved 2026-12-01 (run order: WP-08 → WP-09 → WP-10 → G3)
+
+### WP-08 — Copy Summary for endings that copy nothing
+- **Owned paths:** `ui/Sources/ChronoframeAppCore/Services/SwiftOrganizerEngine.swift` (the three early summaries in `startTransfer` only), `ui/Tests/ChronoframeAppCoreTests/SwiftOrganizerEngineOutcomeRecordTests.swift`, `docs/SAFETY_AND_RECOVERY.md` and `docs/TECHNICAL.md` (only the sentences that say these endings write no record).
+- **Contracts:** C-13, C-03. **Decisions:** D-FAA-213.
+- **Acceptance:** `testAlreadyUpToDateWritesRecordOfAlreadyPresentFiles` (replaces `testAlreadyUpToDateWritesNoRecord`; items all `alreadyPresent`, no receipt, `receiptPath` nil, reconciles with `RunAccounting.finished`), `testUnreadableOnlyCopyWritesRecord`, `testEmptyFreeBatchWritesFreeBatchRecordWithWaitingItems`, `testNoCopyEndingKeepsStatusTitleAndMetrics`, `testNoCopyRecordWriteFailureIsOneWarning`.
+- **Done when:** `cf_swift.sh test SwiftOrganizerEngineOutcomeRecordTests`, `cf_swift.sh test SwiftOrganizerEngine`, `cf_swift.sh test FreeTestBatch` exit 0; build exit 0.
+
+### WP-09 — Rows follow the destination History shows
+- **Owned paths:** `ui/Sources/ChronoframeCore/MediaLookupIndex.swift` (`ingest(record:…)` and the `search` query), `ui/Sources/ChronoframeAppCore/Stores/MediaLookupStore.swift` (`ingest` only), `ui/Tests/ChronoframeAppCoreTests/ChronoframeCoreMediaLookupIndexTests.swift`, `ui/Tests/ChronoframeAppCoreTests/MediaLookupStoreTests.swift`, `docs/SAFETY_AND_RECOVERY.md` and `docs/TECHNICAL.md` (the renamed-destination limit only).
+- **Contracts:** C-14. **Decisions:** D-FAA-214.
+- **Acceptance:** index: `testIngestUnderAnotherRootRewritesDestinationPaths`, `testIngestUnderAnotherRootRemovesRowsOfTheOldRoot`, `testIngestUnderAnotherRootMarksIndexedUnderThatRoot`, `testIngestWithSameOrNoRootIsUnchanged`, `testPathOutsideTheRecordRootIsNotRewritten`, `testSearchShowsOnlyTheNewestSeenAgainRowPerFile`, `testSearchKeepsEveryCopiedRow`, `testNewestSeenAgainRowIsChosenBeforeTheLimit`; store: `testRenamedDestinationShowsCurrentPaths`, `testMismatchedRootRecordIsIndexedOnceUnderTheCurrentRoot`.
+- **Done when:** `cf_swift.sh test ChronoframeCoreMediaLookupIndexTests`, `cf_swift.sh test MediaLookupStoreTests` exit 0; build exit 0.
+
+### WP-10 — Cut-off note in Find a Photo
+- **Owned paths:** `ui/Sources/ChronoframeAppCore/Stores/MediaLookupStore.swift` (`search` and the new property), `ui/Sources/ChronoframeApp/Views/History/MediaLookupView.swift`, `ui/Sources/ChronoframeApp/App/AccessibilityIdentifiers.swift`, `ui/Tests/ChronoframeAppCoreTests/MediaLookupStoreTests.swift`, `ui/Tests/ChronoframeAppTests/MediaLookupViewTests.swift`, `docs/plan/find-and-account/strings/app.json` (one entry), `docs/SAFETY_AND_RECOVERY.md` (the 500-result limit sentence only).
+- **Contracts:** C-15. **Decisions:** D-FAA-215.
+- **Acceptance:** `MediaLookupStoreTests/testSearchReportsTruncationOnlyWhenMoreRowsExist`, `testTruncationClearsWithTheHits`; `MediaLookupViewTests/testTruncatedNoteNamesTheLimit`.
+- **Done when:** `cf_swift.sh test MediaLookupStoreTests`, `cf_swift.sh test MediaLookupViewTests`, `cf_swift.sh test AccessibilityTests` exit 0; `script/check_no_raw_animations.sh` exit 0; build exit 0.
+
+### Gate G3 (orchestrator)
+Apply the new string with `add_translated_keys.py`; then every G2 command again (suite, coverage, invariants, guards against `origin/main`, Xcode build, German check, `git diff --check`). Commit `FAA G3: follow-ups gate`. Tracker row back to `built`.
+
 ## Owner handoff (todo-hardware)
 H-FAA-1 to H-FAA-6 in `EVIDENCE_LEDGER.md`.
