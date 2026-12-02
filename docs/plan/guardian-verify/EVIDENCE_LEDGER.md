@@ -5,6 +5,15 @@ Agent rows record a command and its exit code. Owner rows (`H-GVF-*`) stay `todo
 ## Agent evidence
 | Row | Command | Exit | Commit | Notes |
 |---|---|---|---|---|
+| A-1 | `cf_swift.sh suite` | 0 | G2 | 2925 test cases passed, 0 failed |
+| A-2 | `cf_swift.sh coverage` | 0 | G2 | meaningful 96.28%; GuardianVerifyBaseline 98.4%, GuardianVerifyReport 97.9% |
+| A-3 | `script/check_agents_invariants_have_tests.sh` | 0 | G2 | 32 invariants tagged, incl. INV-33 |
+| A-4 | `cf_swift.sh guards origin/main` | 0 | G2 | includes check_verify_never_reaches_mirror_or_restore |
+| A-5 | `cf_swift.sh xcode` | 0 | G2 | BUILD SUCCEEDED |
+| A-6 | `xcodebuild … SWIFT_EMIT_LOC_STRINGS=YES build` | 0 | 17aba802 | catalogs unchanged since |
+| A-7 | `python3 script/check_german_localization.py --baseline-ref origin/main …` | 0 | 17aba802 | app 1892 / core 342 German strings; zero missing keys |
+| A-8 | `git diff --check origin/main...HEAD` | 0 | G2 | |
+| A-9 | App check (DEBUG build, /private/tmp fixtures) | — | — | not run: screen-control approval timed out (B-1) |
 
 ## Owner checks
 | Row | What | How | Status |

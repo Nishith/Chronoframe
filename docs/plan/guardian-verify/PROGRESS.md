@@ -13,9 +13,9 @@ Plan approved 2026-12-02 (owner answers in `DECISIONS.md`).
 | WP-03 | Verify engine | done | 16b7d5e7 | safety-critical; compiled + tested |
 | WP-04 | Verify store and preferences | done | f1b35e74 | export refusal safety-critical |
 | G1 | INV-33, guard script, coverage scope | done | | |
-| WP-05 | Verify workspace in the app | done | (this commit) | reviewer approved; 5 test classes, 4 guards, build, xcode, diff-check all 0 |
-| WP-06 | Documentation and strings | done | (this commit) | review changes applied; 55 keys added (46 app, 9 core), 0 lost or changed; loc build 0, German check 0, SwiftPM build 0, diff-check 0 |
-| G2 | Final gate and app check | todo | | |
+| WP-05 | Verify workspace in the app | done | f1a12594 | reviewer approved; 5 test classes, 4 guards, build, xcode, diff-check all 0 |
+| WP-06 | Documentation and strings | done | 17aba802 | review changes applied; 55 keys added (46 app, 9 core), 0 lost or changed; loc build 0, German check 0, SwiftPM build 0, diff-check 0 |
+| G2 | Final gate and app check | done (app check blocked, B-1) | (this commit) | suite 0 (2925/0), coverage 0 (96.28%), invariants 0, guards 0, xcode 0, loc build 0, German check 0, diff-check 0 |
 
 ## Log
 - 2026-12-02: worktree created from origin/main d3ad03fe; upstream unset. Phase 0 read AGENT_RULES, next-half README (B9), release-2.1 tracker, product review, AGENTS INV-23 to INV-32, SAFETY_AND_RECOVERY Guardian section, the Guardian Core/AppCore/App sources and the FAA plan (via `git show`). Plan written; 8 questions asked; answers recorded.
