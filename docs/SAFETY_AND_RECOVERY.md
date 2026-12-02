@@ -215,8 +215,8 @@ None of these removes or overwrites a file.
   a Photo matches the name of the file Chronoframe staged from it, and the row
   says "From Apple Photos".
 - **Result limit.** Find a Photo shows at most 500 results per search, newest
-  copies first, so a short name such as "IMG" may not list everything; type more
-  of the name.
+  copies first, so a short name such as "IMG" may not list everything. The list
+  tells you when it has been cut off; type more of the name.
 - **Which destinations.** Only destinations opened in History on this Mac are
   indexed.
 - **Large searches.** Find a Photo checks the first 200 rows of a search

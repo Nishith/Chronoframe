@@ -18,6 +18,9 @@ public final class MediaLookupStore: ObservableObject {
     /// after a blank name, and after the index failed. A view may say "no match"
     /// only when this equals the name now typed.
     @Published public private(set) var lastCompletedName: String?
+    /// True when the last search found more rows than `query.limit`, so the
+    /// list is cut off. Cleared whenever the hits are cleared.
+    @Published public private(set) var isTruncated = false
     @Published public var query = MediaLookupQuery()
 
     private static let presenceHitLimit = 200
@@ -54,10 +57,16 @@ public final class MediaLookupStore: ObservableObject {
         searchGeneration += 1
         let generation = searchGeneration
         let lookup = query
+        // Ask for one row more than the limit: a surplus row is the only way to
+        // tell "exactly limit" from "cut off". The published `query` is untouched.
+        let limit = lookup.limit
+        var request = lookup
+        if limit > 0, limit < Int.max { request.limit = limit + 1 }
 
         guard !lookup.nameContains.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             hits = []
             presence = [:]
+            isTruncated = false
             lastCompletedName = nil
             isSearching = false
             return
@@ -66,7 +75,7 @@ public final class MediaLookupStore: ObservableObject {
         isSearching = true
         let holder = indexHolder
         let result = await Task.detached(priority: .userInitiated) { () -> Result<[MediaLookupHit], Error> in
-            Result { try holder.get().search(lookup) }
+            Result { try holder.get().search(request) }
         }.value
         guard generation == searchGeneration else { return }
 
@@ -77,6 +86,7 @@ public final class MediaLookupStore: ObservableObject {
         case .failure:
             hits = []
             presence = [:]
+            isTruncated = false
             lastCompletedName = nil
             statusMessage = Self.indexFailureMessage
             isSearching = false
@@ -84,11 +94,12 @@ public final class MediaLookupStore: ObservableObject {
         }
 
         statusMessage = nil
-        hits = found
+        isTruncated = limit > 0 && found.count > limit
+        hits = isTruncated ? Array(found.prefix(limit)) : found
         presence = [:]
         lastCompletedName = lookup.nameContains
 
-        let limited = Array(found.prefix(Self.presenceHitLimit))
+        let limited = Array(hits.prefix(Self.presenceHitLimit))
         var roots: [String] = []
         for hit in limited where !roots.contains(hit.destinationRoot) {
             roots.append(hit.destinationRoot)

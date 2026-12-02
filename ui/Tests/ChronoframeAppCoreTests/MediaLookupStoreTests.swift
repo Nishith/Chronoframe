@@ -215,6 +215,55 @@ final class MediaLookupStoreTests: XCTestCase {
         XCTAssertEqual(opens.count, 0)
     }
 
+    /// C-15 (D-FAA-215): the store asks for one row more than the limit, so it
+    /// can tell "exactly limit" from "cut off", and never publishes the extra row.
+    func testSearchReportsTruncationOnlyWhenMoreRowsExist() async throws {
+        let index = try makeIndex()
+        try index.ingest(
+            record: record(runID: UUID(), items: (1...4).map { item("IMG_000\($0).JPG") }),
+            relativePath: ".organize_logs/run_outcome_a.json",
+            fileSize: 10
+        )
+        let store = makeStore(index: index)
+        store.query.nameContains = "img_"
+
+        store.query.limit = 4
+        await store.search()
+        XCTAssertEqual(store.hits.count, 4)
+        XCTAssertFalse(store.isTruncated, "exactly `limit` rows is not a cut-off")
+
+        store.query.limit = 3
+        await store.search()
+        XCTAssertEqual(store.hits.count, 3, "the extra row is never published")
+        XCTAssertTrue(store.isTruncated)
+        XCTAssertEqual(store.query.limit, 3, "the published query keeps its own limit")
+
+        store.query.limit = 5
+        await store.search()
+        XCTAssertEqual(store.hits.count, 4)
+        XCTAssertFalse(store.isTruncated, "a later complete search clears the note")
+    }
+
+    func testTruncationClearsWithTheHits() async throws {
+        let index = try makeIndex()
+        try index.ingest(
+            record: record(runID: UUID(), items: (1...3).map { item("IMG_000\($0).JPG") }),
+            relativePath: ".organize_logs/run_outcome_a.json",
+            fileSize: 10
+        )
+        let store = makeStore(index: index)
+        store.query.limit = 2
+        store.query.nameContains = "img_"
+        await store.search()
+        XCTAssertTrue(store.isTruncated)
+
+        store.query.nameContains = "  "
+        await store.search()
+
+        XCTAssertEqual(store.hits, [])
+        XCTAssertFalse(store.isTruncated)
+    }
+
     func testStatusMessageIsPlainOnIndexFailure() async {
         let store = MediaLookupStore(index: {
             throw MediaLookupIndexError.storeFailed(diagnostic: "SQLite error 14: unable to open database file")

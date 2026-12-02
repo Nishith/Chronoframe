@@ -39,6 +39,18 @@ final class MediaLookupViewTests: XCTestCase {
         finished.formatted(date: .abbreviated, time: .shortened)
     }
 
+    func testTruncatedNoteNamesTheLimit() {
+        XCTAssertEqual(
+            MediaLookupView.truncatedNote(limit: 500),
+            "Showing the first \(500.formatted()) results. Type more of the name to narrow the list."
+        )
+        XCTAssertEqual(
+            MediaLookupView.truncatedNote(limit: 1_200),
+            "Showing the first \(1_200.formatted()) results. Type more of the name to narrow the list."
+        )
+        XCTAssertTrue(AccessibilityIdentifiers.all.contains("history.find.truncated"))
+    }
+
     func testWhereLineShowsDestinationOrNoCopy() {
         XCTAssertEqual(
             MediaLookupView.whereLine(for: hit()),

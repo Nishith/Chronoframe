@@ -130,6 +130,7 @@ enum AccessibilityIdentifiers {
     static let historyFindRow = "history.find.row"
     static let historyFindOpenReceipt = "history.find.openReceipt"
     static let historyFindReveal = "history.find.reveal"
+    static let historyFindTruncated = "history.find.truncated"
     static let recoveryCenterSection = "recoveryCenterSection"
     static let useHistoricalSourceButton = "useHistoricalSourceButton"
     static let revealHistoricalSourceButton = "revealHistoricalSourceButton"
@@ -239,7 +240,7 @@ enum AccessibilityIdentifiers {
         dedupeRestoredBanner, dedupeRestoredBannerDismiss, dedupeSavedReviewDiscard, dedupeSavedReviewResume,
         dedupeLanes, dedupeLanesAcceptSafe, dedupeLanesQuickReview,
         dedupeLanesQuickReviewNearlyIdentical, quickReviewAcceptRest, dedupeFreeBatchCommit, dedupeUnlockAll,
-        historyFilterControl, historyMode, historyFindRow, historyFindOpenReceipt, historyFindReveal,
+        historyFilterControl, historyMode, historyFindRow, historyFindOpenReceipt, historyFindReveal, historyFindTruncated,
         recoveryCenterSection, useHistoricalSourceButton,
         revealHistoricalSourceButton, receiptFileCount, receiptCloseButton, receiptItemList, receiptVerifyButton,
         activeProfileBadge,

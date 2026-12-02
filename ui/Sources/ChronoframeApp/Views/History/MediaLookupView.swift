@@ -142,6 +142,15 @@ struct MediaLookupView: View {
         return (title, "No file with that name is in Chronoframe's records. Chronoframe knows only the files from copies it made.")
     }
 
+    /// The note under a cut-off list. The template is looked up first and the
+    /// locale-formatted limit filled in afterwards.
+    static func truncatedNote(limit: Int) -> String {
+        AppLocalization.format(
+            "Showing the first %@ results. Type more of the name to narrow the list.",
+            limit.formatted()
+        )
+    }
+
     static var searchingLabel: String {
         AppLocalization.string("Searching")
     }
@@ -195,6 +204,13 @@ struct MediaLookupView: View {
                                 onCheckPresence: { await store.refreshPresence(for: hit) }
                             )
                         }
+                    }
+                    if store.isTruncated {
+                        Text(verbatim: Self.truncatedNote(limit: store.query.limit))
+                            .scaledFont(.subtitle)
+                            .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier(AccessibilityIdentifiers.historyFindTruncated)
                     }
                 }
             }
