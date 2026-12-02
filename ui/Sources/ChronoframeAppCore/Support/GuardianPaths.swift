@@ -30,6 +30,11 @@ public enum GuardianPaths {
         stateDirectory(for: identity).appendingPathComponent("schedule.json")
     }
 
+    /// The Verify change log ("change found" dates), beside the manifest.
+    public static func verifyChangeLogURL(for identity: GuardianLibraryIdentity) -> URL {
+        stateDirectory(for: identity).appendingPathComponent("verify_changes.json")
+    }
+
     /// The lock-file location for a read-only library root. It lives in the
     /// library's Guardian state directory (Application Support), so acquiring the
     /// lock never writes into the library itself.
