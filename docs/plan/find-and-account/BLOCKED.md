@@ -20,4 +20,5 @@ Entry format: see "Blocked items" in `docs/plan/next-half/AGENT_RULES.md`. Only 
 - **Tried:** round 1 fixed by the implementer. After round 2, under the "failed the same WP twice" rule, the orchestrator applied the reviewer's two specific fixes itself in `MediaLookupIndex.swift` (a window column instead of the subquery; old roots taken from `IndexedRecords`) and added `testLegacyReingestNeverRemovesRowsThatCameFromAnOutcomeRecord`. That test was written after the fix and was not seen failing first. A third review of the orchestrator's change was requested; its verdict is in `PROGRESS.md`.
 - **Options:** 1) Accept WP-09 as committed. 2) Ask for the two refinements (D-FAA-233, D-FAA-234) to be removed, leaving only the approved rename fix.
 - **Recommendation:** option 1 if the third review approves; the refinements fix real duplicate and misleading rows.
+- **Owner answer (2026-12-01):** accept as built (D-FAA-250). Status below is left for Nishith to change.
 - **Status:** open
