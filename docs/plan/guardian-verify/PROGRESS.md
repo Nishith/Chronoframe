@@ -8,8 +8,8 @@ Plan approved 2026-12-02 (owner answers in `DECISIONS.md`).
 | WP | Title | State | Commit | Notes |
 |---|---|---|---|---|
 | WP-00 | Plan and baseline | done | 05c6fbf8 | build exit 0; suite exit 0 (2814 test cases passed, 0 failed) |
-| WP-01 | Capability, sidebar case, baseline planner, receipt reader | done | (this commit) | safety-critical; compiled + tested |
-| WP-02 | Change log, report builder, CSV | todo | | |
+| WP-01 | Capability, sidebar case, baseline planner, receipt reader | done | 7d8b9138 | safety-critical; compiled + tested |
+| WP-02 | Change log, report builder, CSV | done | | |
 | WP-03 | Verify engine | todo | | safety-critical |
 | WP-04 | Verify store and preferences | todo | | export refusal safety-critical |
 | G1 | INV-33, guard script, coverage scope | todo | | |
@@ -21,3 +21,4 @@ Plan approved 2026-12-02 (owner answers in `DECISIONS.md`).
 - 2026-12-02: worktree created from origin/main d3ad03fe; upstream unset. Phase 0 read AGENT_RULES, next-half README (B9), release-2.1 tracker, product review, AGENTS INV-23 to INV-32, SAFETY_AND_RECOVERY Guardian section, the Guardian Core/AppCore/App sources and the FAA plan (via `git show`). Plan written; 8 questions asked; answers recorded.
 - 2026-12-02: WP-00 baseline `cf_swift.sh build` exit 0; `cf_swift.sh suite` exit 0.
 - 2026-12-02: WP-01 implemented (cf-implementer), reviewer verdict approved (adversarial). Orchestrator diff review: every changed line in GuardianVerifyBaseline.swift and GuardianVerifyCapability.swift traces to C-01/C-02; ProfileModels.swift change is SidebarDestination only; App switch edits are the minimal `.verify` cases; three exact-list tests extended, none weakened. Gates run by orchestrator: `cf_swift.sh test ChronoframeCoreGuardianVerifyBaselineTests` 0, `cf_swift.sh build` 0, `git diff --check` 0.
+- 2026-12-02: WP-02 implemented; review approved with 3 follow-ups (D-GVF-106, test gaps) applied by the same implementer and re-checked by the orchestrator. Gates: `cf_swift.sh test ChronoframeCoreGuardianVerifyReportTests` 0 (18 tests), `cf_swift.sh build` 0, `git diff --check` 0.
