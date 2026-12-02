@@ -15,7 +15,7 @@ This file holds state and links only. Scope and order live in [`../next-half/REA
 | # | Item | Plan folder | State | PR | Owner checks | Notes |
 |---|---|---|---|---|---|---|
 | 1 | Find and account (rank 4) | [`find-and-account/`](../find-and-account/) | plan written | — | not defined yet | Plan dates from 2026-11-07 and must be refreshed against clear-path, first-run and edit preservation before approval. Reserves INV-30. |
-| 2 | B9 Verify my archive | `guardian-verify/` (to create) | card | — | — | Includes "start tracking this folder as it is today". |
+| 2 | B9 Verify my archive | [`guardian-verify/`](../guardian-verify/) | plan approved | — | 8 defined (H-GVF-1 to 8), 0 run | Includes "start tracking this folder as it is today". Branch `feature/guardian-verify`. New flag on in release (D-GVF-01). INV-33. |
 | 3 | B6 Batch camera-clock correction | `batch-clock/` (to create) | card | — | — | |
 | 4 | B11 Already-archived view in Photos import | `photos-archived-view/` (to create) | card | — | — | Needs item 1's index. |
 | 5 | B10 Takeout rescue | `takeout-dates/` (to create) | card | — | — | |
