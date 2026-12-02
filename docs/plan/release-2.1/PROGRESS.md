@@ -14,7 +14,7 @@ This file holds state and links only. Scope and order live in [`../next-half/REA
 
 | # | Item | Plan folder | State | PR | Owner checks | Notes |
 |---|---|---|---|---|---|---|
-| 1 | Find and account (rank 4) | [`find-and-account/`](../find-and-account/) | built | — | 0 pass, 0 fail, 6 open | Final gate passed on `feature/find-and-account` 2026-12-01; not pushed, no PR. App smoke not done ([B-1](../find-and-account/BLOCKED.md)). Adds INV-30. |
+| 1 | Find and account (rank 4) | [`find-and-account/`](../find-and-account/) | built | — | 0 pass, 0 fail, 6 open | Final gate G2 and follow-ups gate G3 passed on `feature/find-and-account` 2026-12-01; not pushed, no PR. Three owner-approved follow-ups included (no-copy endings write a Copy Summary, renamed destinations, 500-row note). App smoke not done ([B-1](../find-and-account/BLOCKED.md)). Adds INV-30. |
 | 2 | B9 Verify my archive | `guardian-verify/` (to create) | card | — | — | Includes "start tracking this folder as it is today". |
 | 3 | B6 Batch camera-clock correction | `batch-clock/` (to create) | card | — | — | |
 | 4 | B11 Already-archived view in Photos import | `photos-archived-view/` (to create) | card | — | — | Needs item 1's index. |
@@ -56,6 +56,7 @@ Pointers only; read each file for its current state.
 | Photos import resume | [B-1](../photos-import-resume/BLOCKED.md) | G2 app smoke not completed; screen access declined. |
 | Edit preservation | [B-2](../edit-preservation/BLOCKED.md) | Companion follow-ups left for a later release (see root `DECISIONS.md`). |
 | Find and account | [B-1](../find-and-account/BLOCKED.md) | App smoke check not done; the request to control the app was declined. |
+| Find and account | [B-2](../find-and-account/BLOCKED.md) | WP-09 needed three review rounds and an orchestrator fix; owner to accept or ask for the two refinements to be removed. |
 
 ## 3. Release gates
 
@@ -81,3 +82,4 @@ Run once, on the commit that will ship, after every feature row is `merged`.
 - 2026-12-01: owner chose option A (D-NASP-131). H1 reworded; it now awaits the owner's mark instead of reading fail.
 - 2026-12-01: find-and-account plan refreshed and approved; feature row set to `plan approved`. `fix/release-2.1-second` merged as #313.
 - 2026-12-01: find-and-account built; final gate G2 passed on the branch. Feature row set to `built`; 6 owner rows added to the count (none run).
+- 2026-12-01: find-and-account follow-ups WP-08 to WP-10 built after the owner's review of the build; gate G3 passed. Feature row stays `built`.

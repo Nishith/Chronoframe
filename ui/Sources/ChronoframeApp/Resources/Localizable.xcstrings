@@ -3917,6 +3917,23 @@
         }
       }
     },
+    "Showing the first %@ results. Type more of the name to narrow the list." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die ersten %@ Ergebnisse werden angezeigt. Gib mehr vom Namen ein, um die Liste einzugrenzen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Showing the first %@ results. Type more of the name to narrow the list."
+          }
+        }
+      }
+    },
     "Sidecar" : {
       "extractionState" : "manual",
       "localizations" : {

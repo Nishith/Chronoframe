@@ -1,6 +1,6 @@
 # Find and account — progress
 
-Status: built 2026-12-01; **three owner-approved follow-ups in progress** (WP-08 to WP-10, then gate G3). Every earlier work package and both gates are done. Not pushed, no pull request. Nothing is verified in the running app (BLOCKED B-1); owner rows H-FAA-1 to H-FAA-6 are not run.
+Status: **built** 2026-12-01 on `feature/find-and-account`, including three owner-approved follow-ups (WP-08 to WP-10). Every work package and gates G1, G2 and G3 are done. Not pushed, no pull request. Nothing is verified in the running app (BLOCKED B-1); owner rows H-FAA-1 to H-FAA-6 are not run.
 
 Prefix `FAA`. Status values: todo, in-progress, review, done, blocked. After a context compaction: re-read `../next-half/AGENT_RULES.md`, this file and `BLOCKED.md`, then continue from the first WP that is not done.
 
@@ -34,7 +34,7 @@ Prefix `FAA`. Status values: todo, in-progress, review, done, blocked. After a c
 | WP-08 | Copy Summary for endings that copy nothing | done | build exit 0 | 3 filters exit 0 (19, 62, 47 tests) | code approved round 1; two doc sentences fixed | (this commit) | D-FAA-213, 220 to 222 |
 | WP-09 | Rows follow the destination History shows | done | build exit 0 | 3 classes exit 0 (45, 22, 11 tests); invariants 0 | changes required rounds 1 and 2; orchestrator fix; approved round 3 | (this commit) | D-FAA-214, 223, 230 to 237; INV-30 tag; BLOCKED B-2 |
 | WP-10 | Cut-off note in Find a Photo | done | build exit 0 | 3 classes exit 0 (24, 12, 8 tests); 2 guards 0 | approved, round 1 | (this commit) | D-FAA-215, 241; 1 new App string |
-| G3 | Follow-ups gate | in-progress | | | n/a | | |
+| G3 | Follow-ups gate | done | suite exit 0; Xcode build exit 0 | coverage exit 0 (96.33%); invariants 0; guards 0 (14 of 14); German check 0 | n/a | (this commit) | |
 
 ## Log
 - 2026-12-01: plan refreshed and approved (six owner answers, all the recommended option). Baseline build and suite exit 0.
@@ -56,3 +56,4 @@ Prefix `FAA`. Status values: todo, in-progress, review, done, blocked. After a c
 - 2026-12-01: WP-08 done. Orchestrator ran: `cf_swift.sh build` 0; `cf_swift.sh test SwiftOrganizerEngineOutcomeRecordTests` 0; `SwiftOrganizerEngine` 0; `FreeTestBatch` 0; `git diff --check` 0. Reviewer: code and tests pass every check; two doc sentences were wrong and were fixed (the orchestrator read the result). The review showed that re-runs would repeat a file in Find a Photo; D-FAA-223 adds the fix to WP-09 and leaves the record-file growth for the owner.
 - 2026-12-01: WP-09 done. Orchestrator ran: `cf_swift.sh build` 0; `cf_swift.sh test ChronoframeCoreMediaLookupIndexTests` 0 (45); `MediaLookupStoreTests` 0 (22); `MediaLookupViewTests` 0 (11); `script/check_agents_invariants_have_tests.sh` 0; `git diff --check` 0. Round 1: old-root mark survived a move. Round 2: two orchestrator-added refinements were wrong (a quadratic search query, measured by the reviewer at 71 s on 80,000 rows; a cleanup that could remove record rows). The orchestrator wrote the fix under the failed-twice rule; round 3 approved it and measured the new query at 0.21 s on 80,000 rows and 1.08 s on 400,000. One test was written after its fix and not seen failing first.
 - 2026-12-01: WP-10 done. Orchestrator ran: `cf_swift.sh build` 0; `cf_swift.sh test MediaLookupStoreTests` 0; `MediaLookupViewTests` 0; `AccessibilityTests` 0; `script/check_no_raw_animations.sh` 0; `script/check_no_await_in_xctassert.sh` 0; `git diff --check` 0; JSON parse 0. Reviewer approved with no finding.
+- 2026-12-01: G3 passed, all 0: string applied with `add_translated_keys.py` (added 1, kept 44); `cf_swift.sh suite`; `cf_swift.sh coverage` (96.33%; `RunOutcomeRecord.swift` 97.6%, `MediaLookupIndex.swift` 98.4%); `script/check_agents_invariants_have_tests.sh`; `cf_swift.sh guards origin/main` (14 of 14); `cf_swift.sh xcode`; `xcodebuild … SWIFT_EMIT_LOC_STRINGS=YES build`; `python3 script/check_german_localization.py --baseline-ref origin/main --stringsdata-directory …` (zero missing German keys); `git diff --check`. Owner rows H-FAA-1 and H-FAA-2 extended for the follow-ups. Still not verified in the running app (B-1). The data-entry agent declined the tracker edit as outside its plan folder, so the orchestrator applied those three tracker lines.
