@@ -11,6 +11,7 @@ struct SidebarView: View {
     @ObservedObject private var deduplicateSessionStore: DeduplicateSessionStore
     @ObservedObject private var watchedSourcesStore: WatchedSourcesStore
     @ObservedObject private var nasWorkspaceStore: NASWorkspaceStore
+    @ObservedObject private var verifyStore: GuardianVerifyStore
     @AppStorage("lastSeenHistoryCount") private var lastSeenHistoryCount: Int = 0
     @AppStorage("lastSeenDeduplicateAttentionToken") private var lastSeenDeduplicateAttentionToken: String = ""
     @AppStorage("lastSeenWatchedSourcesToken") private var lastSeenWatchedSourcesToken: String = ""
@@ -23,6 +24,12 @@ struct SidebarView: View {
         self._deduplicateSessionStore = ObservedObject(wrappedValue: appState.deduplicateSessionStore)
         self._watchedSourcesStore = ObservedObject(wrappedValue: appState.watchedSourcesStore)
         self._nasWorkspaceStore = ObservedObject(wrappedValue: appState.nasWorkspaceStore)
+        self._verifyStore = ObservedObject(wrappedValue: appState.verifyStore)
+    }
+
+    /// The sidebar shows progress for Verify only while a check runs.
+    static func showsVerifyProgress(phase: GuardianVerifyStore.Phase) -> Bool {
+        phase == .checking
     }
 
     var body: some View {
@@ -190,7 +197,7 @@ struct SidebarView: View {
         case .organize: return runSessionStore.isRunning
         case .photos: return false
         case .deduplicate: return deduplicateSessionStore.isWorking
-        case .verify: return false
+        case .verify: return Self.showsVerifyProgress(phase: verifyStore.phase)
         case .guardian: return false
         case .profiles: return false
         case .nasLibrary:

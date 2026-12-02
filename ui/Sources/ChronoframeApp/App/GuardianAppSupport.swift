@@ -27,3 +27,19 @@ struct GuardianUserNotifier: GuardianNotifying {
         UNUserNotificationCenter.current().add(request)
     }
 }
+
+/// Posts "Verify found changes" after a scheduled check found changed or missing files.
+extension GuardianUserNotifier: GuardianVerifyNotifying {
+    func notifyVerifyFindings(folderName: String, changed: Int, missing: Int) {
+        let content = UNMutableNotificationContent()
+        content.title = VerifyCopy.notificationTitle
+        content.body = VerifyCopy.notificationBody(folderName: folderName, count: changed + missing)
+        content.sound = .default
+        let request = UNNotificationRequest(
+            identifier: "verify.findings.\(UUID().uuidString)",
+            content: content,
+            trigger: nil
+        )
+        UNUserNotificationCenter.current().add(request)
+    }
+}

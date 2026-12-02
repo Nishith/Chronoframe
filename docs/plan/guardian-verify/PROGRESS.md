@@ -13,7 +13,7 @@ Plan approved 2026-12-02 (owner answers in `DECISIONS.md`).
 | WP-03 | Verify engine | done | 16b7d5e7 | safety-critical; compiled + tested |
 | WP-04 | Verify store and preferences | done | f1b35e74 | export refusal safety-critical |
 | G1 | INV-33, guard script, coverage scope | done | | |
-| WP-05 | Verify workspace in the app | in progress | | |
+| WP-05 | Verify workspace in the app | done | (this commit) | reviewer approved; 5 test classes, 4 guards, build, xcode, diff-check all 0 |
 | WP-06 | Documentation and strings | todo | | |
 | G2 | Final gate and app check | todo | | |
 

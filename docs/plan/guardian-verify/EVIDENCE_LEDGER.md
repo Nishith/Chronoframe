@@ -17,3 +17,4 @@ Agent rows record a command and its exit code. Owner rows (`H-GVF-*`) stay `todo
 | H-GVF-6 | VoiceOver | Navigate the Verify workspace, table, filters and both confirmations with VoiceOver. | todo-hardware |
 | H-GVF-7 | German read-through | Switch to German; read every Verify string, the notification and the confirmations. | todo-hardware |
 | H-GVF-8 | Wording for press | Read the not-tracked note and the findings advice aloud: no "safe", no promise about damage before tracking started. | todo-hardware |
+| H-GVF-9 | Export in the MAS sandbox | Signed MAS build: pick a folder, run a check, Export List… to ~/Desktop. Expect a CSV, not a refusal (export resolves the folder path without its scope). | todo-hardware |

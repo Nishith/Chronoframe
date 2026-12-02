@@ -1,0 +1,208 @@
+#if canImport(ChronoframeCore)
+import ChronoframeCore
+#endif
+import Foundation
+
+/// The words of the Verify workspace (C-08). The constants are the English text and
+/// double as localization keys: views render them through
+/// `Text(LocalizedStringKey(...), bundle: .module)`.
+///
+/// A sentence that names a count, a date or a folder is built from a `%@` template:
+/// the template is looked up first and filled in afterwards, never the finished
+/// sentence. Counts come from `PluralPhrases.files` ("1 file" / "3 files").
+///
+/// Verify notices changes; it cannot prove a file was never damaged, so nothing here
+/// calls a folder "safe", and nothing offers to repair or replace a file.
+enum VerifyCopy {
+    // MARK: Folder
+
+    static let noFolder = "Choose the archive folder to check."
+    static let chooseFolderButton = "Choose Folder…"
+
+    // MARK: Not tracked yet
+
+    static let notTrackedTitle = "Chronoframe hasn't recorded this folder yet."
+    static let notTrackedBody = "To notice changes later, Chronoframe first records what every file looks like today."
+    static let startTrackingButton = "Start Tracking This Folder as It Is Today"
+    static let trackingNote = "This records today's state of each file. It can't tell whether a file was already damaged before today."
+
+    static let trackingConfirmTitle = "Start tracking this folder?"
+    static let startTrackingConfirmButton = "Start Tracking"
+    static let cancelButton = "Cancel"
+
+    // MARK: Checking
+
+    static let checkNowButton = "Check Now"
+    static let stopButton = "Stop"
+    static let checking = "Checking files…"
+    static let checkingNote = "Nothing in this folder is changed while Chronoframe checks it."
+
+    // MARK: Summary
+
+    static let allClear = "Every tracked file matches its record."
+    static let advice = "Restore changed or missing files from your backup. Chronoframe doesn't change or replace files in this folder."
+
+    // MARK: Table
+
+    static let fileColumn = "File"
+    static let statusColumn = "Status"
+    static let lastVerifiedColumn = "Last verified"
+    static let changeFoundColumn = "Change found"
+    static let filterAll = "All"
+    static let filterChanged = "Changed"
+    static let filterMissing = "Missing"
+    static let filterCouldNotCheck = "Couldn't check"
+    static let filterNotTracked = "Not tracked"
+    static let never = "Never"
+
+    // MARK: Actions
+
+    static let markExpectedButton = "Mark as Expected…"
+    static let markExpectedConfirmTitle = "Mark these files as expected?"
+    static let markExpectedConfirmButton = "Mark as Expected"
+    static let exportButton = "Export List…"
+
+    // MARK: Schedule
+
+    static let scheduleToggle = "Check automatically while Chronoframe is open"
+    static let everyWeek = "Every week"
+    static let everyMonth = "Every month"
+
+    // MARK: Templates
+
+    static let receiptMatchesTemplate = "%@ match Chronoframe's copy receipts and will be tracked from them."
+    /// "1 file match" would read wrongly, so one file gets its own sentence.
+    static let receiptMatchesTemplateOne = "%@ matches Chronoframe's copy receipts and will be tracked from it."
+    static let trackingConfirmTemplate = "Chronoframe will record %@ as they are today. Nothing in the folder is changed."
+    static let trackingConfirmTemplateOne = "Chronoframe will record %@ as it is today. Nothing in the folder is changed."
+    static let trackedTemplate = "Tracking %1$@ as of %2$@. The next check compares every file against this record."
+    static let lastCheckedTemplate = "Last checked %@"
+    static let nextCheckTemplate = "Next check %@"
+    static let unchangedTemplate = "%@ unchanged"
+    static let changedTemplate = "%@ changed"
+    static let missingTemplate = "%@ missing"
+    static let couldNotCheckTemplate = "%@ couldn't be checked"
+    static let notTrackedTemplate = "%@ not tracked yet"
+    static let markExpectedConfirmTemplate = "Chronoframe will record the current state of %@ as correct, and stop expecting files that were removed. Use this only for changes you made on purpose."
+
+    // MARK: Row details
+
+    static let detailCorrupt = "Content changed, date unchanged"
+    static let detailModified = "Content and modification date changed"
+    static let detailMissing = "Missing"
+    static let detailUnreadable = "Couldn't be read"
+    static let detailDataless = "Not downloaded from iCloud"
+    static let detailChangedDuringScan = "Changed while being checked"
+    static let detailNew = "Not tracked yet"
+
+    // MARK: Notification
+
+    static let notificationTitleKey = "Verify found changes"
+    static let notificationBodyTemplate = "%1$@ in %2$@ changed or went missing since the last check. Nothing in the folder was changed."
+
+    /// Every fixed sentence above, so a test can check the whole set at once.
+    static let allFixedStrings: [String] = [
+        noFolder, chooseFolderButton, notTrackedTitle, notTrackedBody, startTrackingButton, trackingNote,
+        trackingConfirmTitle, startTrackingConfirmButton, cancelButton,
+        checkNowButton, stopButton, checking, checkingNote, allClear, advice,
+        fileColumn, statusColumn, lastVerifiedColumn, changeFoundColumn,
+        filterAll, filterChanged, filterMissing, filterCouldNotCheck, filterNotTracked, never,
+        markExpectedButton, markExpectedConfirmTitle, markExpectedConfirmButton, exportButton,
+        scheduleToggle, everyWeek, everyMonth,
+        receiptMatchesTemplate, receiptMatchesTemplateOne, trackingConfirmTemplate, trackingConfirmTemplateOne,
+        trackedTemplate, lastCheckedTemplate, nextCheckTemplate,
+        unchangedTemplate, changedTemplate, missingTemplate, couldNotCheckTemplate, notTrackedTemplate,
+        markExpectedConfirmTemplate,
+        detailCorrupt, detailModified, detailMissing, detailUnreadable, detailDataless,
+        detailChangedDuringScan, detailNew,
+        notificationTitleKey, notificationBodyTemplate,
+    ]
+
+    // MARK: Built sentences
+
+    static func unchanged(_ count: Int) -> String {
+        AppLocalization.format(unchangedTemplate, PluralPhrases.files(count))
+    }
+
+    static func changed(_ count: Int) -> String {
+        AppLocalization.format(changedTemplate, PluralPhrases.files(count))
+    }
+
+    static func missing(_ count: Int) -> String {
+        AppLocalization.format(missingTemplate, PluralPhrases.files(count))
+    }
+
+    static func couldNotCheck(_ count: Int) -> String {
+        AppLocalization.format(couldNotCheckTemplate, PluralPhrases.files(count))
+    }
+
+    static func notTracked(_ count: Int) -> String {
+        AppLocalization.format(notTrackedTemplate, PluralPhrases.files(count))
+    }
+
+    static func receiptMatches(_ count: Int) -> String {
+        AppLocalization.format(count == 1 ? receiptMatchesTemplateOne : receiptMatchesTemplate, PluralPhrases.files(count))
+    }
+
+    static func trackingConfirmMessage(count: Int) -> String {
+        AppLocalization.format(count == 1 ? trackingConfirmTemplateOne : trackingConfirmTemplate, PluralPhrases.files(count))
+    }
+
+    static func markExpectedConfirmMessage(count: Int) -> String {
+        AppLocalization.format(markExpectedConfirmTemplate, PluralPhrases.files(count))
+    }
+
+    /// "Tracking 12 files as of Dec 2, 2026 at 3:41 PM. The next check compares ..."
+    static func trackedLine(count: Int, date: String) -> String {
+        String(
+            format: AppLocalization.string(trackedTemplate),
+            PluralPhrases.files(count),
+            date
+        )
+    }
+
+    static func lastChecked(_ date: String) -> String {
+        AppLocalization.format(lastCheckedTemplate, date)
+    }
+
+    static func nextCheck(_ date: String) -> String {
+        AppLocalization.format(nextCheckTemplate, date)
+    }
+
+    /// A date for the table and the summary; "Never" when there is none.
+    static func dateText(_ date: Date?) -> String {
+        guard let date else { return AppLocalization.string(never) }
+        return date.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    /// The detail line of a finding. A verified file never becomes a row, so it has none.
+    static func detail(for status: GuardianIntegrityStatus) -> String? {
+        let key: String
+        switch status {
+        case .verified: return nil
+        case .corrupt: key = detailCorrupt
+        case .modified: key = detailModified
+        case .missing: key = detailMissing
+        case .unreadable: key = detailUnreadable
+        case .dataless: key = detailDataless
+        case .changedDuringScan: key = detailChangedDuringScan
+        case .new: key = detailNew
+        }
+        return AppLocalization.string(key)
+    }
+
+    // MARK: Notification text
+
+    static var notificationTitle: String {
+        AppLocalization.string(notificationTitleKey)
+    }
+
+    /// "3 files in Archive changed or went missing since the last check. ..."
+    static func notificationBody(folderName: String, count: Int) -> String {
+        String(
+            format: AppLocalization.string(notificationBodyTemplate),
+            PluralPhrases.files(count),
+            folderName
+        )
+    }
+}
