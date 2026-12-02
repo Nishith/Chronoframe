@@ -128,6 +128,14 @@
     "de": "Nächste Prüfung: %@"
   },
   {
+    "key": "1 file missing",
+    "de": "1 Datei fehlt"
+  },
+  {
+    "key": "%@ files missing",
+    "de": "%@ Dateien fehlen"
+  },
+  {
     "key": "%@ unchanged",
     "de": "%@ unverändert"
   },

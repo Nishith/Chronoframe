@@ -80,7 +80,8 @@ enum VerifyCopy {
     static let nextCheckTemplate = "Next check %@"
     static let unchangedTemplate = "%@ unchanged"
     static let changedTemplate = "%@ changed"
-    static let missingTemplate = "%@ missing"
+    static let missingOne = "1 file missing"
+    static let missingOther = "%@ files missing"
     static let couldNotCheckTemplate = "%@ couldn't be checked"
     static let notTrackedTemplate = "%@ not tracked yet"
     static let markExpectedConfirmTemplate = "Chronoframe will record the current state of %@ as correct, and stop expecting files that were removed. Use this only for changes you made on purpose."
@@ -111,7 +112,7 @@ enum VerifyCopy {
         scheduleToggle, everyWeek, everyMonth,
         receiptMatchesTemplate, receiptMatchesTemplateOne, trackingConfirmTemplate, trackingConfirmTemplateOne,
         trackedTemplate, lastCheckedTemplate, nextCheckTemplate,
-        unchangedTemplate, changedTemplate, missingTemplate, couldNotCheckTemplate, notTrackedTemplate,
+        unchangedTemplate, changedTemplate, missingOne, missingOther, couldNotCheckTemplate, notTrackedTemplate,
         markExpectedConfirmTemplate,
         detailCorrupt, detailModified, detailMissing, detailUnreadable, detailDataless,
         detailChangedDuringScan, detailNew,
@@ -129,7 +130,7 @@ enum VerifyCopy {
     }
 
     static func missing(_ count: Int) -> String {
-        AppLocalization.format(missingTemplate, PluralPhrases.files(count))
+        PluralPhrases.filesMissing(count)
     }
 
     static func couldNotCheck(_ count: Int) -> String {

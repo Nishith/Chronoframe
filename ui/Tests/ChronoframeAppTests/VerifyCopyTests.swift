@@ -82,6 +82,14 @@ final class VerifyCopyTests: XCTestCase {
         XCTAssertEqual(VerifyCopy.notificationTitle, "Verify found changes")
     }
 
+    func testMissingCountUsesItsOwnSingularAndPluralKeys() {
+        XCTAssertEqual(VerifyCopy.missing(1), "1 file missing")
+        XCTAssertEqual(VerifyCopy.missing(4), "4 files missing")
+        XCTAssertTrue(VerifyCopy.allFixedStrings.contains("1 file missing"))
+        XCTAssertTrue(VerifyCopy.allFixedStrings.contains("%@ files missing"))
+        XCTAssertFalse(VerifyCopy.allFixedStrings.contains("%@ missing"))
+    }
+
     func testNoStringSaysSafeRepairFixOrGuardian() throws {
         let banned = try NSRegularExpression(
             pattern: "\\b(safe|safely|healthy|repair|repaired|fix|fixed|guardian|mirror|mirrored)\\b",

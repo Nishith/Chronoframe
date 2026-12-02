@@ -41,6 +41,10 @@ enum PluralPhrases {
         phrase(count, one: "1 sidecar file not copied", other: "%@ sidecar files not copied", locale: locale, bundle: bundle)
     }
 
+    static func filesMissing(_ count: Int, locale: Locale = .current, bundle: Bundle = .module) -> String {
+        phrase(count, one: "1 file missing", other: "%@ files missing", locale: locale, bundle: bundle)
+    }
+
     static func workers(_ count: Int, bundle: Bundle = .module) -> String {
         phrase(count, one: "1 worker", other: "%@ workers", bundle: bundle)
     }

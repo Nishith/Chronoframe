@@ -333,6 +333,23 @@
         }
       }
     },
+    "%@ files missing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Dateien fehlen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ files missing"
+          }
+        }
+      }
+    },
     "%@ free here, and your folder holds about %@. It may not all fit. Pick a bigger drive, or continue: the copy pauses safely if space runs out." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -550,6 +567,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ unchanged"
+          }
+        }
+      }
+    },
+    "1 file missing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Datei fehlt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 file missing"
           }
         }
       }

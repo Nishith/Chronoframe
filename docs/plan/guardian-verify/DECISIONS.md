@@ -68,3 +68,9 @@ Keep every invariant (INV-23 and the new INV-33 above all); never edit an existi
 - **D-GVF-139 (WP-06) Existing "%@ missing" German left as "%@ fehlen".** Verify fills it with `PluralPhrases.files`, so a count of one reads "1 Datei fehlen"; the key is shared with Guardian's VoiceOver text and baseline keys are not edited in this WP. Owner German read-through (H-GVF-7) covers it.
 - **D-GVF-140 (WP-06 review) German terms.** Sidebar "Verify" → "Überprüfen" (not "Prüfen", which already means Review/Check); "Last verified" → "Zuletzt überprüft"; informal "du" throughout. Owner German read-through (H-GVF-7).
 - **D-GVF-141 (WP-06) TECHNICAL.md** gets a new one-row table for `verify_changes.json` (no existing Application Support table to extend). The Guardian intro in SAFETY_AND_RECOVERY.md stays "not available"; the Verify subsection opens by saying Verify alone is available.
+
+## Owner answers after G2 (2026-12-02)
+- **D-GVF-127 approved:** keep both singular sentence templates.
+- **D-GVF-139 revised:** Verify gets its own "1 file missing" / "%@ files missing" keys (German "1 Datei fehlt" / "%@ Dateien fehlen") through `PluralPhrases.filesMissing`; the shared "%@ missing" key and Guardian's VoiceOver text are untouched.
+- **D-GVF-140 approved:** German sidebar name "Überprüfen".
+- **D-GVF-133 approved:** launch restore does not validate or drop the saved folder.
