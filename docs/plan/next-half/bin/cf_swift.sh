@@ -21,7 +21,8 @@ case "${1:-}" in
              check_guardian_restore_verified check_mas_build_lane_exists \
              check_no_await_in_xctassert check_no_raw_animations check_photos_import_readonly \
              check_recovery_goes_through_helper check_storekit_config_matches_policy \
-             check_test_dirs_are_targets check_uitest_membership; do
+             check_test_dirs_are_targets check_uitest_membership \
+             check_verify_never_reaches_mirror_or_restore; do
       if "script/$g.sh"; then echo "GUARD $g: 0"; else echo "GUARD $g: $?"; status=1; fi
     done
     # App-layer guard takes the base ref as an argument; default main.
