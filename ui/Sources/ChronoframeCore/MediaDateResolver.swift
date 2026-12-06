@@ -41,6 +41,17 @@ public enum MediaLibraryRules {
         companionExtensions.contains(normalizedExtension(for: path))
     }
 
+    /// A `.json` file that discovery hands to the Takeout matcher instead of
+    /// listing it as unsupported. Not a companion extension (D-TKO-20).
+    public static func isTakeoutSidecarCandidate(path: String) -> Bool {
+        normalizedExtension(for: path) == ".json"
+    }
+
+    /// Files copied beside their photo: `.xmp`, `.aae` and a matched Takeout `.json`.
+    public static func isCopiedCompanionFile(path: String) -> Bool {
+        isCompanionFile(path: path) || isTakeoutSidecarCandidate(path: path)
+    }
+
     public static func shouldSkipDiscoveredFile(named name: String) -> Bool {
         name.hasPrefix(".") || skippedFilenames.contains(name)
     }
