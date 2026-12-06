@@ -1,12 +1,34 @@
 # Verify my archive (B9) — contracts
 
-Status: **plan approved 2026-12-02** against `origin/main` at d3ad03fe. `git grep` on that commit finds no `GuardianVerify*`, no `SidebarDestination.verify` and no `AGENTS-INVARIANT: 33`; `AGENTS.md` lists INV-01 to INV-29, INV-31 and INV-32 (INV-30 is reserved for find-and-account, D-EPR-12), so the next free id is **INV-33**.
+Status: **refreshed 2026-12-05** (C-08 A and the invariant name were approved 2026-12-05; C-11 is the only item still marked "proposal"; everything else was approved 2026-12-02 and is unchanged). C-01 to C-10 were approved against `origin/main` at d3ad03fe and **built** on local branch `feature/guardian-verify` (commits 05c6fbf8 to d94aa503, never pushed). This refresh re-bases the plan on `main` after PR #315 (find-and-account), adds the pre-plan checks below, one copy amendment (C-08 A), two small contracts (C-11, C-12) and renames the invariant. Guardian engine files were re-read on 2026-12-05 at 58f4f350 (find-and-account head): no `Guardian*.swift` file differs from d3ad03fe, and `git diff --name-only origin/main...feature/find-and-account` lists none.
+
+**Invariant id.** This plan calls the new invariant **INV-GVF-A**; the owner assigns its number at merge. `script/check_agents_invariants_have_tests.sh` accepts only `INV-NN` ids and `// AGENTS-INVARIANT: NN` tags, so the built branch uses **33** as a working id (no local branch other than `feature/guardian-verify` claims it, checked 2026-12-05). Renumbering is mechanical: see C-09 "Working id".
 
 Plan prefix `GVF`. Read `docs/plan/next-half/AGENT_RULES.md` first. Line numbers are from d3ad03fe; if a line moved, search for the quoted declaration.
 
+## Pre-plan checks (`next-half/README.md` "Before each implementation plan is written", B9), done 2026-12-05
+
+**What the Verify workspace reuses, and what it does not.**
+
+| Existing piece | How Verify uses it | Why not more |
+|---|---|---|
+| `GuardianScheduler` (`ChronoframeAppCore/Support/GuardianScheduler.swift`) | Reused unchanged. `scrubDecision(state:interval:autoScrubEnabled:now:)` and `advance(state:interval:attemptedAt:succeeded:)` drive the in-app schedule, with one catch-up run on launch. `shouldAutoMirror` is never called. | Pure logic, already covered by `GuardianSchedulerTests`. |
+| `GuardianScheduleState`, `GuardianSchedulePersisting`, `GuardianFileSchedulePersistence` (`schedule.json` per library identity) | Reused unchanged. Verify and the hidden Guardian share the file by identity; Guardian is inert while `GuardianCapability.isEnabled` is false (D-GVF-121). | Same state, same folder identity. |
+| `GuardianCancellationToken` (top of `GuardianStore.swift`) | Reused for Stop. | A second token type would duplicate it. |
+| `GuardianStore` | **Pattern only** (configure, summaries, schedule loading, plain status messages). `GuardianVerifyStore` is a new type. | `GuardianStore` owns `runMirror`, `prepareRestore`, `runRestore` and the trust-selection actions. Reusing it would put mirror and restore one call from Verify and defeat the C-10 guard. `GuardianStore.runDueScrubIfNeeded` is never called by the app today. |
+| `SwiftGuardianEngine` | **Pipeline copied, type not reused.** `SwiftGuardianVerifyEngine.verify` runs the same steps: `GuardianPaths.ensureStateDirectory` → `GuardianManifestStore.loadKeyed` → `GuardianLibraryProbe.probe` → `GuardianIntegrityClassifier.classify` → `GuardianManifestUpdater.scanUpserts` → `upsert`. | Its initialiser constructs the mirror and restore planners and executors. No existing `Guardian*.swift` engine file is edited (tie-break rule). |
+| `GuardianLibraryProbe`, `GuardianIntegrityClassifier`, `GuardianManifestStore`, `GuardianManifestUpdater`, `GuardianPaths`, `GuardianPathNormalization`, `GuardianMultiRootLock.canonicalPath/pathsOverlap` | Called as they are. `GuardianPaths` gains one accessor (C-05). | Core engine untouched. |
+| `GuardianUserNotifier` (App) | Gains `GuardianVerifyNotifying` conformance; its own method is unchanged. | |
+| `AppState.guardianLibraryIdentity(for:)` | `private` becomes `internal`, body unchanged, so Verify and Guardian share one manifest per folder. | |
+| `ReceiptDurability.durablyWrite`, `DestinationMetadataFile.openForReading` | Change-log write; receipt read without following links. | |
+
+**`GuardianManifestUpdater.accept` covers a first baseline of a whole existing folder: confirmed** (read at `GuardianManifestUpdater.swift:77–114`). For each path it looks up the report's finding and requires an `observedIdentity` and a status of `.verified`, `.corrupt`, `.modified` or `.new`; it writes `trustState .trusted`, provenance `.userAccepted` and `lastVerifiedAt = now`. On a folder with no manifest every hashed file is `.new` with an observed identity, so passing all of them baselines the folder in one call. Two limits, both handled by this plan and not by `accept`:
+1. `accept` does not refuse a path that is already `trusted` or `changedPendingReview` (a `.modified` finding on a pending-review file would be re-blessed), nor a partial scan. C-02 rules 1 and 2 and the engine's re-check at write time (C-05) do that.
+2. The walk is `MediaDiscovery.enumerateMediaFiles`, so "the whole folder" means **photos and videos**. Hidden files, links, packages, `.xmp` and `.aae` sidecars and other non-media files are never hashed. The built copy does not say so; C-08 A (approved) does.
+
 Goal (press lens, `next-half/README.md` "Release 2.1 scope and press lens"): a person points Chronoframe at an archive folder and gets a plain answer to "has anything in my archive changed or gone missing since I last checked?" The answer names each changed or missing file with its path, the date it was last verified and the date the change was found, and exports as CSV. A folder Chronoframe did not build can be tracked from today, with copy that says what that does and does not prove. Mirror and restore stay unreachable.
 
-## Facts this design rests on (verified 2026-12-02 at d3ad03fe)
+## Facts this design rests on (verified 2026-12-02 at d3ad03fe; Guardian and receipt facts re-read 2026-12-05)
 
 - **Capability.** `GuardianCapability.isEnabled` is a `static let … = false` (`ChronoframeCore/GuardianCapability.swift:11`). It hides `.guardian` from `SidebarDestination.primaryNavigationCases` (`ProfileModels.swift:121–135`). `NASCapability` (`NASModels.swift:6–19`) is the pattern for a test override (`isEnabledOverride`, DEBUG only).
 - **Scan pipeline.** `SwiftGuardianEngine.scan` (`AppCore/Services/SwiftGuardianEngine.swift:37–58`): `GuardianPaths.ensureStateDirectory` → `GuardianManifestStore.loadKeyed` → `GuardianLibraryProbe.probe` → `GuardianIntegrityClassifier.classify` → `GuardianManifestUpdater.scanUpserts` → `store.upsert`. Nothing is written into the library; state is `Application Support/Chronoframe/guardian/<libraryUUID>/` (`GuardianPaths.swift`).
@@ -20,7 +42,8 @@ Goal (press lens, `next-half/README.md` "Release 2.1 scope and press lens"): a p
 - **Scheduling.** `GuardianScheduler` (pure) and `GuardianFileSchedulePersistence` (`schedule.json` per library) exist; `GuardianStore.runDueScrubIfNeeded` is never called from the app today. Preferences `guardianAutoScrubEnabled` etc. exist (`PreferencesStore.swift:144–177`) but belong to the hidden Guardian workspace.
 - **App wiring.** `AppState` owns `guardianStore` (`AppState.swift:273`), derives a path-keyed library UUID in `UserDefaults` (`guardianLibraryIdentity(for:)`, `:1300–1311`, private), and holds a destination security scope during a scan (`:1322–1330`). `GuardianView` is reachable only via `.guardian`.
 - **No CSV save precedent.** No `NSSavePanel` in `ChronoframeApp`; the dry-run CSV is written by the engine into `.organize_logs`.
-- **find-and-account is not merged.** Its `run_outcome_*.json` records are derived from the same receipts; this plan reads receipts only and works unchanged whether or not FAA merges (D-GVF-05).
+- **find-and-account (refreshed 2026-12-05).** PR #315 adds `run_outcome_*.json` Copy Summaries and the lookup index. They are derived from the same receipts, live in the same `.organize_logs` folder, and are named differently from `audit_receipt_*.json`; this plan still reads receipts only (D-GVF-05, D-GVF-153) and C-12 pins that the reader ignores them. Since #299, companions (`.xmp`, `.aae`) are ordinary receipt entries, so `receiptProvenance` can map sidecar paths that the probe never reports; C-12 pins that they are never counted as matches.
+- **Verify covers photos and videos only (verified 2026-12-05).** The probe walks `MediaDiscovery.enumerateMediaFiles` (extensions from `MediaLibraryRules`, `MediaDateResolver.swift:5–14`); companions are not media. The built copy never says this (C-08 A).
 
 ## Safety-critical in this plan
 
@@ -45,7 +68,8 @@ public enum GuardianVerifyCapability {
     }
 }
 ```
-- A new flag, **on in release** (owner answer 2026-12-02, D-GVF-01). `isEnabledOverride` exists only so tests can hide the workspace. No existing `*Capability` value changes.
+- A new flag, **on in release** (owner answer 2026-12-02, reaffirmed 2026-12-05, D-GVF-01). `isEnabledOverride` exists only so tests can hide the workspace. No existing `*Capability` value changes.
+- **What ships Verify.** Merging `feature/guardian-verify` to `main` ships it: the release value of `GuardianVerifyCapability.isEnabled` is `true`, so the Verify sidebar item appears in the next build. `GuardianCapability.isEnabled` stays `false` and nothing in this plan edits it, so the hidden Guardian workspace, mirror and restore stay unreachable. The only way to hold Verify back is to change the one `return true` in this file to `false` (or `#if DEBUG`), as NAS does; no agent does that and no agent flips either flag. Owner rows H-GVF-1 to H-GVF-11 are therefore **pre-merge** checks.
 - `SidebarDestination` gains `case verify` (raw value `"verify"`). `primaryNavigationCases` appends `.verify` directly after `.deduplicate` when `GuardianVerifyCapability.isEnabled`; NAS and Guardian keep their own gates and order after it. `title` "Verify"; `subtitle` "Check your archive for changed or missing files"; any other per-case property copies `.deduplicate`'s shape.
 - `.guardian` stays gated by `GuardianCapability.isEnabled` (unchanged, `false`). Verify never links to it.
 
@@ -84,7 +108,7 @@ public struct GuardianVerifyReceiptReader: Sendable {
 }
 ```
 Rules:
-1. A path is in `startTrackingPaths` only when its finding is `.new`, has an `observedIdentity`, and its manifest entry is absent, `unprotected` or `retired`. A path whose entry is `trusted` or `changedPendingReview` is **never** eligible, whatever its status (INV-33).
+1. A path is in `startTrackingPaths` only when its finding is `.new`, has an `observedIdentity`, and its manifest entry is absent, `unprotected` or `retired`. A path whose entry is `trusted` or `changedPendingReview` is **never** eligible, whatever its status (INV-GVF-A).
 2. `isComplete == false` → `startTrackingPaths` is empty (a partial scan never changes trust, INV-23).
 3. `receiptProvenance`: only receipts with `status == "COMPLETED"`; each `dest` is mapped with `GuardianPathNormalization.relativeKey(of:underRoot:)`; a `dest` outside the root, a `hash` that does not parse as `FileIdentity`, or a path two receipts map to different identities is dropped (fail closed).
 4. The reader lists `<libraryRoot>/.organize_logs/` entries whose name starts with `audit_receipt_` and ends `.json` (so `dedupe_audit_receipt_*` and `reorganize_audit_receipt_*` are excluded), skips anything `lstat` reports as not a regular file, opens with `DestinationMetadataFile.openForReading`, decodes `RevertReceipt`, and skips (counting) a `schemaVersion` above `RevertReceipt.maxSupportedSchemaVersion`. It never creates, writes or renames anything. A missing `.organize_logs` is an empty result, not an error.
@@ -197,7 +221,7 @@ public protocol GuardianVerifyEngine: Sendable {
 ```
 `SwiftGuardianVerifyEngine` (`public init()`; injectable `GuardianLibraryProbe`, receipt reader and clock for tests through an internal init):
 - **verify:** exactly `SwiftGuardianEngine.scan`'s pipeline (probe, classify, `scanUpserts`, upsert); then load the change log (missing or undecodable file → empty log), `updated(report:manifest:now:)` against the manifest reloaded after the upsert, write it; read receipts and compute `receiptMatchCount`; build the summary and rows with `GuardianVerifyReportBuilder`; return. A cancelled probe throws `CancellationError` and writes nothing after the probe.
-- **startTracking:** throws `.incompleteScan` if `!outcome.baseline.isComplete`, `.nothingToTrack` if `startTrackingPaths` is empty. Reloads the manifest and recomputes `GuardianVerifyBaseline.plan` against it (the eligibility check is repeated at write time, not trusted from the caller). Seeds with `seedTrusted(provenanceDigests:)` restricted to eligible paths, then `accept(relativePaths: eligible − seeded)`. Upserts both in one `upsert` call. Never passes a non-eligible path to either helper (INV-33).
+- **startTracking:** throws `.incompleteScan` if `!outcome.baseline.isComplete`, `.nothingToTrack` if `startTrackingPaths` is empty. Reloads the manifest and recomputes `GuardianVerifyBaseline.plan` against it (the eligibility check is repeated at write time, not trusted from the caller). Seeds with `seedTrusted(provenanceDigests:)` restricted to eligible paths, then `accept(relativePaths: eligible − seeded)`. Upserts both in one `upsert` call. Never passes a non-eligible path to either helper (INV-GVF-A).
 - **markExpected:** only paths whose row in `outcome.rows` is `.changed` (→ `accept`) or `.missing` (→ `acknowledgeDeletions`); any other path is ignored. Then `changeLog.removing(paths)` and write.
 - **Writes:** the manifest through `GuardianManifestStore` and the change log through `ReceiptDurability.durablyWrite` to `GuardianPaths.verifyChangeLogURL(for:)`; both in Application Support. Before any write the engine refuses (`.failed`) when the state directory is inside the library root (`GuardianMultiRootLock.pathsOverlap` on canonical paths). It never opens a library file for writing and never touches `.organize_logs`.
 - No mirror or restore type is referenced in either file.
@@ -287,12 +311,42 @@ App (views, `VerifyCopy`, `PluralPhrases`, notifier):
 - Notification: title "Verify found changes"; body "%1$@ in %2$@ changed or went missing since the last check. Nothing in the folder was changed." (count phrase over changed + missing).
 - Banned anywhere in Verify: "safe", "healthy", "repair", "fix", "restore from mirror", "Guardian". No key may consist only of punctuation.
 
-## C-09 Invariant INV-33 (added to `AGENTS.md` at G1)
+### C-08 A — Scope wording: photos and videos (approved 2026-12-05; built by WP-07)
 
-> **INV-33:** Verify (scrub-only Guardian) never writes the folder it checks and never re-blesses a change. Its only writes are the Guardian manifest, the Verify change log and the schedule under Application Support, and a CSV the user saves outside the checked folder (a location inside it is refused). "Start tracking this folder as it is today" and receipt seeding run only after a complete scan and promote only files that have no trusted baseline (status new, entry absent, unprotected or retired); a changed, missing or pending-review file keeps its baseline digest until the user marks that file as expected. Mirror and restore are not reachable from Verify; `script/check_verify_never_reaches_mirror_or_restore.sh` fails CI if a Verify source file names them.
+Verify hashes photos and videos only (Facts, "Verify covers photos and videos only"). Four built sentences say "file" where the true scope is narrower, and a reviewer who edits a sidecar or drops a text file into the folder would catch the gap. Revised strings, exact:
+
+| Constant in `VerifyCopy.swift` | Built text (approved 2026-12-02) | Proposed text |
+|---|---|---|
+| `notTrackedBody` | "To notice changes later, Chronoframe first records what every file looks like today." | "To notice changes later, Chronoframe first records what every photo and video looks like today." |
+| `trackingNote` | "This records today's state of each file. It can't tell whether a file was already damaged before today." | "This records today's state of each photo and video. It can't tell whether a file was already damaged before today." |
+| `trackedTemplate` | "Tracking %1$@ as of %2$@. The next check compares every file against this record." | "Tracking %1$@ as of %2$@. The next check compares every tracked photo and video against this record." |
+| `allClear` | "Every tracked file matches its record." | "Every tracked photo and video matches its record." |
+
+One new string, `scopeNote`, shown under the summary line and in the not-tracked block, never in a notification: "Verify checks photos and videos. Other files in the folder, including edit sidecars such as .xmp, aren't checked." Count phrases ("%@ unchanged" and the rest) keep "files" through `PluralPhrases` and are not changed. The Core strings and German for the revised keys are added by WP-07 under `strings/`; the old keys stay in the catalogs (baseline keys are never removed, root `CLAUDE.md`).
+
+## C-09 Invariant INV-GVF-A (added to `AGENTS.md` at G1)
+
+> **INV-GVF-A:** Verify (scrub-only Guardian) never writes the folder it checks and never re-blesses a change. Its only writes are the Guardian manifest, the Verify change log and the schedule under Application Support, and a CSV the user saves outside the checked folder (a location inside it is refused). "Start tracking this folder as it is today" and receipt seeding run only after a complete scan and promote only files that have no trusted baseline (status new, entry absent, unprotected or retired); a changed, missing or pending-review file keeps its baseline digest until the user marks that file as expected. Mirror and restore are not reachable from Verify; `script/check_verify_never_reaches_mirror_or_restore.sh` fails CI if a Verify source file names them.
 
 Tagged tests (`// AGENTS-INVARIANT: 33`): see `IMPLEMENTATION_PLAN.md` WP-01, WP-03, WP-04. INV-23 tags are added where a test proves the scrub read-only (WP-03).
+
+**Working id.** On `feature/guardian-verify` the invariant is written as `INV-33` in `AGENTS.md` (line 80 of the branch), tagged `// AGENTS-INVARIANT: 33` in `ChronoframeCoreGuardianVerifyBaselineTests.swift` (4), `GuardianVerifyStoreTests.swift` (7) and `SwiftGuardianVerifyEngineTests.swift` (8), and named in source comments (`VerifyView.swift`, `SwiftGuardianVerifyEngine.swift`, `GuardianVerifyStore.swift` ×2, `GuardianVerifyBaseline.swift`), in the guard script's message and in `docs/SAFETY_AND_RECOVERY.md` (the Verify subsection). The plan files use INV-GVF-A. **Nobody renumbers during the build.** At merge the owner picks the number N and runs one replacement over exactly those files (`git grep -n "INV-33\|INVARIANT: 33"` lists them), then `script/check_agents_invariants_have_tests.sh`. Ids are permanent once merged and never reused.
 
 ## C-10 Guard script — `script/check_verify_never_reaches_mirror_or_restore.sh` (new, G1)
 
 Fails (exit 1, printing file and line) when any of `ui/Sources/**/GuardianVerify*.swift`, `ui/Sources/ChronoframeAppCore/Services/SwiftGuardianVerifyEngine.swift` or `ui/Sources/ChronoframeApp/Views/Verify/*.swift` contains `GuardianMirror`, `GuardianRestore`, `runMirror`, `runRestore`, `planMirror`, `planRestore`, `prepareRestore` or `SidebarDestination.guardian`/`.guardian` as a navigation target. Wired into `.github/workflows/ci.yml` beside `check_guardian_restore_verified` and into `cf_swift.sh guards`.
+
+## C-11 Surface kept stable for B12 (revised proposal 2026-12-05; no code in this plan)
+
+B12 (Shortcuts "Verify Archive", `next-half/README.md`) will call Verify without the workspace in front. This plan builds no intent and adds no public API for it. It only commits to keeping these stable so B12 needs no change to Verify:
+- `GuardianVerifyEngine.verify(libraryURL:libraryIdentity:isCancelled:)` returns `GuardianVerifyOutcome` with `summary` (counts, `checkedAt`, `isComplete`) and `rows` (`relativePath`, `kind`, `lastVerifiedAt`, `foundAt`). Everything an intent returns can be built from those.
+- `GuardianVerifyCSV.header` and the English status tokens (`changed`, `missing`, `couldNotCheck`, `notTracked`) are script-stable (D-GVF-12). Changing either is a breaking change and needs its own decision.
+- A check reached from outside the app must hold the same security-scoped access the app does (`scopedAccess(forKeys: ["verify.library"])`, C-07) and must never call `startTracking` or `markExpected`. B12's plan decides whether an intent may run when the folder bookmark cannot be resolved without the app in front; it must not start a check on a folder the user never chose in the Verify workspace.
+- `startTracking` and `markExpected` stay review-gated: only the app's confirmation dialogs call them.
+
+## C-12 Interplay pins with find-and-account (tests only, WP-08)
+
+Production code does not change. Two behaviours that the merge with #315 makes reachable are pinned by tests:
+1. The receipt reader (C-02 rule 4) lists only names that start `audit_receipt_` and end `.json`. A `run_outcome_<stem>.json` Copy Summary, a `lookup`-style file or a `.spool` in `.organize_logs` is never opened, and is not counted in `skippedCount`.
+2. `receiptProvenance` may contain keys for `.xmp` and `.aae` companions copied by Organize. The probe never reports those paths, so they never reach `startTrackingPaths`; `receiptMatchCount` counts only paths that are in `startTrackingPaths`.
+Both are expected to pass the first time they run (they pin existing behaviour). The implementer says so in its report instead of faking a failing run.

@@ -1,6 +1,23 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%1$@ in %2$@ changed or went missing since the last check. Nothing in the folder was changed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seit der letzten Prüfung verändert oder fehlend: %1$@ in %2$@. Im Ordner wurde nichts verändert."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ in %2$@ changed or went missing since the last check. Nothing in the folder was changed."
+          }
+        }
+      }
+    },
     "%1$@, %2$@ are in your organized library. Your originals were not changed." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -248,6 +265,23 @@
         }
       }
     },
+    "%@ couldn't be checked" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ nicht prüfbar"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ couldn't be checked"
+          }
+        }
+      }
+    },
     "%@ duplicates" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -329,6 +363,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ exact copies go to a separate Duplicate folder."
+          }
+        }
+      }
+    },
+    "%@ files missing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Dateien fehlen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ files missing"
           }
         }
       }
@@ -452,6 +503,40 @@
         }
       }
     },
+    "%@ match Chronoframe's copy receipts and will be tracked from them." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ stimmen mit den Kopierbelegen von Chronoframe überein und werden anhand dieser Belege erfasst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ match Chronoframe's copy receipts and will be tracked from them."
+          }
+        }
+      }
+    },
+    "%@ matches Chronoframe's copy receipts and will be tracked from it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ stimmt mit den Kopierbelegen von Chronoframe überein und wird anhand dieses Belegs erfasst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ matches Chronoframe's copy receipts and will be tracked from it."
+          }
+        }
+      }
+    },
     "%@ more are waiting. Your choices are saved; scan again to continue." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -486,6 +571,40 @@
         }
       }
     },
+    "%@ not tracked yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ noch nicht erfasst"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ not tracked yet"
+          }
+        }
+      }
+    },
+    "%@ unchanged" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ unverändert"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ unchanged"
+          }
+        }
+      }
+    },
     "1 could not be confirmed. Preview again to see what is left to copy." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -499,6 +618,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 could not be confirmed. Preview again to see what is left to copy."
+          }
+        }
+      }
+    },
+    "1 file missing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Datei fehlt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 file missing"
           }
         }
       }
@@ -2773,6 +2909,91 @@
         }
       }
     },
+    "Change found" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Änderung gefunden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Change found"
+          }
+        }
+      }
+    },
+    "Changed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verändert"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changed"
+          }
+        }
+      }
+    },
+    "Changed while being checked" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Während der Prüfung verändert"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changed while being checked"
+          }
+        }
+      }
+    },
+    "Check automatically while Chronoframe is open" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatisch prüfen, solange Chronoframe geöffnet ist"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check automatically while Chronoframe is open"
+          }
+        }
+      }
+    },
+    "Check Now" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jetzt prüfen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check Now"
+          }
+        }
+      }
+    },
     "Check skipped and exact-copy items in the Review tab before copying." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2790,6 +3011,23 @@
         }
       }
     },
+    "Check your archive for changed or missing files" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archiv auf veränderte oder fehlende Dateien prüfen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check your archive for changed or missing files"
+          }
+        }
+      }
+    },
     "Checked when the preview runs" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2803,6 +3041,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wird beim Erstellen der Vorschau geprüft"
+          }
+        }
+      }
+    },
+    "Checking files…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dateien werden geprüft…"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking files…"
           }
         }
       }
@@ -2991,6 +3246,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Choose Photos to Copy"
+          }
+        }
+      }
+    },
+    "Choose the archive folder to check." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle den Archivordner, der geprüft werden soll."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose the archive folder to check."
           }
         }
       }
@@ -3434,6 +3706,23 @@
         }
       }
     },
+    "Chronoframe hasn't recorded this folder yet." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe hat diesen Ordner noch nicht erfasst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe hasn't recorded this folder yet."
+          }
+        }
+      }
+    },
     "Chronoframe is a darkroom for time. Point it at a folder of photos and videos and it organizes a clean, dated copy at your destination — never moving, never overwriting your originals." : {
       "comment" : "A description of the functionality of Chronoframe.",
       "isCommentAutoGenerated" : true,
@@ -3471,6 +3760,91 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chronoframe prüft deine Ordner, bevor es beginnt."
+          }
+        }
+      }
+    },
+    "Chronoframe will record %@ as it is today. Nothing in the folder is changed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe erfasst %@ im heutigen Zustand. Im Ordner wird nichts verändert."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe will record %@ as it is today. Nothing in the folder is changed."
+          }
+        }
+      }
+    },
+    "Chronoframe will record %@ as they are today. Nothing in the folder is changed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe erfasst %@ im heutigen Zustand. Im Ordner wird nichts verändert."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe will record %@ as they are today. Nothing in the folder is changed."
+          }
+        }
+      }
+    },
+    "Chronoframe will record the current state of %@ as correct, and stop expecting files that were removed. Use this only for changes you made on purpose." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe speichert den aktuellen Zustand von %@ als korrekt und erwartet entfernte Dateien nicht mehr. Verwende das nur für Änderungen, die du absichtlich vorgenommen hast."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe will record the current state of %@ as correct, and stop expecting files that were removed. Use this only for changes you made on purpose."
+          }
+        }
+      }
+    },
+    "Content and modification date changed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inhalt und Änderungsdatum verändert"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Content and modification date changed"
+          }
+        }
+      }
+    },
+    "Content changed, date unchanged" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inhalt verändert, Datum unverändert"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Content changed, date unchanged"
           }
         }
       }
@@ -3526,6 +3900,40 @@
         }
       }
     },
+    "Couldn't be read" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht lesbar"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't be read"
+          }
+        }
+      }
+    },
+    "Couldn't check" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht prüfbar"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't check"
+          }
+        }
+      }
+    },
     "Edited version" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3556,6 +3964,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Every File in This Copy"
+          }
+        }
+      }
+    },
+    "Every month" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jeden Monat"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every month"
+          }
+        }
+      }
+    },
+    "Every tracked file matches its record." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jede erfasste Datei stimmt mit ihrem Eintrag überein."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every tracked file matches its record."
+          }
+        }
+      }
+    },
+    "Every week" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jede Woche"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every week"
+          }
+        }
+      }
+    },
+    "Export List…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liste exportieren…"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export List…"
           }
         }
       }
@@ -3645,6 +4121,40 @@
         }
       }
     },
+    "Last checked %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zuletzt geprüft: %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last checked %@"
+          }
+        }
+      }
+    },
+    "Last verified" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zuletzt überprüft"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last verified"
+          }
+        }
+      }
+    },
     "Left Out" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3709,6 +4219,90 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Loading the list…"
+          }
+        }
+      }
+    },
+    "Mark as Expected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Als erwartet markieren"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mark as Expected"
+          }
+        }
+      }
+    },
+    "Mark as Expected…" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Als erwartet markieren…"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mark as Expected…"
+          }
+        }
+      }
+    },
+    "Mark these files as expected?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Dateien als erwartet markieren?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mark these files as expected?"
+          }
+        }
+      }
+    },
+    "Never" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Never"
+          }
+        }
+      }
+    },
+    "Next check %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nächste Prüfung: %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Next check %@"
           }
         }
       }
@@ -3798,6 +4392,57 @@
         }
       }
     },
+    "Not tracked" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht erfasst"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not tracked"
+          }
+        }
+      }
+    },
+    "Not tracked yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch nicht erfasst"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not tracked yet"
+          }
+        }
+      }
+    },
+    "Nothing in this folder is changed while Chronoframe checks it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Während der Prüfung wird in diesem Ordner nichts verändert."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing in this folder is changed while Chronoframe checks it."
+          }
+        }
+      }
+    },
     "Open Receipt" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3862,6 +4507,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Present"
+          }
+        }
+      }
+    },
+    "Restore changed or missing files from your backup. Chronoframe doesn't change or replace files in this folder." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stelle veränderte oder fehlende Dateien aus deinem Backup wieder her. Chronoframe verändert oder ersetzt keine Dateien in diesem Ordner."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restore changed or missing files from your backup. Chronoframe doesn't change or replace files in this folder."
           }
         }
       }
@@ -3985,6 +4647,57 @@
         }
       }
     },
+    "Start Tracking" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erfassung starten"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start Tracking"
+          }
+        }
+      }
+    },
+    "Start Tracking This Folder as It Is Today" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diesen Ordner im heutigen Zustand erfassen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start Tracking This Folder as It Is Today"
+          }
+        }
+      }
+    },
+    "Start tracking this folder?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erfassung dieses Ordners starten?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start tracking this folder?"
+          }
+        }
+      }
+    },
     "System file" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4070,6 +4783,57 @@
         }
       }
     },
+    "This records today's state of each file. It can't tell whether a file was already damaged before today." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dabei wird der heutige Zustand jeder Datei erfasst. Ob eine Datei schon vor heute beschädigt war, lässt sich daraus nicht erkennen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This records today's state of each file. It can't tell whether a file was already damaged before today."
+          }
+        }
+      }
+    },
+    "To notice changes later, Chronoframe first records what every file looks like today." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Damit Änderungen später auffallen, erfasst Chronoframe zuerst, wie jede Datei heute aussieht."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To notice changes later, Chronoframe first records what every file looks like today."
+          }
+        }
+      }
+    },
+    "Tracking %1$@ as of %2$@. The next check compares every file against this record." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ erfasst, Stand: %2$@. Die nächste Prüfung vergleicht jede Datei mit diesem Eintrag."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tracking %1$@ as of %2$@. The next check compares every file against this record."
+          }
+        }
+      }
+    },
     "Type an original file name to see where Chronoframe put it." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4151,6 +4915,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Unlock to Remove 1 Duplicate"
+          }
+        }
+      }
+    },
+    "Verify" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Überprüfen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verify"
+          }
+        }
+      }
+    },
+    "Verify found changes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prüfung hat Änderungen gefunden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verify found changes"
           }
         }
       }
