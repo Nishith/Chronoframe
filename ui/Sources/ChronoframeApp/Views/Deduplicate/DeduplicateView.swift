@@ -103,10 +103,12 @@ struct DeduplicateView: View {
         }
         .onChange(of: appState.deduplicateDestinationPath) { _, _ in
             refreshSavedReview()
+            appState.refreshDeduplicateFolderRules()
         }
         .onAppear {
             sessionStore.undoManager = undoManager
             refreshSavedReview()
+            appState.refreshDeduplicateFolderRules()
         }
         .onChange(of: undoManager) { _, newUndoManager in
             sessionStore.undoManager = newUndoManager
@@ -186,6 +188,10 @@ struct DeduplicateView: View {
                 }
 
                 destinationCard
+
+                if !appState.deduplicateDestinationPath.isEmpty {
+                    ProtectedFoldersCard(appState: appState, sessionStore: sessionStore)
+                }
 
                 pausedReviewSection
 
@@ -547,6 +553,14 @@ struct DeduplicateView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
+            if let block = sessionStore.protectionBlock {
+                Text(ProtectedFoldersCopy.blockNote(for: block.problems))
+                    .font(.callout)
+                    .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier(AccessibilityIdentifiers.dedupeProtectionBlockNote)
+            }
+
             ViewThatFits(in: .horizontal) {
                 commitFooterWide(toDelete: toDelete, bytes: bytes, hardDelete: hardDelete, editedVersionsKept: editedVersionsKept)
                 commitFooterMedium(toDelete: toDelete, bytes: bytes, hardDelete: hardDelete, editedVersionsKept: editedVersionsKept)
@@ -814,6 +828,7 @@ struct DeduplicateView: View {
                     sessionStore.prepareReviewedCommitPlan()
                     showingCommitReviewedConfirmation = true
                 }
+                .disabled(sessionStore.protectionBlock != nil)
                 .accessibilityIdentifier(AccessibilityIdentifiers.dedupeCommitReviewedButton)
             }
         } label: {
@@ -874,7 +889,7 @@ struct DeduplicateView: View {
             .keyboardShortcut(.return, modifiers: .command)
             .buttonStyle(.prominentMicroDelight(role: .destructive))
             .fixedSize()
-            .disabled(sessionStore.status == .committing)
+            .disabled(sessionStore.status == .committing || sessionStore.protectionBlock != nil)
             .accessibilityIdentifier(AccessibilityIdentifiers.dedupeFreeBatchCommit)
             .accessibilityHint("Moves the files from whole groups to the Trash after confirmation")
         } else {
@@ -885,7 +900,7 @@ struct DeduplicateView: View {
             .keyboardShortcut(.return, modifiers: .command)
             .buttonStyle(.prominentMicroDelight(role: .destructive))
             .fixedSize()
-            .disabled(toDelete == 0 || sessionStore.status == .committing)
+            .disabled(toDelete == 0 || sessionStore.status == .committing || sessionStore.protectionBlock != nil)
             .accessibilityIdentifier(AccessibilityIdentifiers.dedupeCommitButton)
             .accessibilityHint("Moves the selected files to the Trash after confirmation")
         }
@@ -1059,10 +1074,9 @@ struct DeduplicateView: View {
     private var currentDeduplicateConfiguration: DeduplicateConfiguration? {
         let destination = appState.deduplicateDestinationPath
         guard !destination.isEmpty else { return nil }
-        // Empty rules until WP-06a passes the real folder rules.
         return preferencesStore.makeDeduplicateConfiguration(
             destinationPath: destination,
-            folderRules: ResolvedDeduplicateFolderRules(protectedFolders: [], preferredFolders: [], problems: [])
+            folderRules: appState.deduplicateFolderRules
         )
     }
 

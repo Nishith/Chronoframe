@@ -189,6 +189,18 @@ enum PluralPhrases {
         )
     }
 
+    // MARK: Deduplicate protected folders
+
+    /// "3 files were kept because of your protected folders." The footer shows it only for a count above zero.
+    static func protectedFilesKept(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(
+            count,
+            one: "1 file was kept because of your protected folders.",
+            other: "%@ files were kept because of your protected folders.",
+            bundle: bundle
+        )
+    }
+
     // MARK: Copy summary list
 
     /// "This list and the summary differ by 3. Open History for the full record."

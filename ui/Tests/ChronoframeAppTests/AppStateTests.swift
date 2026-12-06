@@ -1911,6 +1911,172 @@ final class AppStateTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.photo.path))
         XCTAssertEqual(appState.organizeSubSelection, .run)
     }
+
+    // MARK: - Protected folders (PRF C-08)
+
+    @MainActor
+    private func protectedFoldersRig() throws -> ProtectedFoldersRig {
+        let rig = try ProtectedFoldersRig()
+        addTeardownBlock { @MainActor in rig.tearDown() }
+        return rig
+    }
+
+    /// One exact group: a keeper outside the folder and a copy inside "Albums/Best Of".
+    @MainActor
+    private func protectedFolderGroup(_ rig: ProtectedFoldersRig) -> DuplicateCluster {
+        let keeper = PhotoCandidate(path: rig.absolutePath("Other/keep.jpg"), size: 100, modificationTime: 0)
+        let copy = PhotoCandidate(path: rig.absolutePath("Albums/Best Of/copy.jpg"), size: 100, modificationTime: 0)
+        return DuplicateCluster(
+            kind: .exactDuplicate,
+            members: [keeper, copy],
+            suggestedKeeperIDs: [keeper.id],
+            bytesIfPruned: 100,
+            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .exactDuplicate))
+        )
+    }
+
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testScanConfigurationCarriesResolvedProtectedFolders() async throws {
+        let rig = try protectedFoldersRig()
+        try rig.saveRules(["Albums/Best Of"])
+
+        rig.appState.startDeduplicateScan()
+
+        let scanned = await waitForCondition { rig.harness.deduplicateEngine.lastScanConfiguration != nil }
+        XCTAssertTrue(scanned)
+        XCTAssertEqual(
+            rig.harness.deduplicateEngine.lastScanConfiguration?.protectedFolders,
+            [rig.absolutePath("Albums/Best Of")],
+            "The scan must be built from the rules resolved at the moment it starts"
+        )
+        XCTAssertEqual(rig.appState.deduplicateFolderRules.protectedFolders, [rig.absolutePath("Albums/Best Of")])
+    }
+
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testCommitConfigurationCarriesResolvedProtectedFolders() async throws {
+        let rig = try protectedFoldersRig()
+        let group = protectedFolderGroup(rig)
+        rig.harness.deduplicateEngine.clustersToEmit = [group]
+        try rig.saveRules(["Albums/Best Of"])
+        rig.appState.startDeduplicateScan()
+        let ready = await waitForCondition { rig.harness.deduplicateSessionStore.status == .readyToReview }
+        XCTAssertTrue(ready)
+        rig.harness.deduplicateSessionStore.acceptSuggestionsForCluster(group)
+
+        // The list changes after the scan; the commit must see the list as it is now.
+        try rig.saveRules(["Albums/Best Of", "Albums/Other"])
+        rig.appState.commitDeduplicateDecisions()
+
+        let committed = await waitForCondition { rig.harness.deduplicateEngine.commitCallCount == 1 }
+        XCTAssertTrue(committed)
+        XCTAssertEqual(
+            rig.harness.deduplicateEngine.lastCommitConfiguration?.protectedFolders,
+            [rig.absolutePath("Albums/Best Of"), rig.absolutePath("Albums/Other")]
+        )
+        let plan = try XCTUnwrap(rig.harness.deduplicateEngine.lastCommitPlan)
+        XCTAssertFalse(
+            plan.pathsToDelete.contains(rig.absolutePath("Albums/Best Of/copy.jpg")),
+            "A file in a protected folder never reaches the commit"
+        )
+    }
+
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testCommitIsRefusedWhileTheProtectionBlockIsSet() async throws {
+        let rig = try protectedFoldersRig()
+        let group = protectedFolderGroup(rig)
+        rig.harness.deduplicateEngine.clustersToEmit = [group]
+        try rig.saveRules(["Albums/Best Of", "Gone"])
+        rig.appState.startDeduplicateScan()
+        let ready = await waitForCondition { rig.harness.deduplicateSessionStore.status == .readyToReview }
+        XCTAssertTrue(ready, "A missing protected folder still allows a scan")
+        XCTAssertNotNil(rig.harness.deduplicateSessionStore.protectionBlock)
+        rig.harness.deduplicateSessionStore.acceptSuggestionsForCluster(group)
+
+        rig.appState.commitDeduplicateDecisions()
+
+        XCTAssertEqual(rig.harness.deduplicateEngine.commitCallCount, 0, "A missing folder pauses removal")
+        XCTAssertEqual(rig.harness.deduplicateSessionStore.status, .readyToReview)
+
+        // An unreadable list pauses it too, found by the refresh at the start of the commit.
+        try rig.saveRules(["Albums/Best Of"])
+        rig.appState.refreshDeduplicateFolderRules()
+        XCTAssertNil(rig.harness.deduplicateSessionStore.protectionBlock)
+        try rig.writeUnreadableRulesFile()
+        rig.appState.commitDeduplicateDecisions()
+
+        XCTAssertEqual(rig.harness.deduplicateEngine.commitCallCount, 0, "An unreadable list pauses removal")
+        XCTAssertEqual(rig.harness.deduplicateSessionStore.status, .readyToReview)
+        XCTAssertEqual(rig.appState.deduplicateFolderRules.problems, [.unreadable])
+    }
+
+    @MainActor
+    func testRulesAreRefreshedWhenTheDedupeFolderChanges() async throws {
+        let rig = try protectedFoldersRig()
+        try rig.saveRules(["Albums/Best Of"])
+        rig.appState.refreshDeduplicateFolderRules()
+        XCTAssertEqual(rig.appState.deduplicateFolderRules.protectedFolders, [rig.absolutePath("Albums/Best Of")])
+
+        let second = rig.scratch.appendingPathComponent("Second", isDirectory: true)
+        try FileManager.default.createDirectory(at: second.appendingPathComponent("Trips"), withIntermediateDirectories: true)
+        try rig.rulesStore.save(DeduplicateFolderRules(
+            folderPath: second.standardizedFileURL.path,
+            protectedRelativePaths: ["Trips"],
+            savedAt: Date(timeIntervalSince1970: 1_700_000_000)
+        ))
+
+        rig.harness.folderAccessService.nextChosenFolder = second
+        await rig.appState.chooseDeduplicateDestinationFolder()
+        XCTAssertEqual(
+            rig.appState.deduplicateFolderRules.protectedFolders,
+            [second.appendingPathComponent("Trips").standardizedFileURL.path],
+            "Choosing another folder loads that folder's list"
+        )
+
+        rig.appState.useDeduplicateHistoryFolder(DeduplicateFolderHistoryRecord(
+            folderPath: rig.root.path,
+            lastRunAt: Date(),
+            runCount: 1,
+            lastDeletedCount: 0,
+            lastFailedCount: 0,
+            lastBytesReclaimed: 0,
+            totalDeletedCount: 0,
+            totalFailedCount: 0,
+            totalBytesReclaimed: 0,
+            lastReceiptPath: nil,
+            lastHardDelete: false
+        ))
+        XCTAssertEqual(rig.appState.deduplicateFolderRules.protectedFolders, [rig.absolutePath("Albums/Best Of")])
+
+        rig.appState.clearDeduplicateDestinationFolder()
+        XCTAssertTrue(rig.appState.deduplicateFolderRules.protectedFolders.isEmpty, "No folder, no list")
+    }
+
+    @MainActor
+    func testAddingAFolderDuringReviewAppliesWithoutARescan() async throws {
+        let rig = try protectedFoldersRig()
+        let group = protectedFolderGroup(rig)
+        rig.harness.deduplicateEngine.clustersToEmit = [group]
+        rig.appState.startDeduplicateScan()
+        let ready = await waitForCondition { rig.harness.deduplicateSessionStore.status == .readyToReview }
+        XCTAssertTrue(ready)
+        let store = rig.harness.deduplicateSessionStore
+        let copyPath = rig.absolutePath("Albums/Best Of/copy.jpg")
+        store.setDecision(.delete, forPath: copyPath)
+        XCTAssertEqual(store.decisions.byPath[copyPath], .delete)
+
+        rig.appState.addProtectedFolder(rig.bestOf)
+
+        XCTAssertEqual(store.status, .readyToReview, "Adding a folder never starts a rescan")
+        XCTAssertEqual(store.clusters.map(\.id), [group.id])
+        XCTAssertTrue(store.isProtected(path: copyPath))
+        XCTAssertEqual(store.decisions.byPath[copyPath], .keep, "A Delete choice inside the new folder becomes Keep")
+        XCTAssertNil(store.protectionBlock)
+        XCTAssertEqual(rig.appState.deduplicateFolderRules.protectedFolders, [rig.absolutePath("Albums/Best Of")])
+    }
+
 }
 
 /// Plays one canned run and records every revert it is asked for.

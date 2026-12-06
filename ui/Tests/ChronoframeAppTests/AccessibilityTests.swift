@@ -70,6 +70,12 @@ final class AccessibilityTests: XCTestCase {
         XCTAssertEqual(AccessibilityIdentifiers.setupHeroTitle, "setupHeroTitle")
         XCTAssertEqual(AccessibilityIdentifiers.dedupeDecisionControl, "dedupeDecisionControl")
         XCTAssertEqual(AccessibilityIdentifiers.dedupeMemberStrip, "dedupeMemberStrip")
+        XCTAssertEqual(AccessibilityIdentifiers.dedupeProtectedFoldersCard, "dedupeProtectedFoldersCard")
+        XCTAssertEqual(AccessibilityIdentifiers.dedupeAddProtectedFolderButton, "dedupeAddProtectedFolderButton")
+        XCTAssertEqual(AccessibilityIdentifiers.dedupeProtectedFolderRow, "dedupeProtectedFolderRow")
+        XCTAssertEqual(AccessibilityIdentifiers.dedupeRemoveProtectedFolderButton, "dedupeRemoveProtectedFolderButton")
+        XCTAssertEqual(AccessibilityIdentifiers.dedupeStartNewProtectedListButton, "dedupeStartNewProtectedListButton")
+        XCTAssertEqual(AccessibilityIdentifiers.dedupeProtectionBlockNote, "dedupeProtectionBlockNote")
         XCTAssertEqual(AccessibilityIdentifiers.trialIndicatorOrganize, "trialIndicator.organize")
         XCTAssertEqual(AccessibilityIdentifiers.trialIndicatorDedupe, "trialIndicator.dedupe")
         // Parameterized identifiers must keep their prefix shape.
