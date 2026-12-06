@@ -12,6 +12,9 @@ public final class HistoryStore: ObservableObject {
     @Published public private(set) var lastRefreshError: String?
     @Published public private(set) var needsFolderAccess = false
     @Published public private(set) var reconnectError: String?
+    /// Called with the final entry list and the destination root once a load has
+    /// published them, while the destination scope is still open. nil by default.
+    public var onEntriesLoaded: (@MainActor ([RunHistoryEntry], String) async -> Void)?
     private var refreshGeneration = 0
     private var destinationScopeProvider: (@MainActor (String) -> SecurityScopedFolderAccess?)?
     private let indexer: any RunHistoryIndexing
@@ -118,6 +121,7 @@ public final class HistoryStore: ObservableObject {
             #if canImport(CoreSpotlight)
             SpotlightIndexer.indexHistoryEntries(entries)
             #endif
+            await onEntriesLoaded?(entries, trimmed)
         }
         if let errorMessage = outcome.errorMessage {
             self.lastRefreshError = errorMessage

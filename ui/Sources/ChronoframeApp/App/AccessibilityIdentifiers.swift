@@ -47,6 +47,12 @@ enum AccessibilityIdentifiers {
     static let runOutcomeUndoCopy = "runOutcomeUndoCopy"
     static let runOutcomeAddFolder = "runOutcomeAddFolder"
     static let runOutcomeUnlockRest = "runOutcomeUnlockRest"
+    static let runOutcomeSeeEveryFile = "run.outcome.seeEveryFile"
+    static let runOutcomeDetailClose = "run.outcome.detail.close"
+    static let runOutcomeDetailFilter = "run.outcome.detail.filter"
+    static let runOutcomeDetailSearch = "run.outcome.detail.search"
+    static let runOutcomeDetailRebuildPreview = "run.outcome.detail.rebuildPreview"
+    static let runOutcomeDetailList = "run.outcome.detail.list"
     static let runPreviewSummary = "run.preview.summary"
     static let runDetailsDisclosure = "runDetailsDisclosure"
     /// `layoutPicture.<FolderStructure.rawValue>` for the three offered layouts.
@@ -119,6 +125,12 @@ enum AccessibilityIdentifiers {
     // MARK: - History
 
     static let historyFilterControl = "historyFilterControl"
+    static let historyMode = "history.mode"
+    /// Every Find a Photo result row carries this identifier.
+    static let historyFindRow = "history.find.row"
+    static let historyFindOpenReceipt = "history.find.openReceipt"
+    static let historyFindReveal = "history.find.reveal"
+    static let historyFindTruncated = "history.find.truncated"
     static let recoveryCenterSection = "recoveryCenterSection"
     static let useHistoricalSourceButton = "useHistoricalSourceButton"
     static let revealHistoricalSourceButton = "revealHistoricalSourceButton"
@@ -213,6 +225,8 @@ enum AccessibilityIdentifiers {
         startTransferFromPreviewButton, runFreeMonthCopy, runFreeMonthMenu, runUnlockEverything,
         runWorkspaceTabs, runIdleOnboardingCard,
         runOutcomeSummaryCard, runOutcomeUndoCopy, runOutcomeAddFolder, runOutcomeUnlockRest,
+        runOutcomeSeeEveryFile, runOutcomeDetailClose, runOutcomeDetailFilter, runOutcomeDetailSearch,
+        runOutcomeDetailRebuildPreview, runOutcomeDetailList,
         runPreviewSummary, previewReviewFilter,
         runDetailsDisclosure, layoutPictureYearMonth, layoutPictureYearMonthDay, layoutPictureYear,
         refreshLibraryHealthButton, reorganizeDestinationButton,
@@ -226,7 +240,8 @@ enum AccessibilityIdentifiers {
         dedupeRestoredBanner, dedupeRestoredBannerDismiss, dedupeSavedReviewDiscard, dedupeSavedReviewResume,
         dedupeLanes, dedupeLanesAcceptSafe, dedupeLanesQuickReview,
         dedupeLanesQuickReviewNearlyIdentical, quickReviewAcceptRest, dedupeFreeBatchCommit, dedupeUnlockAll,
-        historyFilterControl, recoveryCenterSection, useHistoricalSourceButton,
+        historyFilterControl, historyMode, historyFindRow, historyFindOpenReceipt, historyFindReveal, historyFindTruncated,
+        recoveryCenterSection, useHistoricalSourceButton,
         revealHistoricalSourceButton, receiptFileCount, receiptCloseButton, receiptItemList, receiptVerifyButton,
         activeProfileBadge,
         trialIndicatorOrganize, trialIndicatorDedupe,

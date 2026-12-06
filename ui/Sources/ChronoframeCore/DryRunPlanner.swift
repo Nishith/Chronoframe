@@ -13,6 +13,8 @@ public struct DryRunPlanningResult: Equatable, Sendable {
     /// transfers. In memory only; used to keep companions with their owner
     /// when a plan is reduced.
     public var companionOwners: [String: String]
+    /// What discovery left out and the folders it could not read (FAA C-02).
+    public var exclusions: RunDiscoveryExclusions
 
     public init(
         discoveredSourceCount: Int,
@@ -22,9 +24,11 @@ public struct DryRunPlanningResult: Equatable, Sendable {
         previewReviewItems: [PreviewReviewItem] = [],
         phaseSequence: [String] = Self.defaultPhaseSequence,
         completeStatus: String = Self.dryRunFinishedStatus,
-        companionOwners: [String: String] = [:]
+        companionOwners: [String: String] = [:],
+        exclusions: RunDiscoveryExclusions = RunDiscoveryExclusions()
     ) {
         self.companionOwners = companionOwners
+        self.exclusions = exclusions
         self.discoveredSourceCount = discoveredSourceCount
         self.destinationIndexedCount = destinationIndexedCount
         self.sourceHashedCount = sourceHashedCount
@@ -78,6 +82,31 @@ public struct DryRunPlanningResult: Equatable, Sendable {
         "copy_plan_ready",
         "complete",
     ]
+}
+
+/// Collects what discovery leaves out while it runs. The directory-issue
+/// callback is `@Sendable`, so the value it fills is guarded by a lock.
+private final class DiscoveryExclusionCollector: @unchecked Sendable {
+    private let lock = NSLock()
+    private var exclusions = RunDiscoveryExclusions()
+
+    func record(_ item: RunExcludedItem) {
+        lock.lock()
+        exclusions.record(item)
+        lock.unlock()
+    }
+
+    func recordUnassessed(_ path: String) {
+        lock.lock()
+        exclusions.recordUnassessed(path)
+        lock.unlock()
+    }
+
+    var snapshot: RunDiscoveryExclusions {
+        lock.lock()
+        defer { lock.unlock() }
+        return exclusions
+    }
 }
 
 public struct DryRunPlanner: Sendable {
@@ -143,12 +172,15 @@ public struct DryRunPlanner: Sendable {
 
         try Self.throwIfCancelled(isCancelled)
         onEvent?(.phaseStarted(phase: .discovery, total: nil))
+        let exclusionCollector = DiscoveryExclusionCollector()
         let sourceDiscovery = try MediaDiscovery.discoverMediaAndCompanions(
             at: sourceRoot,
             isCancelled: isCancelled,
             onDirectoryIssue: { issue in
+                exclusionCollector.recordUnassessed(issue.path)
                 onEvent?(.issue(RunIssue(severity: .warning, message: issue.message)))
-            }
+            },
+            onExcluded: { exclusionCollector.record($0) }
         )
         let sourcePaths = sourceDiscovery.media
         let companionSourcePaths = sourceDiscovery.companions
@@ -516,7 +548,8 @@ public struct DryRunPlanner: Sendable {
                 unresolvedCompanions: plannedCompanions.unresolved
             ),
             previewReviewItems: reviewItems,
-            companionOwners: plannedCompanions.companionOwners
+            companionOwners: plannedCompanions.companionOwners,
+            exclusions: exclusionCollector.snapshot
         )
     }
 
@@ -539,12 +572,15 @@ public struct DryRunPlanner: Sendable {
 
         try Self.throwIfCancelled(isCancelled)
         onEvent?(.phaseStarted(phase: .discovery, total: nil))
+        let exclusionCollector = DiscoveryExclusionCollector()
         let sourceDiscovery = try MediaDiscovery.discoverMediaAndCompanions(
             at: sourceRoot,
             isCancelled: isCancelled,
             onDirectoryIssue: { issue in
+                exclusionCollector.recordUnassessed(issue.path)
                 onEvent?(.issue(RunIssue(severity: .warning, message: issue.message)))
-            }
+            },
+            onExcluded: { exclusionCollector.record($0) }
         )
         let sourcePaths = sourceDiscovery.media
         let companionSourcePaths = sourceDiscovery.companions
@@ -912,7 +948,8 @@ public struct DryRunPlanner: Sendable {
                 unresolvedCompanions: plannedCompanions.unresolved
             ),
             previewReviewItems: reviewItems,
-            companionOwners: plannedCompanions.companionOwners
+            companionOwners: plannedCompanions.companionOwners,
+            exclusions: exclusionCollector.snapshot
         )
     }
 

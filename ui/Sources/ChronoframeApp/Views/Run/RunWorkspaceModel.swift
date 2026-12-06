@@ -469,6 +469,20 @@ struct RunWorkspaceModel {
                 primaryAction: .showIssues
             )
 
+        case .reverted where outcomeMetrics.unavailableCount > 0:
+            // Some copies could not be checked (the drive or folder can't be
+            // reached). An undo that must be repeated is not complete, and
+            // the message never says they were removed (D-FAA-113, D-FAA-197).
+            return RunHeroState(
+                title: String(localized: "Undo not finished", bundle: .module),
+                message: PluralPhrases.copiesCouldNotBeChecked(outcomeMetrics.unavailableCount),
+                badgeTitle: String(localized: "Needs attention", bundle: .module),
+                badgeSymbol: "exclamationmark.triangle.fill",
+                heroSymbol: "exclamationmark.triangle.fill",
+                tone: .warning,
+                primaryAction: .openDestination
+            )
+
         case .reverted:
             return RunHeroState(
                 title: String(localized: "Undo complete", bundle: .module),
@@ -590,6 +604,10 @@ struct RunWorkspaceModel {
 
     /// Value of the hero's "Now" line. An empty or idle task reads as "Not started".
     var nowSummaryValue: String {
+        // The engine's "Revert complete" would contradict the hero (D-FAA-197).
+        if context.status == .reverted, outcomeMetrics.unavailableCount > 0 {
+            return heroState.title
+        }
         let task = context.currentTaskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         if task.isEmpty || task.caseInsensitiveCompare("Idle") == .orderedSame {
             return String(localized: "Not started", bundle: .module)
@@ -651,6 +669,8 @@ struct RunWorkspaceModel {
         let eta = etaSummaryValue
         if speed == "—", eta == "—" {
             switch context.status {
+            case .reverted where outcomeMetrics.unavailableCount > 0:
+                return String(localized: "Needs attention", bundle: .module)
             case .finished, .nothingToCopy, .reverted, .reorganized:
                 return String(localized: "Done", bundle: .module)
             default:
@@ -707,6 +727,23 @@ struct RunWorkspaceModel {
         context.status == .dryRunFinished
     }
 
+    /// Path of the copy's outcome record, when the engine wrote one.
+    var outcomeRecordPath: String? {
+        context.summary?.artifacts.outcomeRecordPath
+    }
+
+    /// "See Every File…" is offered only when there is a record to open.
+    var showsSeeEveryFile: Bool {
+        if let path = outcomeRecordPath, !path.isEmpty { return true }
+        return false
+    }
+
+    /// A copy that failed has no Summary card, but when it still wrote a Copy
+    /// Summary the Run screen offers the same "See Every File…" button.
+    var showsSeeEveryFileAfterFailure: Bool {
+        context.status == .failed && showsSeeEveryFile
+    }
+
     var showsOutcomeSummary: Bool {
         switch context.status {
         case .finished, .nothingToCopy, .reverted, .reorganized, .nothingToReorganize:
@@ -740,6 +777,8 @@ struct RunWorkspaceModel {
             return String(localized: "Your originals were not changed. The report and the receipt for undoing this copy are in History.", bundle: .module)
         case .nothingToCopy:
             return String(localized: "Nothing needed copying.", bundle: .module)
+        case .reverted where outcomeMetrics.unavailableCount > 0:
+            return PluralPhrases.copiesCouldNotBeChecked(outcomeMetrics.unavailableCount)
         case .reverted:
             return String(localized: "Copies changed since the original copy were kept.", bundle: .module)
         case .reorganized:

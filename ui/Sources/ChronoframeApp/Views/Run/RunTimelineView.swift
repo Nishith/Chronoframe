@@ -285,6 +285,8 @@ struct RunTimelineView: View {
             return String(localized: "Getting ready.", bundle: .module)
         case .idle:
             return String(localized: "Preview the plan to see the timeline of your folders.", bundle: .module)
+        case .reverted where model.outcomeMetrics.unavailableCount > 0:
+            return String(localized: "Some copies could not be checked, so they were left where they are.", bundle: .module)
         case .reverted:
             return String(localized: "Files restored to their original state.", bundle: .module)
         case .revertEmpty:

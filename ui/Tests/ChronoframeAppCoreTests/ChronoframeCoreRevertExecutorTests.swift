@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+@testable import ChronoframeAppCore
 @testable import ChronoframeCore
 
 final class ChronoframeCoreRevertExecutorTests: XCTestCase {
@@ -879,4 +880,251 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
         XCTAssertEqual(result.skippedCount, 1)
         XCTAssertTrue(observedIssues.issues.contains(where: { $0.message.contains("Could not remove") }))
     }
+
+    // MARK: - Presence (find-and-account C-07)
+
+    // AGENTS-INVARIANT: 8
+    // AGENTS-INVARIANT: 30
+    func testInaccessibleDestinationIsCountedUnavailableAndNotDeleted() throws {
+        let dstURL = temporaryDirectoryURL.appendingPathComponent("unreachable.jpg")
+        let bytes = Data("alpha".utf8)
+        try bytes.write(to: dstURL)
+        let identity = try FileIdentityHasher().hashIdentity(at: dstURL)
+        let receipt = RevertReceipt(
+            transfers: [RevertReceiptTransfer(source: "/src/unreachable.jpg", dest: dstURL.path, hash: identity.rawValue)]
+        )
+        let issues = Recorder<RunIssue>()
+        let progress = Recorder<Int>()
+
+        let result = RevertExecutor(presenceChecker: FixedPresenceChecker(.inaccessible)).revert(
+            receipt: receipt,
+            observer: RevertExecutionObserver(
+                onTaskProgress: { completed, _ in progress.append(completed) },
+                onIssue: { issues.append($0) }
+            ),
+            destinationBoundary: nil
+        )
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dstURL.path), "A file that could not be checked must never be removed")
+        XCTAssertEqual(try Data(contentsOf: dstURL), bytes)
+        XCTAssertTrue(result.revertedPaths.isEmpty)
+        XCTAssertEqual(result.unavailableCount, 1)
+        XCTAssertEqual(result.missingCount, 0)
+        XCTAssertEqual(result.skippedCount, 0)
+        XCTAssertEqual(result.totalTransfers, 1)
+        XCTAssertEqual(issues.count, 1)
+        XCTAssertEqual(issues.values.first?.severity, .warning)
+        XCTAssertEqual(
+            issues.values.first?.message,
+            "Couldn't be checked (the drive or folder can't be reached): \(dstURL.path)"
+        )
+        XCTAssertEqual(progress.count, 0, "Unavailable, like missing, does not advance reverted+skipped progress")
+    }
+
+    func testMissingStillCountsMissing() throws {
+        let existingURL = temporaryDirectoryURL.appendingPathComponent("present.jpg")
+        try Data("alpha".utf8).write(to: existingURL)
+        let identity = try FileIdentityHasher().hashIdentity(at: existingURL)
+        let goneURL = temporaryDirectoryURL.appendingPathComponent("never_existed.jpg")
+        let issues = Recorder<RunIssue>()
+
+        // Default checker: a path that does not exist.
+        let real = RevertExecutor().revert(
+            receipt: RevertReceipt(transfers: [RevertReceiptTransfer(source: "/src/gone.jpg", dest: goneURL.path, hash: "5_anyhash")]),
+            observer: RevertExecutionObserver(onIssue: { issues.append($0) }),
+            destinationBoundary: nil
+        )
+        XCTAssertEqual(real.missingCount, 1)
+        XCTAssertEqual(real.unavailableCount, 0)
+        XCTAssertEqual(real.skippedCount, 0)
+        XCTAssertTrue(real.revertedPaths.isEmpty)
+
+        // The checker's answer is what counts: `.missing` is acted on exactly as before.
+        let stubbed = RevertExecutor(presenceChecker: FixedPresenceChecker(.missing)).revert(
+            receipt: RevertReceipt(transfers: [RevertReceiptTransfer(source: "/src/present.jpg", dest: existingURL.path, hash: identity.rawValue)]),
+            observer: RevertExecutionObserver(onIssue: { issues.append($0) }),
+            destinationBoundary: nil
+        )
+        XCTAssertEqual(stubbed.missingCount, 1)
+        XCTAssertEqual(stubbed.unavailableCount, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: existingURL.path))
+        XCTAssertEqual(issues.count, 0, "Missing is silent, as it always was")
+    }
+
+    // AGENTS-INVARIANT: 30
+    func testMissingUnderUnreachableDestinationIsUnavailableNotMissing() throws {
+        // A drive that is not mounted makes every path under it read as ENOENT.
+        let unreachableRoot = temporaryDirectoryURL.appendingPathComponent("NotMounted", isDirectory: true)
+        let entryURL = unreachableRoot.appendingPathComponent("2024/05/a.jpg")
+        let issues = Recorder<RunIssue>()
+
+        let result = RevertExecutor().revert(
+            receipt: RevertReceipt(transfers: [RevertReceiptTransfer(source: "/src/a.jpg", dest: entryURL.path, hash: "5_anyhash")]),
+            observer: RevertExecutionObserver(onIssue: { issues.append($0) }),
+            destinationBoundary: unreachableRoot
+        )
+
+        XCTAssertEqual(result.unavailableCount, 1)
+        XCTAssertEqual(result.missingCount, 0)
+        XCTAssertEqual(result.skippedCount, 0)
+        XCTAssertTrue(result.revertedPaths.isEmpty)
+        XCTAssertEqual(issues.count, 1)
+        XCTAssertEqual(
+            issues.values.first?.message,
+            "Couldn't be checked (the drive or folder can't be reached): \(entryURL.path)"
+        )
+    }
+
+    func testMissingUnderReachableDestinationStillCountsMissing() throws {
+        let root = temporaryDirectoryURL.appendingPathComponent("Library", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let entryURL = root.appendingPathComponent("2024/05/gone.jpg")
+        let issues = Recorder<RunIssue>()
+
+        let result = RevertExecutor().revert(
+            receipt: RevertReceipt(transfers: [RevertReceiptTransfer(source: "/src/gone.jpg", dest: entryURL.path, hash: "5_anyhash")]),
+            observer: RevertExecutionObserver(onIssue: { issues.append($0) }),
+            destinationBoundary: root
+        )
+
+        XCTAssertEqual(result.missingCount, 1)
+        XCTAssertEqual(result.unavailableCount, 0)
+        XCTAssertEqual(issues.count, 0)
+    }
+
+    func testNoBoundaryKeepsMissingBehaviour() throws {
+        let entryURL = temporaryDirectoryURL.appendingPathComponent("NotMounted/2024/gone.jpg")
+
+        let result = RevertExecutor().revert(
+            receipt: RevertReceipt(transfers: [RevertReceiptTransfer(source: "/src/gone.jpg", dest: entryURL.path, hash: "5_anyhash")]),
+            destinationBoundary: nil
+        )
+
+        XCTAssertEqual(result.missingCount, 1)
+        XCTAssertEqual(result.unavailableCount, 0)
+    }
+
+    func testExistingPathStillRequiresHashMatch() throws {
+        let changedURL = temporaryDirectoryURL.appendingPathComponent("changed.jpg")
+        try Data("edited by the user".utf8).write(to: changedURL)
+        let intactURL = temporaryDirectoryURL.appendingPathComponent("intact.jpg")
+        try Data("alpha".utf8).write(to: intactURL)
+        let intactIdentity = try FileIdentityHasher().hashIdentity(at: intactURL)
+        let receipt = RevertReceipt(
+            transfers: [
+                RevertReceiptTransfer(source: "/src/changed.jpg", dest: changedURL.path, hash: "5_originalhash"),
+                RevertReceiptTransfer(source: "/src/intact.jpg", dest: intactURL.path, hash: intactIdentity.rawValue),
+            ]
+        )
+
+        let result = RevertExecutor(presenceChecker: FixedPresenceChecker(.exists)).revert(
+            receipt: receipt,
+            destinationBoundary: nil
+        )
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: changedURL.path), "A hash mismatch is still preserved")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: intactURL.path))
+        XCTAssertEqual(result.revertedPaths, [intactURL.path])
+        XCTAssertEqual(result.skippedCount, 1)
+        XCTAssertEqual(result.missingCount, 0)
+        XCTAssertEqual(result.unavailableCount, 0)
+    }
+
+    func testDanglingLinkIsPreservedNotCountedMissing() throws {
+        let linkURL = temporaryDirectoryURL.appendingPathComponent("dangling.jpg")
+        try FileManager.default.createSymbolicLink(
+            atPath: linkURL.path,
+            withDestinationPath: temporaryDirectoryURL.appendingPathComponent("no_such_target").path
+        )
+        let issues = Recorder<RunIssue>()
+
+        let result = RevertExecutor().revert(
+            receipt: RevertReceipt(transfers: [RevertReceiptTransfer(source: "/src/dangling.jpg", dest: linkURL.path, hash: "5_anyhash")]),
+            observer: RevertExecutionObserver(onIssue: { issues.append($0) }),
+            destinationBoundary: nil
+        )
+
+        XCTAssertEqual(result.missingCount, 0)
+        XCTAssertEqual(result.unavailableCount, 0)
+        XCTAssertEqual(result.skippedCount, 1)
+        XCTAssertTrue(result.revertedPaths.isEmpty)
+        XCTAssertNotNil(try? FileManager.default.destinationOfSymbolicLink(atPath: linkURL.path), "The link itself must remain")
+        XCTAssertTrue(
+            issues.values.first?.message.contains("symlink") == true,
+            "Got: \(issues.values.first?.message ?? "<no issue>")"
+        )
+    }
+
+    /// The engine counts an unreachable path as handled, so a cancel that lands
+    /// after the last receipt entry is not reported as "stopped early".
+    @MainActor
+    func testAllUnavailableRevertIsNotStoppedEarly() async throws {
+        let destinationURL = temporaryDirectoryURL.appendingPathComponent("dest", isDirectory: true)
+        try FileManager.default.createDirectory(at: destinationURL, withIntermediateDirectories: true)
+        let photoURL = destinationURL.appendingPathComponent("unreachable.jpg")
+        try Data("alpha".utf8).write(to: photoURL)
+        let identity = try FileIdentityHasher().hashIdentity(at: photoURL)
+
+        let receiptURL = destinationURL.appendingPathComponent("audit_receipt_test.json")
+        let receiptJSON = """
+        {
+            "transfers": [
+                { "source": "/src/unreachable.jpg", "dest": "\(photoURL.path)", "hash": "\(identity.rawValue)" }
+            ]
+        }
+        """
+        try Data(receiptJSON.utf8).write(to: receiptURL)
+
+        let checker = CancellingPresenceChecker(.inaccessible)
+        let engine = SwiftOrganizerEngine(
+            authorizer: UnrestrictedTrialAuthorizer(),
+            profilesRepository: UnusedProfilesRepository(profilesFileURL: temporaryDirectoryURL.appendingPathComponent("profiles.yaml")),
+            revertExecutor: RevertExecutor(presenceChecker: checker)
+        )
+        // Cancel while the only entry is being checked: afterwards nothing is
+        // left to process, so the run was not cut short.
+        checker.onCheck = {
+            DispatchQueue.main.sync {
+                MainActor.assumeIsolated { engine.cancelCurrentRun() }
+            }
+        }
+
+        var summary: RunSummary?
+        for try await event in try engine.revert(receiptURL: receiptURL, destinationRoot: destinationURL.path) {
+            if case let .complete(s) = event { summary = s }
+        }
+
+        XCTAssertEqual(summary?.status, .reverted)
+        XCTAssertEqual(summary?.metrics.unavailableCount, 1)
+        XCTAssertEqual(summary?.metrics.revertedCount, 0)
+        XCTAssertEqual(summary?.metrics.missingCount, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: photoURL.path))
+    }
+}
+
+private struct FixedPresenceChecker: FilesystemPresenceChecking {
+    let answer: FilesystemPresence
+    init(_ answer: FilesystemPresence) { self.answer = answer }
+    func presence(at path: String) -> FilesystemPresence { answer }
+}
+
+private final class CancellingPresenceChecker: FilesystemPresenceChecking, @unchecked Sendable {
+    let answer: FilesystemPresence
+    var onCheck: (@Sendable () -> Void)?
+    init(_ answer: FilesystemPresence) { self.answer = answer }
+    func presence(at path: String) -> FilesystemPresence {
+        // Only the receipt entry triggers the cancel, not the destination-root probe before the loop.
+        if path.hasSuffix(".jpg") { onCheck?() }
+        return answer
+    }
+}
+
+/// Revert never reads profiles; this satisfies the engine's initialiser only.
+private final class UnusedProfilesRepository: ProfilesRepositorying {
+    private let storedProfilesFileURL: URL
+    init(profilesFileURL: URL) { storedProfilesFileURL = profilesFileURL }
+    func profilesFileURL() -> URL { storedProfilesFileURL }
+    func loadProfiles() throws -> [Profile] { [] }
+    func save(profile: Profile) throws {}
+    func deleteProfile(named name: String) throws {}
 }

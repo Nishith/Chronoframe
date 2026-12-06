@@ -33,6 +33,43 @@ final class HistoryStoreTests: XCTestCase {
         XCTAssertEqual(tracker.closeCount, 2)
     }
 
+    func testLoadEntriesCallsEntriesLoadedHookBeforeScopeCloses() async {
+        let entry = RunHistoryEntry(
+            kind: .auditReceipt,
+            title: "Audit Receipt",
+            path: "/tmp/run/.organize_logs/audit_receipt.json",
+            relativePath: ".organize_logs/audit_receipt.json",
+            fileSizeBytes: 512,
+            createdAt: Date(timeIntervalSince1970: 20)
+        )
+        let store = HistoryStore(indexer: MockRunHistoryIndexer(result: .success([entry])))
+        let tracker = SecurityScopeCloseTracker()
+        store.setDestinationScopeProvider { _ in tracker.makeScope() }
+
+        var calls: [(entries: [RunHistoryEntry], root: String, closeCountAtCall: Int)] = []
+        store.onEntriesLoaded = { entries, root in
+            calls.append((entries, root, tracker.closeCount))
+        }
+
+        await store.refresh(destinationRoot: "/tmp/run")
+
+        XCTAssertEqual(calls.count, 1)
+        XCTAssertEqual(calls.first?.entries, [entry])
+        XCTAssertEqual(calls.first?.root, "/tmp/run")
+        XCTAssertEqual(calls.first?.closeCountAtCall, 0, "the hook runs while the destination scope is still open")
+        XCTAssertEqual(tracker.closeCount, 1)
+    }
+
+    func testEntriesLoadedHookIsNotCalledWhenIndexingFails() async {
+        let store = HistoryStore(indexer: MockRunHistoryIndexer(result: .failure(MockRunHistoryIndexer.Error.sample)))
+        var callCount = 0
+        store.onEntriesLoaded = { _, _ in callCount += 1 }
+
+        await store.refresh(destinationRoot: "/tmp/run")
+
+        XCTAssertEqual(callCount, 0)
+    }
+
     func testChangingArchiveClearsPreviousSnapshot() {
         let entry = RunHistoryEntry(kind: .runLog, title: "Old", path: "/old/log", createdAt: .now)
         let store = HistoryStore(entries: [entry], destinationRoot: "/old")

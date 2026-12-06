@@ -50,10 +50,17 @@ public enum MediaDiscovery {
     public static func discoverMediaFiles(
         at rootURL: URL,
         isCancelled: @Sendable () -> Bool = { false },
-        onDirectoryIssue: (@Sendable (DirectoryIssue) -> Void)? = nil
+        onDirectoryIssue: (@Sendable (DirectoryIssue) -> Void)? = nil,
+        onExcluded: ((RunExcludedItem) -> Void)? = nil
     ) throws -> [String] {
         var results: [String] = []
-        try enumerateMediaFiles(at: rootURL, isCancelled: isCancelled, onDirectoryIssue: onDirectoryIssue) { path in
+        try enumerateMediaFiles(
+            at: rootURL,
+            isCancelled: isCancelled,
+            onDirectoryIssue: onDirectoryIssue,
+            onExcluded: onExcluded,
+            visitCompanionPath: nil
+        ) { path in
             results.append(path)
         }
         return results
@@ -65,7 +72,8 @@ public enum MediaDiscovery {
     public static func discoverMediaAndCompanions(
         at rootURL: URL,
         isCancelled: @Sendable () -> Bool = { false },
-        onDirectoryIssue: (@Sendable (DirectoryIssue) -> Void)? = nil
+        onDirectoryIssue: (@Sendable (DirectoryIssue) -> Void)? = nil,
+        onExcluded: ((RunExcludedItem) -> Void)? = nil
     ) throws -> (media: [String], companions: [String]) {
         var media: [String] = []
         var companions: [String] = []
@@ -73,6 +81,7 @@ public enum MediaDiscovery {
             at: rootURL,
             isCancelled: isCancelled,
             onDirectoryIssue: onDirectoryIssue,
+            onExcluded: onExcluded,
             visitCompanionPath: { companions.append($0) }
         ) { path in
             media.append(path)
@@ -90,6 +99,7 @@ public enum MediaDiscovery {
             at: rootURL,
             isCancelled: isCancelled,
             onDirectoryIssue: onDirectoryIssue,
+            onExcluded: nil,
             visitCompanionPath: nil,
             body
         )
@@ -99,12 +109,13 @@ public enum MediaDiscovery {
         at rootURL: URL,
         isCancelled: @Sendable () -> Bool,
         onDirectoryIssue: (@Sendable (DirectoryIssue) -> Void)?,
+        onExcluded: ((RunExcludedItem) -> Void)?,
         visitCompanionPath: ((String) throws -> Void)?,
         _ body: (String) throws -> Void
     ) throws {
         switch readDropManifest(at: rootURL) {
         case let .present(manifest):
-            try enumerateManifest(manifest, rootURL: rootURL, isCancelled: isCancelled, onDirectoryIssue: onDirectoryIssue, visitFilePath: body, visitCompanionPath: visitCompanionPath)
+            try enumerateManifest(manifest, rootURL: rootURL, isCancelled: isCancelled, onDirectoryIssue: onDirectoryIssue, onExcluded: onExcluded, visitFilePath: body, visitCompanionPath: visitCompanionPath)
             return
         case let .corrupt(manifestURL, error):
             // The staging directory only contains the manifest; falling
@@ -119,7 +130,7 @@ public enum MediaDiscovery {
         case .absent:
             break
         }
-        try walk(directoryURL: rootURL, isCancelled: isCancelled, onDirectoryIssue: onDirectoryIssue, visitFilePath: body, visitCompanionPath: visitCompanionPath)
+        try walk(directoryURL: rootURL, isCancelled: isCancelled, onDirectoryIssue: onDirectoryIssue, onExcluded: onExcluded, visitFilePath: body, visitCompanionPath: visitCompanionPath)
     }
 
     private enum DropManifestLookup {
@@ -141,11 +152,12 @@ public enum MediaDiscovery {
         directoryURL: URL,
         isCancelled: @Sendable () -> Bool,
         onDirectoryIssue: (@Sendable (DirectoryIssue) -> Void)?,
+        onExcluded: ((RunExcludedItem) -> Void)?,
         visitFilePath: (String) throws -> Void,
         visitCompanionPath: ((String) throws -> Void)? = nil
     ) throws {
         try throwIfCancelled(isCancelled)
-        let partition = try partitionedChildren(of: directoryURL, onDirectoryIssue: onDirectoryIssue)
+        let partition = try partitionedChildren(of: directoryURL, onDirectoryIssue: onDirectoryIssue, onExcluded: onExcluded)
 
         for child in partition.files {
             try throwIfCancelled(isCancelled)
@@ -156,10 +168,12 @@ public enum MediaDiscovery {
             try autoreleasepool {
                 let name = child.lastPathComponent
                 if name.hasPrefix(".") {
+                    onExcluded?(RunExcludedItem(path: child.path, reason: .hidden))
                     return
                 }
 
                 if MediaLibraryRules.shouldSkipDiscoveredFile(named: name) {
+                    onExcluded?(RunExcludedItem(path: child.path, reason: .skipRule))
                     return
                 }
 
@@ -168,13 +182,15 @@ public enum MediaDiscovery {
                 } else if let visitCompanionPath,
                           MediaLibraryRules.isCompanionFile(path: child.path) {
                     try visitCompanionPath(child.path)
+                } else {
+                    onExcluded?(RunExcludedItem(path: child.path, reason: .unsupportedType))
                 }
             }
         }
 
         for child in partition.directories {
             try throwIfCancelled(isCancelled)
-            try walk(directoryURL: child, isCancelled: isCancelled, onDirectoryIssue: onDirectoryIssue, visitFilePath: visitFilePath, visitCompanionPath: visitCompanionPath)
+            try walk(directoryURL: child, isCancelled: isCancelled, onDirectoryIssue: onDirectoryIssue, onExcluded: onExcluded, visitFilePath: visitFilePath, visitCompanionPath: visitCompanionPath)
         }
     }
 
@@ -213,7 +229,8 @@ public enum MediaDiscovery {
 
     private static func partitionedChildren(
         of directoryURL: URL,
-        onDirectoryIssue: (@Sendable (DirectoryIssue) -> Void)?
+        onDirectoryIssue: (@Sendable (DirectoryIssue) -> Void)?,
+        onExcluded: ((RunExcludedItem) -> Void)? = nil
     ) throws -> (directories: [URL], files: [URL]) {
         let children: [URL]
         do {
@@ -238,6 +255,7 @@ public enum MediaDiscovery {
         for child in children {
             let name = child.lastPathComponent
             if name.hasPrefix(".") {
+                onExcluded?(RunExcludedItem(path: child.path, reason: .hidden))
                 continue
             }
 
@@ -245,6 +263,7 @@ public enum MediaDiscovery {
             do {
                 let resourceValues = try child.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey, .ubiquitousItemDownloadingStatusKey])
                 if resourceValues.isSymbolicLink == true || resourceValues.isPackage == true {
+                    onExcluded?(RunExcludedItem(path: child.path, reason: .symlinkOrPackage))
                     continue
                 }
                 #if DEBUG
@@ -253,10 +272,12 @@ public enum MediaDiscovery {
                 let isDataless = resourceValues.ubiquitousItemDownloadingStatus == .notDownloaded
                 #endif
                 if isDataless {
+                    onExcluded?(RunExcludedItem(path: child.path, reason: .cloudDataless))
                     continue
                 }
                 isDirectory = resourceValues.isDirectory == true
             } catch {
+                onExcluded?(RunExcludedItem(path: child.path, reason: .attributesUnreadable))
                 continue
             }
 
@@ -355,6 +376,7 @@ public enum MediaDiscovery {
         rootURL: URL,
         isCancelled: @Sendable () -> Bool,
         onDirectoryIssue: (@Sendable (DirectoryIssue) -> Void)?,
+        onExcluded: ((RunExcludedItem) -> Void)?,
         visitFilePath: (String) throws -> Void,
         visitCompanionPath: ((String) throws -> Void)? = nil
     ) throws {
@@ -369,6 +391,7 @@ public enum MediaDiscovery {
                     path: url.path,
                     message: "Skipped: manifest entry outside source root, package, symlink, or photo library."
                 ))
+                onExcluded?(RunExcludedItem(path: url.path, reason: .outsideRoot))
                 continue
             }
 
@@ -386,14 +409,16 @@ public enum MediaDiscovery {
                     path: url.path,
                     message: "Skipped: drop targets cannot be symlinks, app bundles, packages, or photo libraries."
                 ))
+                onExcluded?(RunExcludedItem(path: url.path, reason: .symlinkOrPackage))
                 continue
             }
 
             if item.isDirectory {
-                try walk(directoryURL: url, isCancelled: isCancelled, onDirectoryIssue: onDirectoryIssue, visitFilePath: visitFilePath, visitCompanionPath: visitCompanionPath)
+                try walk(directoryURL: url, isCancelled: isCancelled, onDirectoryIssue: onDirectoryIssue, onExcluded: onExcluded, visitFilePath: visitFilePath, visitCompanionPath: visitCompanionPath)
             } else if !url.lastPathComponent.hasPrefix("."),
                       MediaLibraryRules.isSupportedMediaFile(path: url.path) {
                 if isICloudDataless(url) {
+                    onExcluded?(RunExcludedItem(path: url.path, reason: .cloudDataless))
                     continue
                 }
                 try visitFilePath(url.path)
@@ -402,9 +427,16 @@ public enum MediaDiscovery {
                       !MediaLibraryRules.shouldSkipDiscoveredFile(named: url.lastPathComponent),
                       MediaLibraryRules.isCompanionFile(path: url.path) {
                 if isICloudDataless(url) {
+                    onExcluded?(RunExcludedItem(path: url.path, reason: .cloudDataless))
                     continue
                 }
                 try visitCompanionPath(url.path)
+            } else if url.lastPathComponent.hasPrefix(".") {
+                onExcluded?(RunExcludedItem(path: url.path, reason: .hidden))
+            } else if MediaLibraryRules.shouldSkipDiscoveredFile(named: url.lastPathComponent) {
+                onExcluded?(RunExcludedItem(path: url.path, reason: .skipRule))
+            } else {
+                onExcluded?(RunExcludedItem(path: url.path, reason: .unsupportedType))
             }
         }
     }

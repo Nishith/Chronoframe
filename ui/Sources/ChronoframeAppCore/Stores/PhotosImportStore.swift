@@ -544,13 +544,20 @@ public final class PhotosImportStore: ObservableObject {
                 statusMessage = CorePlurals.photosItemsUnreadable(finished.failures.count)
             }
             preparedStagingPaths.insert(stagingDirectory.standardizedFileURL.path)
+            // Staged path -> Photos asset identifier, for the run's outcome record.
+            var assetIdentifiersByStagedPath: [String: String] = [:]
+            for record in finished.completed {
+                for file in record.files { assetIdentifiersByStagedPath[file.path] = record.assetID }
+                if let edited = record.editedFile { assetIdentifiersByStagedPath[edited.path] = record.assetID }
+            }
             return PhotosImportContext(
                 importID: finished.importID,
                 stagingDirectoryURL: stagingDirectory,
                 destinationPath: finished.destinationPath,
                 destinationBookmarkKeys: finished.destinationBookmarkKeys,
                 assetIDs: finished.exportedAssetIDs,
-                sourceDateHints: finished.mergedSourceDateHints
+                sourceDateHints: finished.mergedSourceDateHints,
+                assetIdentifiersByStagedPath: assetIdentifiersByStagedPath
             )
         } catch is CancellationError {
             continuation.finish()

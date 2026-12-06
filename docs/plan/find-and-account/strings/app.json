@@ -1,0 +1,182 @@
+[
+  {
+    "key": "Every File in This Copy",
+    "de": "Alle Dateien dieses Kopiervorgangs"
+  },
+  {
+    "key": "Waiting",
+    "de": "Ausstehend"
+  },
+  {
+    "key": "Left Out",
+    "de": "Nicht berücksichtigt"
+  },
+  {
+    "key": "Search file names",
+    "de": "Dateinamen durchsuchen"
+  },
+  {
+    "key": "See Every File…",
+    "de": "Alle Dateien ansehen…"
+  },
+  {
+    "key": "Loading the list…",
+    "de": "Liste wird geladen…"
+  },
+  {
+    "key": "Waiting for the next copy",
+    "de": "Wartet auf den nächsten Kopiervorgang"
+  },
+  {
+    "key": "Sidecar not copied",
+    "de": "Begleitdatei nicht kopiert"
+  },
+  {
+    "key": "Not confirmed",
+    "de": "Nicht bestätigt"
+  },
+  {
+    "key": "Sidecar",
+    "de": "Begleitdatei"
+  },
+  {
+    "key": "Edited version",
+    "de": "Bearbeitete Version"
+  },
+  {
+    "key": "Hidden file",
+    "de": "Versteckte Datei"
+  },
+  {
+    "key": "Not a photo or video",
+    "de": "Weder Foto noch Video"
+  },
+  {
+    "key": "System file",
+    "de": "Systemdatei"
+  },
+  {
+    "key": "Link or package",
+    "de": "Link oder Paket"
+  },
+  {
+    "key": "Not downloaded from iCloud",
+    "de": "Nicht aus iCloud heruntergeladen"
+  },
+  {
+    "key": "Outside the chosen folder",
+    "de": "Außerhalb des gewählten Ordners"
+  },
+  {
+    "key": "Could not read folder",
+    "de": "Ordner konnte nicht gelesen werden"
+  },
+  {
+    "key": "Present",
+    "de": "Vorhanden"
+  },
+  {
+    "key": "Unavailable",
+    "de": "Nicht erreichbar"
+  },
+  {
+    "key": "Copy Summary",
+    "de": "Kopierzusammenfassung"
+  },
+  {
+    "key": "This list covers only the files handled after the copy was continued.",
+    "de": "Diese Liste enthält nur die Dateien, die nach dem Fortsetzen des Kopiervorgangs verarbeitet wurden."
+  },
+  {
+    "key": "and %@ more",
+    "de": "und %@ weitere"
+  },
+  {
+    "key": "This list and the summary differ by 1. Open History for the full record.",
+    "de": "Diese Liste und die Zusammenfassung weichen um 1 voneinander ab. Öffne den Verlauf für die vollständige Aufzeichnung."
+  },
+  {
+    "key": "This list and the summary differ by %@. Open History for the full record.",
+    "de": "Diese Liste und die Zusammenfassung weichen um %@ voneinander ab. Öffne den Verlauf für die vollständige Aufzeichnung."
+  },
+  {
+    "key": "1 could not be confirmed. Preview again to see what is left to copy.",
+    "de": "1 Datei konnte nicht bestätigt werden. Erstelle eine neue Vorschau, um zu sehen, was noch zu kopieren ist."
+  },
+  {
+    "key": "%@ could not be confirmed. Preview again to see what is left to copy.",
+    "de": "%@ Dateien konnten nicht bestätigt werden. Erstelle eine neue Vorschau, um zu sehen, was noch zu kopieren ist."
+  },
+  {
+    "key": "%@ could not be checked because the drive or folder can't be reached. Nothing there was removed. Reconnect it and choose Undo again.",
+    "de": "Nicht geprüft: %@, weil das Laufwerk oder der Ordner nicht erreichbar ist. Dort wurde nichts entfernt. Verbinde das Laufwerk oder den Ordner erneut und wähle noch einmal „Rückgängig“."
+  },
+  {
+    "key": "Undo not finished",
+    "de": "Rückgängigmachen nicht abgeschlossen"
+  },
+  {
+    "key": "Some copies could not be checked, so they were left where they are.",
+    "de": "Einige Kopien konnten nicht geprüft werden und blieben deshalb, wo sie sind."
+  },
+  {
+    "key": "Undo not finished. Some copies could not be checked. Nothing there was removed.",
+    "de": "Rückgängigmachen nicht abgeschlossen. Einige Kopien konnten nicht geprüft werden. Dort wurde nichts entfernt."
+  },
+  {
+    "key": "Chronoframe couldn't open the list for this copy. Your copies and the receipt are not affected.",
+    "de": "Chronoframe konnte die Liste für diesen Kopiervorgang nicht öffnen. Deine Kopien und der Beleg sind nicht betroffen."
+  },
+  {
+    "key": "Find a Photo",
+    "de": "Foto finden"
+  },
+  {
+    "key": "History view",
+    "de": "Verlaufsansicht"
+  },
+  {
+    "key": "Original file name, for example IMG_1234",
+    "de": "Ursprünglicher Dateiname, zum Beispiel IMG_1234"
+  },
+  {
+    "key": "Open Receipt",
+    "de": "Beleg öffnen"
+  },
+  {
+    "key": "No copy was made",
+    "de": "Es wurde keine Kopie erstellt"
+  },
+  {
+    "key": "Copied on %@",
+    "de": "Kopiert am %@"
+  },
+  {
+    "key": "Already in your library on %@",
+    "de": "Bereits in deiner Mediathek am %@"
+  },
+  {
+    "key": "From Apple Photos",
+    "de": "Aus Apple Fotos"
+  },
+  {
+    "key": "Chronoframe can't reach this folder or drive right now.",
+    "de": "Chronoframe kann diesen Ordner oder dieses Laufwerk gerade nicht erreichen."
+  },
+  {
+    "key": "Type an original file name to see where Chronoframe put it.",
+    "de": "Gib einen Originaldateinamen ein, um zu sehen, wohin Chronoframe die Datei gelegt hat."
+  },
+  {
+    "key": "No file with that name is in Chronoframe's records. Chronoframe knows only the files from copies it made.",
+    "de": "In den Aufzeichnungen von Chronoframe gibt es keine Datei mit diesem Namen. Chronoframe kennt nur die Dateien aus Kopiervorgängen, die es selbst ausgeführt hat."
+  },
+  {
+    "key": "Searching",
+    "de": "Suche läuft"
+  },
+  {
+    "key": "Showing the first %@ results. Type more of the name to narrow the list.",
+    "de": "Die ersten %@ Ergebnisse werden angezeigt. Gib mehr vom Namen ein, um die Liste einzugrenzen."
+  }
+]

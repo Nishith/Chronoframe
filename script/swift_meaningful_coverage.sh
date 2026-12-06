@@ -74,6 +74,8 @@ fi
 MEANINGFUL_BASENAMES=(
     BLAKE2bHasher
     RunAccounting
+    RunOutcomeRecord
+    MediaLookupIndex
     FreeMonthBatchPlanner
     DeduplicateReviewLane
     FreeDedupeBatchPlanner

@@ -78,6 +78,8 @@ public struct RunHistoryIndexer: RunHistoryIndexing {
             return .reorganizeAuditReceipt
         case let name where name.hasPrefix("audit_receipt_") && name.hasSuffix(".json"):
             return .auditReceipt
+        case let name where name.hasPrefix(RunOutcomeRecord.filenamePrefix) && name.hasSuffix(".json"):
+            return .runOutcome
         case let name where name.hasSuffix(".csv"):
             return .csvArtifact
         case let name where name.hasSuffix(".json"):
@@ -134,6 +136,7 @@ public struct RunHistoryIndexer: RunHistoryIndexing {
             ("dedupe_audit_receipt_", Self.utcTimeZone),
             ("reorganize_audit_receipt_", Self.utcTimeZone),
             ("audit_receipt_", localArtifactTimestampTimeZone),
+            (RunOutcomeRecord.filenamePrefix, localArtifactTimestampTimeZone),
         ]
         guard let match = prefixes.first(where: { filename.hasPrefix($0.prefix) }) else {
             return nil
@@ -162,7 +165,7 @@ public struct RunHistoryIndexer: RunHistoryIndexing {
         switch kind {
         case .csvArtifact, .jsonArtifact:
             return humanizedTitle(from: url.deletingPathExtension().lastPathComponent)
-        case .dryRunReport, .auditReceipt, .dedupeAuditReceipt, .reorganizeAuditReceipt, .runLog, .queueDatabase:
+        case .dryRunReport, .auditReceipt, .dedupeAuditReceipt, .reorganizeAuditReceipt, .runLog, .queueDatabase, .runOutcome:
             return kind.title
         }
     }

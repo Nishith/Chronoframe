@@ -202,6 +202,7 @@ public struct RunMetrics: Equatable, Codable, Sendable {
     public var revertedCount: Int
     public var skippedCount: Int
     public var missingCount: Int
+    public var unavailableCount: Int
     public var movedCount: Int
     public var dateHistogram: [DateHistogramBucket]
     /// Of `plannedCount`, how many are sidecar companions (`.xmp`, `.aae`).
@@ -230,6 +231,7 @@ public struct RunMetrics: Equatable, Codable, Sendable {
         revertedCount: Int = 0,
         skippedCount: Int = 0,
         missingCount: Int = 0,
+        unavailableCount: Int = 0,
         movedCount: Int = 0,
         dateHistogram: [DateHistogramBucket] = [],
         plannedCompanionCount: Int = 0,
@@ -252,6 +254,7 @@ public struct RunMetrics: Equatable, Codable, Sendable {
         self.revertedCount = revertedCount
         self.skippedCount = skippedCount
         self.missingCount = missingCount
+        self.unavailableCount = unavailableCount
         self.movedCount = movedCount
         self.dateHistogram = dateHistogram
         self.plannedCompanionCount = plannedCompanionCount
@@ -264,7 +267,7 @@ public struct RunMetrics: Equatable, Codable, Sendable {
         case discoveredCount, plannedCount, alreadyInDestinationCount, duplicateCount,
              hashErrorCount, copiedCount, failedCount, errorCount, bytesCopied, bytesTotal,
              speedMBps, etaSeconds,
-             revertedCount, skippedCount, missingCount, movedCount,
+             revertedCount, skippedCount, missingCount, unavailableCount, movedCount,
              dateHistogram,
              plannedCompanionCount, copiedCompanionCount, unresolvedCompanionCount,
              newFilesByMonth
@@ -287,6 +290,7 @@ public struct RunMetrics: Equatable, Codable, Sendable {
         self.revertedCount = try c.decodeIfPresent(Int.self, forKey: .revertedCount) ?? 0
         self.skippedCount = try c.decodeIfPresent(Int.self, forKey: .skippedCount) ?? 0
         self.missingCount = try c.decodeIfPresent(Int.self, forKey: .missingCount) ?? 0
+        self.unavailableCount = try c.decodeIfPresent(Int.self, forKey: .unavailableCount) ?? 0
         self.movedCount = try c.decodeIfPresent(Int.self, forKey: .movedCount) ?? 0
         self.dateHistogram = try c.decodeIfPresent([DateHistogramBucket].self, forKey: .dateHistogram) ?? []
         self.plannedCompanionCount = try c.decodeIfPresent(Int.self, forKey: .plannedCompanionCount) ?? 0
@@ -303,6 +307,7 @@ public struct RunArtifactPaths: Equatable, Codable, Sendable {
     public var logFilePath: String?
     public var logsDirectoryPath: String?
     public var receiptPath: String?
+    public var outcomeRecordPath: String? = nil
 
     public init(
         destinationRoot: String = "",
@@ -310,7 +315,8 @@ public struct RunArtifactPaths: Equatable, Codable, Sendable {
         previewReviewPath: String? = nil,
         logFilePath: String? = nil,
         logsDirectoryPath: String? = nil,
-        receiptPath: String? = nil
+        receiptPath: String? = nil,
+        outcomeRecordPath: String? = nil
     ) {
         self.destinationRoot = destinationRoot
         self.reportPath = reportPath
@@ -318,6 +324,7 @@ public struct RunArtifactPaths: Equatable, Codable, Sendable {
         self.logFilePath = logFilePath
         self.logsDirectoryPath = logsDirectoryPath
         self.receiptPath = receiptPath
+        self.outcomeRecordPath = outcomeRecordPath
     }
 }
 
@@ -332,6 +339,8 @@ public struct RunConfiguration: Equatable, Codable, Sendable {
     public var folderStructure: FolderStructure
     public var eventSuggestionMode: EventSuggestionMode
     public var sourceDateHints: [String: SourceDateHint]
+    /// Staged source path → Photos asset local identifier. Empty for every run that is not an Apple Photos import.
+    public var sourceAssetIdentifiers: [String: String]
 
     public init(
         mode: RunMode,
@@ -343,7 +352,8 @@ public struct RunConfiguration: Equatable, Codable, Sendable {
         workerCount: Int = 8,
         folderStructure: FolderStructure = .yyyyMMDD,
         eventSuggestionMode: EventSuggestionMode = .off,
-        sourceDateHints: [String: SourceDateHint] = [:]
+        sourceDateHints: [String: SourceDateHint] = [:],
+        sourceAssetIdentifiers: [String: String] = [:]
     ) {
         self.mode = mode
         self.sourcePath = sourcePath
@@ -355,10 +365,11 @@ public struct RunConfiguration: Equatable, Codable, Sendable {
         self.folderStructure = folderStructure
         self.eventSuggestionMode = eventSuggestionMode
         self.sourceDateHints = sourceDateHints
+        self.sourceAssetIdentifiers = sourceAssetIdentifiers
     }
 
     private enum CodingKeys: String, CodingKey {
-        case mode, sourcePath, destinationPath, profileName, verifyCopies, parallelTransferEnabled, workerCount, folderStructure, eventSuggestionMode, sourceDateHints
+        case mode, sourcePath, destinationPath, profileName, verifyCopies, parallelTransferEnabled, workerCount, folderStructure, eventSuggestionMode, sourceDateHints, sourceAssetIdentifiers
     }
 
     public init(from decoder: Decoder) throws {
@@ -373,6 +384,7 @@ public struct RunConfiguration: Equatable, Codable, Sendable {
         self.folderStructure = try container.decodeIfPresent(FolderStructure.self, forKey: .folderStructure) ?? .yyyyMMDD
         self.eventSuggestionMode = try container.decodeIfPresent(EventSuggestionMode.self, forKey: .eventSuggestionMode) ?? .off
         self.sourceDateHints = try container.decodeIfPresent([String: SourceDateHint].self, forKey: .sourceDateHints) ?? [:]
+        self.sourceAssetIdentifiers = try container.decodeIfPresent([String: String].self, forKey: .sourceAssetIdentifiers) ?? [:]
     }
 }
 
@@ -409,6 +421,7 @@ public struct RunPhaseResult: Equatable, Codable, Sendable {
     public var revertedCount: Int?
     public var skippedCount: Int?
     public var missingCount: Int?
+    public var unavailableCount: Int?
     public var movedCount: Int?
 
     public init(
@@ -422,6 +435,7 @@ public struct RunPhaseResult: Equatable, Codable, Sendable {
         revertedCount: Int? = nil,
         skippedCount: Int? = nil,
         missingCount: Int? = nil,
+        unavailableCount: Int? = nil,
         movedCount: Int? = nil
     ) {
         self.found = found
@@ -434,6 +448,7 @@ public struct RunPhaseResult: Equatable, Codable, Sendable {
         self.revertedCount = revertedCount
         self.skippedCount = skippedCount
         self.missingCount = missingCount
+        self.unavailableCount = unavailableCount
         self.movedCount = movedCount
     }
 }

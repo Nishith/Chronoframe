@@ -239,7 +239,8 @@ final class RunCoordinator {
             workerCount: max(1, preferencesStore.workerCount),
             folderStructure: preferencesStore.folderStructure,
             eventSuggestionMode: preferencesStore.smartEventSuggestionsEnabled ? .suggest : .off,
-            sourceDateHints: context.sourceDateHints
+            sourceDateHints: context.sourceDateHints,
+            sourceAssetIdentifiers: context.assetIdentifiersByStagedPath
         )
     }
 

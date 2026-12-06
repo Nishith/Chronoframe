@@ -66,6 +66,7 @@ public enum JSONLineEmitter {
                 "reverted": result.revertedCount,
                 "skipped": result.skippedCount,
                 "missing": result.missingCount,
+                "unavailable": result.unavailableCount,
                 "moved": result.movedCount,
             ])
         case let .copyPlanReady(count):
@@ -98,6 +99,8 @@ public enum JSONLineEmitter {
                     "preview_review": summary.artifacts.previewReviewPath,
                     "log": summary.artifacts.logFilePath,
                     "logs_directory": summary.artifacts.logsDirectoryPath,
+                    "receipt": summary.artifacts.receiptPath.map { $0 as Any } ?? NSNull(),
+                    "outcome_record": summary.artifacts.outcomeRecordPath.map { $0 as Any } ?? NSNull(),
                 ]),
             ])
         }
@@ -120,6 +123,7 @@ public enum JSONLineEmitter {
             "reverted": metrics.revertedCount,
             "skipped": metrics.skippedCount,
             "missing": metrics.missingCount,
+            "unavailable": metrics.unavailableCount,
             "moved": metrics.movedCount,
             "date_histogram": metrics.dateHistogram.map {
                 ["key": $0.key, "planned_count": $0.plannedCount]
@@ -196,7 +200,7 @@ public enum HumanLineEmitter {
         case .copy:
             return "Transfer complete: \(result.copiedCount ?? 0) copied, \(result.failedCount ?? 0) failed."
         case .revert:
-            return "Revert complete: \(result.revertedCount ?? 0) reverted, \(result.skippedCount ?? 0) preserved, \(result.missingCount ?? 0) already missing."
+            return "Revert complete: \(result.revertedCount ?? 0) reverted, \(result.skippedCount ?? 0) preserved, \(result.missingCount ?? 0) already missing\((result.unavailableCount ?? 0) > 0 ? ", \(result.unavailableCount ?? 0) couldn't be checked" : "")."
         case .reorganize:
             return "Reorganize complete: \(result.movedCount ?? 0) moved, \(result.skippedCount ?? 0) skipped, \(result.failedCount ?? 0) failed."
         case .sourceHashing, .destinationIndexing:

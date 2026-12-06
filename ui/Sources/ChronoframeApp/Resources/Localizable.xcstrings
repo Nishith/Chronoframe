@@ -197,6 +197,40 @@
         }
       }
     },
+    "%@ could not be checked because the drive or folder can't be reached. Nothing there was removed. Reconnect it and choose Undo again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht geprüft: %@, weil das Laufwerk oder der Ordner nicht erreichbar ist. Dort wurde nichts entfernt. Verbinde das Laufwerk oder den Ordner erneut und wähle noch einmal „Rückgängig“."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ could not be checked because the drive or folder can't be reached. Nothing there was removed. Reconnect it and choose Undo again."
+          }
+        }
+      }
+    },
+    "%@ could not be confirmed. Preview again to see what is left to copy." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Dateien konnten nicht bestätigt werden. Erstelle eine neue Vorschau, um zu sehen, was noch zu kopieren ist."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ could not be confirmed. Preview again to see what is left to copy."
+          }
+        }
+      }
+    },
     "%@ could not be read" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -448,6 +482,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ need review"
+          }
+        }
+      }
+    },
+    "1 could not be confirmed. Preview again to see what is left to copy." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Datei konnte nicht bestätigt werden. Erstelle eine neue Vorschau, um zu sehen, was noch zu kopieren ist."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 could not be confirmed. Preview again to see what is left to copy."
           }
         }
       }
@@ -2175,6 +2226,23 @@
         }
       }
     },
+    "Already in your library on %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bereits in deiner Mediathek am %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Already in your library on %@"
+          }
+        }
+      }
+    },
     "Already There" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2309,6 +2377,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在分析文件..."
+          }
+        }
+      }
+    },
+    "and %@ more" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "und %@ weitere"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "and %@ more"
           }
         }
       }
@@ -3111,6 +3196,23 @@
         }
       }
     },
+    "Chronoframe can't reach this folder or drive right now." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe kann diesen Ordner oder dieses Laufwerk gerade nicht erreichen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe can't reach this folder or drive right now."
+          }
+        }
+      }
+    },
     "Chronoframe can’t currently access “%@”. Choose this same folder again to restore access and load History. Reconnecting does not change your media files." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3192,6 +3294,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Chronoframe could not measure this folder. Space is checked again before copying."
+          }
+        }
+      }
+    },
+    "Chronoframe couldn't open the list for this copy. Your copies and the receipt are not affected." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe konnte die Liste für diesen Kopiervorgang nicht öffnen. Deine Kopien und der Beleg sind nicht betroffen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe couldn't open the list for this copy. Your copies and the receipt are not affected."
           }
         }
       }
@@ -3356,6 +3475,108 @@
         }
       }
     },
+    "Copied on %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopiert am %@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied on %@"
+          }
+        }
+      }
+    },
+    "Copy Summary" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopierzusammenfassung"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Summary"
+          }
+        }
+      }
+    },
+    "Could not read folder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordner konnte nicht gelesen werden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not read folder"
+          }
+        }
+      }
+    },
+    "Edited version" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bearbeitete Version"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edited version"
+          }
+        }
+      }
+    },
+    "Every File in This Copy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle Dateien dieses Kopiervorgangs"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every File in This Copy"
+          }
+        }
+      }
+    },
+    "Find a Photo" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Foto finden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Find a Photo"
+          }
+        }
+      }
+    },
     "Found 1 media file, but a preview couldn't be created for it." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3369,6 +3590,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Found 1 media file, but a preview couldn't be created for it."
+          }
+        }
+      }
+    },
+    "From Apple Photos" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aus Apple Fotos"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From Apple Photos"
+          }
+        }
+      }
+    },
+    "Hidden file" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Versteckte Datei"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hidden file"
+          }
+        }
+      }
+    },
+    "History view" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verlaufsansicht"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "History view"
+          }
+        }
+      }
+    },
+    "Left Out" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht berücksichtigt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Left Out"
           }
         }
       }
@@ -3390,6 +3679,329 @@
         }
       }
     },
+    "Link or package" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link oder Paket"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link or package"
+          }
+        }
+      }
+    },
+    "Loading the list…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liste wird geladen…"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loading the list…"
+          }
+        }
+      }
+    },
+    "No copy was made" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wurde keine Kopie erstellt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No copy was made"
+          }
+        }
+      }
+    },
+    "No file with that name is in Chronoframe's records. Chronoframe knows only the files from copies it made." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In den Aufzeichnungen von Chronoframe gibt es keine Datei mit diesem Namen. Chronoframe kennt nur die Dateien aus Kopiervorgängen, die es selbst ausgeführt hat."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No file with that name is in Chronoframe's records. Chronoframe knows only the files from copies it made."
+          }
+        }
+      }
+    },
+    "Not a photo or video" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Weder Foto noch Video"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not a photo or video"
+          }
+        }
+      }
+    },
+    "Not confirmed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht bestätigt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not confirmed"
+          }
+        }
+      }
+    },
+    "Not downloaded from iCloud" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht aus iCloud heruntergeladen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not downloaded from iCloud"
+          }
+        }
+      }
+    },
+    "Open Receipt" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beleg öffnen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Receipt"
+          }
+        }
+      }
+    },
+    "Original file name, for example IMG_1234" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ursprünglicher Dateiname, zum Beispiel IMG_1234"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Original file name, for example IMG_1234"
+          }
+        }
+      }
+    },
+    "Outside the chosen folder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Außerhalb des gewählten Ordners"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outside the chosen folder"
+          }
+        }
+      }
+    },
+    "Present" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vorhanden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Present"
+          }
+        }
+      }
+    },
+    "Search file names" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dateinamen durchsuchen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search file names"
+          }
+        }
+      }
+    },
+    "Searching" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suche läuft"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Searching"
+          }
+        }
+      }
+    },
+    "See Every File…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alle Dateien ansehen…"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "See Every File…"
+          }
+        }
+      }
+    },
+    "Showing the first %@ results. Type more of the name to narrow the list." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die ersten %@ Ergebnisse werden angezeigt. Gib mehr vom Namen ein, um die Liste einzugrenzen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Showing the first %@ results. Type more of the name to narrow the list."
+          }
+        }
+      }
+    },
+    "Sidecar" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Begleitdatei"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sidecar"
+          }
+        }
+      }
+    },
+    "Sidecar not copied" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Begleitdatei nicht kopiert"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sidecar not copied"
+          }
+        }
+      }
+    },
+    "Some copies could not be checked, so they were left where they are." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einige Kopien konnten nicht geprüft werden und blieben deshalb, wo sie sind."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some copies could not be checked, so they were left where they are."
+          }
+        }
+      }
+    },
+    "System file" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Systemdatei"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "System file"
+          }
+        }
+      }
+    },
     "the folders you choose" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3407,6 +4019,125 @@
         }
       }
     },
+    "This list and the summary differ by %@. Open History for the full record." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Liste und die Zusammenfassung weichen um %@ voneinander ab. Öffne den Verlauf für die vollständige Aufzeichnung."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This list and the summary differ by %@. Open History for the full record."
+          }
+        }
+      }
+    },
+    "This list and the summary differ by 1. Open History for the full record." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Liste und die Zusammenfassung weichen um 1 voneinander ab. Öffne den Verlauf für die vollständige Aufzeichnung."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This list and the summary differ by 1. Open History for the full record."
+          }
+        }
+      }
+    },
+    "This list covers only the files handled after the copy was continued." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Liste enthält nur die Dateien, die nach dem Fortsetzen des Kopiervorgangs verarbeitet wurden."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This list covers only the files handled after the copy was continued."
+          }
+        }
+      }
+    },
+    "Type an original file name to see where Chronoframe put it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gib einen Originaldateinamen ein, um zu sehen, wohin Chronoframe die Datei gelegt hat."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type an original file name to see where Chronoframe put it."
+          }
+        }
+      }
+    },
+    "Unavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht erreichbar"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unavailable"
+          }
+        }
+      }
+    },
+    "Undo not finished" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rückgängigmachen nicht abgeschlossen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo not finished"
+          }
+        }
+      }
+    },
+    "Undo not finished. Some copies could not be checked. Nothing there was removed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rückgängigmachen nicht abgeschlossen. Einige Kopien konnten nicht geprüft werden. Dort wurde nichts entfernt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo not finished. Some copies could not be checked. Nothing there was removed."
+          }
+        }
+      }
+    },
     "Unlock to Remove 1 Duplicate" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3420,6 +4151,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Unlock to Remove 1 Duplicate"
+          }
+        }
+      }
+    },
+    "Waiting" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausstehend"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting"
+          }
+        }
+      }
+    },
+    "Waiting for the next copy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wartet auf den nächsten Kopiervorgang"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for the next copy"
           }
         }
       }

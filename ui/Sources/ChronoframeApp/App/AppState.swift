@@ -28,6 +28,8 @@ final class AppState: ObservableObject {
     var deduplicateSessionStore: DeduplicateSessionStore
     var watchedSourcesStore: WatchedSourcesStore
     var photosImportStore: PhotosImportStore
+    /// Find a Photo's cross-copy file-name lookup (FAA C-06).
+    let mediaLookupStore: MediaLookupStore
     let guardianStore: GuardianStore
     let nasWorkspaceStore: NASWorkspaceStore
 
@@ -234,6 +236,7 @@ final class AppState: ObservableObject {
         deduplicateSessionStore: DeduplicateSessionStore? = nil,
         watchedSourcesStore: WatchedSourcesStore? = nil,
         photosImportStore: PhotosImportStore? = nil,
+        mediaLookupStore: MediaLookupStore? = nil,
         folderAccessService: any FolderAccessServicing,
         finderService: any FinderServicing,
         profilesRepository: any ProfilesRepositorying,
@@ -270,6 +273,8 @@ final class AppState: ObservableObject {
         ))
         self.watchedSourcesStore = watchedSourcesStore ?? WatchedSourcesStore()
         self.photosImportStore = photosImportStore ?? AppState.makePhotosImportStore()
+        let mediaLookupStore = mediaLookupStore ?? AppState.makeMediaLookupStore()
+        self.mediaLookupStore = mediaLookupStore
         self.guardianStore = GuardianStore(engine: SwiftGuardianEngine(), notifier: GuardianUserNotifier())
         self.nasWorkspaceStore = NASWorkspaceStore(
             engine: SwiftNASAssessmentEngine(),
@@ -297,6 +302,14 @@ final class AppState: ObservableObject {
         }
         self.historyStore.setDestinationScopeProvider { [weak self] destinationRoot in
             self?.destinationSecurityScope(destinationRoot: destinationRoot)
+        }
+        mediaLookupStore.setDestinationScopeProvider { [weak self] destinationRoot in
+            self?.destinationSecurityScope(destinationRoot: destinationRoot)
+        }
+        // History keeps its destination scope open while this runs, so the
+        // lookup index reads the same receipts and records History just listed.
+        self.historyStore.onEntriesLoaded = { [weak mediaLookupStore] entries, destinationRoot in
+            await mediaLookupStore?.ingest(from: entries, destinationRoot: destinationRoot)
         }
 
         // Supply the reconciler T5 left unwired. `DestinationRecovery` pairs
@@ -1120,6 +1133,23 @@ final class AppState: ObservableObject {
             exporter: PhotosResourceExportService(),
             stagingParentURL: staging
         )
+    }
+
+    private static func makeMediaLookupStore() -> MediaLookupStore {
+        let isolated = NSClassFromString("XCTestCase") != nil || UITestScenario.isRunningScenario()
+        let url = mediaLookupIndexURL(isolated: isolated)
+        return MediaLookupStore(index: { try MediaLookupIndex(url: url) })
+    }
+
+    /// Unit-test and UI-fixture launches get a private temporary index so they
+    /// never open or write the real Application Support lookup index.
+    static func mediaLookupIndexURL(isolated: Bool) -> URL {
+        guard isolated else { return MediaLookupStore.defaultIndexURL() }
+        return FileManager.default.temporaryDirectory
+            .appendingPathComponent("chronoframe-lookup-isolated", isDirectory: true)
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+            .appendingPathComponent("lookup", isDirectory: true)
+            .appendingPathComponent("index.db")
     }
 
     private func deduplicateSecurityScope(destination: String) -> SecurityScopedFolderAccess? {

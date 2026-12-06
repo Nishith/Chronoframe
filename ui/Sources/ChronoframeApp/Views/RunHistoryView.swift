@@ -35,7 +35,7 @@ enum HistoryFilter: String, CaseIterable, Identifiable {
         case .all:
             return true
         case .reports:
-            return entry.kind == .dryRunReport || entry.kind == .csvArtifact
+            return entry.kind == .dryRunReport || entry.kind == .csvArtifact || entry.kind == .runOutcome
         case .receipts:
             return entry.kind == .auditReceipt
                 || entry.kind == .dedupeAuditReceipt
@@ -53,7 +53,7 @@ enum HistoryFilter: String, CaseIterable, Identifiable {
         case .all, .other:
             return false
         case .reports:
-            return entry.kind == .dryRunReport || entry.kind == .csvArtifact
+            return entry.kind == .dryRunReport || entry.kind == .csvArtifact || entry.kind == .runOutcome
         case .receipts:
             return entry.kind == .auditReceipt
                 || entry.kind == .dedupeAuditReceipt
@@ -61,6 +61,23 @@ enum HistoryFilter: String, CaseIterable, Identifiable {
                 || entry.kind == .jsonArtifact
         case .logs:
             return entry.kind == .runLog || entry.kind == .queueDatabase
+        }
+    }
+}
+
+/// History's two modes (FAA C-11): today's reports and logs, and Find a Photo.
+enum HistoryViewMode: String, CaseIterable, Identifiable {
+    case reportsAndLogs
+    case findAPhoto
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .reportsAndLogs:
+            return String(localized: "Reports and Logs", bundle: .module)
+        case .findAPhoto:
+            return String(localized: "Find a Photo", bundle: .module)
         }
     }
 }
@@ -80,9 +97,15 @@ struct RunHistoryView: View {
     @ObservedObject private var historyStore: HistoryStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var searchText = ""
+    @State private var viewMode: HistoryViewMode = .reportsAndLogs
+    /// The name typed in Find a Photo. The one search field edits this or
+    /// `searchText`, depending on the mode; it is mirrored into the lookup
+    /// store's query, which MediaLookupView debounces into a search.
+    @State private var findText = ""
     @State private var historyFilter: HistoryFilter = .all
     @State private var pendingRevertEntry: RunHistoryEntry?
     @State private var selectedReceiptEntry: RunHistoryEntry?
+    @State private var selectedOutcomeEntry: RunHistoryEntry?
     @State private var selectedTimelineMonth: String? = nil
     @State private var isTimelineScrubbing = false
     @State private var isReconnecting = false
@@ -100,6 +123,54 @@ struct RunHistoryView: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+            modePicker
+
+            switch viewMode {
+            case .reportsAndLogs:
+                reportsAndLogsContent
+            case .findAPhoto:
+                MediaLookupView(
+                    store: appState.mediaLookupStore,
+                    historyEntries: historyStore.entries,
+                    historyDestinationRoot: historyStore.destinationRoot,
+                    onOpenReceipt: { selectedReceiptEntry = $0 }
+                )
+            }
+        }
+        .darkroom()
+        .navigationTitle("History")
+        .searchable(text: searchFieldText, prompt: Text(Self.searchPrompt(for: viewMode)))
+        .onChange(of: findText) { _, newValue in
+            appState.mediaLookupStore.query.nameContains = newValue
+        }
+        .confirmationDialog(
+            Self.confirmationTitle(for: pendingRevertEntry),
+            isPresented: Binding(
+                get: { pendingRevertEntry != nil },
+                set: { if !$0 { pendingRevertEntry = nil } }
+            ),
+            presenting: pendingRevertEntry
+        ) { entry in
+            Button(Self.confirmationActionLabel(for: entry), role: Self.confirmationActionRole(for: entry)) {
+                appState.revertHistoryEntry(entry)
+                pendingRevertEntry = nil
+            }
+            Button("Cancel", role: .cancel) {
+                pendingRevertEntry = nil
+            }
+        } message: { entry in
+            Text(Self.confirmationMessage(for: entry))
+        }
+        .sheet(item: $selectedReceiptEntry) { entry in
+            ReceiptDetailSheet(entry: entry, appState: appState)
+        }
+        .sheet(item: $selectedOutcomeEntry) { entry in
+            RunOutcomeDetailSheet(appState: appState, recordPath: entry.path, accountingLine: nil, metrics: nil)
+        }
+    }
+
+    private var reportsAndLogsContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: DesignTokens.Layout.sectionSpacing) {
                 headerStrip
@@ -123,29 +194,41 @@ struct RunHistoryView: View {
             .frame(maxWidth: DesignTokens.Layout.archiveMaxWidth, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .center)
         }
-        .darkroom()
-        .navigationTitle("History")
-        .searchable(text: $searchText, prompt: "Search reports and logs")
-        .confirmationDialog(
-            Self.confirmationTitle(for: pendingRevertEntry),
-            isPresented: Binding(
-                get: { pendingRevertEntry != nil },
-                set: { if !$0 { pendingRevertEntry = nil } }
-            ),
-            presenting: pendingRevertEntry
-        ) { entry in
-            Button(Self.confirmationActionLabel(for: entry), role: Self.confirmationActionRole(for: entry)) {
-                appState.revertHistoryEntry(entry)
-                pendingRevertEntry = nil
+    }
+
+    private var modePicker: some View {
+        Picker("History view", selection: $viewMode) {
+            ForEach(HistoryViewMode.allCases) { mode in
+                Text(mode.title).tag(mode)
             }
-            Button("Cancel", role: .cancel) {
-                pendingRevertEntry = nil
-            }
-        } message: { entry in
-            Text(Self.confirmationMessage(for: entry))
         }
-        .sheet(item: $selectedReceiptEntry) { entry in
-            ReceiptDetailSheet(entry: entry, appState: appState)
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .frame(maxWidth: 360)
+        .padding(.horizontal, DesignTokens.Layout.contentPadding)
+        .padding(.top, DesignTokens.Spacing.md)
+        .frame(maxWidth: .infinity, alignment: .center)
+        .accessibilityLabel("History view")
+        .accessibilityIdentifier(AccessibilityIdentifiers.historyMode)
+    }
+
+    private var searchFieldText: Binding<String> {
+        switch viewMode {
+        case .reportsAndLogs:
+            return $searchText
+        case .findAPhoto:
+            return $findText
+        }
+    }
+
+    /// The one search field's prompt: it filters reports and logs, or names the
+    /// original file to find.
+    static func searchPrompt(for mode: HistoryViewMode) -> String {
+        switch mode {
+        case .reportsAndLogs:
+            return String(localized: "Search reports and logs", bundle: .module)
+        case .findAPhoto:
+            return String(localized: "Original file name, for example IMG_1234", bundle: .module)
         }
     }
 
@@ -776,6 +859,8 @@ struct RunHistoryView: View {
             Button("Open") {
                 if entry.kind == .auditReceipt || entry.kind == .dedupeAuditReceipt || entry.kind == .reorganizeAuditReceipt {
                     selectedReceiptEntry = entry
+                } else if entry.kind == .runOutcome {
+                    selectedOutcomeEntry = entry
                 } else {
                     appState.openHistoryEntry(entry)
                 }
@@ -883,7 +968,7 @@ struct RunHistoryView: View {
         switch kind {
         case .dryRunReport, .csvArtifact:
             return DesignTokens.ColorSystem.accentAction
-        case .auditReceipt, .jsonArtifact:
+        case .auditReceipt, .jsonArtifact, .runOutcome:
             return DesignTokens.ColorSystem.statusSuccess
         case .dedupeAuditReceipt, .reorganizeAuditReceipt:
             return DesignTokens.ColorSystem.accentWaypoint
@@ -901,7 +986,7 @@ struct RunHistoryView: View {
         switch kind {
         case .auditReceipt, .dedupeAuditReceipt, .reorganizeAuditReceipt:
             return DesignTokens.ColorSystem.statusSuccess
-        case .dryRunReport, .csvArtifact, .jsonArtifact:
+        case .dryRunReport, .csvArtifact, .jsonArtifact, .runOutcome:
             return DesignTokens.ColorSystem.accentAction
         case .runLog, .queueDatabase:
             return DesignTokens.ColorSystem.inkMuted
@@ -933,6 +1018,8 @@ struct ReceiptDetailSheet: View {
         case matching = "Match"
         case mismatch = "Modified"
         case missing = "Missing"
+        /// The drive or folder could not be reached, so the file was not checked.
+        case unavailable = "Unavailable"
     }
 
     struct ReceiptVisualItem: Identifiable, Sendable {
@@ -1116,6 +1203,7 @@ struct ReceiptDetailSheet: View {
         case .matching: return DesignTokens.ColorSystem.statusSuccess
         case .mismatch: return DesignTokens.ColorSystem.statusWarning
         case .missing: return DesignTokens.ColorSystem.inkMuted
+        case .unavailable: return DesignTokens.ColorSystem.statusWarning
         }
     }
 
@@ -1175,7 +1263,7 @@ struct ReceiptDetailSheet: View {
                     status: receipt.status, schemaVersion: receipt.schemaVersion, totalFiles: receipt.items.count,
                     bytesReclaimed: nil, recoveryState: nil),
                 transfers: receipt.items.map {
-                    ReceiptVisualItem(source: $0.sourcePath, dest: $0.destinationPath, hash: $0.hash, sizeBytes: nil)
+                    ReceiptVisualItem(source: $0.sourcePath, dest: $0.destinationPath, hash: $0.hash, sizeBytes: FileIdentity(rawValue: $0.hash)?.size)
                 }
             )
         }
@@ -1190,7 +1278,7 @@ struct ReceiptDetailSheet: View {
                 status: receipt.status ?? "COMPLETED", schemaVersion: receipt.schemaVersion ?? 1,
                 totalFiles: receipt.transfers.count, bytesReclaimed: nil, recoveryState: nil),
             transfers: receipt.transfers.map {
-                ReceiptVisualItem(source: $0.source, dest: $0.dest, hash: $0.hash, sizeBytes: nil)
+                ReceiptVisualItem(source: $0.source, dest: $0.dest, hash: $0.hash, sizeBytes: FileIdentity(rawValue: $0.hash)?.size)
             }
         )
     }
@@ -1200,10 +1288,15 @@ struct ReceiptDetailSheet: View {
         defer { scope?.close() }
         isVerifying = true
         let items = transfers
+        let destinationRoot = receiptDestinationRoot
         await Task.detached(priority: .userInitiated) {
             var results: [String: VerificationStatus] = [:]
             for item in items {
-                results[item.dest] = Self.verifyStatus(forDestination: item.dest, expectedHash: item.hash)
+                results[item.dest] = Self.verifyStatus(
+                    forDestination: item.dest,
+                    expectedHash: item.hash,
+                    destinationRoot: destinationRoot
+                )
             }
             await MainActor.run {
                 self.verificationResults = results
@@ -1225,9 +1318,23 @@ struct ReceiptDetailSheet: View {
         forDestination dest: String,
         expectedHash: String,
         fileManager: FileManager = .default,
-        hasher: FileIdentityHasher = FileIdentityHasher()
+        hasher: FileIdentityHasher = FileIdentityHasher(),
+        presenceChecker: any FilesystemPresenceChecking = POSIXFilesystemPresenceChecker(),
+        destinationRoot: String? = nil
     ) -> VerificationStatus {
-        if !fileManager.fileExists(atPath: dest) {
+        // Presence is decided before any open (INV-30): a path that cannot be
+        // checked is "Unavailable", never "Missing". An unmounted drive makes
+        // every path under it read as missing, so a missing answer counts only
+        // while the destination folder itself can be reached (D-FAA-184).
+        switch presenceChecker.presence(at: dest) {
+        case .exists:
+            break
+        case .inaccessible:
+            return .unavailable
+        case .missing:
+            if let destinationRoot, presenceChecker.presence(at: destinationRoot) != .exists {
+                return .unavailable
+            }
             return .missing
         }
         if expectedHash.isEmpty {

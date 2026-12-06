@@ -39,6 +39,7 @@ public enum RunHistoryEntryKind: String, Codable, CaseIterable, Sendable {
     case queueDatabase
     case csvArtifact
     case jsonArtifact
+    case runOutcome
 
     public var title: String {
         switch self {
@@ -58,6 +59,8 @@ public enum RunHistoryEntryKind: String, Codable, CaseIterable, Sendable {
             return "CSV Artifact"
         case .jsonArtifact:
             return "JSON Artifact"
+        case .runOutcome:
+            return "Copy Summary"
         }
     }
 
@@ -79,6 +82,8 @@ public enum RunHistoryEntryKind: String, Codable, CaseIterable, Sendable {
             return "tablecells"
         case .jsonArtifact:
             return "curlybraces"
+        case .runOutcome:
+            return "list.bullet.rectangle"
         }
     }
 }
