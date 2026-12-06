@@ -242,8 +242,8 @@ changed.
 to (Chronoframe only reads files to find RAW and JPEG and Live Photo pairs).
 Receipts, Copy Summaries and files already in the destination are never changed
 by a batch. RAW and JPEG pairs, Live Photos and exact copies of a selected photo
-are corrected together; if an identical group cannot all change, the whole group
-is skipped and listed with the reason.
+are corrected together; if an identical group or a pair cannot all change, all
+of it is skipped and listed with the reason.
 
 **The preview waits for a rebuild.** After a batch the preview is marked out of
 date, so a copy cannot start until you choose **Rebuild Preview**. The sheet
@@ -252,7 +252,9 @@ shows the old and new date and folder of every affected item before you apply.
 **What undo restores.** **Undo Last Batch** undoes the newest batch that has not
 been undone. Each row the batch still owns goes back to the date and time zone
 it held before the batch, and to whether you had chosen to keep a conflicting
-date, or is removed if the batch created it and it holds nothing else. Undo is
+date, or is removed if the batch created it and it holds nothing else. A row the
+batch created for an exact copy that had none of its own is removed too, unless
+you named its event since, so the copy follows its original again. Undo is
 stored in the destination's database, so it still works after a rebuild or a
 relaunch. Undo never changes a source file.
 
