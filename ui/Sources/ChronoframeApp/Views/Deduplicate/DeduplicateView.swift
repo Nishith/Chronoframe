@@ -1059,7 +1059,11 @@ struct DeduplicateView: View {
     private var currentDeduplicateConfiguration: DeduplicateConfiguration? {
         let destination = appState.deduplicateDestinationPath
         guard !destination.isEmpty else { return nil }
-        return preferencesStore.makeDeduplicateConfiguration(destinationPath: destination)
+        // Empty rules until WP-06a passes the real folder rules.
+        return preferencesStore.makeDeduplicateConfiguration(
+            destinationPath: destination,
+            folderRules: ResolvedDeduplicateFolderRules(protectedFolders: [], preferredFolders: [], problems: [])
+        )
     }
 
     private var canResumePausedReview: Bool {

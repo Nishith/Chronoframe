@@ -231,7 +231,12 @@ public final class PreferencesStore: ObservableObject {
         self.guardianNotifyOnBitRot = defaults.object(forKey: "guardianNotifyOnBitRot") as? Bool ?? true
     }
 
-    public func makeDeduplicateConfiguration(destinationPath: String) -> DeduplicateConfiguration {
+    /// `folderRules` has no default on purpose: every caller must say which folder rules apply,
+    /// so a forgotten call site fails to compile instead of silently protecting nothing.
+    public func makeDeduplicateConfiguration(
+        destinationPath: String,
+        folderRules: ResolvedDeduplicateFolderRules
+    ) -> DeduplicateConfiguration {
         DeduplicateConfiguration(
             destinationPath: destinationPath,
             timeWindowSeconds: dedupeTimeWindowSeconds,
@@ -244,7 +249,8 @@ public final class PreferencesStore: ObservableObject {
             workerCount: workerCount,
             perceptualVideoMatchingEnabled: dedupePerceptualVideoMatchingEnabled
                 && dedupeSimilarityPreset.allowsPerceptualVideoMatching,
-            videoPerceptualMatchConfiguration: dedupeSimilarityPreset.videoPerceptualConfiguration
+            videoPerceptualMatchConfiguration: dedupeSimilarityPreset.videoPerceptualConfiguration,
+            protectedFolders: folderRules.protectedFolders
         )
     }
 

@@ -851,7 +851,11 @@ final class AppState: ObservableObject {
             transientErrorMessage = UserFacingErrorMessage.message(for: refusal, context: .setup)
             return
         }
-        let configuration = preferencesStore.makeDeduplicateConfiguration(destinationPath: destination)
+        // Empty rules until WP-06a passes the real folder rules.
+        let configuration = preferencesStore.makeDeduplicateConfiguration(
+            destinationPath: destination,
+            folderRules: ResolvedDeduplicateFolderRules(protectedFolders: [], preferredFolders: [], problems: [])
+        )
         deduplicateSessionStore.startScan(
             configuration: configuration,
             securityScope: deduplicateSecurityScope(destination: destination)
@@ -865,7 +869,11 @@ final class AppState: ObservableObject {
         }
         let destination = deduplicateDestinationPath
         guard !destination.isEmpty else { return }
-        let configuration = preferencesStore.makeDeduplicateConfiguration(destinationPath: destination)
+        // Empty rules until WP-06a passes the real folder rules.
+        let configuration = preferencesStore.makeDeduplicateConfiguration(
+            destinationPath: destination,
+            folderRules: ResolvedDeduplicateFolderRules(protectedFolders: [], preferredFolders: [], problems: [])
+        )
         // Commit only clusters the user has reviewed/approved. The full-plan
         // path would also trash scan-time preselects in unreviewed
         // low/medium-confidence clusters (incl. dHash-only weak matches),
