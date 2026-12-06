@@ -131,7 +131,7 @@ final class PreviewReviewBatchTests: XCTestCase {
 
     // MARK: - Apply
 
-    // AGENTS-INVARIANT-PENDING: BCL-A
+    // AGENTS-INVARIANT: 36
     func testApplyBatchUpdatesLocalItemsAndMarksThePreviewStale() async throws {
         var items = makeItems(3)
         items[1].issues = [.lowConfidenceDate]

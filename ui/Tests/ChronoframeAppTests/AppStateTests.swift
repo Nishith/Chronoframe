@@ -642,7 +642,7 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(context?.namingRules, .chronoframeDefault)
     }
 
-    // AGENTS-INVARIANT-PENDING: BCL-A
+    // AGENTS-INVARIANT: 36
     @MainActor
     func testStartTransferIsRefusedAfterABatchUntilThePreviewIsRebuilt() async throws {
         let directory = FileManager.default.temporaryDirectory

@@ -16,7 +16,7 @@ This file holds state and links only. Scope and order live in [`../next-half/REA
 |---|---|---|---|---|---|---|
 | 1 | Find and account (rank 4) | [`find-and-account/`](../find-and-account/) | built | — | 0 pass, 0 fail, 7 open | Final gate G2 and follow-ups gate G3 passed on `feature/find-and-account` 2026-12-01; not pushed, no PR. Three owner-approved follow-ups included (no-copy endings write a Copy Summary, renamed destinations, 500-row note). App smoke not done ([B-1](../find-and-account/BLOCKED.md)). Adds INV-30. |
 | 2 | B9 Verify my archive | `guardian-verify/` (to create) | card | — | — | Includes "start tracking this folder as it is today". |
-| 3 | B6 Batch camera-clock correction | `batch-clock/` (to create) | built | — | — | |
+| 3 | B6 Batch camera-clock correction | [`batch-clock/`](../batch-clock/) | built | — | 0 pass, 0 fail, 7 open | Final gate G2 passed on `feature/batch-clock` 2026-12-06; not pushed, no PR. Owner merge steps 1 to 4 done on the branch: adds INV-36 (33 and 35 are claimed by the protected-folders plan; renumber on the branch if it merges first). App smoke not done (D-BCL-124); H-BCL-1 to H-BCL-7 are the owner's. |
 | 4 | B11 Already-archived view in Photos import | `photos-archived-view/` (to create) | card | — | — | Needs item 1's index. |
 | 5 | B10 Takeout rescue | `takeout-dates/` (to create) | card | — | — | |
 | 6 | B7 Protected folders, then keeper preference | `protected-folders/` (to create) | card | — | — | |

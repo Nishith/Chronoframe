@@ -224,7 +224,7 @@ final class ChronoframeCoreReviewOverrideBatchTests: XCTestCase {
         XCTAssertEqual(try itemRow(batch: id, number: 1)?.priorConflictAccepted, 1)
     }
 
-    // AGENTS-INVARIANT-PENDING: BCL-A
+    // AGENTS-INVARIANT: 36
     func testApplyIsAllOrNothingWhenAnEntryFails() throws {
         try database.saveReviewOverride(
             ReviewOverride(identity: identity(1), sourcePath: path(1), captureDate: baseDate, eventName: "Kept")
@@ -282,7 +282,7 @@ final class ChronoframeCoreReviewOverrideBatchTests: XCTestCase {
 
     // MARK: - Undo
 
-    // AGENTS-INVARIANT-PENDING: BCL-A
+    // AGENTS-INVARIANT: 36
     func testUndoDeletesRowsTheBatchCreated() throws {
         let id = UUID()
         try apply(id, entries: [entry(1), entry(2, offset: 7_200)])
@@ -296,7 +296,7 @@ final class ChronoframeCoreReviewOverrideBatchTests: XCTestCase {
         XCTAssertEqual(try scalar("SELECT COUNT(*) FROM ReviewOverrides"), 0)
     }
 
-    // AGENTS-INVARIANT-PENDING: BCL-A
+    // AGENTS-INVARIANT: 36
     func testUndoRestoresTheDateOfRowsTheBatchReplaced() throws {
         let handDate = baseDate.addingTimeInterval(-86_400)
         try database.saveReviewOverride(
@@ -327,7 +327,7 @@ final class ChronoframeCoreReviewOverrideBatchTests: XCTestCase {
         XCTAssertNil(second.batchID)
     }
 
-    // AGENTS-INVARIANT-PENDING: BCL-A
+    // AGENTS-INVARIANT: 36
     func testUndoKeepsRowsWhoseDateWasChangedSinceTheBatch() throws {
         let id = UUID()
         try apply(id, entries: [entry(1)])
@@ -344,7 +344,7 @@ final class ChronoframeCoreReviewOverrideBatchTests: XCTestCase {
         XCTAssertEqual(before.captureDate, editedDate)
     }
 
-    // AGENTS-INVARIANT-PENDING: BCL-A
+    // AGENTS-INVARIANT: 36
     func testUndoKeepsAnEventNameAddedAfterTheBatchAndDropsOnlyTheDate() throws {
         let id = UUID()
         try apply(id, entries: [entry(1, offset: 18_000)])
@@ -393,7 +393,7 @@ final class ChronoframeCoreReviewOverrideBatchTests: XCTestCase {
         )
     }
 
-    // AGENTS-INVARIANT-PENDING: BCL-A
+    // AGENTS-INVARIANT: 36
     func testApplyCarriesTheIdentityFallbackEventNameToATwinsOwnRow() throws {
         // The planner gives an identical file the lone override's event name, so the twin's own row keeps it.
         try saveTwinEventName("Wedding", suffix: "a")
@@ -421,7 +421,7 @@ final class ChronoframeCoreReviewOverrideBatchTests: XCTestCase {
         XCTAssertEqual(noPriorRows, 1)
     }
 
-    // AGENTS-INVARIANT-PENDING: BCL-A
+    // AGENTS-INVARIANT: 36
     func testApplyCarriesTheFallbackEventNameToEveryTwinWhateverTheOrder() throws {
         for order in [["a", "b", "c"], ["c", "b", "a"], ["b", "a", "c"]] {
             database.close()
@@ -438,7 +438,7 @@ final class ChronoframeCoreReviewOverrideBatchTests: XCTestCase {
         }
     }
 
-    // AGENTS-INVARIANT-PENDING: BCL-A
+    // AGENTS-INVARIANT: 36
     func testApplyRecordsTheIdentityFallbackRowAsTheTwinsPriorState() throws {
         // The lone row has a hand-made date; its identical twin has no row and the planner gives it that date.
         let handMade = baseDate.addingTimeInterval(-86_400)
@@ -469,7 +469,7 @@ final class ChronoframeCoreReviewOverrideBatchTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(loadTwin("a")).captureDate, handMade)
     }
 
-    // AGENTS-INVARIANT-PENDING: BCL-A
+    // AGENTS-INVARIANT: 36
     func testUndoRestoresTheFallbackRowAsTheTwinsOwnRow() throws {
         let handMade = baseDate.addingTimeInterval(-86_400)
         try database.saveReviewOverride(
@@ -504,7 +504,7 @@ final class ChronoframeCoreReviewOverrideBatchTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(loadTwin("c")).eventName)
     }
 
-    // AGENTS-INVARIANT-PENDING: BCL-A
+    // AGENTS-INVARIANT: 36
     func testUndoOfATwinsInheritedEventNameKeepsTheNameAndDropsTheDate() throws {
         try saveTwinEventName("Wedding", suffix: "a")
         let id = UUID()

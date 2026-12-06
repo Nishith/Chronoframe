@@ -23,7 +23,7 @@ final class ChronoframeCoreBatchClockParityTests: XCTestCase {
         try super.tearDownWithError()
     }
 
-    // AGENTS-INVARIANT-PENDING: BCL-A
+    // AGENTS-INVARIANT: 36
     func testPlannerPutsEveryItemInTheFolderThePreviewPromised() throws {
         let corrections: [BatchClockCorrection] = [
             // 22 hours crosses a local midnight for the +05:00 photo and the year end for root.jpg.
@@ -122,7 +122,7 @@ final class ChronoframeCoreBatchClockParityTests: XCTestCase {
         }
     }
 
-    // AGENTS-INVARIANT-PENDING: BCL-A
+    // AGENTS-INVARIANT: 36
     func testPlannerAndPreviewAgreeWhenOnlyOneExactTwinIsSelected() throws {
         // Trip/b.jpg and Other/b.jpg are identical files. A lone override on one of them reaches the other
         // through the planner's identity fallback, including its accepted event name.
@@ -205,7 +205,7 @@ final class ChronoframeCoreBatchClockParityTests: XCTestCase {
         }
     }
 
-    // AGENTS-INVARIANT-PENDING: BCL-A
+    // AGENTS-INVARIANT: 36
     func testPlannerAndPreviewAgreeWhenAPartnerHasAnExactCopy() throws {
         let when = PhotoMetadataDate(date: Date(timeIntervalSince1970: 1_718_359_200))
         for structure in FolderStructure.allCases {
@@ -242,7 +242,7 @@ final class ChronoframeCoreBatchClockParityTests: XCTestCase {
         }
     }
 
-    // AGENTS-INVARIANT-PENDING: BCL-A
+    // AGENTS-INVARIANT: 36
     func testPlannerAndPreviewAgreeWhenATwinCannotChange() throws {
         let corrections: [BatchClockCorrection] = [
             // t1 is already on the target day at the same time; t2 is not.
@@ -285,7 +285,7 @@ final class ChronoframeCoreBatchClockParityTests: XCTestCase {
         }
     }
 
-    // AGENTS-INVARIANT-PENDING: BCL-A
+    // AGENTS-INVARIANT: 36
     func testUndoOfATwinRestoresTheDateItInheritedFromAHandMadeRow() throws {
         // Trip/b.jpg has a hand-made date and event name; the identical Other/b.jpg has no row and gets
         // both through the planner's identity fallback. Apply and undo must leave the plan as it was.
@@ -333,7 +333,7 @@ final class ChronoframeCoreBatchClockParityTests: XCTestCase {
     }
 
     // AGENTS-INVARIANT: 1
-    // AGENTS-INVARIANT-PENDING: BCL-A
+    // AGENTS-INVARIANT: 36
     func testApplyingABatchLeavesSourceFilesByteAndTimeIdentical() throws {
         let scenario = try makeScenario(named: "source-readonly")
         try scenario.seedEventName("June Trip", forFileAt: "Trip/Day2/c.jpg")
@@ -374,7 +374,7 @@ final class ChronoframeCoreBatchClockParityTests: XCTestCase {
         XCTAssertEqual(try snapshot(of: scenario.source), snapshotBefore, "after undo and re-plan")
     }
 
-    // AGENTS-INVARIANT-PENDING: BCL-A
+    // AGENTS-INVARIANT: 36
     func testBatchThenUndoThenPlanMatchesThePlanBeforeTheBatch() throws {
         let scenario = try makeScenario(named: "round-trip")
         try scenario.seedEventName("June Trip", forFileAt: "Trip/Day2/c.jpg")
