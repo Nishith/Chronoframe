@@ -1,0 +1,234 @@
+[
+  {
+    "key": "Already in your library",
+    "de": "Bereits in deiner Mediathek"
+  },
+  {
+    "key": "Could not be read",
+    "de": "Konnte nicht gelesen werden"
+  },
+  {
+    "key": "No date to shift",
+    "de": "Kein Datum zum Verschieben"
+  },
+  {
+    "key": "Result is outside a valid date range",
+    "de": "Das Ergebnis liegt außerhalb eines gültigen Datumsbereichs"
+  },
+  {
+    "key": "An identical copy cannot be corrected, so this file is left as it is",
+    "de": "Eine identische Kopie kann nicht korrigiert werden, daher bleibt diese Datei unverändert"
+  },
+  {
+    "key": "Unknown camera",
+    "de": "Unbekannte Kamera"
+  },
+  {
+    "key": "Chronoframe couldn't save the clock correction. Nothing was changed.",
+    "de": "Chronoframe konnte die Korrektur der Kamerauhr nicht speichern. Es wurde nichts geändert."
+  },
+  {
+    "key": "Moves",
+    "de": "Wird verschoben"
+  },
+  {
+    "key": "With %@",
+    "de": "Mit %@"
+  },
+  {
+    "key": "Everything in this preview",
+    "de": "Alles in dieser Vorschau"
+  },
+  {
+    "key": "Original files and their dates are never changed. Chronoframe saves the corrected dates in its own records.",
+    "de": "Originaldateien und ihre Datumsangaben werden nie verändert. Chronoframe speichert die korrigierten Datumsangaben in seinen eigenen Aufzeichnungen."
+  },
+  {
+    "key": "Photos that belong together (RAW and JPEG, Live Photos) always move together.",
+    "de": "Zusammengehörige Fotos (RAW und JPEG, Live Photos) werden immer gemeinsam korrigiert."
+  },
+  {
+    "key": "Rebuild the preview afterward to see final file names.",
+    "de": "Erstelle die Vorschau danach neu, um die endgültigen Dateinamen zu sehen."
+  },
+  {
+    "key": "The largest shift is about ten years, so Chronoframe uses that.",
+    "de": "Die größte Verschiebung beträgt etwa zehn Jahre, daher verwendet Chronoframe diesen Wert."
+  },
+  {
+    "key": "No photos match these filters.",
+    "de": "Keine Fotos passen zu diesen Filtern."
+  },
+  {
+    "key": "%1$@, now %2$@ in %3$@, becomes %4$@ in %5$@",
+    "de": "%1$@, jetzt %2$@ in %3$@, wird zu %4$@ in %5$@"
+  },
+  {
+    "key": "1 selected",
+    "de": "1 ausgewählt"
+  },
+  {
+    "key": "%@ selected",
+    "de": "%@ ausgewählt"
+  },
+  {
+    "key": "1 more because it belongs with them",
+    "de": "1 weiteres, weil es dazugehört"
+  },
+  {
+    "key": "%@ more because they belong with them",
+    "de": "%@ weitere, weil sie dazugehören"
+  },
+  {
+    "key": "1 will change date",
+    "de": "1 bekommt ein neues Datum"
+  },
+  {
+    "key": "%@ will change date",
+    "de": "%@ bekommen ein neues Datum"
+  },
+  {
+    "key": "1 will move to another folder",
+    "de": "1 wird in einen anderen Ordner verschoben"
+  },
+  {
+    "key": "%@ will move to another folder",
+    "de": "%@ werden in einen anderen Ordner verschoben"
+  },
+  {
+    "key": "Apply to 1 Item",
+    "de": "Auf 1 Element anwenden"
+  },
+  {
+    "key": "Apply to %@ Items",
+    "de": "Auf %@ Elemente anwenden"
+  },
+  {
+    "key": "Camera clock corrected for 1 item. Rebuild the preview before copying.",
+    "de": "Kamerauhr für 1 Element korrigiert. Erstelle die Vorschau vor dem Kopieren neu."
+  },
+  {
+    "key": "Camera clock corrected for %@ items. Rebuild the preview before copying.",
+    "de": "Kamerauhr für %@ Elemente korrigiert. Erstelle die Vorschau vor dem Kopieren neu."
+  },
+  {
+    "key": "Undid the clock correction for 1 item.",
+    "de": "Die Korrektur der Kamerauhr wurde für 1 Element rückgängig gemacht."
+  },
+  {
+    "key": "Undid the clock correction for %@ items.",
+    "de": "Die Korrektur der Kamerauhr wurde für %@ Elemente rückgängig gemacht."
+  },
+  {
+    "key": "1 was changed after the batch and was left as it is.",
+    "de": "1 Element wurde nach der Korrektur geändert und bleibt, wie es ist."
+  },
+  {
+    "key": "%@ were changed after the batch and were left as they are.",
+    "de": "%@ Elemente wurden nach der Korrektur geändert und bleiben, wie sie sind."
+  },
+  {
+    "key": "Fix Camera Clock…",
+    "de": "Kamerauhr korrigieren…"
+  },
+  {
+    "key": "Undo Last Batch",
+    "de": "Letzte Korrektur rückgängig machen"
+  },
+  {
+    "key": "Fix Camera Clock",
+    "de": "Kamerauhr korrigieren"
+  },
+  {
+    "key": "Correction",
+    "de": "Korrektur"
+  },
+  {
+    "key": "Shift Time",
+    "de": "Zeit verschieben"
+  },
+  {
+    "key": "Set Date",
+    "de": "Datum festlegen"
+  },
+  {
+    "key": "Direction",
+    "de": "Richtung"
+  },
+  {
+    "key": "Later",
+    "de": "Später"
+  },
+  {
+    "key": "Earlier",
+    "de": "Früher"
+  },
+  {
+    "key": "Days",
+    "de": "Tage"
+  },
+  {
+    "key": "Hours",
+    "de": "Stunden"
+  },
+  {
+    "key": "Minutes",
+    "de": "Minuten"
+  },
+  {
+    "key": "Seconds",
+    "de": "Sekunden"
+  },
+  {
+    "key": "Which Files",
+    "de": "Welche Dateien"
+  },
+  {
+    "key": "Camera",
+    "de": "Kamera"
+  },
+  {
+    "key": "Dates",
+    "de": "Zeitraum"
+  },
+  {
+    "key": "Search folders",
+    "de": "Ordner durchsuchen"
+  },
+  {
+    "key": "Search cameras",
+    "de": "Kameras durchsuchen"
+  },
+  {
+    "key": "First day",
+    "de": "Erster Tag"
+  },
+  {
+    "key": "Last day",
+    "de": "Letzter Tag"
+  },
+  {
+    "key": "Updating the preview",
+    "de": "Vorschau wird aktualisiert"
+  },
+  {
+    "key": "Only items that move to another folder",
+    "de": "Nur Elemente, die in einen anderen Ordner verschoben werden"
+  },
+  {
+    "key": "Date Now",
+    "de": "Aktuelles Datum"
+  },
+  {
+    "key": "New Date",
+    "de": "Neues Datum"
+  },
+  {
+    "key": "Folder Now",
+    "de": "Aktueller Ordner"
+  },
+  {
+    "key": "New Folder",
+    "de": "Neuer Ordner"
+  }
+]

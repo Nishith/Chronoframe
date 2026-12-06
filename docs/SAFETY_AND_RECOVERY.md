@@ -31,6 +31,7 @@ important library, especially before a large first run or filesystem migration.
 | :--- | :--- | :--- |
 | Organize | New copies in the destination | Read-only source, preview, no overwrite, atomic copy, verification, durable queue and receipt |
 | Deduplicate | Approved destination files move to Trash | Immutable plan, expected content identity, pair-unit rules, quarantine and descriptor verification, durable journal, Trash only |
+| Fix Camera Clock | Review overrides in Chronoframe's own cache; no photo or video file | All-or-nothing write, original files and receipts never written, preview marked out of date, undo restores recorded prior values only |
 | Reorganize | Existing destination files move to a new layout | Previewed move plan, content recheck, collision protection, pending receipt, per-item mutation state |
 | Revert | Files created or moved by a recorded run | Receipt scope, current-content verification, path containment, no overwrite |
 | Guardian scrub | Nothing (read-only integrity check) | No library lock, hashes against a trusted manifest kept outside the library, never advances trust automatically |
@@ -224,6 +225,42 @@ None of these removes or overwrites a file.
   indexed.
 - **Large searches.** Find a Photo checks the first 200 rows of a search
   when it runs; later rows are checked as you scroll to them.
+
+## Fixing A Wrong Camera Clock
+
+**Fix Camera Clock…** in the Review panel corrects the dates of many photos at
+once when a camera's clock was wrong. It changes only what Chronoframe plans to
+do.
+
+**What a batch writes.** One corrected date (and the time zone it should be
+filed under) per affected item, saved as review overrides in
+`.organize_cache.db`, plus a ledger entry that records what each row held
+before. Rows are written in one transaction: if anything fails, nothing is
+changed.
+
+**What it never touches.** Original files and their metadata are never written
+to (Chronoframe only reads files to find RAW and JPEG and Live Photo pairs).
+Receipts, Copy Summaries and files already in the destination are never changed
+by a batch. RAW and JPEG pairs, Live Photos and exact copies of a selected photo
+are corrected together; if an identical group cannot all change, the whole group
+is skipped and listed with the reason.
+
+**The preview waits for a rebuild.** After a batch the preview is marked out of
+date, so a copy cannot start until you choose **Rebuild Preview**. The sheet
+shows the old and new date and folder of every affected item before you apply.
+
+**What undo restores.** **Undo Last Batch** undoes the newest batch that has not
+been undone. Each row the batch still owns goes back to the date and time zone
+it held before the batch, and to whether you had chosen to keep a conflicting
+date, or is removed if the batch created it and it holds nothing else. Undo is
+stored in the destination's database, so it still works after a rebuild or a
+relaunch. Undo never changes a source file.
+
+**What undo leaves alone.** A row whose date you changed by hand after the
+batch, a row written by a later batch, and a row that no longer exists are left
+as they are, and the message says how many. An event name you added after the
+batch stays. Chronoframe keeps the last 20 batches; there is no way to choose an
+older one to undo.
 
 ## One Destination-Changing Operation At A Time
 
@@ -634,7 +671,8 @@ library is never modified: the export only reads from it.
 Chronoframe stores support artifacts inside the selected destination:
 
 - `.organize_cache.db` — validated file identities, copy queue and mutation
-  state, review overrides, and incremental photo/video dedupe features.
+  state, review overrides (with the ledger of camera-clock correction batches),
+  and incremental photo/video dedupe features.
 - `.organize_logs/audit_receipt_*.json` — organize receipts.
 - `.organize_logs/run_outcome_*.json` — the Copy Summary: one line per file
   Chronoframe found, what became of it, and the files it left out. Written
