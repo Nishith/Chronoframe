@@ -89,6 +89,143 @@ important library, especially before a large first run or filesystem migration.
   that changed since it was listed is skipped. Nothing is copied before you
   confirm.
 
+## The Copy Summary, Find a Photo And Undo
+
+### The Copy Summary record
+
+After a copy, Chronoframe saves a **Copy Summary**, beside the receipt when
+there is one, in `.organize_logs/run_outcome_*.json`. It lists every photo, video and
+sidecar file Chronoframe found, one line each, with what became of it, and the
+files it left out. **See Every File…** on the completion summary and the
+**Copy Summary** entry in History open it as **Every File in This Copy**.
+
+- **It is a record, not a second opinion.** The first line of the completion
+  summary stays the only headline. The list under it has to agree with that
+  line; if the two differ, the sheet says by how much and points you to History.
+  It never shows a total of its own.
+- **"Copied" means the receipt lists the file.** A file is marked Copied only
+  when the audit receipt has an entry for it. A copy that the queue records as
+  finished but the receipt does not list is never promoted to Copied (see
+  Not confirmed below).
+- **Best effort.** The Copy Summary is written after the copy, while the
+  destination is still locked. If it cannot be written, the copy still finishes,
+  your copies and the receipt are untouched, and Chronoframe adds a warning that
+  it couldn't save the list. A missing Copy Summary never means a copy failed.
+- **Endings that copy nothing write one too.** A copy that has nothing to copy
+  ("Already up to date"), an empty free batch, or a copy that finds nothing it
+  can copy because the files could not be read, each writes a Copy Summary with
+  no receipt. After the first two the completion summary shows **See Every
+  File…**; after a copy that found nothing it could read, the Run screen shows
+  the same button, and the Copy Summary is also in History. In an empty free batch the files that were planned read Waiting
+  for the next copy. A continued copy with nothing left to copy still writes
+  none. Only the newest of these is kept for each source folder: writing a
+  new one removes the older ones for the same folder, and a Copy Summary of a
+  copy that copied anything, that has a receipt, or that lists a file it could not
+  confirm is never removed.
+
+What each label means:
+
+| Label | What it means | What to do |
+| :--- | :--- | :--- |
+| Copied | The receipt lists this file, and shows where its copy is | Nothing |
+| Already There | The file was already in the destination, so it was not copied again | Nothing |
+| Not copied | The copy of this file failed | Open Problems, fix the cause and preview again |
+| Could not read file | Chronoframe could not read the file while it planned the copy | Check the file, then preview again |
+| Sidecar not copied | A sidecar file had no single matching photo, its name was taken, or it could not be read | Your original sidecar is untouched; the reason is shown in Problems |
+| Waiting for the next copy | A free copy did not include this file | Copy again, or choose **Unlock to Copy the Rest** |
+| Not confirmed | The receipt does not list this file and nothing else shows what happened, for example because the copy was stopped, or the copy queue marks the file copied but the receipt does not list it. Chronoframe does not guess that it was copied | Choose **Rebuild Preview**; the preview shows what is still left to copy. Open the receipt in History to check one file |
+| Left Out | Chronoframe never planned this file: a hidden or system file, something that is not a photo or video, a link or package, a file that is not downloaded from iCloud, a file outside the chosen folder, or a folder it could not read. Counts are complete; the list shows the first 5,000 | Download iCloud files or fix folder access, then preview again. Nothing was changed |
+
+The **Not copied** filter in the sheet groups every file that was not copied:
+failed, could not be read, sidecar not copied and not confirmed.
+
+A sidecar file (`.xmp`, `.aae`) and an edited version are separate lines, listed
+under their photo. A sidecar is left out of the headline counts, which stay
+photos and videos only; an edited version is counted like any other photo. A copy that was stopped and then continued has no preview in
+memory, so its Copy Summary is built from the copy queue and the receipts alone,
+is saved beside the first one without replacing it, and says it covers only the
+files handled after the copy was continued.
+
+### Find a Photo
+
+**History → Find a Photo** answers "where did IMG_1234 go?" from every Copy
+Summary and receipt in the destinations History has opened. It lists the
+original file name, where the file is now, which copy put it there and when,
+and whether it is still there. Sidecar files are found by their own name. A file
+copied once and seen again in a later copy appears twice ("Copied on…" and
+"Already in your library on…"). The search is by name only.
+
+The searchable list is a cache kept on this Mac, in Application Support
+(`lookup/index.db`), outside your library. Chronoframe rebuilds it from the Copy
+Summaries and receipts the next time History loads each destination, so removing
+it loses nothing. Only destinations opened in History on this Mac are indexed.
+Copies made before the Copy Summary existed are found from their receipts and
+show only as Copied.
+
+**Present, Missing, Unavailable.** Each row checks the file's current place
+without opening, changing or following it:
+
+- **Present** — the file is there. Only then is **Reveal in Finder** enabled.
+- **Missing** — Chronoframe could reach the destination folder and the file is
+  not in it.
+- **Unavailable** — Chronoframe can't reach the folder or drive right now (not
+  connected, locked, or outside the access it was given). It is never reported
+  as Missing, because an unreachable drive says nothing about whether a file is
+  gone. This follows safety invariant INV-30.
+
+If the destination folder itself can't be reached, every file under it reads
+Unavailable, so a drive that is not mounted never makes a whole library look
+deleted. The cost: a destination folder you really deleted also reads
+Unavailable. The same check applies in the receipt viewer, which shows
+Unavailable instead of Missing for a file it could not check.
+
+### Undo when a drive can't be reached
+
+Undo decides about each file one at a time and leaves any file it cannot check.
+If the drive or folder can't be reached, Chronoframe does not guess the file is
+already gone: it counts those copies as "could not be checked", removes nothing
+there, and ends with **Undo not finished** and **Needs attention** instead of
+**Undo complete**, even if other copies were removed in the same undo. The
+message says how many copies could not be checked, that nothing there was
+removed, and to reconnect the drive or folder and choose Undo again. Undoing
+again is safe: it checks every file against the receipt again, and files that
+were already removed count as already missing. Nothing about the content check
+changes.
+
+### Limits
+
+None of these removes or overwrites a file.
+
+- **A continued copy.** The Copy Summary of a copy that was stopped and continued
+  lists only the files handled after the copy was continued, and says so. When
+  that copy produced two receipts, the completion summary offers no single
+  **Undo This Copy…** button, because it would undo only the second part. Undo
+  each receipt from History instead. For the same reason, a Find a Photo row for
+  such a copy has no **Open Receipt** button.
+- **A renamed or moved destination.** After you rename or move the destination
+  folder and open it in History, Find a Photo follows it for copies that have a
+  Copy Summary and shows their current paths. Receipts older than Copy Summary
+  records keep the paths written in them, so the files of those copies read
+  Unavailable, never Missing, until they are copied again. If you duplicate a
+  library folder, its copies are indexed under whichever folder History showed
+  last. A file that later copies saw again is listed once for those copies, with
+  the newest date, and is never listed as not copied once a later copy of it
+  succeeded; every copy that placed it is still listed.
+- **A destination that is a link to an unmounted drive.** The check that the
+  destination can be reached does not follow links, so files under such a link
+  can read Missing when the drive is not mounted. Undo and the receipt viewer
+  leave those files alone either way.
+- **Apple Photos imports.** The original Photos file name is not stored, so Find
+  a Photo matches the name of the file Chronoframe staged from it, and the row
+  says "From Apple Photos".
+- **Result limit.** Find a Photo shows at most 500 results per search, newest
+  copies first, so a short name such as "IMG" may not list everything. The list
+  tells you when it has been cut off; type more of the name.
+- **Which destinations.** Only destinations opened in History on this Mac are
+  indexed.
+- **Large searches.** Find a Photo checks the first 200 rows of a search
+  when it runs; later rows are checked as you scroll to them.
+
 ## One Destination-Changing Operation At A Time
 
 Chronoframe keeps `.organize_logs/.chronoframe-operation.lock` open for the
@@ -536,6 +673,10 @@ Chronoframe stores support artifacts inside the selected destination:
 - `.organize_cache.db` — validated file identities, copy queue and mutation
   state, review overrides, and incremental photo/video dedupe features.
 - `.organize_logs/audit_receipt_*.json` — organize receipts.
+- `.organize_logs/run_outcome_*.json` — the Copy Summary: one line per file
+  Chronoframe found, what became of it, and the files it left out. Written
+  beside the receipt after a copy, best effort; it never decides whether a copy
+  succeeded, and Undo does not read it.
 - `.organize_logs/dedupe_audit_receipt_*.json` — deduplicate receipts.
 - `.organize_logs/dedupe_audit_receipt_*.json.spool` — append-only deduplicate
   recovery journal retained only when needed.
@@ -548,6 +689,11 @@ shows interrupted work. Removing them can discard resume, recovery, history, or
 revert information. Completed-run artifacts may be removed if you intentionally
 accept losing those capabilities; Chronoframe will rebuild performance caches as
 needed.
+
+The Find a Photo list is not stored in the destination either. It is a cache
+in Application Support (`lookup/index.db`) that Chronoframe rebuilds from the
+Copy Summaries and receipts the next time History loads each destination, so
+removing it loses nothing.
 
 Saved Deduplicate reviews are not stored in the destination. They live under
 Application Support (see Saved Deduplicate reviews above), and removing one

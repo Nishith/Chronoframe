@@ -188,6 +188,96 @@ final class ReceiptVerificationTests: XCTestCase {
         XCTAssertEqual(ReceiptDetailSheet.verifyStatus(forDestination: real.path, expectedHash: ""), .matching)
     }
 
+    /// Test double: answers a fixed presence per path and records every query,
+    /// so a test can prove nothing was opened for an unreachable path.
+    private struct StubPresenceChecker: FilesystemPresenceChecking {
+        var answers: [String: FilesystemPresence]
+        var fallback: FilesystemPresence = .exists
+        func presence(at path: String) -> FilesystemPresence { answers[path] ?? fallback }
+    }
+
+    // AGENTS-INVARIANT: 30
+    func testInaccessibleDestinationIsUnavailableNotMissing() throws {
+        // A file that really exists and would hash-match: if the viewer opened
+        // it, it would say .matching. An inaccessible answer must win, before any open.
+        let real = FileManager.default.temporaryDirectory
+            .appendingPathComponent("unavailable-\(UUID().uuidString).jpg")
+        try Data("hi".utf8).write(to: real)
+        defer { try? FileManager.default.removeItem(at: real) }
+
+        XCTAssertEqual(
+            ReceiptDetailSheet.verifyStatus(
+                forDestination: real.path, expectedHash: "",
+                presenceChecker: StubPresenceChecker(answers: [real.path: .inaccessible])
+            ),
+            .unavailable
+        )
+        XCTAssertEqual(ReceiptDetailSheet.VerificationStatus.unavailable.rawValue, "Unavailable")
+
+        // Missing with no destination root known stays Missing (today's behaviour).
+        XCTAssertEqual(
+            ReceiptDetailSheet.verifyStatus(
+                forDestination: "/Volumes/Gone/a.jpg", expectedHash: "x",
+                presenceChecker: StubPresenceChecker(answers: ["/Volumes/Gone/a.jpg": .missing])
+            ),
+            .missing
+        )
+        // Missing while the destination folder itself exists: really missing.
+        XCTAssertEqual(
+            ReceiptDetailSheet.verifyStatus(
+                forDestination: "/Volumes/Archive/a.jpg", expectedHash: "x",
+                presenceChecker: StubPresenceChecker(answers: [
+                    "/Volumes/Archive/a.jpg": .missing, "/Volumes/Archive": .exists,
+                ]),
+                destinationRoot: "/Volumes/Archive"
+            ),
+            .missing
+        )
+        // D-FAA-184: an unmounted drive makes every path under it read as missing.
+        XCTAssertEqual(
+            ReceiptDetailSheet.verifyStatus(
+                forDestination: "/Volumes/Archive/a.jpg", expectedHash: "x",
+                presenceChecker: StubPresenceChecker(answers: [
+                    "/Volumes/Archive/a.jpg": .missing, "/Volumes/Archive": .missing,
+                ]),
+                destinationRoot: "/Volumes/Archive"
+            ),
+            .unavailable
+        )
+        XCTAssertEqual(
+            ReceiptDetailSheet.verifyStatus(
+                forDestination: "/Volumes/Archive/a.jpg", expectedHash: "x",
+                presenceChecker: StubPresenceChecker(answers: [
+                    "/Volumes/Archive/a.jpg": .missing, "/Volumes/Archive": .inaccessible,
+                ]),
+                destinationRoot: "/Volumes/Archive"
+            ),
+            .unavailable
+        )
+    }
+
+    func testSizeBytesParsedFromIdentityHash() throws {
+        let entry = RunHistoryEntry(kind: .auditReceipt, title: "Receipt", path: "/unused", createdAt: .distantPast)
+        let receipt = RevertReceipt(
+            schemaVersion: 3, timestamp: "2026-10-17T06:40:20Z", status: "COMPLETED", totalJobs: 2,
+            transfers: [
+                RevertReceiptTransfer(source: "/s/a.jpg", dest: "/d/a.jpg", hash: "2048_abcdef"),
+                RevertReceiptTransfer(source: "/s/b.jpg", dest: "/d/b.jpg", hash: "not-an-identity"),
+            ]
+        )
+        let loaded = try ReceiptDetailSheet.decodeReceipt(data: JSONEncoder().encode(receipt), entry: entry)
+        XCTAssertEqual(loaded.transfers.map(\.sizeBytes), [2048, nil])
+
+        let reorganizeData = try JSONSerialization.data(withJSONObject: [
+            "schemaVersion": 2, "runID": UUID().uuidString, "operation": "reorganize", "status": "COMPLETED",
+            "startedAt": "2026-10-17T06:40:20Z", "destinationRoot": "/archive",
+            "items": [["sourcePath": "/archive/old.jpg", "destinationPath": "/archive/new.jpg", "hash": "77_ff", "completed": true]],
+        ])
+        let reorganizeEntry = RunHistoryEntry(kind: .reorganizeAuditReceipt, title: "Receipt", path: "/unused", createdAt: .distantPast)
+        let moved = try ReceiptDetailSheet.decodeReceipt(data: reorganizeData, entry: reorganizeEntry)
+        XCTAssertEqual(moved.transfers.first?.sizeBytes, 77)
+    }
+
     private static func openDescriptorCount() -> Int {
         (try? FileManager.default.contentsOfDirectory(atPath: "/dev/fd").count) ?? 0
     }

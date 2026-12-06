@@ -67,6 +67,87 @@ final class AppStateTests: XCTestCase {
     }
 
     @MainActor
+    func testHistoryLoadFeedsLookupStore() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AppStateLookup-\(UUID().uuidString)", isDirectory: true)
+        let destination = root.appendingPathComponent("Library", isDirectory: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let runID = UUID()
+        let record = RunOutcomeRecord(
+            runID: runID,
+            scope: .full,
+            sourceKind: .folder,
+            receiptRelativePaths: [],
+            sourceRoot: "/Users/test/Camera",
+            destinationRoot: destination.standardizedFileURL.path,
+            startedAt: Date(timeIntervalSince1970: 1_700_000_000),
+            finishedAt: Date(timeIntervalSince1970: 1_700_000_060),
+            runStatus: "finished",
+            items: [
+                RunOutcomeItem(
+                    sourcePath: "/Users/test/Camera/IMG_7777.JPG",
+                    sourceName: "IMG_7777.JPG",
+                    role: .media,
+                    identityRawValue: "hash",
+                    outcome: .copiedVerified,
+                    destinationPath: destination.appendingPathComponent("2024/IMG_7777.JPG").path
+                )
+            ],
+            exclusions: RunDiscoveryExclusions()
+        )
+        try RunOutcomeRecordIO.write(record, destinationRoot: destination, stem: "20240101_120000_\(runID.uuidString)")
+
+        let harness = AppStateHarness()
+        let lookupStore = MediaLookupStore(index: {
+            try MediaLookupIndex(url: root.appendingPathComponent("lookup/index.db"))
+        })
+        let appState = AppState(
+            preferencesStore: harness.preferencesStore,
+            setupStore: harness.setupStore,
+            runLogStore: harness.runLogStore,
+            historyStore: harness.historyStore,
+            runSessionStore: harness.runSessionStore,
+            deduplicateSessionStore: harness.deduplicateSessionStore,
+            photosImportStore: PhotosImportStore(
+                access: AppStatePhotosAccessStub(),
+                catalog: AppStatePhotosCatalogStub(),
+                exporter: AppStatePhotosExporterStub(),
+                stagingParentURL: harness.photosStagingParent
+            ),
+            mediaLookupStore: lookupStore,
+            folderAccessService: harness.folderAccessService,
+            finderService: harness.finderService,
+            profilesRepository: harness.repository,
+            performInitialBootstrap: false,
+            restoreBookmarksDuringBootstrap: false,
+            volumeClassifier: AppStateHarness.localClassifier
+        )
+        XCTAssertTrue(appState.mediaLookupStore === lookupStore)
+
+        appState.historyStore.setDestinationRoot(destination.path)
+        await appState.historyStore.loadEntries()
+
+        lookupStore.query = MediaLookupQuery(nameContains: "img_7777")
+        await lookupStore.search()
+        XCTAssertEqual(lookupStore.hits.map(\.sourceName), ["IMG_7777.JPG"])
+        XCTAssertEqual(lookupStore.hits.first?.runID, runID)
+        XCTAssertNil(lookupStore.statusMessage)
+    }
+
+    /// Unit-test and UI-fixture launches must never open the real Application
+    /// Support lookup index.
+    @MainActor
+    func testIsolatedLookupIndexIsNeverTheRealOne() {
+        let real = MediaLookupStore.defaultIndexURL()
+        let isolated = AppState.mediaLookupIndexURL(isolated: true)
+        XCTAssertNotEqual(isolated, real)
+        XCTAssertTrue(isolated.path.hasPrefix(FileManager.default.temporaryDirectory.path))
+        XCTAssertEqual(AppState.mediaLookupIndexURL(isolated: false), real)
+    }
+
+    @MainActor
     func testOpenProfilesSettingsSelectsProfilesTabAndOpensSettingsWindow() {
         let harness = AppStateHarness()
         var settingsOpenCount = 0

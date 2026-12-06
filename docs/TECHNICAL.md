@@ -49,6 +49,7 @@ Chronoframe writes shared artifacts inside the destination:
 | `.organize_logs/dry_run_report_*.csv` | Dry-run plan export |
 | `.organize_logs/preview_review_*.jsonl` | Review data for the app's Review tab |
 | `.organize_logs/audit_receipt_*.json` | Transfer receipt used by revert |
+| `.organize_logs/run_outcome_*.json` | Outcome record (v1): one item per file found, with its outcome, and what discovery left out. Written by the engine after a transfer, best effort; History lists it as **Copy Summary**. Revert does not read it |
 | `.organize_logs/dedupe_audit_receipt_*.json` | Deduplicate receipt used by dedupe revert |
 | `.organize_logs/dedupe_audit_receipt_*.json.spool` | Versioned newline-delimited dedupe mutation journal, retained only when recovery evidence is needed |
 | `.organize_logs/reorganize_audit_receipt_*.json` | Reorganize move receipt used by revert and interruption recovery |
@@ -71,7 +72,19 @@ Verify (the read-only folder check) keeps its records outside the folder it chec
 | :--- | :--- |
 | `guardian/<libraryUUID>/verify_changes.json` | Verify change log: when each changed or missing file was first found and last seen. Versioned JSON; an unreadable log is treated as empty, which can only make a "change found" date later, never lose a finding |
 
-State kept outside the destination: [Saved Deduplicate Reviews](#saved-deduplicate-reviews), NAS assessment ([Application Support Layout](#application-support-layout)), Apple Photos import staging (see [Apple Photos Import](#apple-photos-import)), and Watched Sources, which keep their SQLite store (`WatchedSources` and `Checkpoint` tables) at `watched_sources.db` in Application Support.
+State kept outside the destination: the file-name index for Find a Photo (`lookup/index.db` below), [Saved Deduplicate Reviews](#saved-deduplicate-reviews), NAS assessment ([Application Support Layout](#application-support-layout)), Apple Photos import staging (see [Apple Photos Import](#apple-photos-import)), and Watched Sources, which keep their SQLite store (`WatchedSources` and `Checkpoint` tables) at `watched_sources.db` in Application Support.
+
+### Lookup Index
+
+The Find a Photo index lives outside every library, under the app's Application Support folder (`Chronoframe/lookup/`):
+
+| Path | Purpose |
+| :--- | :--- |
+| `lookup/index.db` | SQLite cache (`Mappings`, `IndexedRecords`) behind History's Find a Photo. A derived cache: safe to delete, and rebuilt from the destination's outcome records and receipts when History loads |
+
+`Mappings` holds one row per `(destination_root, run_id, source_path)` with the lower-cased source name, role, owner, identity, outcome, destination path, finish time, receipt path and Photos asset identifier. `IndexedRecords` remembers which record and receipt files (by relative path and size) were already read, so a load re-reads only new or changed files. A full or free-batch record replaces every row of its copy; a continued copy's record upserts its rows. A receipt with no outcome record (copies made before the record existed) is indexed as `copiedVerified` rows only, and never over a row that came from an outcome record. Search is a case-insensitive substring match on the original name, with LIKE wildcards escaped; an empty name matches nothing. Rows written by a newer app that this version cannot interpret are left out of results. The index is opened with `FULLMUTEX`, `busy_timeout=30000` and WAL, as the NAS assessment store is; WAL is allowed here because the file is not in a library. Under XCTest or a UI-test scenario the app uses a temporary index instead. When History shows a destination whose root differs from the one a record was written with, `ingest(record:relativePath:fileSize:destinationRoot:)` stores that record's rows and its `IndexedRecords` mark under the shown root, replaces the record's root prefix on each destination path (exact string comparison at a `/` boundary), and in the same transaction deletes the run's rows and the indexed mark under the old root, so Find a Photo follows a renamed or moved destination for copies that have a Copy Summary, and a rename back or a duplicated library folder is read again when History next shows it (each copy of a duplicated folder is indexed again when History next shows it). A legacy receipt that carries a run ID, re-read under another root, removes its own rows and mark from any root that had indexed it as a legacy receipt (same run ID and receipt path) instead of listing its files twice; rows of a root that never indexed that receipt as a legacy one are never removed this way, and a receipt with no run ID stays listed under each root that read it. Receipts older than Copy Summary records keep the paths written in them; presence reports a missing path outside the hit's root as Unavailable, never Missing. Search returns every `copiedVerified` row, and of the other outcomes only the newest row per destination and source file (ties go to the greatest run ID) and only when no `copiedVerified` row of that file finished at the same time or later, all chosen among the rows that pass the filters and before the result limit, so a file seen again by later copies is listed once for those, with its newest date, and is not listed as not copied after a later copy succeeded.
+
+`MediaLookupPresenceEvaluator` answers `present`, `missing`, `unavailable` or `notApplicable` for a hit through `POSIXFilesystemPresenceChecker` (`lstat`, never follows a link, never deletes). `inaccessible` is `unavailable`. `missing` counts only when the hit's destination root itself exists; otherwise it is `unavailable`, because an unmounted drive makes every path under it read as missing. The destination check does not follow links.
 
 ### Saved Deduplicate Reviews
 
@@ -141,6 +154,8 @@ Durable mutation evidence is operation-specific:
 - **Reorganize:** a `PENDING` receipt contains every planned move and its expected hash before execution. Recovery reconciles source/destination presence and content into moved, intended, or failed states.
 
 `MutationRecoveryCoordinator` runs after bookmark restoration and under the destination lock. Filesystem checks distinguish `missing` from `inaccessible`; permission denial and an unavailable volume never count as absence. Ambiguous records remain in place with `needsVolume`, `trashLocationUnverified`, or `manualActionRequired` state for History to display.
+
+INV-30 extends that rule to reporting. Presence is `exists`, `missing` or `inaccessible` (`FilesystemPresenceChecking`), and revert, the receipt viewer and Find a Photo treat `inaccessible` as "couldn't be checked", never as absent. `RevertExecutor` takes the checker as an init parameter. Before its loop it checks whether the destination root itself exists; when it does not (an unmounted drive), a `missing` answer is handled like `inaccessible`. An entry that cannot be checked is skipped with a warning, counted in `RevertExecutionResult.unavailableCount`, and neither opened nor deleted. The content-hash gate (INV-08) is unchanged. The destination check does not follow links, so a destination that is a link to an unmounted drive reads as reachable.
 
 See [Safety and Recovery](SAFETY_AND_RECOVERY.md) for the user-facing contract and artifact-retention guidance.
 
@@ -224,6 +239,24 @@ Organize copies `.xmp` and `.aae` files (edit metadata written by Lightroom, dar
 - A free test batch keeps each companion with its owner: `DryRunPlanningResult.reduced(to:)` drops a companion whose owner is not in the batch. Companions count as files toward the trial allowance.
 - In drag-and-drop manifest mode only companions that were themselves dropped are candidates; siblings of a dropped photo are not probed.
 - The source is read-only and nothing is written beside sources.
+
+### Outcome record (v1)
+
+`SwiftOrganizerEngine.startTransfer` and `resumeTransfer` write `<destination>/.organize_logs/run_outcome_<stem>.json` after `TransferExecutor` returns and before the final summary, while the destination lease is still held. `TransferExecutor` is not involved. `<stem>` is the first receipt's stem without `audit_receipt_`, else `<yyyyMMdd_HHmmss>_<RUNID>` in local time. A continued copy's record gets `_resumed` (then `_resumed_2` and so on), so it never replaces the first. The file is written through `DestinationMetadataFile.replaceFile` (INV-26) and decoded with ISO 8601 dates; the decoder tolerates added keys, and a `version` above 1 is refused with `RunOutcomeRecordIOError.unsupportedVersion`. After the engine writes the Copy Summary of an ending that copies nothing, `RunOutcomeRecordIO.removeSupersededNoCopyRecords` removes older no-copy records with the same `sourceRoot`, `scope` and `sourceKind`: a record is skipped, by file name and before it is read, when any `audit_receipt_*` file carries its run ID, and it is removed only when it is a regular file with one link that lists no receipt and no `copiedVerified` or `unresolved` item (INV-26, INV-30); Find a Photo forgets a removed record's rows only when the logs folder is reachable and the file is confirmed missing.
+
+Fields: `version`, `runID`, `scope` (`full`, `freeBatch`, `resumed`), `sourceKind` (`folder`, `applePhotos`), `receiptRelativePaths` (every receipt of the run ID, sorted), `sourceRoot`, `destinationRoot`, `startedAt`, `finishedAt`, `runStatus`, `items` and `exclusions`. An item has `sourcePath`, `sourceName`, `role` (`media`, `companion`, `editedVersion`), `ownerSourcePath`, `identityRawValue`, `outcome`, `destinationPath`, `detail`, `previewStatus` and `photosAssetIdentifier`. `exclusions` has `counts` (complete, keyed by reason), `listed` (the first 5,000 paths with a reason: `hidden`, `unsupportedType`, `skipRule`, `symlinkOrPackage`, `cloudDataless`, `attributesUnreadable`, `outsideRoot`) and `unassessedDirectories` (folders discovery could not read).
+
+`RunOutcomeRecordBuilder.build` is pure. Outcomes are `copiedVerified`, `alreadyPresent`, `skipped`, `unreadable`, `failed`, `waiting`, `companionNotCopied` and `unresolved`. Precedence for one source, first match wins:
+
+1. A receipt entry lists the source: `copiedVerified`, destination and hash from the receipt.
+2. Else the `CopyJobs` row: `FAILED` is `failed`; `SKIPPED` is `skipped`; `COPIED` is `unresolved` with detail `copiedNotInReceipt`; `PENDING` is `unresolved` with detail `pending`.
+3. Else, with no job row, the preview status: `alreadyInDestination` is `alreadyPresent`; `hashError` is `unreadable`.
+4. Else, for a free batch, a source outside the batch is `waiting`.
+5. Otherwise `unresolved`.
+
+A sidecar that the planner listed in `unresolvedCompanions` is `companionNotCopied` with the reason as `detail`. `copiedVerified` is never produced without a receipt entry, and no rule infers success from a job row or the preview (INV-30). `isComplete` is true only for a `full` record with no `unresolved` item and no unassessed folder. `RunOutcomeReconciliation.check` compares the record's non-sidecar counts with `RunAccounting` for the same copy (found, copied, already there, unreadable); a `resumed` record is not compared.
+
+The Photos asset identifier comes from `RunConfiguration.sourceAssetIdentifiers`, filled from the import checkpoint; export code is unchanged. `RunArtifactPaths.outcomeRecordPath` carries the record's path (nil when none was written; an older encoded value decodes with nil), and `RunHistoryIndexer` classifies the `run_outcome_` prefix as `RunHistoryEntryKind.runOutcome` ("Copy Summary"). The early endings that never reach the executor (empty free batch, unreadable-only, already up to date) also write one, through the same path, with no job rows and no receipts, under a run ID minted before them, and set `outcomeRecordPath` (`receiptPath` stays nil); a continued copy with nothing pending still writes none. A failure to build or write the record is a warning (`RunIssue`), never a change to the copy's status. A continued copy sets `receiptPath` only when its run ID has exactly one receipt; `outcomeRecordPath` is set whatever the receipt count, and is nil only if the record could not be written.
 
 ## Smart Event Suggestions
 
@@ -316,11 +349,13 @@ The Swift CLI can emit one JSON object per line with `--json`. The app normalize
 | `startup` | `status` |
 | `task_start` | `task`, `total` |
 | `task_progress` | `task`, `completed`, `total`, `bytes_copied`, `bytes_total`, `copied` (copy task only) |
-| `task_complete` | `task`, `found`, `already_in_dst`, `dups`, `errors`, `copied`, `failed`, `reverted`, `skipped` |
+| `task_complete` | `task`, `found`, `already_in_dst`, `dups`, `errors`, `copied`, `failed`, `reverted`, `skipped`, `unavailable` |
 | `copy_plan_ready` | `count` |
 | `info` / `warning` / `error` | `message` |
 | `prompt` | `message` |
 | `complete` | `status`, `dest`, `report` |
+
+`unavailable` counts receipt entries an undo could not check because the drive or folder could not be reached (`0` when none). It appears in `task_complete` only for an undo, and always in the `metrics` object of `complete`. The `complete` event's `artifacts` object carries `receipt` and `outcome_record`, the paths of the copy's audit receipt and outcome record, or JSON `null` when there is none (a continued copy with more than one receipt has no `receipt`). Its other keys are omitted when absent.
 
 Example:
 

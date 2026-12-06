@@ -25,6 +25,7 @@ Chronoframe always shows you a plan before it changes anything. Your source fold
 | Compare similar shots | Review near-duplicate photos, bursts, RAW+JPEG pairs, and Live Photos |
 | Change the library layout | Safely reorganize an existing destination into a new date structure |
 | Undo a supported run | Revert transfers, dedupe commits, and reorganize runs from History when their receipts still match |
+| Find where a photo went | Type an original file name in History to see where Chronoframe put it, which copy did it, and whether it is still there |
 | Recover after an interruption | Reconcile recorded work on relaunch, or show exactly when a drive or manual action is needed |
 
 ## Safety First

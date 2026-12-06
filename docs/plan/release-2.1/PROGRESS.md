@@ -14,8 +14,8 @@ This file holds state and links only. Scope and order live in [`../next-half/REA
 
 | # | Item | Plan folder | State | PR | Owner checks | Notes |
 |---|---|---|---|---|---|---|
-| 1 | Find and account (rank 4) | [`find-and-account/`](../find-and-account/) | plan written | — | not defined yet | Plan dates from 2026-11-07 and must be refreshed against clear-path, first-run and edit preservation before approval. Reserves INV-30. |
-| 2 | B9 Verify my archive | [`guardian-verify/`](../guardian-verify/) | built | — | 9 defined (H-GVF-1 to 9), 0 run | Includes "start tracking this folder as it is today". Branch `feature/guardian-verify`. New flag on in release (D-GVF-01). INV-33. |
+| 1 | Find and account (rank 4) | [`find-and-account/`](../find-and-account/) | built | — | 0 pass, 0 fail, 7 open | Final gate G2 and follow-ups gate G3 passed on `feature/find-and-account` 2026-12-01; not pushed, no PR. Three owner-approved follow-ups included (no-copy endings write a Copy Summary, renamed destinations, 500-row note). App smoke not done ([B-1](../find-and-account/BLOCKED.md)). Adds INV-30. |
+| 2 | B9 Verify my archive | [`guardian-verify/`](../guardian-verify/) | built | — | 11 defined (H-GVF-1 to 11), 0 run | Includes "start tracking this folder as it is today". Branch `feature/guardian-verify`. New flag on in release (D-GVF-01). INV-GVF-A, working id 33. |
 | 3 | B6 Batch camera-clock correction | `batch-clock/` (to create) | card | — | — | |
 | 4 | B11 Already-archived view in Photos import | `photos-archived-view/` (to create) | card | — | — | Needs item 1's index. |
 | 5 | B10 Takeout rescue | `takeout-dates/` (to create) | card | — | — | |
@@ -27,11 +27,11 @@ This file holds state and links only. Scope and order live in [`../next-half/REA
 
 Already merged and counted in 2.1, awaiting owner checks only (section 2): dedupe persistence (#267), Photos import resume (#268, #270), clear path (#269, #274), edit preservation (#299), first-run experience (#307 to #311).
 
-In flight outside the feature list: branch `fix/release-2.1-second` (2.1 bug sweep, version bump and What's New draft), 15 commits ahead of `origin/main` on 2026-12-01, not merged.
+`fix/release-2.1-second` (2.1 bug sweep, version bump and What's New draft) merged as #313.
 
 ## 2. Owner checks
 
-Rows only Nishith can run: hardware, the running app, VoiceOver, a signed or MAS build. Counts were read from each ledger on 2026-12-01. Totals: 44 rows, 2 pass, 0 fail, 4 with a recorded result awaiting the owner's mark, 38 not run.
+Rows only Nishith can run: hardware, the running app, VoiceOver, a signed or MAS build. Counts were read from each ledger on 2026-12-01. Totals: 51 rows, 2 pass, 0 fail, 4 with a recorded result awaiting the owner's mark, 45 not run.
 
 | Plan | Ledger | Rows | Pass | Fail | Awaiting owner | Not run | What they cover |
 |---|---|---|---|---|---|---|---|
@@ -41,6 +41,7 @@ Rows only Nishith can run: hardware, the running app, VoiceOver, a signed or MAS
 | Clear path | [`clear-path/EVIDENCE_LEDGER.md`](../clear-path/EVIDENCE_LEDGER.md) | 7 | 0 | 0 | 0 | 7 (H-CLP-1 to 7) | Sandboxed folder list, the real 65,000-file library, VoiceOver, UI-test lane, screenshot recapture, a first-time user session, store and site wording |
 | Edit preservation | [`edit-preservation/EVIDENCE_LEDGER.md`](../edit-preservation/EVIDENCE_LEDGER.md) | 6 | 0 | 0 | 0 | 6 (H-EPR-1 to 6) | Companions in dedupe, organize and revert; edited Photos versions; resume; wording |
 | First-run experience | [`first-run-experience/EVIDENCE_LEDGER.md`](../first-run-experience/EVIDENCE_LEDGER.md) | 8 | 0 | 0 | 0 | 8 (H-FRX-1 to 8) | MAS build on a clean account: accounted-for line and Undo, free limit, duplicate lanes, free removal, guided setup, a 20,000-file collection, existing-account layout, VoiceOver |
+| Find and account | [`find-and-account/EVIDENCE_LEDGER.md`](../find-and-account/EVIDENCE_LEDGER.md) | 7 | 0 | 0 | 0 | 7 (H-FAA-1 to 7) | the See Every File button after a failed copy, 10,000-file copy and the See Every File sheet, Find a Photo with the drive ejected, Undo with the drive unreachable, VoiceOver in English and German, the UI-test lane, an Apple Photos import with an edited item and a sidecar |
 
 Several rows overlap and can be run in one sitting: the VoiceOver rows (H7, H-DDP-4, H-PIR-5, H-CLP-3, H-FRX-8), the app-smoke rows (H-DDP-5, H-PIR-6), and the clean-account MAS rows (H-FRX-1 to 5).
 
@@ -54,6 +55,8 @@ Pointers only; read each file for its current state.
 | Clear path | [B-5](../clear-path/BLOCKED.md) | App smoke screenshots could not be taken by the agent. |
 | Photos import resume | [B-1](../photos-import-resume/BLOCKED.md) | G2 app smoke not completed; screen access declined. |
 | Edit preservation | [B-2](../edit-preservation/BLOCKED.md) | Companion follow-ups left for a later release (see root `DECISIONS.md`). |
+| Find and account | [B-1](../find-and-account/BLOCKED.md) | App smoke check not done; the request to control the app was declined. |
+| Find and account | [B-2](../find-and-account/BLOCKED.md) | WP-09 needed three review rounds and an orchestrator fix; owner accepted it as built on 2026-12-01 (D-FAA-250); the item is his to mark resolved. |
 
 ## 3. Release gates
 
@@ -77,3 +80,7 @@ Run once, on the commit that will ship, after every feature row is `merged`.
 - 2026-12-01: tracker created. Owner-check counts read from the six ledgers; feature states read from each `PROGRESS.md` and `git log origin/main`. Nothing was built or run.
 - 2026-12-01: H1 diagnosed (D-NASP-130): the missing exclusive rename is a macOS SMB client limit. No code or ledger status changed.
 - 2026-12-01: owner chose option A (D-NASP-131). H1 reworded; it now awaits the owner's mark instead of reading fail.
+- 2026-12-01: find-and-account plan refreshed and approved; feature row set to `plan approved`. `fix/release-2.1-second` merged as #313.
+- 2026-12-01: find-and-account built; final gate G2 passed on the branch. Feature row set to `built`; 6 owner rows added to the count (none run).
+- 2026-12-01: find-and-account follow-ups WP-08 to WP-10 built after the owner's review of the build; gate G3 passed. Feature row stays `built`.
+- 2026-12-02: find-and-account third batch built after a second owner review: WP-11 (one no-copy Copy Summary per source folder), WP-12 ("See Every File…" after a failed copy); gate G4 passed. Feature row stays `built`; owner row H-FAA-7 added (7 open).

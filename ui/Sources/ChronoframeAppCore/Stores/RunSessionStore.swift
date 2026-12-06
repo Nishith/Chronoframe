@@ -850,8 +850,9 @@ public final class RunSessionStore: ObservableObject {
                 metrics.revertedCount = result.revertedCount ?? metrics.revertedCount
                 metrics.skippedCount = result.skippedCount ?? metrics.skippedCount
                 metrics.missingCount = result.missingCount ?? metrics.missingCount
+                metrics.unavailableCount = result.unavailableCount ?? metrics.unavailableCount
                 logStore.append(
-                    "Revert complete: \(result.revertedCount ?? 0) reverted, \(result.skippedCount ?? 0) preserved, \(result.missingCount ?? 0) already missing."
+                    "Revert complete: \(result.revertedCount ?? 0) reverted, \(result.skippedCount ?? 0) preserved, \(result.missingCount ?? 0) already missing\((result.unavailableCount ?? 0) > 0 ? ", \(result.unavailableCount ?? 0) couldn't be checked" : "")."
                 )
             case .reorganize:
                 metrics.movedCount = result.movedCount ?? metrics.movedCount

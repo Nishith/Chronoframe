@@ -1299,6 +1299,51 @@ final class RunSessionStoreTests: XCTestCase {
         XCTAssertTrue(store.logLines.contains("Finished: Revert complete"))
     }
 
+    @MainActor
+    func testRevertLogLineIncludesUnavailableCountOnlyWhenNonZero() async throws {
+        func logLines(unavailable: Int) async throws -> [String] {
+            let receiptURL = tempDestinationURL
+                .appendingPathComponent(".organize_logs", isDirectory: true)
+                .appendingPathComponent("audit_receipt.json")
+            let summary = RunSummary(
+                status: .reverted,
+                title: "Revert complete",
+                metrics: RunMetrics(revertedCount: 2, skippedCount: 1, missingCount: 3, unavailableCount: unavailable),
+                artifacts: RunArtifactPaths(destinationRoot: tempDestinationURL.path, reportPath: receiptURL.path)
+            )
+            let engine = MockOrganizerEngine(
+                preflightResult: .success(
+                    RunPreflight(
+                        configuration: RunConfiguration(mode: .preview, sourcePath: "", destinationPath: tempDestinationURL.path),
+                        resolvedSourcePath: "",
+                        resolvedDestinationPath: tempDestinationURL.path
+                    )
+                ),
+                revertMode: .events([
+                    .phaseStarted(phase: .revert, total: 6 + unavailable),
+                    .phaseCompleted(
+                        phase: .revert,
+                        result: RunPhaseResult(revertedCount: 2, skippedCount: 1, missingCount: 3, unavailableCount: unavailable)
+                    ),
+                    .complete(summary),
+                ])
+            )
+            let store = RunSessionStore(engine: engine, logStore: logStore, historyStore: historyStore)
+            store.requestRevert(receiptURL: receiptURL, destinationRoot: tempDestinationURL.path)
+            let finished = await waitForCondition { store.status == .reverted }
+            XCTAssertTrue(finished)
+            XCTAssertEqual(store.metrics.unavailableCount, unavailable)
+            return store.logLines
+        }
+
+        let none = try await logLines(unavailable: 0)
+        XCTAssertTrue(none.contains("Revert complete: 2 reverted, 1 preserved, 3 already missing."))
+        XCTAssertFalse(none.contains { $0.contains("couldn't be checked") })
+
+        let some = try await logLines(unavailable: 2)
+        XCTAssertTrue(some.contains("Revert complete: 2 reverted, 1 preserved, 3 already missing, 2 couldn't be checked."))
+    }
+
     /// A direct destination mutation (here: revert) on a network volume must
     /// surface the same one-time network-drive advisory the organize stream
     /// emits — the cross-host `flock` limitation applies to these paths too.

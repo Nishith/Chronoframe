@@ -248,6 +248,162 @@ final class ChronoframeCoreMediaDiscoveryTests: XCTestCase {
         )
     }
 
+    // MARK: - Exclusion reporting (FAA C-02)
+
+    func testDiscoveryReportsEachExclusionReason() throws {
+        try writeFile("good.jpg")
+        try writeFile(".hidden.jpg")
+        try writeFile(".hiddendir/IMG_20240101_010101.jpg")
+        try writeFile("notes.txt")
+        try writeFile("README.md")
+        let packageURL = temporaryDirectoryURL.appendingPathComponent("MyPackage.photoslibrary", isDirectory: true)
+        try FileManager.default.createDirectory(at: packageURL, withIntermediateDirectories: true)
+        try Data("package-file".utf8).write(to: packageURL.appendingPathComponent("inside.jpg"))
+        let symlinkURL = temporaryDirectoryURL.appendingPathComponent("link.jpg")
+        try FileManager.default.createSymbolicLink(
+            at: symlinkURL,
+            withDestinationURL: temporaryDirectoryURL.appendingPathComponent("good.jpg")
+        )
+
+        let excluded = LockedExclusions()
+        let discovered = try MediaDiscovery.discoverMediaFiles(
+            at: temporaryDirectoryURL,
+            onExcluded: { excluded.append($0) }
+        )
+
+        XCTAssertEqual(normalize(discovered), ["good.jpg"])
+        let byName = Dictionary(grouping: excluded.values, by: { URL(fileURLWithPath: $0.path).lastPathComponent })
+        XCTAssertEqual(byName[".hidden.jpg"]?.map(\.reason), [.hidden])
+        XCTAssertEqual(byName[".hiddendir"]?.map(\.reason), [.hidden])
+        XCTAssertEqual(byName["notes.txt"]?.map(\.reason), [.unsupportedType])
+        XCTAssertEqual(byName["README.md"]?.map(\.reason), [.skipRule])
+        XCTAssertEqual(byName["MyPackage.photoslibrary"]?.map(\.reason), [.symlinkOrPackage])
+        XCTAssertEqual(byName["link.jpg"]?.map(\.reason), [.symlinkOrPackage])
+        XCTAssertNil(byName["good.jpg"])
+        XCTAssertNil(byName["inside.jpg"], "Package contents are never entered, so they are not listed one by one")
+        XCTAssertEqual(excluded.values.count, 6)
+
+        // Without the callback nothing changes for existing callers.
+        XCTAssertEqual(normalize(try MediaDiscovery.discoverMediaFiles(at: temporaryDirectoryURL)), ["good.jpg"])
+
+        #if DEBUG
+        let cloudOnly = temporaryDirectoryURL.appendingPathComponent("cloud.jpg")
+        try Data("cloud".utf8).write(to: cloudOnly)
+        let originalProvider = MediaDiscovery.isICloudDatalessProvider
+        MediaDiscovery.isICloudDatalessProvider = { $0.lastPathComponent == "cloud.jpg" }
+        defer { MediaDiscovery.isICloudDatalessProvider = originalProvider }
+        let cloudExcluded = LockedExclusions()
+        _ = try MediaDiscovery.discoverMediaFiles(at: temporaryDirectoryURL, onExcluded: { cloudExcluded.append($0) })
+        XCTAssertEqual(
+            cloudExcluded.values.filter { $0.reason == .cloudDataless }.map { URL(fileURLWithPath: $0.path).lastPathComponent },
+            ["cloud.jpg"]
+        )
+        #endif
+    }
+
+    func testManifestDiscoveryReportsExclusions() throws {
+        let outsideDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ChronoframeMediaDiscoveryOutside-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: outsideDirectory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: outsideDirectory) }
+        let outsideImage = outsideDirectory.appendingPathComponent("IMG_20240101_010101.jpg")
+        try Data("outside".utf8).write(to: outsideImage)
+
+        try writeFile("good.jpg")
+        try writeFile(".hidden.jpg")
+        try writeFile("notes.txt")
+        try writeFile("real/inner.jpg")
+        let symlinkURL = temporaryDirectoryURL.appendingPathComponent("linked", isDirectory: true)
+        try FileManager.default.createSymbolicLink(
+            at: symlinkURL,
+            withDestinationURL: temporaryDirectoryURL.appendingPathComponent("real", isDirectory: true)
+        )
+        let goodURL = temporaryDirectoryURL.appendingPathComponent("good.jpg")
+        let hiddenURL = temporaryDirectoryURL.appendingPathComponent(".hidden.jpg")
+        let notesURL = temporaryDirectoryURL.appendingPathComponent("notes.txt")
+        let manifest: [String: Any] = [
+            "items": [
+                ["path": goodURL.path, "isDirectory": false],
+                ["path": hiddenURL.path, "isDirectory": false],
+                ["path": notesURL.path, "isDirectory": false],
+                ["path": symlinkURL.path, "isDirectory": true],
+                ["path": outsideImage.path, "isDirectory": false],
+            ]
+        ]
+        try JSONSerialization.data(withJSONObject: manifest)
+            .write(to: temporaryDirectoryURL.appendingPathComponent(".chronoframe_drop_manifest.json"))
+
+        let excluded = LockedExclusions()
+        let discovered = try MediaDiscovery.discoverMediaFiles(
+            at: temporaryDirectoryURL,
+            onExcluded: { excluded.append($0) }
+        )
+
+        XCTAssertEqual(normalize(discovered), [normalize(goodURL.path)])
+        let byName = Dictionary(grouping: excluded.values, by: { URL(fileURLWithPath: $0.path).lastPathComponent })
+        XCTAssertEqual(byName[".hidden.jpg"]?.map(\.reason), [.hidden])
+        XCTAssertEqual(byName["notes.txt"]?.map(\.reason), [.unsupportedType])
+        XCTAssertEqual(byName["linked"]?.map(\.reason), [.symlinkOrPackage])
+        XCTAssertEqual(byName["IMG_20240101_010101.jpg"]?.map(\.reason), [.outsideRoot])
+        XCTAssertEqual(excluded.values.count, 4)
+    }
+
+    func testCompanionIsNotReportedAsExcluded() throws {
+        try writeFile("IMG_20240101_010101.jpg")
+        try writeFile("IMG_20240101_010101.xmp")
+        try writeFile("IMG_E0001.AAE")
+        try writeFile("notes.txt")
+
+        let withCompanions = LockedExclusions()
+        let result = try MediaDiscovery.discoverMediaAndCompanions(
+            at: temporaryDirectoryURL,
+            onExcluded: { withCompanions.append($0) }
+        )
+
+        XCTAssertEqual(result.companions.count, 2)
+        XCTAssertEqual(withCompanions.values.map { URL(fileURLWithPath: $0.path).lastPathComponent }, ["notes.txt"])
+
+        // Without companion collection a sidecar is just an unsupported file.
+        let plain = LockedExclusions()
+        _ = try MediaDiscovery.discoverMediaFiles(at: temporaryDirectoryURL, onExcluded: { plain.append($0) })
+        XCTAssertEqual(
+            plain.values.map { URL(fileURLWithPath: $0.path).lastPathComponent }.sorted(),
+            ["IMG_20240101_010101.xmp", "IMG_E0001.AAE", "notes.txt"]
+        )
+    }
+
+    func testPlannerResultCarriesExclusionsAndUnreadableFolderPaths() async throws {
+        let sourceRoot = temporaryDirectoryURL.appendingPathComponent("source", isDirectory: true)
+        let destinationRoot = temporaryDirectoryURL.appendingPathComponent("dest", isDirectory: true)
+        try FileManager.default.createDirectory(at: sourceRoot, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: destinationRoot, withIntermediateDirectories: true)
+        try Data("photo".utf8).write(to: sourceRoot.appendingPathComponent("IMG_20240101_010101.jpg"))
+        try Data("notes".utf8).write(to: sourceRoot.appendingPathComponent("notes.txt"))
+        try Data("hidden".utf8).write(to: sourceRoot.appendingPathComponent(".hidden.jpg"))
+        let locked = sourceRoot.appendingPathComponent("locked", isDirectory: true)
+        try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path) }
+
+        let asyncResult = try await DryRunPlanner().planAsync(sourceRoot: sourceRoot, destinationRoot: destinationRoot)
+        let syncResult = try DryRunPlanner().plan(sourceRoot: sourceRoot, destinationRoot: destinationRoot)
+
+        for result in [asyncResult, syncResult] {
+            XCTAssertEqual(result.discoveredSourceCount, 1)
+            XCTAssertEqual(result.exclusions.counts[RunExclusionReason.unsupportedType.rawValue], 1)
+            XCTAssertEqual(result.exclusions.counts[RunExclusionReason.hidden.rawValue], 1)
+            XCTAssertEqual(result.exclusions.total, 2)
+            XCTAssertEqual(
+                result.exclusions.listed.map { URL(fileURLWithPath: $0.path).lastPathComponent }.sorted(),
+                [".hidden.jpg", "notes.txt"]
+            )
+            XCTAssertEqual(
+                result.exclusions.unassessedDirectories.map { URL(fileURLWithPath: $0).lastPathComponent },
+                ["locked"]
+            )
+        }
+    }
+
     private func normalize(_ path: String) -> String {
         let absolute = URL(fileURLWithPath: path).standardizedFileURL.path
         let root = temporaryDirectoryURL.standardizedFileURL.path + "/"
@@ -269,6 +425,24 @@ private final class LockedIssues: @unchecked Sendable {
     func append(_ issue: MediaDiscovery.DirectoryIssue) {
         lock.lock()
         storage.append(issue)
+        lock.unlock()
+    }
+}
+
+/// Thread-safe exclusion collector for the discovery callback.
+private final class LockedExclusions: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [RunExcludedItem] = []
+
+    var values: [RunExcludedItem] {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage
+    }
+
+    func append(_ item: RunExcludedItem) {
+        lock.lock()
+        storage.append(item)
         lock.unlock()
     }
 }

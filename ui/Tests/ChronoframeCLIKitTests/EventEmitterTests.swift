@@ -93,6 +93,32 @@ final class EventEmitterTests: XCTestCase {
         XCTAssertEqual(artifacts["report"] as? String, "/out/report.csv")
     }
 
+    func testJSONArtifactsIncludeReceiptAndOutcomeRecord() throws {
+        func artifacts(for paths: RunArtifactPaths) throws -> [String: Any] {
+            let line = try JSONLineEmitter.line(
+                for: .complete(
+                    RunSummary(status: .finished, title: "Done", metrics: RunMetrics(), artifacts: paths)
+                )
+            )
+            let payload = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(line.utf8)) as? [String: Any])
+            return try XCTUnwrap(payload["artifacts"] as? [String: Any])
+        }
+
+        let present = try artifacts(for: RunArtifactPaths(
+            destinationRoot: "/out",
+            receiptPath: "/out/.organize_logs/audit_receipt_1.json",
+            outcomeRecordPath: "/out/.organize_logs/run_outcome_1.json"
+        ))
+        XCTAssertEqual(present["receipt"] as? String, "/out/.organize_logs/audit_receipt_1.json")
+        XCTAssertEqual(present["outcome_record"] as? String, "/out/.organize_logs/run_outcome_1.json")
+
+        let absent = try artifacts(for: RunArtifactPaths(destinationRoot: "/out"))
+        XCTAssertTrue(absent.keys.contains("receipt"), "Absent paths are written as null, not left out")
+        XCTAssertTrue(absent.keys.contains("outcome_record"))
+        XCTAssertTrue(absent["receipt"] is NSNull)
+        XCTAssertTrue(absent["outcome_record"] is NSNull)
+    }
+
     func testHumanEmitterShowsCopiedAlongsideAttemptedForCopyPhase() {
         let copyLine = HumanLineEmitter.line(for: .phaseProgress(
             phase: .copy, completed: 6, total: 10, copiedCount: 3,
@@ -111,6 +137,41 @@ final class EventEmitterTests: XCTestCase {
             bytesCopied: nil, bytesTotal: nil, currentFilePath: nil
         ))
         XCTAssertEqual(otherPhaseLine, "\(RunPhase.sourceHashing.title): 6/10")
+    }
+
+    func testRevertLineIncludesUnavailableCount() throws {
+        let withNone = HumanLineEmitter.line(for: .phaseCompleted(
+            phase: .revert,
+            result: RunPhaseResult(revertedCount: 2, skippedCount: 1, missingCount: 3)
+        ))
+        XCTAssertEqual(withNone, "Revert complete: 2 reverted, 1 preserved, 3 already missing.")
+
+        let withSome = HumanLineEmitter.line(for: .phaseCompleted(
+            phase: .revert,
+            result: RunPhaseResult(revertedCount: 2, skippedCount: 1, missingCount: 3, unavailableCount: 4)
+        ))
+        XCTAssertEqual(withSome, "Revert complete: 2 reverted, 1 preserved, 3 already missing, 4 couldn't be checked.")
+
+        let phaseLine = try JSONLineEmitter.line(for: .phaseCompleted(
+            phase: .revert,
+            result: RunPhaseResult(revertedCount: 2, skippedCount: 1, missingCount: 3, unavailableCount: 4)
+        ))
+        let phasePayload = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(phaseLine.utf8)) as? [String: Any])
+        XCTAssertEqual(phasePayload["missing"] as? Int, 3)
+        XCTAssertEqual(phasePayload["unavailable"] as? Int, 4)
+
+        let completeLine = try JSONLineEmitter.line(for: .complete(
+            RunSummary(
+                status: .reverted,
+                title: "Revert complete",
+                metrics: RunMetrics(revertedCount: 2, skippedCount: 1, missingCount: 3, unavailableCount: 4),
+                artifacts: RunArtifactPaths(destinationRoot: "/out")
+            )
+        ))
+        let completePayload = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(completeLine.utf8)) as? [String: Any])
+        let metrics = try XCTUnwrap(completePayload["metrics"] as? [String: Any])
+        XCTAssertEqual(metrics["missing"] as? Int, 3)
+        XCTAssertEqual(metrics["unavailable"] as? Int, 4)
     }
 
     func testHumanEmitterSuppressesHistogramNoise() {

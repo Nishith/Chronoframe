@@ -1,0 +1,12 @@
+Find a Photo
+History view
+Original file name, for example IMG_1234
+Open Receipt
+No copy was made
+Copied on %@
+Already in your library on %@
+From Apple Photos
+Chronoframe can't reach this folder or drive right now.
+Type an original file name to see where Chronoframe put it.
+No file with that name is in Chronoframe's records. Chronoframe knows only the files from copies it made.
+Searching

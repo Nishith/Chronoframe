@@ -598,40 +598,6 @@
         }
       }
     },
-    "Choose a location outside the archive folder. Chronoframe doesn't write into the folder it checks.": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wähle einen Ort außerhalb des Archivordners. Chronoframe schreibt nicht in den Ordner, den es prüft."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose a location outside the archive folder. Chronoframe doesn't write into the folder it checks."
-          }
-        }
-      }
-    },
-    "Choose Folder to Check": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ordner zur Prüfung wählen"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose Folder to Check"
-          }
-        }
-      }
-    },
     "Choose Folders": {
       "extractionState": "manual",
       "localizations": {
@@ -1529,23 +1495,6 @@
         }
       }
     },
-    "Chronoframe couldn't finish checking this folder. Your files were not changed.": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chronoframe konnte die Prüfung dieses Ordners nicht abschließen. Deine Dateien wurden nicht verändert."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chronoframe couldn't finish checking this folder. Your files were not changed."
-          }
-        }
-      }
-    },
     "Chronoframe couldn't finish reading this file, so it wasn't compared.": {
       "extractionState": "manual",
       "localizations": {
@@ -1580,6 +1529,23 @@
         }
       }
     },
+    "Chronoframe couldn't open its file-name index. Your library and receipts are not affected.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe konnte seinen Dateinamen-Index nicht öffnen. Deine Mediathek und die Belege sind nicht betroffen."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe couldn't open its file-name index. Your library and receipts are not affected."
+          }
+        }
+      }
+    },
     "Chronoframe couldn't open this file.": {
       "extractionState": "manual",
       "localizations": {
@@ -1597,53 +1563,19 @@
         }
       }
     },
-    "Chronoframe couldn't record this folder. Your files were not changed.": {
+    "Chronoframe couldn't save the list of every file for this copy. Your copies and the receipt are not affected.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chronoframe konnte diesen Ordner nicht erfassen. Deine Dateien wurden nicht verändert."
+            "value": "Chronoframe konnte die Liste aller Dateien dieses Kopiervorgangs nicht speichern. Deine Kopien und der Beleg sind nicht betroffen."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chronoframe couldn't record this folder. Your files were not changed."
-          }
-        }
-      }
-    },
-    "Chronoframe couldn't save the list. Your files were not changed.": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chronoframe konnte die Liste nicht speichern. Deine Dateien wurden nicht verändert."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chronoframe couldn't save the list. Your files were not changed."
-          }
-        }
-      }
-    },
-    "Chronoframe couldn't update its record for these files. Your files were not changed.": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chronoframe konnte seinen Eintrag für diese Dateien nicht aktualisieren. Deine Dateien wurden nicht verändert."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chronoframe couldn't update its record for these files. Your files were not changed."
+            "value": "Chronoframe couldn't save the list of every file for this copy. Your copies and the receipt are not affected."
           }
         }
       }
@@ -2206,23 +2138,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Excluir tudo no grupo"
-          }
-        }
-      }
-    },
-    "Every file in this folder is already tracked or waiting for your review. Nothing was changed.": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Jede Datei in diesem Ordner ist bereits erfasst oder wartet auf deine Prüfung. Es wurde nichts verändert."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Every file in this folder is already tracked or waiting for your review. Nothing was changed."
           }
         }
       }
@@ -2820,40 +2735,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Einige Dateien entsprechen nicht der Ordnerstruktur von Chronoframe."
-          }
-        }
-      }
-    },
-    "Some folders couldn't be read, so Chronoframe didn't start tracking. Check that Chronoframe can open the whole folder and try again. Nothing was changed.": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Einige Ordner konnten nicht gelesen werden, daher hat Chronoframe die Erfassung nicht gestartet. Prüfe, ob Chronoframe den gesamten Ordner öffnen kann, und versuche es erneut. Es wurde nichts verändert."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Some folders couldn't be read, so Chronoframe didn't start tracking. Check that Chronoframe can open the whole folder and try again. Nothing was changed."
-          }
-        }
-      }
-    },
-    "Some folders couldn't be read, so this check is incomplete. No file was marked missing and nothing was changed.": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Einige Ordner konnten nicht gelesen werden, daher ist diese Prüfung unvollständig. Keine Datei wurde als fehlend markiert, und es wurde nichts verändert."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Some folders couldn't be read, so this check is incomplete. No file was marked missing and nothing was changed."
           }
         }
       }
