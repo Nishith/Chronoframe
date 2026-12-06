@@ -140,9 +140,28 @@ extension OrganizerDatabase {
             )
             defer { sqlite3_finalize(overrideStatement) }
 
+            // The planner gives an identical file the one override that has its
+            // identity (DryRunPlanner.identityOnlyOverride), so a path with no row
+            // of its own effectively holds that row. Read before any write so the
+            // order of entries cannot matter.
+            let identityFallbackRows: [FileIdentity: OverrideRow] = Dictionary(
+                grouping: try loadReviewOverrides(),
+                by: { $0.identity }
+            ).compactMapValues { rows in
+                guard rows.count == 1, let row = rows.first else { return nil }
+                return OverrideRow(
+                    captureDate: row.captureDate,
+                    bucketTimeZoneOffsetSeconds: row.bucketTimeZoneOffsetSeconds,
+                    eventName: row.eventName,
+                    dateConflictAccepted: row.dateConflictAccepted,
+                    batchID: nil
+                )
+            }
+
             var written = 0
             for entry in entries {
                 let prior = try readOverrideRow(identity: entry.identity, sourcePath: entry.sourcePath)
+                    ?? identityFallbackRows[entry.identity]
 
                 sqlite3_reset(itemStatement)
                 sqlite3_clear_bindings(itemStatement)

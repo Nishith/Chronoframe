@@ -371,6 +371,155 @@ final class ChronoframeCoreReviewOverrideBatchTests: XCTestCase {
         XCTAssertFalse(row.dateConflictAccepted)
     }
 
+    // MARK: - Exact twins and the identity fallback
+
+    /// Another copy of `identity(1)` at its own path.
+    private func twin(_ suffix: String, minutes: Int = 1) -> ReviewOverrideBatchEntry {
+        ReviewOverrideBatchEntry(
+            identity: identity(1),
+            sourcePath: "/source/twin_\(suffix).jpg",
+            captureDate: baseDate.addingTimeInterval(TimeInterval(minutes) * 60),
+            bucketTimeZoneOffsetSeconds: nil
+        )
+    }
+
+    private func loadTwin(_ suffix: String) throws -> ReviewOverride? {
+        try database.loadReviewOverride(identity: identity(1), sourcePath: "/source/twin_\(suffix).jpg")
+    }
+
+    private func saveTwinEventName(_ name: String, suffix: String) throws {
+        try database.saveReviewOverride(
+            ReviewOverride(identity: identity(1), sourcePath: "/source/twin_\(suffix).jpg", eventName: name)
+        )
+    }
+
+    // AGENTS-INVARIANT-PENDING: BCL-A
+    func testApplyCarriesTheIdentityFallbackEventNameToATwinsOwnRow() throws {
+        // The planner gives an identical file the lone override's event name, so the twin's own row keeps it.
+        try saveTwinEventName("Wedding", suffix: "a")
+        let id = UUID()
+
+        try apply(id, entries: [twin("b")])
+
+        let row = try XCTUnwrap(loadTwin("b"))
+        XCTAssertEqual(row.eventName, "Wedding")
+        XCTAssertEqual(row.captureDate, twin("b").captureDate)
+        XCTAssertEqual(row.batchID, id)
+        // The lone row itself is untouched.
+        let lone = try XCTUnwrap(loadTwin("a"))
+        XCTAssertEqual(lone.eventName, "Wedding")
+        XCTAssertNil(lone.captureDate)
+        // The ledger still records that the twin had no row of its own.
+        let noPriorRows = try scalar(
+            """
+            SELECT COUNT(*) FROM ReviewOverrideBatchItems
+            WHERE batch_id = '\(id.uuidString)' AND source_path = '/source/twin_b.jpg'
+              AND prior_capture_date IS NULL AND prior_bucket_tz_offset IS NULL
+              AND prior_conflict_accepted = 0 AND prior_batch_id IS NULL
+            """
+        )
+        XCTAssertEqual(noPriorRows, 1)
+    }
+
+    // AGENTS-INVARIANT-PENDING: BCL-A
+    func testApplyCarriesTheFallbackEventNameToEveryTwinWhateverTheOrder() throws {
+        for order in [["a", "b", "c"], ["c", "b", "a"], ["b", "a", "c"]] {
+            database.close()
+            database = try OrganizerDatabase(url: temporaryDirectoryURL.appendingPathComponent("order-\(order.joined()).db"))
+            try saveTwinEventName("Wedding", suffix: "a")
+
+            try apply(entries: order.map { twin($0) })
+
+            for suffix in ["a", "b", "c"] {
+                let row = try XCTUnwrap(loadTwin(suffix), "\(order) \(suffix)")
+                XCTAssertEqual(row.eventName, "Wedding", "\(order) \(suffix)")
+                XCTAssertNotNil(row.captureDate, "\(order) \(suffix)")
+            }
+        }
+    }
+
+    // AGENTS-INVARIANT-PENDING: BCL-A
+    func testApplyRecordsTheIdentityFallbackRowAsTheTwinsPriorState() throws {
+        // The lone row has a hand-made date; its identical twin has no row and the planner gives it that date.
+        let handMade = baseDate.addingTimeInterval(-86_400)
+        try database.saveReviewOverride(
+            ReviewOverride(
+                identity: identity(1),
+                sourcePath: "/source/twin_a.jpg",
+                captureDate: handMade,
+                eventName: "Wedding",
+                bucketTimeZoneOffsetSeconds: 3_600
+            )
+        )
+        let id = UUID()
+
+        try apply(id, entries: [twin("b")])
+
+        XCTAssertEqual(try XCTUnwrap(loadTwin("b")).eventName, "Wedding")
+        let recorded = try scalar(
+            """
+            SELECT COUNT(*) FROM ReviewOverrideBatchItems
+            WHERE batch_id = '\(id.uuidString)' AND source_path = '/source/twin_b.jpg'
+              AND prior_capture_date = \(handMade.timeIntervalSince1970) AND prior_bucket_tz_offset = 3600
+              AND prior_batch_id IS NULL
+            """
+        )
+        XCTAssertEqual(recorded, 1)
+        // The lone row itself is untouched.
+        XCTAssertEqual(try XCTUnwrap(loadTwin("a")).captureDate, handMade)
+    }
+
+    // AGENTS-INVARIANT-PENDING: BCL-A
+    func testUndoRestoresTheFallbackRowAsTheTwinsOwnRow() throws {
+        let handMade = baseDate.addingTimeInterval(-86_400)
+        try database.saveReviewOverride(
+            ReviewOverride(
+                identity: identity(1),
+                sourcePath: "/source/twin_a.jpg",
+                captureDate: handMade,
+                eventName: "Wedding",
+                bucketTimeZoneOffsetSeconds: 3_600
+            )
+        )
+        let id = UUID()
+        try apply(id, entries: [twin("b")])
+
+        let result = try database.undoReviewOverrideBatch(id: id, undoneAt: baseDate.addingTimeInterval(60))
+
+        XCTAssertEqual(result, ReviewOverrideBatchUndoResult(restored: 1, removed: 0, keptBecauseChanged: 0))
+        let row = try XCTUnwrap(loadTwin("b"))
+        XCTAssertEqual(row.captureDate, handMade)
+        XCTAssertEqual(row.bucketTimeZoneOffsetSeconds, 3_600)
+        XCTAssertEqual(row.eventName, "Wedding")
+        XCTAssertNil(row.batchID)
+    }
+
+    func testApplyDoesNotInheritAnEventNameWhenTwoRowsShareTheIdentity() throws {
+        // Two rows with this identity: the planner applies neither to a third copy, so neither may be inherited.
+        try saveTwinEventName("Wedding", suffix: "a")
+        try saveTwinEventName("Party", suffix: "b")
+
+        try apply(entries: [twin("c")])
+
+        XCTAssertNil(try XCTUnwrap(loadTwin("c")).eventName)
+    }
+
+    // AGENTS-INVARIANT-PENDING: BCL-A
+    func testUndoOfATwinsInheritedEventNameKeepsTheNameAndDropsTheDate() throws {
+        try saveTwinEventName("Wedding", suffix: "a")
+        let id = UUID()
+        try apply(id, entries: [twin("b")])
+
+        let result = try database.undoReviewOverrideBatch(id: id, undoneAt: baseDate.addingTimeInterval(60))
+
+        XCTAssertEqual(result, ReviewOverrideBatchUndoResult(restored: 1, removed: 0, keptBecauseChanged: 0))
+        let row = try XCTUnwrap(loadTwin("b"))
+        XCTAssertEqual(row.eventName, "Wedding")
+        XCTAssertNil(row.captureDate)
+        XCTAssertNil(row.bucketTimeZoneOffsetSeconds)
+        XCTAssertNil(row.batchID)
+    }
+
     func testUndoRecognisesARowRestoredWithoutABatchID() throws {
         let id = UUID()
         try apply(id, entries: [entry(1, offset: 3_600)])
