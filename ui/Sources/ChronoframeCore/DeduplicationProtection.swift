@@ -36,6 +36,8 @@ public struct DeduplicationProtection: Sendable, Equatable {
     /// True when `path` is a protected folder or lies inside one.
     public func contains(_ path: String) -> Bool {
         if protectsEverything { return true }
+        // No folders: nothing is protected, and the planner asks for every candidate path.
+        if folderKeys.isEmpty { return false }
         let key = DeduplicationProtection.comparisonKey(path)
         for folderKey in folderKeys {
             // "/" is the component boundary: "/lib/Album" does not protect "/lib/Album2".
