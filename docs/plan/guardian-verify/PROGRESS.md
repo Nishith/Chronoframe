@@ -16,8 +16,8 @@ Plan approved 2026-12-02 and built the same day (WP-01 to WP-06, G1, G2; compile
 | WP-05 | Verify workspace in the app | done | f1a12594 | reviewer approved; 5 test classes, 4 guards, build, xcode, diff-check all 0 |
 | WP-06 | Documentation and strings | done | 17aba802 | review changes applied; 55 keys added (46 app, 9 core), 0 lost or changed; loc build 0, German check 0, SwiftPM build 0, diff-check 0 |
 | G2 | Final gate and app check | done (app check blocked, B-1) | f1de544f | suite 0 (2925/0), coverage 0 (96.28%), invariants 0, guards 0, xcode 0, loc build 0, German check 0, diff-check 0 |
-| WP-00 (refresh) | Merge `origin/main` after #315, re-apply strings, re-baseline | done | 37cbf670 + step 8 commit | B-2 resolved by 3bd8f632 on origin/main (owner to mark) |
-| WP-07 (refresh) | Photos-and-videos wording (C-08 A) | todo | | approved 2026-12-05 (D-GVF-154) |
+| WP-00 (refresh) | Merge `origin/main` after #315, re-apply strings, re-baseline | done | 37cbf670, f49ba4d8 | B-2 resolved by 3bd8f632 on origin/main (owner to mark) |
+| WP-07 (refresh) | Photos-and-videos wording (C-08 A) | done | | approved 2026-12-05 (D-GVF-154) |
 | WP-08 (refresh) | Interplay pins with find-and-account (C-12) | todo | | tests only |
 | G3 (refresh) | Final gate on the merged tree and the app check | todo | | closes B-1 only if the app check runs |
 
@@ -40,4 +40,6 @@ Plan approved 2026-12-02 and built the same day (WP-01 to WP-06, G1, G2; compile
 - 2026-12-06: step 6 `cp <main checkout>/.tmp/gvf-plan-refresh/*.md docs/plan/guardian-verify/` 0; `docs/plan/next-half/README.md` owner B9 edit copied in for the step 8 commit.
 - 2026-12-06: step 7 (worktree): `cf_swift.sh build` 0 (no merge defect in `SidebarDestination` switches or `AppState.swift`; D-GVF-161 not needed); `cf_swift.sh suite` 0 (3110 test cases passed, 0 failed; was 2925 before the merge, #315 adds tests); `script/check_agents_invariants_have_tests.sh` 0 (33 invariants tagged); `cf_swift.sh guards origin/main` 0 (15 guards, each 0); `cf_swift.sh xcode` 0 (BUILD SUCCEEDED); `git diff --check` 0.
 - 2026-12-06: step 8 commit `GVF WP-00: plan refresh and re-baseline` (plan files, owner's `next-half/README.md` B9 edit, re-applied catalogs). WP-00 done.
-
+- 2026-12-06: WP-07 in progress; cf-implementer briefed (worktree root).
+- 2026-12-06: WP-07 implemented (cf-implementer): new tests seen failing first (`cf_swift.sh test VerifyCopyTests` exit 1, "type 'VerifyCopy' has no member 'scopeNote'"). Review (cf-reviewer) approved, no blocking findings; two non-blocking notes applied by the same implementer (view gates scopeNote on `showsScopeNote`, German "Begleitdateien"; D-GVF-164, D-GVF-165).
+- 2026-12-06: WP-07 orchestrator: `add_translated_keys.py Localizable.xcstrings strings/app.json` 0 ("added 5, kept 48"; no key lost or changed; D-GVF-138 still holds); `xcodebuild … SWIFT_EMIT_LOC_STRINGS=YES build` 0; `check_german_localization.py --baseline-ref origin/main …` 0 (app 1943 / core 344, zero missing); `cf_swift.sh test VerifyCopyTests` 0; `… VerifyViewTests` 0; `… AccessibilityTests` 0; `script/check_no_raw_animations.sh` 0; `git diff --check` 0; `cf_swift.sh build` 0. Compiled + tested; not verified.

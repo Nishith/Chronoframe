@@ -65,11 +65,11 @@ final class VerifyCopyTests: XCTestCase {
         )
         XCTAssertEqual(
             VerifyCopy.trackedLine(count: 1, date: "Dec 2, 2026"),
-            "Tracking 1 file as of Dec 2, 2026. The next check compares every file against this record."
+            "Tracking 1 file as of Dec 2, 2026. The next check compares every tracked photo and video against this record."
         )
         XCTAssertEqual(
             VerifyCopy.trackedLine(count: 9, date: "Dec 2, 2026"),
-            "Tracking 9 files as of Dec 2, 2026. The next check compares every file against this record."
+            "Tracking 9 files as of Dec 2, 2026. The next check compares every tracked photo and video against this record."
         )
         XCTAssertEqual(
             VerifyCopy.notificationBody(folderName: "Archive", count: 1),
@@ -130,13 +130,65 @@ final class VerifyCopyTests: XCTestCase {
     func testTrackingNoteSaysItProvesNothingAboutEarlierDamage() {
         XCTAssertEqual(
             VerifyCopy.trackingNote,
-            "This records today's state of each file. It can't tell whether a file was already damaged before today."
+            "This records today's state of each photo and video. It can't tell whether a file was already damaged before today."
         )
         XCTAssertTrue(VerifyCopy.trackingNote.contains("can't tell whether a file was already damaged before today"))
         XCTAssertEqual(
             VerifyCopy.notTrackedBody,
-            "To notice changes later, Chronoframe first records what every file looks like today."
+            "To notice changes later, Chronoframe first records what every photo and video looks like today."
         )
+    }
+
+    // C-08 A: Verify hashes photos and videos only, and the words say so.
+
+    func testScopeWordingNamesPhotosAndVideos() {
+        XCTAssertEqual(
+            VerifyCopy.notTrackedBody,
+            "To notice changes later, Chronoframe first records what every photo and video looks like today."
+        )
+        XCTAssertEqual(
+            VerifyCopy.trackingNote,
+            "This records today's state of each photo and video. It can't tell whether a file was already damaged before today."
+        )
+        XCTAssertEqual(
+            VerifyCopy.trackedTemplate,
+            "Tracking %1$@ as of %2$@. The next check compares every tracked photo and video against this record."
+        )
+        XCTAssertEqual(VerifyCopy.allClear, "Every tracked photo and video matches its record.")
+        for sentence in [VerifyCopy.notTrackedBody, VerifyCopy.trackingNote, VerifyCopy.trackedTemplate, VerifyCopy.allClear] {
+            XCTAssertTrue(sentence.contains("photo"), "\"\(sentence)\" does not say photo")
+            XCTAssertTrue(sentence.contains("video"), "\"\(sentence)\" does not say video")
+        }
+
+        XCTAssertEqual(
+            VerifyCopy.scopeNote,
+            "Verify checks photos and videos. Other files in the folder, including edit sidecars such as .xmp, aren't checked."
+        )
+        XCTAssertTrue(VerifyCopy.scopeNote.contains(".xmp"))
+        XCTAssertTrue(VerifyCopy.allFixedStrings.contains(VerifyCopy.scopeNote))
+    }
+
+    func testScopeNoteIsNotInTheNotification() {
+        XCTAssertFalse(VerifyCopy.notificationTitle.contains(VerifyCopy.scopeNote))
+        for count in [1, 3] {
+            let body = VerifyCopy.notificationBody(folderName: "Archive", count: count)
+            XCTAssertFalse(body.contains(VerifyCopy.scopeNote))
+            XCTAssertFalse(body.contains(".xmp"))
+        }
+        XCTAssertFalse(VerifyCopy.notificationBodyTemplate.contains(".xmp"))
+    }
+
+    func testTrackedTemplateStillFillsBothPlaceholders() {
+        let one = VerifyCopy.trackedLine(count: 1, date: "Dec 2, 2026")
+        let many = VerifyCopy.trackedLine(count: 12, date: "Dec 3, 2026")
+        XCTAssertTrue(one.contains("1 file"))
+        XCTAssertTrue(one.contains("Dec 2, 2026"))
+        XCTAssertTrue(many.contains("12 files"))
+        XCTAssertTrue(many.contains("Dec 3, 2026"))
+        for line in [one, many] {
+            XCTAssertFalse(line.contains("%"), "Unfilled placeholder in \"\(line)\"")
+            XCTAssertTrue(line.hasSuffix("compares every tracked photo and video against this record."))
+        }
     }
 
     func testDatesRenderNeverWhenNil() {

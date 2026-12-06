@@ -521,8 +521,10 @@ library and mirror are locked for the whole run.
 ### Verify
 
 Guardian as a whole is not available yet, but Verify, its read-only check, is,
-in its own **Verify** workspace. It checks a folder you choose and tells you
-which files changed or went missing since Chronoframe last recorded them. It
+in its own **Verify** workspace. It checks the photos and videos in a folder you
+choose and tells you which of them changed or went missing since Chronoframe
+last recorded them. Other files in the folder, including edit sidecars such as
+`.xmp`, aren't checked, so a change to one of them is not reported. It
 does not use the mirror or restore, and it never changes, moves, replaces or
 deletes a file. Verify shares its records with Guardian for the same folder. A
 file that was never tracked and then disappears is not reported as missing,
@@ -534,9 +536,9 @@ because there is no record of it to compare against.
   the folder's identity. A CSV you export is refused if you pick a location
   inside the checked folder.
 - **Tracking starts from one action.** **Start Tracking This Folder as It Is
-  Today** records each file that has no trusted record. A file whose current bytes
+  Today** records each photo and video that has no trusted record. A file whose current bytes
   match a completed Organize receipt is recorded from that receipt. Every other
-  file is recorded as it is today. It runs only after a complete scan: if some
+  photo and video is recorded as it is today. It runs only after a complete scan: if some
   folders couldn't be read, nothing is recorded (INV-33, which follows INV-23).
   A partial scan never starts tracking, never advances trust and never reports a
   file missing.

@@ -190,5 +190,25 @@
   {
     "key": "Check your archive for changed or missing files",
     "de": "Archiv auf veränderte oder fehlende Dateien prüfen"
+  },
+  {
+    "key": "To notice changes later, Chronoframe first records what every photo and video looks like today.",
+    "de": "Damit Änderungen später auffallen, erfasst Chronoframe zuerst, wie jedes Foto und jedes Video heute aussieht."
+  },
+  {
+    "key": "This records today's state of each photo and video. It can't tell whether a file was already damaged before today.",
+    "de": "Dabei wird der heutige Zustand jedes Fotos und jedes Videos erfasst. Ob eine Datei schon vor heute beschädigt war, lässt sich daraus nicht erkennen."
+  },
+  {
+    "key": "Tracking %1$@ as of %2$@. The next check compares every tracked photo and video against this record.",
+    "de": "%1$@ erfasst, Stand: %2$@. Die nächste Prüfung vergleicht jedes erfasste Foto und jedes erfasste Video mit diesem Eintrag."
+  },
+  {
+    "key": "Every tracked photo and video matches its record.",
+    "de": "Jedes erfasste Foto und jedes erfasste Video stimmt mit seinem Eintrag überein."
+  },
+  {
+    "key": "Verify checks photos and videos. Other files in the folder, including edit sidecars such as .xmp, aren't checked.",
+    "de": "Die Überprüfung umfasst Fotos und Videos. Andere Dateien im Ordner, auch Bearbeitungs-Begleitdateien wie .xmp, werden nicht geprüft."
   }
 ]

@@ -22,9 +22,9 @@ enum VerifyCopy {
     // MARK: Not tracked yet
 
     static let notTrackedTitle = "Chronoframe hasn't recorded this folder yet."
-    static let notTrackedBody = "To notice changes later, Chronoframe first records what every file looks like today."
+    static let notTrackedBody = "To notice changes later, Chronoframe first records what every photo and video looks like today."
     static let startTrackingButton = "Start Tracking This Folder as It Is Today"
-    static let trackingNote = "This records today's state of each file. It can't tell whether a file was already damaged before today."
+    static let trackingNote = "This records today's state of each photo and video. It can't tell whether a file was already damaged before today."
 
     static let trackingConfirmTitle = "Start tracking this folder?"
     static let startTrackingConfirmButton = "Start Tracking"
@@ -39,7 +39,10 @@ enum VerifyCopy {
 
     // MARK: Summary
 
-    static let allClear = "Every tracked file matches its record."
+    static let allClear = "Every tracked photo and video matches its record."
+    /// Verify walks photos and videos only (C-08 A); sidecars and other files are never hashed.
+    /// Shown in the not-tracked block and under the summary line, never in a notification.
+    static let scopeNote = "Verify checks photos and videos. Other files in the folder, including edit sidecars such as .xmp, aren't checked."
     static let advice = "Restore changed or missing files from your backup. Chronoframe doesn't change or replace files in this folder."
 
     // MARK: Table
@@ -75,7 +78,7 @@ enum VerifyCopy {
     static let receiptMatchesTemplateOne = "%@ matches Chronoframe's copy receipts and will be tracked from it."
     static let trackingConfirmTemplate = "Chronoframe will record %@ as they are today. Nothing in the folder is changed."
     static let trackingConfirmTemplateOne = "Chronoframe will record %@ as it is today. Nothing in the folder is changed."
-    static let trackedTemplate = "Tracking %1$@ as of %2$@. The next check compares every file against this record."
+    static let trackedTemplate = "Tracking %1$@ as of %2$@. The next check compares every tracked photo and video against this record."
     static let lastCheckedTemplate = "Last checked %@"
     static let nextCheckTemplate = "Next check %@"
     static let unchangedTemplate = "%@ unchanged"
@@ -103,7 +106,7 @@ enum VerifyCopy {
 
     /// Every fixed sentence above, so a test can check the whole set at once.
     static let allFixedStrings: [String] = [
-        noFolder, chooseFolderButton, notTrackedTitle, notTrackedBody, startTrackingButton, trackingNote,
+        noFolder, chooseFolderButton, notTrackedTitle, notTrackedBody, startTrackingButton, trackingNote, scopeNote,
         trackingConfirmTitle, startTrackingConfirmButton, cancelButton,
         checkNowButton, stopButton, checking, checkingNote, allClear, advice,
         fileColumn, statusColumn, lastVerifiedColumn, changeFoundColumn,

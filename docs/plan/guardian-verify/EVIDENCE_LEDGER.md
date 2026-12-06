@@ -14,6 +14,14 @@ Refreshed 2026-12-05. Rows A-1 to A-9 are from the 2026-12-02 build on d3ad03fe 
 | A-7 | `python3 script/check_german_localization.py --baseline-ref origin/main …` | 0 | 17aba802 | app 1892 / core 342 German strings; zero missing keys |
 | A-8 | `git diff --check origin/main...HEAD` | 0 | G2 | |
 | A-9 | App check (DEBUG build, /private/tmp fixtures) | — | — | not run: screen-control approval timed out (B-1) |
+| A-10 | `cf_swift.sh build` (WP-00, merged tree) | 0 | f49ba4d8 | worktree, D-GVF-162 |
+| A-11 | `cf_swift.sh suite` (WP-00) | 0 | f49ba4d8 | 3110 test cases passed, 0 failed |
+| A-12 | `script/check_agents_invariants_have_tests.sh` (WP-00) | 0 | f49ba4d8 | 33 invariants tagged |
+| A-13 | `cf_swift.sh guards origin/main` (WP-00) | 0 | f49ba4d8 | 15 guards, each 0 |
+| A-14 | `cf_swift.sh xcode` (WP-00) | 0 | f49ba4d8 | BUILD SUCCEEDED |
+| A-15 | `add_translated_keys.py` app.json / core.json (WP-00 step 5) | 0 / 0 | f49ba4d8 | app added 47 kept 1, core added 9 kept 0; no origin/main key lost; D-GVF-163 |
+| A-16 | WP-07 tests: `cf_swift.sh test VerifyCopyTests` / `VerifyViewTests` / `AccessibilityTests` | 0 / 0 / 0 | WP-07 | 9 / 7 / 8 tests |
+| A-17 | WP-07 `xcodebuild … SWIFT_EMIT_LOC_STRINGS=YES build` and `check_german_localization.py --baseline-ref origin/main` | 0 / 0 | WP-07 | app 1943 / core 344 German strings; zero missing keys; 5 keys added by add_translated_keys.py (kept 48) |
 
 ## Planning evidence (2026-12-05, read-only, no build run)
 | Row | Command | Result |

@@ -100,6 +100,14 @@ struct VerifyView: View {
         proposed.intersection(selectablePaths(in: rows))
     }
 
+    /// The scope note (C-08 A) sits in the not-tracked block and under the summary line.
+    static func showsScopeNote(in block: StateBlock) -> Bool {
+        switch block {
+        case .notTrackedYet, .summary: return true
+        case .noFolder, .checking, .working, .tracked, .empty: return false
+        }
+    }
+
     static func offersStartTracking(canStartTracking: Bool, phase: GuardianVerifyStore.Phase) -> Bool {
         canStartTracking && phase == .idle
     }
@@ -270,6 +278,11 @@ struct VerifyView: View {
             Text(LocalizedStringKey(VerifyCopy.trackingNote), bundle: .module)
                 .scaledFont(.label)
                 .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
+            if Self.showsScopeNote(in: currentStateBlock) {
+                Text(LocalizedStringKey(VerifyCopy.scopeNote), bundle: .module)
+                    .scaledFont(.label)
+                    .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -296,6 +309,11 @@ struct VerifyView: View {
                 Text(LocalizedStringKey(VerifyCopy.allClear), bundle: .module)
                     .scaledFont(.body)
                     .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
+            }
+            if Self.showsScopeNote(in: currentStateBlock) {
+                Text(LocalizedStringKey(VerifyCopy.scopeNote), bundle: .module)
+                    .scaledFont(.label)
+                    .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
             }
         }
     }

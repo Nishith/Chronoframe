@@ -4002,6 +4002,23 @@
         }
       }
     },
+    "Every tracked photo and video matches its record." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jedes erfasste Foto und jedes erfasste Video stimmt mit seinem Eintrag überein."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Every tracked photo and video matches its record."
+          }
+        }
+      }
+    },
     "Every week" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4800,6 +4817,23 @@
         }
       }
     },
+    "This records today's state of each photo and video. It can't tell whether a file was already damaged before today." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dabei wird der heutige Zustand jedes Fotos und jedes Videos erfasst. Ob eine Datei schon vor heute beschädigt war, lässt sich daraus nicht erkennen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This records today's state of each photo and video. It can't tell whether a file was already damaged before today."
+          }
+        }
+      }
+    },
     "To notice changes later, Chronoframe first records what every file looks like today." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4817,6 +4851,23 @@
         }
       }
     },
+    "To notice changes later, Chronoframe first records what every photo and video looks like today." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Damit Änderungen später auffallen, erfasst Chronoframe zuerst, wie jedes Foto und jedes Video heute aussieht."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To notice changes later, Chronoframe first records what every photo and video looks like today."
+          }
+        }
+      }
+    },
     "Tracking %1$@ as of %2$@. The next check compares every file against this record." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4830,6 +4881,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tracking %1$@ as of %2$@. The next check compares every file against this record."
+          }
+        }
+      }
+    },
+    "Tracking %1$@ as of %2$@. The next check compares every tracked photo and video against this record." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ erfasst, Stand: %2$@. Die nächste Prüfung vergleicht jedes erfasste Foto und jedes erfasste Video mit diesem Eintrag."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tracking %1$@ as of %2$@. The next check compares every tracked photo and video against this record."
           }
         }
       }
@@ -4932,6 +5000,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Verify"
+          }
+        }
+      }
+    },
+    "Verify checks photos and videos. Other files in the folder, including edit sidecars such as .xmp, aren't checked." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Überprüfung umfasst Fotos und Videos. Andere Dateien im Ordner, auch Bearbeitungs-Begleitdateien wie .xmp, werden nicht geprüft."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verify checks photos and videos. Other files in the folder, including edit sidecars such as .xmp, aren't checked."
           }
         }
       }

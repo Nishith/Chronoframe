@@ -175,6 +175,25 @@ final class VerifyViewTests: XCTestCase {
         XCTAssertFalse(VerifyView.offersStartTracking(canStartTracking: partial.canStartTracking, phase: partial.phase))
     }
 
+    /// C-08 A: the scope note is in the not-tracked block and under the summary line.
+    func testScopeNoteShownBeforeAndAfterTracking() {
+        let untracked = outcome(findings: [finding("new.jpg", .new, trust: .unprotected)])
+        let before = VerifyView.stateBlock(hasFolder: true, phase: .idle, outcome: untracked, trackingResult: nil)
+        XCTAssertEqual(before, .notTrackedYet)
+        XCTAssertTrue(VerifyView.showsScopeNote(in: before))
+
+        let tracked = outcome(findings: [finding("new.jpg", .verified)])
+        let after = VerifyView.stateBlock(hasFolder: true, phase: .idle, outcome: tracked, trackingResult: nil)
+        XCTAssertEqual(after, .summary)
+        XCTAssertTrue(VerifyView.showsScopeNote(in: after))
+
+        // Not in the blocks that have no folder, no check or no summary to sit under.
+        let result = GuardianVerifyTrackingResult(trackedFromReceipts: 0, trackedAsToday: 1, heldForReview: 0, trackedAt: Date())
+        for block in [VerifyView.StateBlock.noFolder, .empty, .checking, .working, .tracked(result)] {
+            XCTAssertFalse(VerifyView.showsScopeNote(in: block))
+        }
+    }
+
     // MARK: Supporting behavior
 
     func testTrackingLineShownOnlyWhileThereIsNoOutcome() async {
