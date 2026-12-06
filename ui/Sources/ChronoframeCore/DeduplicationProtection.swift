@@ -1,0 +1,57 @@
+import Foundation
+
+/// Protected folders for Deduplicate (INV-35, working id; see the protected-folders plan C-10).
+///
+/// A path inside a protected folder is never a Deduplicate mutation target. This type is
+/// the single matcher every layer shares (planner, free batch, session store, engine
+/// guard), so they cannot disagree about what "inside" means.
+///
+/// Matching is lexical only: it never touches the filesystem and never resolves links.
+/// It fails closed: an entry that is empty or not absolute cannot be interpreted, so the
+/// whole list then protects every path.
+public struct DeduplicationProtection: Sendable, Equatable {
+    public static let none = DeduplicationProtection(folders: [])
+
+    /// Absolute folder paths exactly as given. Matching is on the comparison key below.
+    public let folders: [String]
+
+    /// True when any entry is empty or not absolute: such a list cannot be interpreted, so it
+    /// protects every path (fail closed). Production never builds one (C-05).
+    public let protectsEverything: Bool
+
+    /// Comparison keys of `folders`, computed once.
+    private let folderKeys: [String]
+
+    public init(folders: [String]) {
+        self.folders = folders
+        self.protectsEverything = folders.contains { $0.isEmpty || !$0.hasPrefix("/") }
+        self.folderKeys = folders.map { DeduplicationProtection.comparisonKey($0) }
+    }
+
+    /// No folders and not `protectsEverything`.
+    public var isEmpty: Bool {
+        folders.isEmpty && !protectsEverything
+    }
+
+    /// True when `path` is a protected folder or lies inside one.
+    public func contains(_ path: String) -> Bool {
+        if protectsEverything { return true }
+        let key = DeduplicationProtection.comparisonKey(path)
+        for folderKey in folderKeys {
+            // "/" is the component boundary: "/lib/Album" does not protect "/lib/Album2".
+            if key == folderKey || key.hasPrefix(folderKey + "/") {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Standardized path (resolves `.` and `..` lexically, drops a trailing slash), then
+    /// Unicode NFC, then lowercased. Case-folding is deliberate even on case-sensitive
+    /// volumes: over-protection fails closed.
+    public static func comparisonKey(_ path: String) -> String {
+        URL(fileURLWithPath: path).standardizedFileURL.path
+            .precomposedStringWithCanonicalMapping
+            .lowercased()
+    }
+}

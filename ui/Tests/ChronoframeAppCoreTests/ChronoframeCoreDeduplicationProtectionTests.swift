@@ -1,0 +1,177 @@
+import Foundation
+import XCTest
+@testable import ChronoframeCore
+
+final class ChronoframeCoreDeduplicationProtectionTests: XCTestCase {
+
+    // AGENTS-INVARIANT: 35
+    func testFolderProtectsItsFilesAndNestedFolders() {
+        let protection = DeduplicationProtection(folders: ["/lib/Album"])
+
+        XCTAssertTrue(protection.contains("/lib/Album"), "the folder itself is protected")
+        XCTAssertTrue(protection.contains("/lib/Album/a.jpg"))
+        XCTAssertTrue(protection.contains("/lib/Album/Sub/deep/b.jpg"))
+        XCTAssertFalse(protection.contains("/lib"))
+        XCTAssertFalse(protection.contains("/lib/Other/a.jpg"))
+        XCTAssertFalse(protection.protectsEverything)
+        XCTAssertFalse(protection.isEmpty)
+    }
+
+    // AGENTS-INVARIANT: 35
+    func testSharedPrefixSiblingIsNotProtected() {
+        let protection = DeduplicationProtection(folders: ["/lib/Album"])
+
+        XCTAssertFalse(protection.contains("/lib/Album2"))
+        XCTAssertFalse(protection.contains("/lib/Album2/a.jpg"))
+        XCTAssertFalse(protection.contains("/lib/Albums/a.jpg"))
+        XCTAssertFalse(protection.contains("/lib/Album.jpg"))
+        XCTAssertTrue(protection.contains("/lib/Album/a.jpg"))
+    }
+
+    // AGENTS-INVARIANT: 35
+    func testDotDotCannotEscapeOrEnterAProtectedFolder() {
+        let protection = DeduplicationProtection(folders: ["/lib/Album"])
+
+        // Walks out of the protected folder: not protected.
+        XCTAssertFalse(protection.contains("/lib/Album/../Other/a.jpg"))
+        XCTAssertFalse(protection.contains("/lib/Album/../../etc/a.jpg"))
+        // Walks into the protected folder from outside: protected.
+        XCTAssertTrue(protection.contains("/lib/Other/../Album/a.jpg"))
+        XCTAssertTrue(protection.contains("/lib/Other/../Album"))
+
+        // A protected entry that itself contains ".." is standardized before matching.
+        let indirect = DeduplicationProtection(folders: ["/lib/Other/../Album"])
+        XCTAssertTrue(indirect.contains("/lib/Album/a.jpg"))
+        XCTAssertFalse(indirect.contains("/lib/Other/a.jpg"))
+    }
+
+    // AGENTS-INVARIANT: 35
+    func testNonAbsoluteOrEmptyEntryProtectsEverything() {
+        let emptyEntry = DeduplicationProtection(folders: ["/lib/Album", ""])
+        XCTAssertTrue(emptyEntry.protectsEverything)
+        XCTAssertFalse(emptyEntry.isEmpty)
+        XCTAssertTrue(emptyEntry.contains("/anywhere/at/all.jpg"))
+        XCTAssertTrue(emptyEntry.contains("/lib/Other/a.jpg"))
+
+        let relativeEntry = DeduplicationProtection(folders: ["relative/Album"])
+        XCTAssertTrue(relativeEntry.protectsEverything)
+        XCTAssertFalse(relativeEntry.isEmpty)
+        XCTAssertTrue(relativeEntry.contains("/lib/Other/a.jpg"))
+
+        let tildeEntry = DeduplicationProtection(folders: ["~/Pictures"])
+        XCTAssertTrue(tildeEntry.protectsEverything, "a tilde path is not absolute and cannot be interpreted")
+    }
+
+    func testMatchIgnoresCase() {
+        let protection = DeduplicationProtection(folders: ["/lib/Album"])
+
+        XCTAssertTrue(protection.contains("/LIB/album/A.JPG"))
+        XCTAssertTrue(protection.contains("/lib/ALBUM"))
+        XCTAssertEqual(
+            DeduplicationProtection.comparisonKey("/Lib/ALBUM"),
+            DeduplicationProtection.comparisonKey("/lib/album")
+        )
+    }
+
+    func testMatchIgnoresUnicodeNormalizationForm() {
+        let composed = "/lib/Caf\u{00E9}"      // e-acute as one scalar (NFC)
+        let decomposed = "/lib/Cafe\u{0301}"   // e + combining acute (NFD)
+        XCTAssertNotEqual(composed.unicodeScalars.count, decomposed.unicodeScalars.count)
+
+        let protectsComposed = DeduplicationProtection(folders: [composed])
+        XCTAssertTrue(protectsComposed.contains(decomposed + "/a.jpg"))
+        XCTAssertTrue(protectsComposed.contains(decomposed))
+
+        let protectsDecomposed = DeduplicationProtection(folders: [decomposed])
+        XCTAssertTrue(protectsDecomposed.contains(composed + "/a.jpg"))
+        XCTAssertEqual(
+            DeduplicationProtection.comparisonKey(composed),
+            DeduplicationProtection.comparisonKey(decomposed)
+        )
+    }
+
+    func testTrailingSlashAndDotSegmentsAreStandardized() {
+        let withSlash = DeduplicationProtection(folders: ["/lib/Album/"])
+        XCTAssertTrue(withSlash.contains("/lib/Album/a.jpg"))
+        XCTAssertTrue(withSlash.contains("/lib/Album"))
+        XCTAssertFalse(withSlash.contains("/lib/Album2/a.jpg"))
+
+        let withDots = DeduplicationProtection(folders: ["/lib/./Album/."])
+        XCTAssertTrue(withDots.contains("/lib/Album/a.jpg"))
+        XCTAssertTrue(withDots.contains("/lib/./Album/./a.jpg"))
+
+        XCTAssertEqual(
+            DeduplicationProtection.comparisonKey("/lib/Album/"),
+            DeduplicationProtection.comparisonKey("/lib/Album")
+        )
+        XCTAssertEqual(
+            DeduplicationProtection.comparisonKey("/lib/./Album"),
+            DeduplicationProtection.comparisonKey("/lib/Album")
+        )
+    }
+
+    func testEmptyProtectionContainsNothingAndIsEmpty() {
+        let none = DeduplicationProtection.none
+        XCTAssertTrue(none.isEmpty)
+        XCTAssertFalse(none.protectsEverything)
+        XCTAssertEqual(none.folders, [])
+        XCTAssertFalse(none.contains("/lib/Album/a.jpg"))
+        XCTAssertFalse(none.contains("/"))
+        XCTAssertFalse(none.contains(""))
+
+        let constructed = DeduplicationProtection(folders: [])
+        XCTAssertTrue(constructed.isEmpty)
+        XCTAssertEqual(constructed, none)
+        XCTAssertFalse(constructed.contains("/lib/Album/a.jpg"))
+    }
+
+    func testMatcherNeverTouchesTheFilesystem() {
+        // None of these exist, and matching must not care (or fail).
+        let missingRoot = "/chronoframe-protection-test-\(UUID().uuidString)"
+        XCTAssertFalse(FileManager.default.fileExists(atPath: missingRoot))
+
+        let protection = DeduplicationProtection(folders: [missingRoot + "/Never Created"])
+        XCTAssertTrue(protection.contains(missingRoot + "/Never Created/ghost.jpg"))
+        XCTAssertFalse(protection.contains(missingRoot + "/Never Created Either/ghost.jpg"))
+        XCTAssertEqual(protection.folders, [missingRoot + "/Never Created"], "folders are kept exactly as given")
+
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: missingRoot),
+            "matching must not create anything"
+        )
+    }
+
+    func testConfigurationDefaultsToNoProtection() {
+        let configuration = DeduplicateConfiguration(destinationPath: "/lib")
+        XCTAssertEqual(configuration.protectedFolders, [])
+        XCTAssertEqual(configuration.protection, DeduplicationProtection.none)
+        XCTAssertTrue(configuration.protection.isEmpty)
+
+        let protected = DeduplicateConfiguration(destinationPath: "/lib", protectedFolders: ["/lib/Album"])
+        XCTAssertEqual(protected.protectedFolders, ["/lib/Album"])
+        XCTAssertEqual(protected.protection, DeduplicationProtection(folders: ["/lib/Album"]))
+        XCTAssertTrue(protected.protection.contains("/lib/Album/a.jpg"))
+    }
+
+    func testFingerprintIgnoresProtectedFolders() {
+        let plain = DeduplicateConfiguration(destinationPath: "/lib")
+        let protected = DeduplicateConfiguration(destinationPath: "/lib", protectedFolders: ["/lib/Album", "/lib/Keep"])
+
+        XCTAssertNotEqual(plain, protected)
+        XCTAssertEqual(
+            plain.reviewFingerprint,
+            protected.reviewFingerprint,
+            "protection changes no cluster, so it must not raise the saved-review settings-changed banner"
+        )
+    }
+
+    func testPlanProtectedKeptCountDefaultsToZero() {
+        XCTAssertEqual(DeduplicationPlan(items: []).protectedKeptCount, 0)
+        XCTAssertEqual(DeduplicationPlan(items: [], editedVariantsKeptCount: 3).protectedKeptCount, 0)
+        XCTAssertEqual(DeduplicationPlan(items: [], editedVariantsKeptCount: 3).editedVariantsKeptCount, 3)
+
+        let counted = DeduplicationPlan(items: [], editedVariantsKeptCount: 1, protectedKeptCount: 4)
+        XCTAssertEqual(counted.protectedKeptCount, 4)
+        XCTAssertEqual(counted.editedVariantsKeptCount, 1)
+    }
+}
