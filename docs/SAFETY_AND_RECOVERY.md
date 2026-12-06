@@ -572,6 +572,33 @@ Known gaps, none of which overwrites or deletes a file:
 These are tracked as follow-ups to the executor and Reorganize code, which this
 change leaves untouched.
 
+<!-- takeout:begin -->
+### Takeout dates and their `.json` files
+
+A Google Takeout export puts a `.json` file beside each photo. Chronoframe
+reads it only to offer a date: the date the photo was taken and the file name
+recorded in it, nothing else. The file is opened read-only, links are never
+followed, and only a regular file of at most 1 MiB is read. The source folder
+is not changed.
+
+The date is a suggestion. It appears in **Preview & Copy** under **Conflicting
+dates** or **Unknown date**, and it never selects a folder or a file name on its
+own. Nothing changes until you press **Use Google Takeout Date** on that photo,
+which saves an ordinary date choice that you can undo.
+
+The matched `.json` is copied beside its photo as a companion, named after the
+photo's new name plus `.json` or `.supplemental-metadata.json`. It is copied
+unchanged, verified by content hash, recorded in the receipt like the photo,
+and never overwrites an existing file. Undo takes it away with its photo only
+when its own content still matches the receipt. A `.json` that names two
+photos, or no photo, is left out and listed in the Copy Summary; nothing is
+guessed.
+
+Known limit: Deduplicate and Reorganize do not know about the copied `.json`.
+If its photo is later moved to the Trash by Deduplicate, or moved by Reorganize,
+the `.json` stays where it was.
+<!-- takeout:end -->
+
 ### Photos import checkpoints
 
 An Apple Photos import first copies the originals you picked into a staging
