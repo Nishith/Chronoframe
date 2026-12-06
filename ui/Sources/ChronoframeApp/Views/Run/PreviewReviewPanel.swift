@@ -123,7 +123,12 @@ struct PreviewReviewPanel: View {
         }
         .sheet(isPresented: $isShowingFixClock) {
             if let context = appState.batchClockContext {
-                BatchClockSheet(items: store.items, context: context, store: store) { result in
+                BatchClockSheet(
+                    items: store.items,
+                    context: context,
+                    store: store,
+                    openSourceScope: { appState.batchClockSourceScope() }
+                ) { result in
                     batchNotice = BatchClockCopy.appliedMessage(count: result.applied)
                 }
             }

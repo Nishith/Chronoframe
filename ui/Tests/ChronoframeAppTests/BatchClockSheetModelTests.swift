@@ -339,6 +339,58 @@ final class BatchClockSheetModelTests: XCTestCase {
         await model.waitUntilIdle()
     }
 
+    func testPartnerLookupRunsInsideTheSourceScope() async {
+        // Sandboxed builds can only read the source's pair metadata while its scope is open.
+        let log = ScopeLog()
+        let model = BatchClockSheetModel(
+            items: [makeItem(1)],
+            context: context,
+            applier: BatchClockSheetModel.Applier(apply: { _, _ in nil }, failureMessage: { nil }),
+            loadPartners: { _ in
+                log.recordLookup()
+                return [:]
+            },
+            openSourceScope: {
+                log.recordOpen()
+                return SecurityScopedFolderAccess(onClose: { _ in log.recordClose() })
+            },
+            debounce: .milliseconds(5)
+        )
+
+        await model.prepare()
+
+        XCTAssertEqual(log.events, ["open", "lookup", "close"])
+    }
+
+    func testDayFilterDefaultsAreTheDaysFilesAreFiledUnder() async {
+        // On a Mac at UTC+9, a photo at 23:00 UTC with no offset is filed under its UTC day,
+        // which is the day before the Mac's local day. The default first day must still include it.
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 9 * 3_600) ?? .gmt
+        var late = makeItem(1, hourOffset: 11)   // 2024-06-15 23:00 UTC
+        late.bucketTimeZoneOffsetSeconds = nil
+        var next = makeItem(2, hourOffset: 36)   // 2024-06-17 00:00 UTC
+        next.bucketTimeZoneOffsetSeconds = nil
+        let model = BatchClockSheetModel(
+            items: [late, next],
+            context: context,
+            applier: BatchClockSheetModel.Applier(apply: { _, _ in nil }, failureMessage: { nil }),
+            calendar: calendar,
+            debounce: .milliseconds(5)
+        )
+        await model.prepare()
+        let bounds = model.dayBounds
+        XCTAssertNotNil(bounds)
+
+        model.firstDay = bounds?.lowerBound
+        model.lastDay = bounds?.upperBound
+        await model.waitUntilIdle()
+
+        XCTAssertEqual(bounds.map { calendar.component(.day, from: $0.lowerBound) }, 15)
+        XCTAssertEqual(bounds.map { calendar.component(.day, from: $0.upperBound) }, 17)
+        XCTAssertEqual(model.preview?.selectedCount, 2, "both ends of the range stay selected")
+    }
+
     func testSetDateUsesThePickedCalendarDay() async {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
@@ -357,6 +409,16 @@ final class BatchClockSheetModelTests: XCTestCase {
         XCTAssertEqual(model.correction, .assignDay(year: 2024, month: 6, day: 18))
         XCTAssertEqual(model.preview?.rows.first?.newDayBucket, "2024-06-18")
     }
+}
+
+private final class ScopeLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var log: [String] = []
+    func recordOpen() { append("open") }
+    func recordLookup() { append("lookup") }
+    func recordClose() { append("close") }
+    private func append(_ event: String) { lock.lock(); log.append(event); lock.unlock() }
+    var events: [String] { lock.lock(); defer { lock.unlock() }; return log }
 }
 
 private final class ThreadLog: @unchecked Sendable {

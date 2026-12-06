@@ -493,6 +493,133 @@ final class PreviewReviewBatchTests: XCTestCase {
         XCTAssertNotNil(try savedOverride(items[1])?.batchID)
     }
 
+    // AGENTS-INVARIANT: 36
+    func testSavingABatchDateAgainWithAnEventNameKeepsItsOffset() async throws {
+        // Accept Event Name and Accept Visible Events save the row's current date with a name.
+        let items = makeItems(2)
+        let store = try await makeLoadedStore(items)
+        _ = try await apply(store, .shift(seconds: 7_200))
+        let corrected = store.items[0]
+        XCTAssertEqual(corrected.bucketTimeZoneOffsetSeconds, 19_800)
+
+        await store.saveOverride(for: corrected, captureDate: corrected.resolvedDate, eventName: "Trip")
+
+        let row = try XCTUnwrap(savedOverride(items[0]))
+        XCTAssertEqual(row.captureDate, corrected.resolvedDate)
+        XCTAssertEqual(row.bucketTimeZoneOffsetSeconds, 19_800, "the day folder the sheet previewed stays")
+        XCTAssertEqual(row.eventName, "Trip")
+        XCTAssertEqual(store.items[0].bucketTimeZoneOffsetSeconds, 19_800)
+
+        // The row still holds the batch's date and offset, so undo restores its date and keeps the name.
+        let undone = try await undoNewest(store)
+        XCTAssertEqual(undone.keptBecauseChanged, 0)
+        XCTAssertEqual(try savedOverride(items[0])?.eventName, "Trip")
+        XCTAssertNil(try savedOverride(items[0])?.captureDate)
+    }
+
+    func testABatchDateWithoutAnOffsetIsStoredAndShownInUTC() async throws {
+        // The Review list shows a date with no offset in the viewer's zone; a batch date says 0 instead.
+        let items = [makeItem(0, offset: nil)]
+        let store = try await makeLoadedStore(items)
+        _ = try await apply(store, .shift(seconds: 7_200))
+
+        XCTAssertEqual(store.items[0].bucketTimeZoneOffsetSeconds, 0)
+        XCTAssertEqual(try savedOverride(items[0])?.bucketTimeZoneOffsetSeconds, 0)
+        // Undo still recognises the row as the batch's and puts it back.
+        let undone = try await undoNewest(store)
+        XCTAssertEqual(undone.removed, 1)
+        XCTAssertNil(store.items[0].bucketTimeZoneOffsetSeconds)
+    }
+
+    func testEnteringANewDateOnABatchRowDropsTheOffset() async throws {
+        let items = makeItems(1)
+        let store = try await makeLoadedStore(items)
+        _ = try await apply(store, .shift(seconds: 7_200))
+        let entered = baseDate.addingTimeInterval(400_000)
+
+        await store.saveOverride(for: store.items[0], captureDate: entered, eventName: "Trip")
+
+        XCTAssertNil(try savedOverride(items[0])?.bucketTimeZoneOffsetSeconds)
+        XCTAssertNil(store.items[0].bucketTimeZoneOffsetSeconds)
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testKeepingACorrectedDateKeepsItsOffset() async throws {
+        var item = makeItem(0)
+        item.dateSource = .userOverride
+        item.issues = [.conflictingDates]
+        let store = try await makeLoadedStore([item])
+
+        await store.keepCurrentDate(for: store.items[0])
+
+        let row = try XCTUnwrap(savedOverride(item))
+        XCTAssertEqual(row.captureDate, item.resolvedDate)
+        XCTAssertEqual(row.bucketTimeZoneOffsetSeconds, 19_800)
+        XCTAssertTrue(row.dateConflictAccepted)
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testResetAfterPendingWritesWaitsForAQueuedUndo() async throws {
+        // ⌘Z enqueues the database undo without waiting; a rebuild right after must not plan before it lands.
+        let items = makeItems(3)
+        let store = try await makeLoadedStore(items)
+        let result = try await apply(store, .shift(seconds: 7_200))
+        XCTAssertEqual(try overrideCount(), 3)
+
+        store.performUndo(of: result.batch)
+        await store.resetAfterPendingWrites()
+
+        XCTAssertEqual(try overrideCount(), 0)
+        XCTAssertTrue(try ledger().isEmpty)
+        XCTAssertTrue(store.items.isEmpty)
+        XCTAssertFalse(store.isStale)
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testABatchThatFinishesAfterAnotherPreviewLoadsLeavesThatPreviewAlone() async throws {
+        let items = makeItems(2)
+        let store = try await makeLoadedStore(items)
+        let batchPreview = preview(store, .shift(seconds: 7_200))
+        // A second destination whose preview lists files with the same paths.
+        let otherRoot = tempDir.appendingPathComponent("other", isDirectory: true)
+        try FileManager.default.createDirectory(at: otherRoot, withIntermediateDirectories: true)
+        var otherItems = items
+        otherItems[0].resolvedDate = baseDate.addingTimeInterval(900_000)
+        let otherArtifact = otherRoot.appendingPathComponent("preview_review_other.jsonl")
+        let encoder = JSONEncoder()
+        try otherItems.map { String(data: try encoder.encode($0), encoding: .utf8) ?? "" }
+            .joined(separator: "\n")
+            .write(to: otherArtifact, atomically: true, encoding: .utf8)
+
+        let applying = Task { await store.applyBatch(batchPreview, correction: .shift(seconds: 7_200)) }
+        // The apply starts while the other preview is being read, and finishes after it is loaded.
+        await store.load(artifactPath: otherArtifact.path, destinationRoot: otherRoot.path)
+        let result = await applying.value
+
+        XCTAssertNotNil(result, "the batch is written to the destination it was made for")
+        XCTAssertEqual(try ledger().count, 1)
+        XCTAssertEqual(store.destinationRoot, otherRoot.path)
+        XCTAssertEqual(store.items, otherItems, "the other preview's rows keep their own dates")
+        XCTAssertFalse(store.isStale)
+        XCTAssertNil(store.lastBatch)
+    }
+
+    func testUndoLastBatchRemovesThatBatchsEditMenuUndo() throws {
+        let items = makeItems(2)
+        let store = try makeLoadedStoreSynchronously(items)
+        let manager = UndoManager()
+        store.undoManager = manager
+        let batchPreview = preview(store, .shift(seconds: 7_200))
+        _ = runAsync { await store.applyBatch(batchPreview, correction: .shift(seconds: 7_200)) }
+        XCTAssertTrue(manager.canUndo)
+
+        _ = runAsync { await store.undoLastBatch() }
+
+        XCTAssertFalse(manager.canUndo, "⌘Z must not offer to undo a batch already undone with the button")
+        XCTAssertFalse(manager.canRedo)
+        XCTAssertTrue(try ledger().isEmpty)
+    }
+
     // MARK: - Synchronous helpers (undo manager tests)
 
     private final class Box<T> { var value: T? }

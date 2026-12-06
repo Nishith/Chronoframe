@@ -52,6 +52,8 @@ final class BatchClockSheetModel: ObservableObject {
     }
 
     typealias PartnerLoader = @Sendable ([String]) async -> [String: [String]]
+    /// Opens access to the preview's source folder for the partner lookup; nil when none is needed.
+    typealias ScopeOpener = @MainActor () -> SecurityScopedFolderAccess?
     typealias PreviewComputer = @Sendable (
         [PreviewReviewItem], BatchClockSelection, BatchClockCorrection, [String: [String]], BatchClockContext
     ) -> BatchClockPreview
@@ -113,6 +115,7 @@ final class BatchClockSheetModel: ObservableObject {
     private let context: BatchClockContext
     private let applier: Applier
     private let loadPartners: PartnerLoader
+    private let openSourceScope: ScopeOpener
     private let computePreview: PreviewComputer
     private let calendar: Calendar
     private let debounce: Duration
@@ -128,6 +131,7 @@ final class BatchClockSheetModel: ObservableObject {
         context: BatchClockContext,
         applier: Applier,
         loadPartners: @escaping PartnerLoader = BatchClockSheetModel.defaultPartnerLoader,
+        openSourceScope: @escaping ScopeOpener = { nil },
         computePreview: @escaping PreviewComputer = BatchClockSheetModel.defaultPreviewComputer,
         calendar: Calendar = .current,
         debounce: Duration = .milliseconds(300)
@@ -136,6 +140,7 @@ final class BatchClockSheetModel: ObservableObject {
         self.context = context
         self.applier = applier
         self.loadPartners = loadPartners
+        self.openSourceScope = openSourceScope
         self.computePreview = computePreview
         self.calendar = calendar
         self.debounce = debounce
@@ -211,13 +216,28 @@ final class BatchClockSheetModel: ObservableObject {
                 itemCount: $0.itemCount
             )
         }
-        let dates = items.compactMap(\.resolvedDate)
-        if let first = dates.min(), let last = dates.max() {
+        // The day filters compare the day each file is filed under (its own
+        // offset, else UTC), so their defaults are the first and last of those
+        // days, as dates in the calendar the pickers use.
+        let namingRules = context.namingRules
+        let days = items.compactMap { item -> String? in
+            guard let date = item.resolvedDate, !DateClassification.isUnknown(date) else { return nil }
+            return DateClassification.bucket(
+                for: date,
+                timeZoneOffsetSeconds: item.bucketTimeZoneOffsetSeconds,
+                namingRules: namingRules
+            )
+        }
+        if let first = days.min().flatMap(pickerDate(forDay:)),
+           let last = days.max().flatMap(pickerDate(forDay:)) {
             dayBounds = first...last
         }
 
         // Pairs travel together, so they are known before any preview is built.
+        // Reading pair metadata needs the source folder open in the sandbox.
+        let scope = openSourceScope()
         partners = await loadPartners(items.map(\.sourcePath))
+        scope?.close()
 
         isPrepared = true
         isPreparing = false
@@ -324,6 +344,13 @@ final class BatchClockSheetModel: ObservableObject {
             return String(folder.dropFirst(root.count + 1))
         }
         return folder
+    }
+
+    /// Noon of a "yyyy-MM-dd" day in the pickers' calendar, so `dayString(from:)` gives the day back.
+    private func pickerDate(forDay day: String) -> Date? {
+        let parts = day.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3 else { return nil }
+        return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12))
     }
 
     private func dayString(from date: Date) -> String {

@@ -145,9 +145,12 @@ struct CurrentRunView: View {
             Task { await appState.refreshTrialStatusIfMetered() }
         }
         .task(id: runSessionStore.summary?.artifacts.previewReviewPath) {
+            let preflight = runSessionStore.lastPreflight
             await previewReviewStore.load(
                 artifactPath: runSessionStore.summary?.artifacts.previewReviewPath,
-                destinationRoot: runSessionStore.summary?.artifacts.destinationRoot
+                destinationRoot: runSessionStore.summary?.artifacts.destinationRoot,
+                sourceRoot: preflight?.resolvedSourcePath,
+                folderStructure: preflight?.configuration.folderStructure
             )
         }
     }

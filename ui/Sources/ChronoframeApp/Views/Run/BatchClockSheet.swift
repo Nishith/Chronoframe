@@ -21,10 +21,16 @@ struct BatchClockSheet: View {
         items: [PreviewReviewItem],
         context: BatchClockContext,
         store: PreviewReviewStore,
+        openSourceScope: @escaping BatchClockSheetModel.ScopeOpener = { nil },
         onApplied: @escaping (BatchClockApplyResult) -> Void
     ) {
         _model = StateObject(
-            wrappedValue: BatchClockSheetModel(items: items, context: context, applier: .store(store))
+            wrappedValue: BatchClockSheetModel(
+                items: items,
+                context: context,
+                applier: .store(store),
+                openSourceScope: openSourceScope
+            )
         )
         self.onApplied = onApplied
     }

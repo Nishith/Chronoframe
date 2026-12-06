@@ -136,7 +136,7 @@ final class AppState: ObservableObject {
                 self.transientErrorMessage = String(localized: "Finish the duplicate cleanup before organizing.", bundle: .module)
                 return
             }
-            self.previewReviewStore.reset()
+            await self.previewReviewStore.resetAfterPendingWrites()
             await self.runCoordinator.startPreview(importContext: context)
         }
         let invalidateImportContext: @MainActor () -> Void = { [weak self] in
@@ -377,18 +377,34 @@ final class AppState: ObservableObject {
     }
 
     /// What the Fix Camera Clock sheet needs to preview the folders a correction
-    /// would use. nil until a destination is known. The destination is the one
-    /// the loaded preview belongs to, because that is where the correction is saved.
+    /// would use. nil until a destination is known. Destination, source and
+    /// folder structure are the ones the loaded preview was planned with (a
+    /// watched-source or Photos import plans from its own source, and Setup may
+    /// have changed since); Setup and Settings are only the fallback.
     var batchClockContext: BatchClockContext? {
         let destination = (previewReviewStore.destinationRoot ?? setupStore.destinationPath)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !destination.isEmpty else { return nil }
         return BatchClockContext(
-            sourceRoot: setupStore.sourcePath.trimmingCharacters(in: .whitespacesAndNewlines),
+            sourceRoot: (previewReviewStore.sourceRoot ?? setupStore.sourcePath)
+                .trimmingCharacters(in: .whitespacesAndNewlines),
             destinationRoot: destination,
-            folderStructure: preferencesStore.folderStructure,
+            folderStructure: previewReviewStore.folderStructure ?? preferencesStore.folderStructure,
             namingRules: .chronoframeDefault
         )
+    }
+
+    /// Opens read access to the source the loaded preview was planned from, so
+    /// the sheet can read the metadata that pairs RAW+JPEG and Live Photos. A
+    /// Photos import's staging folder is in the app's container and needs none.
+    func batchClockSourceScope() -> SecurityScopedFolderAccess? {
+        if let context = runCoordinator.activeWatchedImportContext {
+            return watchedImportSecurityScope(for: context)
+        }
+        if runCoordinator.activePhotosImportContext != nil {
+            return nil
+        }
+        return organizeSecurityScope()
     }
 
     /// True while a watched-source Review & Import flow is in flight;
@@ -504,7 +520,7 @@ final class AppState: ObservableObject {
             transientErrorMessage = String(localized: "Finish the duplicate cleanup before organizing.", bundle: .module)
             return
         }
-        previewReviewStore.reset()
+        await previewReviewStore.resetAfterPendingWrites()
         await runCoordinator.startPreview()
     }
 
@@ -1522,7 +1538,7 @@ final class AppState: ObservableObject {
             }
             return
         }
-        previewReviewStore.reset()
+        await previewReviewStore.resetAfterPendingWrites()
         await runCoordinator.startPreview(
             photosImportContext: context,
             editedVersionCounts: photosImportStore.editedVersionCounts
@@ -1552,7 +1568,7 @@ final class AppState: ObservableObject {
             }
             return
         }
-        previewReviewStore.reset()
+        await previewReviewStore.resetAfterPendingWrites()
         await runCoordinator.startPreview(
             photosImportContext: context,
             editedVersionCounts: photosImportStore.editedVersionCounts
