@@ -69,6 +69,9 @@ public struct ResolvedMediaDate: Equatable, Codable, Sendable {
     /// Optional for rows and hints persisted by older app versions.
     public var dateReviewIssue: PreviewReviewIssueKind?
     public var alternativeDate: DateReviewAlternative?
+    /// The camera make and model behind a photo-metadata date; `nil` for every
+    /// other source and for values persisted by older versions.
+    public var cameraModel: String?
 
     public init(
         date: Date?,
@@ -76,7 +79,8 @@ public struct ResolvedMediaDate: Equatable, Codable, Sendable {
         confidence: DateResolutionConfidence,
         bucketTimeZoneOffsetSeconds: Int? = nil,
         dateReviewIssue: PreviewReviewIssueKind? = nil,
-        alternativeDate: DateReviewAlternative? = nil
+        alternativeDate: DateReviewAlternative? = nil,
+        cameraModel: String? = nil
     ) {
         self.date = date
         self.source = source
@@ -84,6 +88,7 @@ public struct ResolvedMediaDate: Equatable, Codable, Sendable {
         self.bucketTimeZoneOffsetSeconds = bucketTimeZoneOffsetSeconds
         self.dateReviewIssue = dateReviewIssue
         self.alternativeDate = alternativeDate
+        self.cameraModel = cameraModel
     }
 
     public static let unknown = ResolvedMediaDate(
@@ -107,11 +112,14 @@ public struct ResolvedMediaDate: Equatable, Codable, Sendable {
             kept.alternativeDate = nil
             return kept
         }
-        // A user-entered date carries no timezone, so it buckets by its UTC day.
+        // A user-entered date carries no timezone, so it buckets by its UTC day,
+        // unless a batch correction stored the offset the item should bucket under.
         return ResolvedMediaDate(
             date: captureDate,
             source: .userOverride,
-            confidence: .high
+            confidence: .high,
+            bucketTimeZoneOffsetSeconds: override.bucketTimeZoneOffsetSeconds,
+            cameraModel: cameraModel
         )
     }
 }
@@ -242,6 +250,9 @@ public struct PreviewReviewItem: Identifiable, Equatable, Codable, Sendable {
     /// into rather than the viewer's local day. `nil` when unknown or for rows
     /// persisted by older versions.
     public var bucketTimeZoneOffsetSeconds: Int?
+    /// The camera make and model read from the photo's metadata at planning;
+    /// `nil` for videos, undated-by-metadata files and rows from older versions.
+    public var cameraModel: String?
 
     public var id: String { sourcePath }
 
@@ -258,7 +269,8 @@ public struct PreviewReviewItem: Identifiable, Equatable, Codable, Sendable {
         acceptedEventName: String? = nil,
         alternativeDate: DateReviewAlternative? = nil,
         dateConflictAccepted: Bool? = nil,
-        bucketTimeZoneOffsetSeconds: Int? = nil
+        bucketTimeZoneOffsetSeconds: Int? = nil,
+        cameraModel: String? = nil
     ) {
         self.sourcePath = sourcePath
         self.identityRawValue = identityRawValue
@@ -273,6 +285,7 @@ public struct PreviewReviewItem: Identifiable, Equatable, Codable, Sendable {
         self.alternativeDate = alternativeDate
         self.dateConflictAccepted = dateConflictAccepted
         self.bucketTimeZoneOffsetSeconds = bucketTimeZoneOffsetSeconds
+        self.cameraModel = cameraModel
     }
 
     public var needsAttention: Bool {

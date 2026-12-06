@@ -170,10 +170,36 @@ public enum DateClassification {
 public struct PhotoMetadataDate: Equatable, Sendable {
     public var date: Date
     public var bucketTimeZoneOffsetSeconds: Int?
+    /// The camera's make and model from the photo's TIFF properties, normalised
+    /// by `CameraModelName`. `nil` for videos and for any date that did not
+    /// come from a photo's metadata.
+    public var cameraModel: String? = nil
 
-    public init(date: Date, bucketTimeZoneOffsetSeconds: Int? = nil) {
+    public init(date: Date, bucketTimeZoneOffsetSeconds: Int? = nil, cameraModel: String? = nil) {
         self.date = date
         self.bucketTimeZoneOffsetSeconds = bucketTimeZoneOffsetSeconds
+        self.cameraModel = cameraModel
+    }
+}
+
+/// Builds the one display name a photo's camera is grouped under.
+public enum CameraModelName {
+    /// Trims and collapses whitespace. `nil` when the model is empty (a make
+    /// alone names no camera). The result is the model alone when it already
+    /// starts with the make (case-insensitive), otherwise `"<make> <model>"`.
+    public static func normalize(make: String?, model: String?) -> String? {
+        guard let model = collapsed(model), !model.isEmpty else { return nil }
+        guard let make = collapsed(make), !make.isEmpty else { return model }
+        if model.lowercased().hasPrefix(make.lowercased()) {
+            return model
+        }
+        return "\(make) \(model)"
+    }
+
+    private static func collapsed(_ value: String?) -> String? {
+        value?
+            .split(whereSeparator: { $0.isWhitespace })
+            .joined(separator: " ")
     }
 }
 
@@ -223,11 +249,12 @@ public struct NativeMediaMetadataDateReader: MediaMetadataDateReading {
         if
             let exif = properties[kCGImagePropertyExifDictionary] as? [CFString: Any],
             let rawValue = exif[kCGImagePropertyExifDateTimeOriginal] as? String,
-            let parsed = Self.parseImagePropertyDateWithOffset(
+            var parsed = Self.parseImagePropertyDateWithOffset(
                 rawValue,
                 offset: exif[kCGImagePropertyExifOffsetTimeOriginal] as? String
             )
         {
+            parsed.cameraModel = Self.cameraModel(from: properties)
             return parsed
         }
 
@@ -236,10 +263,22 @@ public struct NativeMediaMetadataDateReader: MediaMetadataDateReading {
             let rawValue = tiff[kCGImagePropertyTIFFDateTime] as? String,
             let parsed = Self.parseImagePropertyDate(rawValue)
         {
-            return PhotoMetadataDate(date: parsed, bucketTimeZoneOffsetSeconds: nil)
+            return PhotoMetadataDate(
+                date: parsed,
+                bucketTimeZoneOffsetSeconds: nil,
+                cameraModel: Self.cameraModel(from: properties)
+            )
         }
 
         return nil
+    }
+
+    private static func cameraModel(from properties: [CFString: Any]) -> String? {
+        guard let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any] else { return nil }
+        return CameraModelName.normalize(
+            make: tiff[kCGImagePropertyTIFFMake] as? String,
+            model: tiff[kCGImagePropertyTIFFModel] as? String
+        )
     }
 
     public func fileSystemCreationDate(at url: URL) -> Date? {
@@ -423,7 +462,8 @@ public struct FileDateResolver: Sendable {
                         date: metadata.date,
                         source: .photoMetadata,
                         confidence: .high,
-                        bucketTimeZoneOffsetSeconds: metadata.bucketTimeZoneOffsetSeconds
+                        bucketTimeZoneOffsetSeconds: metadata.bucketTimeZoneOffsetSeconds,
+                        cameraModel: metadata.cameraModel
                     ),
                     filenameDate: filenameDate,
                     scanDate: scanDateProvider()
