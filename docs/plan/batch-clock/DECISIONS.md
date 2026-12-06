@@ -44,3 +44,10 @@ Keep every invariant (INV-01, INV-26 and INV-BCL-A above all); fewest changed li
 
 ## Runtime decisions
 Appended here by the orchestrator from `D-BCL-130`.
+
+- **D-BCL-130 (runtime, WP-00) Work in a git worktree.** Other sessions switched the shared checkout's branch during the run, so a WP-00 commit landed on the wrong branch. The owner explicitly authorised a worktree (2026-12-06, overriding the plan-wide "no worktrees" rule for this run): `.claude/worktrees/batch-clock` on `feature/batch-clock`. It is removed at the end together with `extensions.worktreeConfig` if set (it was not set before).
+- **D-BCL-131 (runtime, WP-01) `ReviewOverrideBatchError.tooManyEntries`.** C-01 caps a batch at 200,000 entries but names no error. The implementer added `tooManyEntries`, thrown before `BEGIN`, so nothing changes; the enum has `notUndoable` and `tooManyEntries`, neither carries SQLite text. Reviewer: sound.
+- **D-BCL-132 (runtime, WP-01) Apply seam and public surface.** The internal `afterEntry` overload receives the count of entries written so far (1-based) inside the transaction; the all-or-nothing test throws at 3. `ReviewOverrideBatchEntry` has a public memberwise init (the AppCore store must build it); `ReviewOverrideBatchRecord` and `ReviewOverrideBatchUndoResult` have no public init (WP-04 tests use `@testable`).
+- **D-BCL-133 (runtime, WP-01) Ledger details C-01 left open.** Undo sets a restored row's `updated_at` to `undoneAt`. `pruneReviewOverrideBatches(keepNewest:)` counts undone batches too, ordered `created_at DESC, rowid DESC`, and treats a negative count as 0. `loadReviewOverrideBatches` skips rows whose `batch_id` is not a UUID. Two entries with the same identity and path in one batch violate the items primary key, so apply throws and rolls back (fail-closed; no dedicated test, reviewer note).
+- **D-BCL-134 (runtime, WP-01) Existing column-list assertion extended.** `ChronoframeCoreDatabaseTests.testOrganizerDatabaseMatchesChronoframePragmasAndSchema` expects the two new trailing `ReviewOverrides` columns (`batch_id`, `bucket_tz_offset`); nothing weakened.
+

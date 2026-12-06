@@ -28,8 +28,8 @@ Prefix `BCL`. Status values: todo, in-progress, review, done, blocked. After a c
 ## Work packages
 | WP | Title | Status | Compiled | Tested | Reviewer | Commit | Notes |
 |---|---|---|---|---|---|---|---|
-| WP-00 | Branch, baseline, plan commit | done | build exit 0 | suite exit 0 | n/a | see log | #315 confirmed in origin/main (3bd8f632); branch created, upstream unset; Facts line refs re-checked, no drift; schema still v4, no renumber; AGENTS.md has no camera-clock or batch-override invariant |
-| WP-01 | Schema v5, batch ledger, override columns | todo | | | | | safety-critical file; orchestrator diff review |
+| WP-00 | Branch, baseline, plan commit | done | build exit 0 | suite exit 0 | n/a | 65cb1076 | #315 confirmed in origin/main (3bd8f632); branch created, upstream unset; Facts line refs re-checked, no drift; schema still v4, no renumber; AGENTS.md has no camera-clock or batch-override invariant |
+| WP-01 | Schema v5, batch ledger, override columns | done | build exit 0 | 5 classes exit 0 (17+21+23+10+7 tests) | approved | see log | safety-critical file; orchestrator diff review |
 | WP-02 | Camera model and offset carriage | todo | | | | | |
 | WP-03 | Batch engine (pure) | todo | | | | | planner-parity test is the key evidence |
 | WP-04 | Store | todo | | | | | |
@@ -45,6 +45,9 @@ Prefix `BCL`. Status values: todo, in-progress, review, done, blocked. After a c
 - **A "Batches" list to undo older batches.** Declined (D-BCL-122).
 
 ## Log
+- 2026-12-06 WP-01: implementer reported compiled and tested; failing-first `cf_swift.sh test ChronoframeCoreReviewOverrideBatchTests` exit 1 (`cannot find type 'ReviewOverrideBatchEntry' in scope`). Orchestrator ran in the worktree: `cf_swift.sh test ChronoframeCoreReviewOverrideBatchTests` exit 0 (17 tests), `ChronoframeCoreDatabaseTests` exit 0 (21), `ChronoframeCoreDatabaseExtraTests` exit 0 (23), `OrganizerDatabaseLinkTests` exit 0 (10), `ChronoframeCorePreviewReviewModelsTests` exit 0 (7), `cf_swift.sh build` exit 0, `git diff --check` exit 0. Five tests carry `AGENTS-INVARIANT-PENDING: BCL-A` (`grep -rn AGENTS-INVARIANT-PENDING ui/Tests` = 5); no numbered tag. cf-reviewer: approved, no blocking findings. Runtime decisions D-BCL-131 to D-BCL-134.
+- 2026-12-06 WP-01 orchestrator diff review of `OrganizerDatabase.swift` (full `git diff`): every hunk traces to C-01 — two columns appended to the `ReviewOverrides` CREATE; one call to `createReviewOverrideBatchTables`; `currentSchemaVersion` 4 to 5; `migrations[5]` (two ALTERs tolerating `isDuplicateColumnName`, then the table helper); `batch_id` and `bucket_tz_offset` added to the two SELECTs and filled into `ReviewOverride`; the two binds and widened REPLACE in `saveReviewOverride`. The save guard, every other table, migration and method are untouched. No rename or clean-up.
+- 2026-12-06: the shared checkout was switched between branches by other sessions mid-run; the WP-00 commit first landed on feature/takeout-dates (same hash 65cb1076, still there; owner may reset that branch to 3bd8f632). Owner then authorised a worktree: all further work runs in `.claude/worktrees/batch-clock` on feature/batch-clock (D-BCL-130). Remove it with `git worktree remove` and `git config --unset extensions.worktreeConfig` at the end.
 - 2026-12-06: WP-00 done (see Baseline).
 - 2026-12-06: owner approved D-BCL-101, 102, 103, 105, 106, 107 as written (recommended options).
 - 2026-12-06: owner approved D-BCL-104 and 108 to 118 as written; D-BCL-124: no app smoke at G2.

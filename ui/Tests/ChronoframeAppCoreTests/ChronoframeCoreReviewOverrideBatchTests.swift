@@ -1,0 +1,553 @@
+import Foundation
+import SQLite3
+import XCTest
+@testable import ChronoframeCore
+
+/// Schema v5 batch ledger (BCL WP-01 / C-01). Everything here is synchronous
+/// and uses one connection at a time; nothing creates an UndoManager.
+final class ChronoframeCoreReviewOverrideBatchTests: XCTestCase {
+    private struct InjectedFailure: Error {}
+
+    private var temporaryDirectoryURL: URL!
+    private var databaseURL: URL!
+    private var database: OrganizerDatabase!
+
+    private let baseDate = Date(timeIntervalSince1970: 1_700_000_000)
+
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        temporaryDirectoryURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ChronoframeCoreReviewOverrideBatchTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: temporaryDirectoryURL, withIntermediateDirectories: true)
+        databaseURL = temporaryDirectoryURL.appendingPathComponent(".organize_cache.db")
+        database = try OrganizerDatabase(url: databaseURL)
+    }
+
+    override func tearDownWithError() throws {
+        database?.close()
+        database = nil
+        if let temporaryDirectoryURL {
+            try? FileManager.default.removeItem(at: temporaryDirectoryURL)
+        }
+        temporaryDirectoryURL = nil
+        databaseURL = nil
+        try super.tearDownWithError()
+    }
+
+    // MARK: - Helpers
+
+    private func identity(_ number: Int) -> FileIdentity {
+        FileIdentity(size: Int64(100 + number), digest: "digest-\(number)")
+    }
+
+    private func path(_ number: Int) -> String {
+        "/source/IMG_\(number).jpg"
+    }
+
+    private func entry(
+        _ number: Int,
+        date: Date? = nil,
+        offset: Int? = nil
+    ) -> ReviewOverrideBatchEntry {
+        ReviewOverrideBatchEntry(
+            identity: identity(number),
+            sourcePath: path(number),
+            captureDate: date ?? baseDate.addingTimeInterval(TimeInterval(number) * 60),
+            bucketTimeZoneOffsetSeconds: offset
+        )
+    }
+
+    private func load(_ number: Int) throws -> ReviewOverride? {
+        try database.loadReviewOverride(identity: identity(number), sourcePath: path(number))
+    }
+
+    @discardableResult
+    private func apply(
+        _ id: UUID = UUID(),
+        entries: [ReviewOverrideBatchEntry],
+        createdAt: Date? = nil
+    ) throws -> ReviewOverrideBatchRecord {
+        try database.applyReviewOverrideBatch(
+            id: id,
+            kind: "shift",
+            detail: #"{"seconds":3600}"#,
+            createdAt: createdAt ?? baseDate,
+            entries: entries
+        )
+    }
+
+    /// Reads every row of the three override tables through a separate
+    /// read-only connection, as text, in insertion order.
+    private func dumpTables() throws -> [String: [[String]]] {
+        var raw: OpaquePointer?
+        XCTAssertEqual(sqlite3_open_v2(databaseURL.path, &raw, SQLITE_OPEN_READONLY, nil), SQLITE_OK)
+        defer { sqlite3_close(raw) }
+
+        var result: [String: [[String]]] = [:]
+        for table in ["ReviewOverrides", "ReviewOverrideBatches", "ReviewOverrideBatchItems"] {
+            var statement: OpaquePointer?
+            XCTAssertEqual(sqlite3_prepare_v2(raw, "SELECT * FROM \(table) ORDER BY rowid", -1, &statement, nil), SQLITE_OK)
+            defer { sqlite3_finalize(statement) }
+            var rows: [[String]] = []
+            while sqlite3_step(statement) == SQLITE_ROW {
+                var row: [String] = []
+                for column in 0..<sqlite3_column_count(statement) {
+                    if sqlite3_column_type(statement, column) == SQLITE_NULL {
+                        row.append("NULL")
+                    } else {
+                        row.append(sqlite3_column_text(statement, column).map { String(cString: $0) } ?? "")
+                    }
+                }
+                rows.append(row)
+            }
+            result[table] = rows
+        }
+        return result
+    }
+
+    private struct ItemRow: Equatable {
+        var writtenDate: Double
+        var writtenOffset: Int64?
+        var priorDate: Double?
+        var priorOffset: Int64?
+        var priorConflictAccepted: Int32
+        var priorBatchID: String?
+    }
+
+    private func itemRow(batch: UUID, number: Int) throws -> ItemRow? {
+        var raw: OpaquePointer?
+        XCTAssertEqual(sqlite3_open_v2(databaseURL.path, &raw, SQLITE_OPEN_READONLY, nil), SQLITE_OK)
+        defer { sqlite3_close(raw) }
+        var statement: OpaquePointer?
+        let sql = """
+            SELECT written_capture_date, written_bucket_tz_offset, prior_capture_date, prior_bucket_tz_offset,
+                   prior_conflict_accepted, prior_batch_id
+            FROM ReviewOverrideBatchItems WHERE batch_id = ? AND identity = ? AND source_path = ?
+            """
+        XCTAssertEqual(sqlite3_prepare_v2(raw, sql, -1, &statement, nil), SQLITE_OK)
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_text(statement, 1, batch.uuidString, -1, OrganizerDatabase.sqliteTransient)
+        sqlite3_bind_text(statement, 2, identity(number).rawValue, -1, OrganizerDatabase.sqliteTransient)
+        sqlite3_bind_text(statement, 3, path(number), -1, OrganizerDatabase.sqliteTransient)
+        guard sqlite3_step(statement) == SQLITE_ROW else { return nil }
+        func optionalInt(_ column: Int32) -> Int64? {
+            sqlite3_column_type(statement, column) == SQLITE_NULL ? nil : sqlite3_column_int64(statement, column)
+        }
+        return ItemRow(
+            writtenDate: sqlite3_column_double(statement, 0),
+            writtenOffset: optionalInt(1),
+            priorDate: sqlite3_column_type(statement, 2) == SQLITE_NULL ? nil : sqlite3_column_double(statement, 2),
+            priorOffset: optionalInt(3),
+            priorConflictAccepted: sqlite3_column_int(statement, 4),
+            priorBatchID: sqlite3_column_text(statement, 5).map { String(cString: $0) }
+        )
+    }
+
+    private func scalar(_ sql: String) throws -> Int {
+        var raw: OpaquePointer?
+        XCTAssertEqual(sqlite3_open_v2(databaseURL.path, &raw, SQLITE_OPEN_READONLY, nil), SQLITE_OK)
+        defer { sqlite3_close(raw) }
+        var statement: OpaquePointer?
+        XCTAssertEqual(sqlite3_prepare_v2(raw, sql, -1, &statement, nil), SQLITE_OK)
+        defer { sqlite3_finalize(statement) }
+        XCTAssertEqual(sqlite3_step(statement), SQLITE_ROW)
+        return Int(sqlite3_column_int64(statement, 0))
+    }
+
+    // MARK: - Apply
+
+    func testApplyWritesRowsWithBatchIDAndRecordsPriorState() throws {
+        let id = UUID()
+        let createdAt = baseDate.addingTimeInterval(500)
+        let record = try database.applyReviewOverrideBatch(
+            id: id,
+            kind: "shift",
+            detail: #"{"seconds":-7200}"#,
+            createdAt: createdAt,
+            entries: [entry(1, offset: 18_000), entry(2)]
+        )
+
+        XCTAssertEqual(record.id, id)
+        XCTAssertEqual(record.kind, "shift")
+        XCTAssertEqual(record.detail, #"{"seconds":-7200}"#)
+        XCTAssertEqual(record.itemCount, 2)
+        XCTAssertEqual(record.createdAt, createdAt)
+        XCTAssertNil(record.undoneAt)
+
+        let first = try XCTUnwrap(load(1))
+        XCTAssertEqual(first.batchID, id)
+        XCTAssertEqual(first.captureDate, entry(1).captureDate)
+        XCTAssertEqual(first.bucketTimeZoneOffsetSeconds, 18_000)
+        XCTAssertNil(first.eventName)
+        XCTAssertFalse(first.dateConflictAccepted)
+        XCTAssertEqual(first.updatedAt, createdAt)
+
+        let second = try XCTUnwrap(load(2))
+        XCTAssertEqual(second.batchID, id)
+        XCTAssertNil(second.bucketTimeZoneOffsetSeconds)
+
+        // No row existed before, so every prior value is empty.
+        XCTAssertEqual(
+            try itemRow(batch: id, number: 1),
+            ItemRow(
+                writtenDate: entry(1).captureDate.timeIntervalSince1970,
+                writtenOffset: 18_000,
+                priorDate: nil,
+                priorOffset: nil,
+                priorConflictAccepted: 0,
+                priorBatchID: nil
+            )
+        )
+        XCTAssertEqual(try itemRow(batch: id, number: 2)?.writtenOffset, nil)
+        XCTAssertEqual(try scalar("SELECT item_count FROM ReviewOverrideBatches"), 2)
+        XCTAssertEqual(try scalar("SELECT COUNT(*) FROM ReviewOverrideBatchItems"), 2)
+    }
+
+    func testApplyKeepsAnExistingEventNameAndClearsTheKeptDecision() throws {
+        try database.saveReviewOverride(
+            ReviewOverride(
+                identity: identity(1),
+                sourcePath: path(1),
+                eventName: "Beach Week",
+                dateConflictAccepted: true
+            )
+        )
+
+        let id = UUID()
+        try apply(id, entries: [entry(1)])
+
+        let row = try XCTUnwrap(load(1))
+        XCTAssertEqual(row.eventName, "Beach Week")
+        XCTAssertFalse(row.dateConflictAccepted)
+        XCTAssertEqual(row.captureDate, entry(1).captureDate)
+        XCTAssertEqual(row.batchID, id)
+        XCTAssertEqual(try itemRow(batch: id, number: 1)?.priorConflictAccepted, 1)
+    }
+
+    // AGENTS-INVARIANT-PENDING: BCL-A
+    func testApplyIsAllOrNothingWhenAnEntryFails() throws {
+        try database.saveReviewOverride(
+            ReviewOverride(identity: identity(1), sourcePath: path(1), captureDate: baseDate, eventName: "Kept")
+        )
+        try database.saveReviewOverride(
+            ReviewOverride(identity: identity(9), sourcePath: path(9), dateConflictAccepted: true)
+        )
+        // One earlier batch so the ledger tables are non-empty before the failure.
+        try apply(UUID(), entries: [entry(7)], createdAt: baseDate.addingTimeInterval(-10))
+        let before = try dumpTables()
+        let batchesBefore = try database.loadReviewOverrideBatches()
+
+        var writtenWhenFailed = 0
+        XCTAssertThrowsError(
+            try database.applyReviewOverrideBatch(
+                id: UUID(),
+                kind: "shift",
+                detail: "{}",
+                createdAt: baseDate,
+                entries: (1...5).map { entry($0) },
+                afterEntry: { written in
+                    writtenWhenFailed = written
+                    if written == 3 { throw InjectedFailure() }
+                }
+            )
+        ) { error in
+            XCTAssertTrue(error is InjectedFailure, "The injected error is rethrown unchanged, got \(error)")
+        }
+
+        XCTAssertEqual(writtenWhenFailed, 3)
+        XCTAssertEqual(try dumpTables(), before)
+        XCTAssertEqual(try database.loadReviewOverrideBatches(), batchesBefore)
+        XCTAssertEqual(try scalar("SELECT COUNT(*) FROM ReviewOverrideBatches"), 1)
+
+        // The connection is usable afterwards (the transaction was rolled back).
+        XCTAssertNoThrow(try apply(UUID(), entries: [entry(4)]))
+    }
+
+    func testApplyReplacingAHandMadeRowRemembersItsPriorDate() throws {
+        let handDate = baseDate.addingTimeInterval(-86_400)
+        try database.saveReviewOverride(
+            ReviewOverride(identity: identity(1), sourcePath: path(1), captureDate: handDate)
+        )
+
+        let id = UUID()
+        try apply(id, entries: [entry(1, offset: 3_600)])
+
+        let item = try XCTUnwrap(itemRow(batch: id, number: 1))
+        XCTAssertEqual(item.priorDate, handDate.timeIntervalSince1970)
+        XCTAssertNil(item.priorOffset)
+        XCTAssertNil(item.priorBatchID)
+        XCTAssertEqual(try load(1)?.captureDate, entry(1).captureDate)
+        XCTAssertEqual(try load(1)?.bucketTimeZoneOffsetSeconds, 3_600)
+    }
+
+    // MARK: - Undo
+
+    // AGENTS-INVARIANT-PENDING: BCL-A
+    func testUndoDeletesRowsTheBatchCreated() throws {
+        let id = UUID()
+        try apply(id, entries: [entry(1), entry(2, offset: 7_200)])
+
+        let result = try database.undoReviewOverrideBatch(id: id, undoneAt: baseDate.addingTimeInterval(60))
+
+        XCTAssertEqual(result, ReviewOverrideBatchUndoResult(restored: 0, removed: 2, keptBecauseChanged: 0))
+        XCTAssertNil(try load(1))
+        XCTAssertNil(try load(2))
+        XCTAssertEqual(try database.loadReviewOverrides(), [])
+        XCTAssertEqual(try scalar("SELECT COUNT(*) FROM ReviewOverrides"), 0)
+    }
+
+    // AGENTS-INVARIANT-PENDING: BCL-A
+    func testUndoRestoresTheDateOfRowsTheBatchReplaced() throws {
+        let handDate = baseDate.addingTimeInterval(-86_400)
+        try database.saveReviewOverride(
+            ReviewOverride(
+                identity: identity(1),
+                sourcePath: path(1),
+                captureDate: handDate,
+                bucketTimeZoneOffsetSeconds: 3_600
+            )
+        )
+        try database.saveReviewOverride(
+            ReviewOverride(identity: identity(2), sourcePath: path(2), dateConflictAccepted: true)
+        )
+
+        let id = UUID()
+        try apply(id, entries: [entry(1, offset: 18_000), entry(2)])
+        let result = try database.undoReviewOverrideBatch(id: id, undoneAt: baseDate.addingTimeInterval(60))
+
+        XCTAssertEqual(result, ReviewOverrideBatchUndoResult(restored: 2, removed: 0, keptBecauseChanged: 0))
+        let first = try XCTUnwrap(load(1))
+        XCTAssertEqual(first.captureDate, handDate)
+        XCTAssertEqual(first.bucketTimeZoneOffsetSeconds, 3_600)
+        XCTAssertNil(first.batchID)
+        // The kept decision the batch cleared comes back.
+        let second = try XCTUnwrap(load(2))
+        XCTAssertNil(second.captureDate)
+        XCTAssertTrue(second.dateConflictAccepted)
+        XCTAssertNil(second.batchID)
+    }
+
+    // AGENTS-INVARIANT-PENDING: BCL-A
+    func testUndoKeepsRowsWhoseDateWasChangedSinceTheBatch() throws {
+        let id = UUID()
+        try apply(id, entries: [entry(1)])
+        let editedDate = baseDate.addingTimeInterval(5 * 86_400)
+        try database.saveReviewOverride(
+            ReviewOverride(identity: identity(1), sourcePath: path(1), captureDate: editedDate)
+        )
+        let before = try XCTUnwrap(load(1))
+
+        let result = try database.undoReviewOverrideBatch(id: id, undoneAt: baseDate.addingTimeInterval(60))
+
+        XCTAssertEqual(result, ReviewOverrideBatchUndoResult(restored: 0, removed: 0, keptBecauseChanged: 1))
+        XCTAssertEqual(try load(1), before)
+        XCTAssertEqual(before.captureDate, editedDate)
+    }
+
+    // AGENTS-INVARIANT-PENDING: BCL-A
+    func testUndoKeepsAnEventNameAddedAfterTheBatchAndDropsOnlyTheDate() throws {
+        let id = UUID()
+        try apply(id, entries: [entry(1, offset: 18_000)])
+        // A hand edit through the existing path: same date and offset, an event
+        // name added, no batch id.
+        try database.saveReviewOverride(
+            ReviewOverride(
+                identity: identity(1),
+                sourcePath: path(1),
+                captureDate: entry(1).captureDate,
+                eventName: "Wedding",
+                bucketTimeZoneOffsetSeconds: 18_000
+            )
+        )
+
+        let result = try database.undoReviewOverrideBatch(id: id, undoneAt: baseDate.addingTimeInterval(60))
+
+        XCTAssertEqual(result, ReviewOverrideBatchUndoResult(restored: 1, removed: 0, keptBecauseChanged: 0))
+        let row = try XCTUnwrap(load(1))
+        XCTAssertEqual(row.eventName, "Wedding")
+        XCTAssertNil(row.captureDate)
+        XCTAssertNil(row.bucketTimeZoneOffsetSeconds)
+        XCTAssertNil(row.batchID)
+        XCTAssertFalse(row.dateConflictAccepted)
+    }
+
+    func testUndoRecognisesARowRestoredWithoutABatchID() throws {
+        let id = UUID()
+        try apply(id, entries: [entry(1, offset: 3_600)])
+        // Per-item undo rewrites the row with the same date and offset but no batch id.
+        try database.saveReviewOverride(
+            ReviewOverride(
+                identity: identity(1),
+                sourcePath: path(1),
+                captureDate: entry(1).captureDate,
+                bucketTimeZoneOffsetSeconds: 3_600
+            )
+        )
+        XCTAssertNil(try load(1)?.batchID)
+
+        let result = try database.undoReviewOverrideBatch(id: id, undoneAt: baseDate.addingTimeInterval(60))
+
+        XCTAssertEqual(result, ReviewOverrideBatchUndoResult(restored: 0, removed: 1, keptBecauseChanged: 0))
+        XCTAssertNil(try load(1))
+    }
+
+    func testUndoLeavesARowOwnedByALaterBatch() throws {
+        let first = UUID()
+        let second = UUID()
+        try apply(first, entries: [entry(1)], createdAt: baseDate)
+        let laterDate = baseDate.addingTimeInterval(3_600)
+        try apply(second, entries: [entry(1, date: laterDate)], createdAt: baseDate.addingTimeInterval(10))
+
+        let result = try database.undoReviewOverrideBatch(id: first, undoneAt: baseDate.addingTimeInterval(60))
+        XCTAssertEqual(result, ReviewOverrideBatchUndoResult(restored: 0, removed: 0, keptBecauseChanged: 1))
+        let held = try XCTUnwrap(load(1))
+        XCTAssertEqual(held.batchID, second)
+        XCTAssertEqual(held.captureDate, laterDate)
+
+        // The later batch still unwinds to what the first batch wrote.
+        let secondResult = try database.undoReviewOverrideBatch(id: second, undoneAt: baseDate.addingTimeInterval(61))
+        XCTAssertEqual(secondResult, ReviewOverrideBatchUndoResult(restored: 1, removed: 0, keptBecauseChanged: 0))
+        let unwound = try XCTUnwrap(load(1))
+        XCTAssertEqual(unwound.captureDate, entry(1).captureDate)
+        XCTAssertEqual(unwound.batchID, first)
+    }
+
+    func testUndoOfAnUndoneOrUnknownBatchThrowsNotUndoable() throws {
+        let id = UUID()
+        try apply(id, entries: [entry(1)])
+        _ = try database.undoReviewOverrideBatch(id: id, undoneAt: baseDate.addingTimeInterval(60))
+
+        XCTAssertThrowsError(try database.undoReviewOverrideBatch(id: id, undoneAt: baseDate.addingTimeInterval(61))) { error in
+            XCTAssertEqual(error as? ReviewOverrideBatchError, .notUndoable)
+        }
+        XCTAssertThrowsError(try database.undoReviewOverrideBatch(id: UUID(), undoneAt: baseDate)) { error in
+            XCTAssertEqual(error as? ReviewOverrideBatchError, .notUndoable)
+        }
+    }
+
+    func testUndoCountsRestoredRemovedAndKept() throws {
+        let handDate = baseDate.addingTimeInterval(-86_400)
+        try database.saveReviewOverride(
+            ReviewOverride(identity: identity(2), sourcePath: path(2), captureDate: handDate)
+        )
+        let id = UUID()
+        try apply(id, entries: [entry(1), entry(2), entry(3), entry(4)])
+        // 3: edited by hand to another date. 4: deleted by hand.
+        try database.saveReviewOverride(
+            ReviewOverride(identity: identity(3), sourcePath: path(3), captureDate: baseDate.addingTimeInterval(9_999))
+        )
+        try database.deleteReviewOverride(identity: identity(4), sourcePath: path(4))
+
+        let result = try database.undoReviewOverrideBatch(id: id, undoneAt: baseDate.addingTimeInterval(60))
+
+        XCTAssertEqual(result, ReviewOverrideBatchUndoResult(restored: 1, removed: 1, keptBecauseChanged: 2))
+        XCTAssertNil(try load(1))
+        XCTAssertEqual(try load(2)?.captureDate, handDate)
+        XCTAssertEqual(try load(3)?.captureDate, baseDate.addingTimeInterval(9_999))
+        XCTAssertNil(try load(4))
+    }
+
+    // MARK: - Ledger
+
+    func testLoadBatchesReturnsNewestFirstAndSkipsUndone() throws {
+        let oldest = UUID(), middle = UUID(), newest = UUID()
+        try apply(oldest, entries: [entry(1)], createdAt: baseDate)
+        try apply(newest, entries: [entry(3)], createdAt: baseDate.addingTimeInterval(200))
+        try apply(middle, entries: [entry(2)], createdAt: baseDate.addingTimeInterval(100))
+
+        XCTAssertEqual(try database.loadReviewOverrideBatches().map(\.id), [newest, middle, oldest])
+
+        _ = try database.undoReviewOverrideBatch(id: middle, undoneAt: baseDate.addingTimeInterval(300))
+        let remaining = try database.loadReviewOverrideBatches()
+        XCTAssertEqual(remaining.map(\.id), [newest, oldest])
+        XCTAssertEqual(remaining.first?.itemCount, 1)
+        XCTAssertEqual(remaining.first?.kind, "shift")
+        XCTAssertNil(remaining.first?.undoneAt)
+    }
+
+    func testPruneKeepsTheNewestBatchesAndDeletesTheirItems() throws {
+        var ids: [UUID] = []
+        for number in 1...5 {
+            let id = UUID()
+            ids.append(id)
+            try apply(id, entries: [entry(number), entry(number + 10)], createdAt: baseDate.addingTimeInterval(TimeInterval(number)))
+        }
+
+        try database.pruneReviewOverrideBatches(keepNewest: 2)
+
+        XCTAssertEqual(try database.loadReviewOverrideBatches().map(\.id), [ids[4], ids[3]])
+        XCTAssertEqual(try scalar("SELECT COUNT(*) FROM ReviewOverrideBatches"), 2)
+        XCTAssertEqual(try scalar("SELECT COUNT(*) FROM ReviewOverrideBatchItems"), 4)
+        XCTAssertNil(try itemRow(batch: ids[0], number: 1))
+        XCTAssertNotNil(try itemRow(batch: ids[4], number: 5))
+        // The overrides themselves are not touched by pruning.
+        XCTAssertEqual(try database.loadReviewOverrides().count, 10)
+
+        try database.pruneReviewOverrideBatches(keepNewest: 20)
+        XCTAssertEqual(try scalar("SELECT COUNT(*) FROM ReviewOverrideBatches"), 2)
+    }
+
+    // MARK: - Hand-made rows and loading
+
+    func testHandSavedOverrideWritesNoBatchIDAndNoOffset() throws {
+        try apply(UUID(), entries: [entry(1, offset: 18_000)])
+        XCTAssertNotNil(try load(1)?.batchID)
+
+        try database.saveReviewOverride(
+            ReviewOverride(identity: identity(1), sourcePath: path(1), captureDate: baseDate.addingTimeInterval(42))
+        )
+
+        let row = try XCTUnwrap(load(1))
+        XCTAssertNil(row.batchID)
+        XCTAssertNil(row.bucketTimeZoneOffsetSeconds)
+        let dump = try dumpTables()["ReviewOverrides"] ?? []
+        XCTAssertEqual(dump.count, 1)
+        // Columns 6 and 7 are batch_id and bucket_tz_offset: both NULL.
+        XCTAssertEqual(Array(dump[0].suffix(2)), ["NULL", "NULL"])
+    }
+
+    func testLoadOverridesReturnsBatchIDAndOffset() throws {
+        let id = UUID()
+        try apply(id, entries: [entry(1, offset: -14_400), entry(2)])
+        try database.saveReviewOverride(
+            ReviewOverride(identity: identity(3), sourcePath: path(3), eventName: "Plain")
+        )
+
+        let all = try database.loadReviewOverrides()
+        XCTAssertEqual(all.count, 3)
+        let byPath = Dictionary(uniqueKeysWithValues: all.map { ($0.sourcePath, $0) })
+        XCTAssertEqual(byPath[path(1)]?.batchID, id)
+        XCTAssertEqual(byPath[path(1)]?.bucketTimeZoneOffsetSeconds, -14_400)
+        XCTAssertEqual(byPath[path(2)]?.batchID, id)
+        XCTAssertNil(byPath[path(2)]?.bucketTimeZoneOffsetSeconds)
+        XCTAssertNil(byPath[path(3)]?.batchID)
+        XCTAssertNil(byPath[path(3)]?.bucketTimeZoneOffsetSeconds)
+
+        let single = try XCTUnwrap(load(1))
+        XCTAssertEqual(single.batchID, id)
+        XCTAssertEqual(single.bucketTimeZoneOffsetSeconds, -14_400)
+        XCTAssertEqual(single, byPath[path(1)])
+    }
+
+    func testBatchErrorsCarryNoSQLiteText() throws {
+        let id = UUID()
+        try apply(id, entries: [entry(1)])
+        _ = try database.undoReviewOverrideBatch(id: id, undoneAt: baseDate)
+
+        var thrown: [Error] = []
+        do { _ = try database.undoReviewOverrideBatch(id: id, undoneAt: baseDate) } catch { thrown.append(error) }
+        let tooMany = (0...200_000).map { _ in entry(1) }
+        do { _ = try apply(UUID(), entries: tooMany) } catch { thrown.append(error) }
+
+        XCTAssertEqual(thrown.count, 2)
+        XCTAssertEqual(thrown.first as? ReviewOverrideBatchError, .notUndoable)
+        XCTAssertEqual(thrown.last as? ReviewOverrideBatchError, .tooManyEntries)
+        for error in thrown {
+            for text in [String(describing: error), error.localizedDescription, String(reflecting: error)] {
+                XCTAssertFalse(text.localizedCaseInsensitiveContains("sqlite"), text)
+            }
+        }
+        // The oversized request changed nothing.
+        XCTAssertEqual(try scalar("SELECT COUNT(*) FROM ReviewOverrideBatches"), 1)
+    }
+}

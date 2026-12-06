@@ -71,6 +71,8 @@ final class ChronoframeCoreDatabaseTests: XCTestCase {
                 SchemaColumn(name: "event_name", type: "TEXT", primaryKeyPosition: 0),
                 SchemaColumn(name: "updated_at", type: "REAL", primaryKeyPosition: 0),
                 SchemaColumn(name: "date_conflict_accepted", type: "INTEGER", primaryKeyPosition: 0),
+                SchemaColumn(name: "batch_id", type: "TEXT", primaryKeyPosition: 0),
+                SchemaColumn(name: "bucket_tz_offset", type: "INTEGER", primaryKeyPosition: 0),
             ]
         )
         XCTAssertEqual(
@@ -419,6 +421,187 @@ final class ChronoframeCoreDatabaseTests: XCTestCase {
         defer { database.close() }
 
         XCTAssertEqual(try database.schemaVersion(), OrganizerDatabase.currentSchemaVersion)
+    }
+
+    func testSchemaVersionIsFiveAfterOpen() throws {
+        XCTAssertEqual(OrganizerDatabase.currentSchemaVersion, 5)
+
+        let dbURL = temporaryDirectoryURL.appendingPathComponent(".organize_cache.db")
+        let database = try OrganizerDatabase(url: dbURL)
+        defer { database.close() }
+
+        XCTAssertEqual(try database.schemaVersion(), 5)
+    }
+
+    func testFreshDatabaseHasBatchColumnsAndTables() throws {
+        let dbURL = temporaryDirectoryURL.appendingPathComponent(".organize_cache.db")
+        let database = try OrganizerDatabase(url: dbURL)
+        defer { database.close() }
+
+        var rawDatabase: OpaquePointer?
+        XCTAssertEqual(sqlite3_open_v2(dbURL.path, &rawDatabase, SQLITE_OPEN_READONLY, nil), SQLITE_OK)
+        defer { sqlite3_close(rawDatabase) }
+
+        let overrideColumns = try schemaColumns(table: "ReviewOverrides", database: rawDatabase)
+        XCTAssertEqual(
+            overrideColumns.suffix(2),
+            [
+                SchemaColumn(name: "batch_id", type: "TEXT", primaryKeyPosition: 0),
+                SchemaColumn(name: "bucket_tz_offset", type: "INTEGER", primaryKeyPosition: 0),
+            ]
+        )
+        XCTAssertEqual(
+            try schemaColumns(table: "ReviewOverrideBatches", database: rawDatabase),
+            [
+                SchemaColumn(name: "batch_id", type: "TEXT", primaryKeyPosition: 1),
+                SchemaColumn(name: "created_at", type: "REAL", primaryKeyPosition: 0),
+                SchemaColumn(name: "kind", type: "TEXT", primaryKeyPosition: 0),
+                SchemaColumn(name: "detail", type: "TEXT", primaryKeyPosition: 0),
+                SchemaColumn(name: "item_count", type: "INTEGER", primaryKeyPosition: 0),
+                SchemaColumn(name: "undone_at", type: "REAL", primaryKeyPosition: 0),
+            ]
+        )
+        XCTAssertEqual(
+            try schemaColumns(table: "ReviewOverrideBatchItems", database: rawDatabase),
+            [
+                SchemaColumn(name: "batch_id", type: "TEXT", primaryKeyPosition: 1),
+                SchemaColumn(name: "identity", type: "TEXT", primaryKeyPosition: 2),
+                SchemaColumn(name: "source_path", type: "TEXT", primaryKeyPosition: 3),
+                SchemaColumn(name: "written_capture_date", type: "REAL", primaryKeyPosition: 0),
+                SchemaColumn(name: "written_bucket_tz_offset", type: "INTEGER", primaryKeyPosition: 0),
+                SchemaColumn(name: "prior_capture_date", type: "REAL", primaryKeyPosition: 0),
+                SchemaColumn(name: "prior_bucket_tz_offset", type: "INTEGER", primaryKeyPosition: 0),
+                SchemaColumn(name: "prior_conflict_accepted", type: "INTEGER", primaryKeyPosition: 0),
+                SchemaColumn(name: "prior_batch_id", type: "TEXT", primaryKeyPosition: 0),
+            ]
+        )
+    }
+
+    private func writeVersion4File(at url: URL, overridesTableSQL: String) throws {
+        var rawDatabase: OpaquePointer?
+        XCTAssertEqual(
+            sqlite3_open_v2(url.path, &rawDatabase, SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE, nil),
+            SQLITE_OK
+        )
+        defer { sqlite3_close(rawDatabase) }
+        let sql = """
+            \(overridesTableSQL)
+            INSERT INTO ReviewOverrides (identity, source_path, capture_date, event_name, updated_at, date_conflict_accepted)
+                VALUES ('11_dated', '/src/dated.jpg', 1700000000.0, NULL, 5.0, 0);
+            INSERT INTO ReviewOverrides (identity, source_path, capture_date, event_name, updated_at, date_conflict_accepted)
+                VALUES ('12_event', '/src/event.jpg', NULL, 'Beach', 6.0, 0);
+            INSERT INTO ReviewOverrides (identity, source_path, capture_date, event_name, updated_at, date_conflict_accepted)
+                VALUES ('13_kept', '/src/kept.jpg', NULL, NULL, 7.0, 1);
+            CREATE TABLE Meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            INSERT INTO Meta VALUES ('schema_version', '4');
+        """
+        XCTAssertEqual(sqlite3_exec(rawDatabase, sql, nil, nil, nil), SQLITE_OK)
+    }
+
+    private let versionFourOverridesTable = """
+        CREATE TABLE ReviewOverrides (
+            identity TEXT, source_path TEXT, capture_date REAL, event_name TEXT, updated_at REAL,
+            date_conflict_accepted INTEGER,
+            PRIMARY KEY (identity, source_path)
+        );
+        """
+
+    private func assertVersionFourOverridesSurvived(_ database: OrganizerDatabase) throws {
+        let overrides = try database.loadReviewOverrides()
+        XCTAssertEqual(overrides.count, 3)
+        let byPath = Dictionary(uniqueKeysWithValues: overrides.map { ($0.sourcePath, $0) })
+        XCTAssertEqual(byPath["/src/dated.jpg"]?.captureDate, Date(timeIntervalSince1970: 1_700_000_000))
+        XCTAssertEqual(byPath["/src/event.jpg"]?.eventName, "Beach")
+        XCTAssertEqual(byPath["/src/kept.jpg"]?.dateConflictAccepted, true)
+        for override in overrides {
+            XCTAssertNil(override.batchID)
+            XCTAssertNil(override.bucketTimeZoneOffsetSeconds)
+        }
+    }
+
+    func testVersion4DatabaseMigratesToVersion5KeepingEveryOverride() throws {
+        let dbURL = temporaryDirectoryURL.appendingPathComponent(".organize_cache.db")
+        try writeVersion4File(at: dbURL, overridesTableSQL: versionFourOverridesTable)
+
+        let database = try OrganizerDatabase(url: dbURL)
+        defer { database.close() }
+
+        XCTAssertEqual(try database.schemaVersion(), 5)
+        try assertVersionFourOverridesSurvived(database)
+
+        var rawDatabase: OpaquePointer?
+        XCTAssertEqual(sqlite3_open_v2(dbURL.path, &rawDatabase, SQLITE_OPEN_READONLY, nil), SQLITE_OK)
+        defer { sqlite3_close(rawDatabase) }
+        XCTAssertEqual(
+            try schemaColumns(table: "ReviewOverrides", database: rawDatabase).map(\.name),
+            [
+                "identity", "source_path", "capture_date", "event_name", "updated_at",
+                "date_conflict_accepted", "batch_id", "bucket_tz_offset",
+            ]
+        )
+        XCTAssertEqual(try schemaColumns(table: "ReviewOverrideBatches", database: rawDatabase).count, 6)
+        XCTAssertEqual(try schemaColumns(table: "ReviewOverrideBatchItems", database: rawDatabase).count, 9)
+
+        // The migrated file takes a batch end to end.
+        let identity = try XCTUnwrap(FileIdentity(rawValue: "11_dated"))
+        let batchID = UUID()
+        _ = try database.applyReviewOverrideBatch(
+            id: batchID,
+            kind: "shift",
+            detail: "{}",
+            createdAt: Date(timeIntervalSince1970: 10),
+            entries: [
+                ReviewOverrideBatchEntry(
+                    identity: identity,
+                    sourcePath: "/src/dated.jpg",
+                    captureDate: Date(timeIntervalSince1970: 1_700_003_600),
+                    bucketTimeZoneOffsetSeconds: nil
+                ),
+            ]
+        )
+        _ = try database.undoReviewOverrideBatch(id: batchID, undoneAt: Date(timeIntervalSince1970: 20))
+        try assertVersionFourOverridesSurvived(database)
+    }
+
+    func testMigrationToleratesColumnsThatAlreadyExist() throws {
+        // A v4 file whose ReviewOverrides table already carries one of the new
+        // columns (a half-applied earlier attempt) still migrates cleanly.
+        let oneColumnURL = temporaryDirectoryURL.appendingPathComponent("one-column.db")
+        try writeVersion4File(
+            at: oneColumnURL,
+            overridesTableSQL: """
+                CREATE TABLE ReviewOverrides (
+                    identity TEXT, source_path TEXT, capture_date REAL, event_name TEXT, updated_at REAL,
+                    date_conflict_accepted INTEGER, batch_id TEXT,
+                    PRIMARY KEY (identity, source_path)
+                );
+                """
+        )
+        let oneColumn = try OrganizerDatabase(url: oneColumnURL)
+        XCTAssertEqual(try oneColumn.schemaVersion(), 5)
+        try assertVersionFourOverridesSurvived(oneColumn)
+        oneColumn.close()
+
+        let bothColumnsURL = temporaryDirectoryURL.appendingPathComponent("both-columns.db")
+        try writeVersion4File(
+            at: bothColumnsURL,
+            overridesTableSQL: """
+                CREATE TABLE ReviewOverrides (
+                    identity TEXT, source_path TEXT, capture_date REAL, event_name TEXT, updated_at REAL,
+                    date_conflict_accepted INTEGER, batch_id TEXT, bucket_tz_offset INTEGER,
+                    PRIMARY KEY (identity, source_path)
+                );
+                """
+        )
+        let bothColumns = try OrganizerDatabase(url: bothColumnsURL)
+        defer { bothColumns.close() }
+        XCTAssertEqual(try bothColumns.schemaVersion(), 5)
+        try assertVersionFourOverridesSurvived(bothColumns)
+
+        var rawDatabase: OpaquePointer?
+        XCTAssertEqual(sqlite3_open_v2(bothColumnsURL.path, &rawDatabase, SQLITE_OPEN_READONLY, nil), SQLITE_OK)
+        defer { sqlite3_close(rawDatabase) }
+        XCTAssertEqual(try schemaColumns(table: "ReviewOverrides", database: rawDatabase).count, 8)
     }
 
     func testRunPendingMigrationsIsIdempotentOnExistingDatabase() throws {

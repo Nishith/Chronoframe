@@ -334,6 +334,10 @@ public struct ReviewOverride: Equatable, Codable, Sendable {
     /// Clears the warning only; it never changes the date or the destination.
     public var dateConflictAccepted: Bool
     public var updatedAt: Date
+    /// UTC offset (seconds) the capture date buckets under; nil buckets by the UTC day.
+    public var bucketTimeZoneOffsetSeconds: Int?
+    /// The camera-clock batch that wrote this row; nil for every hand-made row.
+    public var batchID: UUID?
 
     public init(
         identity: FileIdentity,
@@ -341,7 +345,9 @@ public struct ReviewOverride: Equatable, Codable, Sendable {
         captureDate: Date? = nil,
         eventName: String? = nil,
         dateConflictAccepted: Bool = false,
-        updatedAt: Date = Date()
+        updatedAt: Date = Date(),
+        bucketTimeZoneOffsetSeconds: Int? = nil,
+        batchID: UUID? = nil
     ) {
         self.identity = identity
         self.sourcePath = sourcePath
@@ -349,6 +355,8 @@ public struct ReviewOverride: Equatable, Codable, Sendable {
         self.eventName = Self.normalizedEventName(eventName)
         self.dateConflictAccepted = dateConflictAccepted
         self.updatedAt = updatedAt
+        self.bucketTimeZoneOffsetSeconds = bucketTimeZoneOffsetSeconds
+        self.batchID = batchID
     }
 
     public init(from decoder: Decoder) throws {
@@ -359,6 +367,8 @@ public struct ReviewOverride: Equatable, Codable, Sendable {
         eventName = try container.decodeIfPresent(String.self, forKey: .eventName)
         dateConflictAccepted = try container.decodeIfPresent(Bool.self, forKey: .dateConflictAccepted) ?? false
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+        bucketTimeZoneOffsetSeconds = try container.decodeIfPresent(Int.self, forKey: .bucketTimeZoneOffsetSeconds)
+        batchID = try container.decodeIfPresent(UUID.self, forKey: .batchID)
     }
 
     public static func normalizedEventName(_ value: String?) -> String? {
