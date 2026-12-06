@@ -15,6 +15,8 @@ public struct DryRunPlanningResult: Equatable, Sendable {
     public var companionOwners: [String: String]
     /// What discovery left out and the folders it could not read (FAA C-02).
     public var exclusions: RunDiscoveryExclusions
+    /// Google Takeout sidecar counts for this pass. In memory only.
+    public var takeout: TakeoutPlanSummary
 
     public init(
         discoveredSourceCount: Int,
@@ -25,10 +27,12 @@ public struct DryRunPlanningResult: Equatable, Sendable {
         phaseSequence: [String] = Self.defaultPhaseSequence,
         completeStatus: String = Self.dryRunFinishedStatus,
         companionOwners: [String: String] = [:],
-        exclusions: RunDiscoveryExclusions = RunDiscoveryExclusions()
+        exclusions: RunDiscoveryExclusions = RunDiscoveryExclusions(),
+        takeout: TakeoutPlanSummary = TakeoutPlanSummary()
     ) {
         self.companionOwners = companionOwners
         self.exclusions = exclusions
+        self.takeout = takeout
         self.discoveredSourceCount = discoveredSourceCount
         self.destinationIndexedCount = destinationIndexedCount
         self.sourceHashedCount = sourceHashedCount
@@ -135,8 +139,14 @@ public struct DryRunPlanner: Sendable {
         }
     }
 
-    private func resolveSourceDate(for path: String, result: ProcessedFileIdentity, hints: [String: SourceDateHint], isCancelled: @escaping @Sendable () -> Bool) throws -> ResolvedMediaDate {
-        guard !hints.isEmpty else { return dateResolver.resolveResolvedDate(for: path, isCancelled: isCancelled) }
+    private func resolveSourceDate(for path: String, result: ProcessedFileIdentity, hints: [String: SourceDateHint], takeoutDate: Date?, isCancelled: @escaping @Sendable () -> Bool) throws -> ResolvedMediaDate {
+        guard !hints.isEmpty else {
+            return TakeoutDateReview.applying(
+                takeoutDate: takeoutDate,
+                to: dateResolver.resolveResolvedDate(for: path, isCancelled: isCancelled),
+                scanDate: dateResolver.scanDateProvider()
+            )
+        }
         // A Photos import is a closed snapshot. New or changed staging files
         // must be prepared again; cached size/mtime cannot authorize a hint.
         guard let hint = hints[SourceDateHint.pathKey(for: path)], result.identity == hint.identity else {
@@ -173,21 +183,57 @@ public struct DryRunPlanner: Sendable {
         try Self.throwIfCancelled(isCancelled)
         onEvent?(.phaseStarted(phase: .discovery, total: nil))
         let exclusionCollector = DiscoveryExclusionCollector()
-        let sourceDiscovery = try MediaDiscovery.discoverMediaAndCompanions(
-            at: sourceRoot,
-            isCancelled: isCancelled,
-            onDirectoryIssue: { issue in
-                exclusionCollector.recordUnassessed(issue.path)
-                onEvent?(.issue(RunIssue(severity: .warning, message: issue.message)))
-            },
-            onExcluded: { exclusionCollector.record($0) }
-        )
+        // A Photos import (hints) never uses Takeout sidecars: it keeps today's discovery.
+        let sourceDiscovery: (media: [String], companions: [String], takeoutCandidates: [String])
+        if sourceDateHints.isEmpty {
+            sourceDiscovery = try MediaDiscovery.discoverMediaCompanionsAndTakeoutCandidates(
+                at: sourceRoot,
+                isCancelled: isCancelled,
+                onDirectoryIssue: { issue in
+                    exclusionCollector.recordUnassessed(issue.path)
+                    onEvent?(.issue(RunIssue(severity: .warning, message: issue.message)))
+                },
+                onExcluded: { exclusionCollector.record($0) }
+            )
+        } else {
+            let hinted = try MediaDiscovery.discoverMediaAndCompanions(
+                at: sourceRoot,
+                isCancelled: isCancelled,
+                onDirectoryIssue: { issue in
+                    exclusionCollector.recordUnassessed(issue.path)
+                    onEvent?(.issue(RunIssue(severity: .warning, message: issue.message)))
+                },
+                onExcluded: { exclusionCollector.record($0) }
+            )
+            sourceDiscovery = (hinted.media, hinted.companions, [])
+        }
         let sourcePaths = sourceDiscovery.media
         let companionSourcePaths = sourceDiscovery.companions
         try Self.requireEveryHintedFile(in: sourcePaths, hints: sourceDateHints)
         let discoveredSourceCount = sourcePaths.count
         onEvent?(.phaseCompleted(phase: .discovery, result: RunPhaseResult(found: discoveredSourceCount)))
         try Self.throwIfCancelled(isCancelled)
+
+        // Pair Takeout sidecars with their photos once, before any date is resolved.
+        let takeoutResolution: TakeoutResolution
+        if sourceDiscovery.takeoutCandidates.isEmpty {
+            takeoutResolution = TakeoutResolution()
+        } else {
+            takeoutResolution = try TakeoutSidecarResolver.resolve(
+                candidatePaths: sourceDiscovery.takeoutCandidates,
+                mediaPaths: sourcePaths,
+                reader: FileTakeoutSidecarReader(),
+                scanDate: dateResolver.scanDateProvider(),
+                isCancelled: isCancelled
+            )
+        }
+        for unmatchedPath in takeoutResolution.unmatched {
+            exclusionCollector.record(RunExcludedItem(path: unmatchedPath, reason: .unsupportedType))
+        }
+        for ambiguousSidecar in takeoutResolution.ambiguous {
+            exclusionCollector.record(RunExcludedItem(path: ambiguousSidecar.sourcePath, reason: .unsupportedType))
+        }
+        var takeoutDatesOffered = 0
 
         let destinationIndex = try buildDestinationIndexSync(
             destinationRoot: destinationRoot,
@@ -226,7 +272,16 @@ public struct DryRunPlanner: Sendable {
         for (index, path) in sourcePaths.enumerated() {
             try Self.throwIfCancelled(isCancelled)
             let result = sourceResults[index]
-            let resolvedWithoutOverride = try resolveSourceDate(for: path, result: result, hints: sourceDateHints, isCancelled: isCancelled)
+            let resolvedWithoutOverride = try resolveSourceDate(
+                for: path,
+                result: result,
+                hints: sourceDateHints,
+                takeoutDate: takeoutResolution.datesByMedia[path],
+                isCancelled: isCancelled
+            )
+            if resolvedWithoutOverride.alternativeDate?.source == .takeoutMetadata {
+                takeoutDatesOffered += 1
+            }
 
             guard let identity = result.identity else {
                 counts.hashErrorCount += 1
@@ -549,7 +604,15 @@ public struct DryRunPlanner: Sendable {
             ),
             previewReviewItems: reviewItems,
             companionOwners: plannedCompanions.companionOwners,
-            exclusions: exclusionCollector.snapshot
+            exclusions: exclusionCollector.snapshot,
+            takeout: TakeoutPlanSummary(
+                matchedSidecars: takeoutResolution.matches.count,
+                datesOffered: takeoutDatesOffered,
+                rejectedDates: takeoutResolution.rejectedDateCount,
+                disagreeing: takeoutResolution.disagreeingMedia.count,
+                ambiguous: takeoutResolution.ambiguous.count,
+                unmatched: takeoutResolution.unmatched.count
+            )
         )
     }
 
@@ -573,21 +636,57 @@ public struct DryRunPlanner: Sendable {
         try Self.throwIfCancelled(isCancelled)
         onEvent?(.phaseStarted(phase: .discovery, total: nil))
         let exclusionCollector = DiscoveryExclusionCollector()
-        let sourceDiscovery = try MediaDiscovery.discoverMediaAndCompanions(
-            at: sourceRoot,
-            isCancelled: isCancelled,
-            onDirectoryIssue: { issue in
-                exclusionCollector.recordUnassessed(issue.path)
-                onEvent?(.issue(RunIssue(severity: .warning, message: issue.message)))
-            },
-            onExcluded: { exclusionCollector.record($0) }
-        )
+        // A Photos import (hints) never uses Takeout sidecars: it keeps today's discovery.
+        let sourceDiscovery: (media: [String], companions: [String], takeoutCandidates: [String])
+        if sourceDateHints.isEmpty {
+            sourceDiscovery = try MediaDiscovery.discoverMediaCompanionsAndTakeoutCandidates(
+                at: sourceRoot,
+                isCancelled: isCancelled,
+                onDirectoryIssue: { issue in
+                    exclusionCollector.recordUnassessed(issue.path)
+                    onEvent?(.issue(RunIssue(severity: .warning, message: issue.message)))
+                },
+                onExcluded: { exclusionCollector.record($0) }
+            )
+        } else {
+            let hinted = try MediaDiscovery.discoverMediaAndCompanions(
+                at: sourceRoot,
+                isCancelled: isCancelled,
+                onDirectoryIssue: { issue in
+                    exclusionCollector.recordUnassessed(issue.path)
+                    onEvent?(.issue(RunIssue(severity: .warning, message: issue.message)))
+                },
+                onExcluded: { exclusionCollector.record($0) }
+            )
+            sourceDiscovery = (hinted.media, hinted.companions, [])
+        }
         let sourcePaths = sourceDiscovery.media
         let companionSourcePaths = sourceDiscovery.companions
         try Self.requireEveryHintedFile(in: sourcePaths, hints: sourceDateHints)
         let discoveredSourceCount = sourcePaths.count
         onEvent?(.phaseCompleted(phase: .discovery, result: RunPhaseResult(found: discoveredSourceCount)))
         try Self.throwIfCancelled(isCancelled)
+
+        // Pair Takeout sidecars with their photos once, before any date is resolved.
+        let takeoutResolution: TakeoutResolution
+        if sourceDiscovery.takeoutCandidates.isEmpty {
+            takeoutResolution = TakeoutResolution()
+        } else {
+            takeoutResolution = try TakeoutSidecarResolver.resolve(
+                candidatePaths: sourceDiscovery.takeoutCandidates,
+                mediaPaths: sourcePaths,
+                reader: FileTakeoutSidecarReader(),
+                scanDate: dateResolver.scanDateProvider(),
+                isCancelled: isCancelled
+            )
+        }
+        for unmatchedPath in takeoutResolution.unmatched {
+            exclusionCollector.record(RunExcludedItem(path: unmatchedPath, reason: .unsupportedType))
+        }
+        for ambiguousSidecar in takeoutResolution.ambiguous {
+            exclusionCollector.record(RunExcludedItem(path: ambiguousSidecar.sourcePath, reason: .unsupportedType))
+        }
+        var takeoutDatesOffered = 0
 
         let destinationIndex = try await buildDestinationIndex(
             destinationRoot: destinationRoot,
@@ -626,7 +725,16 @@ public struct DryRunPlanner: Sendable {
         for (index, path) in sourcePaths.enumerated() {
             try Self.throwIfCancelled(isCancelled)
             let result = sourceResults[index]
-            let resolvedWithoutOverride = try resolveSourceDate(for: path, result: result, hints: sourceDateHints, isCancelled: isCancelled)
+            let resolvedWithoutOverride = try resolveSourceDate(
+                for: path,
+                result: result,
+                hints: sourceDateHints,
+                takeoutDate: takeoutResolution.datesByMedia[path],
+                isCancelled: isCancelled
+            )
+            if resolvedWithoutOverride.alternativeDate?.source == .takeoutMetadata {
+                takeoutDatesOffered += 1
+            }
 
             guard let identity = result.identity else {
                 counts.hashErrorCount += 1
@@ -949,7 +1057,15 @@ public struct DryRunPlanner: Sendable {
             ),
             previewReviewItems: reviewItems,
             companionOwners: plannedCompanions.companionOwners,
-            exclusions: exclusionCollector.snapshot
+            exclusions: exclusionCollector.snapshot,
+            takeout: TakeoutPlanSummary(
+                matchedSidecars: takeoutResolution.matches.count,
+                datesOffered: takeoutDatesOffered,
+                rejectedDates: takeoutResolution.rejectedDateCount,
+                disagreeing: takeoutResolution.disagreeingMedia.count,
+                ambiguous: takeoutResolution.ambiguous.count,
+                unmatched: takeoutResolution.unmatched.count
+            )
         )
     }
 

@@ -9,6 +9,7 @@ public enum DateResolutionSource: String, Codable, Sendable, CaseIterable {
     case fileSystemModification
     case userOverride
     case unknown
+    case takeoutMetadata
 
     public var title: String {
         switch self {
@@ -28,6 +29,8 @@ public enum DateResolutionSource: String, Codable, Sendable, CaseIterable {
             return "Edited"
         case .unknown:
             return "Unknown"
+        case .takeoutMetadata:
+            return "Google Takeout"
         }
     }
 }
