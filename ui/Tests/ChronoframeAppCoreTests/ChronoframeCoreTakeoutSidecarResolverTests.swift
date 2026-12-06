@@ -139,6 +139,7 @@ final class ChronoframeCoreTakeoutSidecarResolverTests: XCTestCase {
         XCTAssertEqual(match.photoTaken, TakeoutFixtureBuilder.utc(2018, 7, 21, 10, 0, 0))
     }
 
+    // AGENTS-INVARIANT: TKO-A
     func testLegacyShortenedNameMatchesByRecordedTitle() throws {
         let builder = try makeBuilder()
         try builder.tf03LegacyShortened()
@@ -229,6 +230,7 @@ final class ChronoframeCoreTakeoutSidecarResolverTests: XCTestCase {
         XCTAssertEqual(resolution.ambiguous, [])
     }
 
+    // AGENTS-INVARIANT: TKO-A
     func testSidecarInAnotherFolderIsUnmatched() throws {
         let builder = try makeBuilder()
         try builder.tf12SplitFolders()

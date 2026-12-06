@@ -137,6 +137,7 @@ final class ChronoframeCoreTakeoutSidecarReaderTests: XCTestCase {
         XCTAssertEqual(read(overCap), .failure(.tooLarge))
     }
 
+    // AGENTS-INVARIANT: TKO-A
     func testRefusesNonRegularFile() throws {
         let directory = try makeDirectory()
         let fifo = directory.appendingPathComponent("pipe.json")
