@@ -382,6 +382,28 @@ final class ChronoframeCoreGuardianVerifyBaselineTests: XCTestCase {
         XCTAssertEqual(result.skippedCount, 0, "Other receipt kinds are not Organize receipts, so they are not counted as skipped")
     }
 
+    // AGENTS-INVARIANT: 33
+    func testReaderIgnoresRunOutcomeRecordsAndSpoolFiles() throws {
+        let root = libraryRoot.path
+        try Data("photo".utf8).write(to: libraryRoot.appendingPathComponent("a.jpg"))
+        try writeReceipt(named: "audit_receipt_20260101_000000.json", transfers: [("\(root)/a.jpg", "5_aaa")])
+        // Find-and-account Copy Summary records sit in the same folder. The body is a
+        // valid completed receipt, so only the file name keeps it out of the result.
+        try writeReceipt(named: "run_outcome_20260101_000000.json", transfers: [("\(root)/b.jpg", "10_bbb")])
+        try writeReceipt(named: "audit_receipt_20260101_000000.json.spool", transfers: [("\(root)/c.jpg", "10_ccc")])
+        try writeReceipt(named: "dedupe_audit_receipt_20260101_000000.json.spool", transfers: [("\(root)/d.jpg", "10_ddd")])
+        let before = try snapshot(of: libraryRoot)
+        let namesBefore = try FileManager.default.subpathsOfDirectory(atPath: libraryRoot.path).sorted()
+
+        let result = GuardianVerifyReceiptReader().loadCompletedOrganizeReceipts(libraryRoot: libraryRoot)
+
+        XCTAssertEqual(result.receipts.count, 1)
+        XCTAssertEqual(result.receipts.first?.transfers.map(\.dest), ["\(root)/a.jpg"])
+        XCTAssertEqual(result.skippedCount, 0, "Copy Summary records and journals are not receipts, so they are not counted as skipped")
+        XCTAssertEqual(try snapshot(of: libraryRoot), before)
+        XCTAssertEqual(try FileManager.default.subpathsOfDirectory(atPath: libraryRoot.path).sorted(), namesBefore)
+    }
+
     func testReaderSkipsSymlinkedReceipt() throws {
         let root = libraryRoot.path
         let outside = temporaryDirectoryURL.appendingPathComponent("outside", isDirectory: true)

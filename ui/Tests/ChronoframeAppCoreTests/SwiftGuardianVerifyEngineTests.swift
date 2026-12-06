@@ -230,6 +230,29 @@ final class SwiftGuardianVerifyEngineTests: XCTestCase {
         XCTAssertTrue(after.rows.isEmpty)
     }
 
+    func testCompanionReceiptEntriesAreNeverCountedAsReceiptMatches() async throws {
+        let photoA = try writeFile("2024/IMG_0001.jpg", "alpha-bytes")
+        let photoB = try writeFile("2024/IMG_0002.jpg", "bravo-bytes")
+        let xmp = try writeFile("2024/IMG_0001.xmp", "<x:xmpmeta/>")
+        let aae = try writeFile("2024/IMG_0002.aae", "<plist/>")
+        func hash(_ url: URL) throws -> String {
+            try FileIdentityHasher().hashIdentity(at: url).rawValue
+        }
+        try writeReceipt(transfers: [
+            (photoA, try hash(photoA)),
+            (photoB, try hash(photoB)),
+            (xmp, try hash(xmp)),
+            (aae, try hash(aae)),
+        ])
+
+        let outcome = try await verify()
+
+        XCTAssertEqual(outcome.receiptMatchCount, 2, "companions are not tracked, so a receipt entry for one is not a match")
+        XCTAssertEqual(outcome.baseline.startTrackingPaths, ["2024/IMG_0001.jpg", "2024/IMG_0002.jpg"])
+        XCTAssertFalse(outcome.baseline.startTrackingPaths.contains { $0.hasSuffix(".xmp") || $0.hasSuffix(".aae") })
+        XCTAssertFalse(outcome.report.findings.contains { $0.relativePath.hasSuffix(".xmp") || $0.relativePath.hasSuffix(".aae") })
+    }
+
     // AGENTS-INVARIANT: 33
     func testStartTrackingRefusesPartialScan() async throws {
         try standardLibrary()
