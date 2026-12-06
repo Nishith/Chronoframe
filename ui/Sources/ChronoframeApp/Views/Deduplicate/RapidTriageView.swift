@@ -194,7 +194,7 @@ struct RapidTriageView: View {
     }
 
     private func heroImage(for cluster: DuplicateCluster) -> some View {
-        let keeper = cluster.members.first { cluster.suggestedKeeperIDs.prefix(1).contains($0.id) }
+        let keeper = cluster.members.first { sessionStore.isSuggestedKeeper($0, in: cluster) }
             ?? cluster.members.first
         return Group {
             if let keeper {
@@ -217,10 +217,11 @@ struct RapidTriageView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 ForEach(cluster.members) { member in
-                    let isKeeper = cluster.suggestedKeeperIDs.prefix(1).contains(member.id)
+                    let isKeeper = sessionStore.isSuggestedKeeper(member, in: cluster)
+                    let isProtected = sessionStore.isProtected(path: member.path)
                     // What Accept will store (a protected edited variant is kept).
                     let isKept = sessionStore.suggestedDecision(for: member, in: cluster) == .keep
-                    let glyph: DedupeDecisionGlyph = isKept ? .keep : .delete
+                    let glyph: DedupeDecisionGlyph = isProtected ? .protected : (isKept ? .keep : .delete)
                     // Triage shows the cluster's *suggestion* — nothing is
                     // committed until the user accepts/skips — so the label is
                     // phrased as a suggestion, not a final keep/delete decision.
@@ -250,7 +251,8 @@ struct RapidTriageView: View {
                     .accessibilityLabel(DeduplicateAccessibilityText.memberLabel(
                         member: member,
                         isSuggestedKeeper: isKeeper,
-                        keeperReason: cluster.annotation?.keeperReason
+                        keeperReason: cluster.annotation?.keeperReason,
+                        protectedFolderName: isProtected ? DeduplicateAccessibilityText.protectedFolderName(forPath: member.path) : nil
                     ))
                     .accessibilityValue(suggestionLabel)
                     .accessibilityAddTraits(.isImage)

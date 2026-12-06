@@ -20,6 +20,10 @@ struct ClusterDetailPane: View {
     @Binding var showingComparisonOverlay: Bool
     var onAcceptAndAdvance: (() -> Void)? = nil
     var onPreview: ((String) -> Void)? = nil
+    /// The folder being cleaned up; "Protect This Folder" is offered only below it.
+    var rootPath: String = ""
+    /// Protects a folder from the review (`AppState.addProtectedFolder`). Nil hides the shortcut.
+    var onProtectFolder: ((URL) -> Void)? = nil
     @State private var thumbnailStripHeight = DeduplicateDetailPreviewLayout.defaultThumbnailStripHeight
     @State private var dragStartThumbnailStripHeight: CGFloat?
     @State private var showingReasonDetail = false
@@ -77,6 +81,8 @@ struct ClusterDetailPane: View {
     @ViewBuilder
     private func detailContent(for cluster: DuplicateCluster) -> some View {
         let focused = focusedMember(in: cluster)
+        // Asked of the store once per render of this group, then read by every member view below.
+        let review = DeduplicateProtectedReview(cluster: cluster, store: sessionStore)
 
         GeometryReader { geometry in
             let stripHeight = DeduplicateDetailPreviewLayout.clampedThumbnailStripHeight(
@@ -92,7 +98,7 @@ struct ClusterDetailPane: View {
                 VStack(spacing: 0) {
                     if isWideLayout {
                         warningBanner(for: cluster)
-                        detailContentWide(focused: focused, cluster: cluster)
+                        detailContentWide(focused: focused, cluster: cluster, review: review)
                     } else {
                         // Compact: the banner rides inside the same scroll view as
                         // the preview/metadata stack (below) rather than sitting
@@ -100,7 +106,7 @@ struct ClusterDetailPane: View {
                         // would eat into the ~100pt preview region on its own,
                         // and could squeeze the scroll view holding Keep/Delete
                         // down to nothing for a cluster with several warnings.
-                        detailContentCompact(focused: focused, cluster: cluster)
+                        detailContentCompact(focused: focused, cluster: cluster, review: review)
                     }
                 }
                 .frame(height: previewHeight)
@@ -122,17 +128,17 @@ struct ClusterDetailPane: View {
                     }
                 )
 
-                memberStripArea(cluster: cluster, height: stripHeight)
+                memberStripArea(cluster: cluster, height: stripHeight, review: review)
             }
             .background(DesignTokens.ColorSystem.imageStage)
         }
     }
 
-    private func memberStripArea(cluster: DuplicateCluster, height: CGFloat) -> some View {
+    private func memberStripArea(cluster: DuplicateCluster, height: CGFloat, review: DeduplicateProtectedReview) -> some View {
         let thumbnailSize = DeduplicateDetailPreviewLayout.thumbnailSize(forStripHeight: height)
         return ViewThatFits(in: .horizontal) {
-            memberStripWide(cluster: cluster, thumbnailSize: thumbnailSize)
-            memberStripCompact(cluster: cluster, thumbnailSize: thumbnailSize)
+            memberStripWide(cluster: cluster, thumbnailSize: thumbnailSize, review: review)
+            memberStripCompact(cluster: cluster, thumbnailSize: thumbnailSize, review: review)
         }
         .padding(.vertical, DesignTokens.Spacing.sm)
         .padding(.trailing, DesignTokens.Spacing.md)
@@ -142,9 +148,9 @@ struct ClusterDetailPane: View {
         .accessibilityIdentifier(AccessibilityIdentifiers.dedupeMemberStrip)
     }
 
-    private func memberStripWide(cluster: DuplicateCluster, thumbnailSize: CGFloat) -> some View {
+    private func memberStripWide(cluster: DuplicateCluster, thumbnailSize: CGFloat, review: DeduplicateProtectedReview) -> some View {
         HStack(spacing: DesignTokens.Spacing.md) {
-            memberThumbnailStrip(cluster: cluster, thumbnailSize: thumbnailSize)
+            memberThumbnailStrip(cluster: cluster, thumbnailSize: thumbnailSize, review: review)
                 .frame(minWidth: 0, maxWidth: .infinity)
             acceptSuggestionButton(for: cluster)
                 .layoutPriority(1)
@@ -152,20 +158,20 @@ struct ClusterDetailPane: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func memberStripCompact(cluster: DuplicateCluster, thumbnailSize: CGFloat) -> some View {
+    private func memberStripCompact(cluster: DuplicateCluster, thumbnailSize: CGFloat, review: DeduplicateProtectedReview) -> some View {
         VStack(alignment: .trailing, spacing: DesignTokens.Spacing.sm) {
-            memberThumbnailStrip(cluster: cluster, thumbnailSize: thumbnailSize)
+            memberThumbnailStrip(cluster: cluster, thumbnailSize: thumbnailSize, review: review)
                 .frame(minWidth: 0, maxWidth: .infinity)
             acceptSuggestionButton(for: cluster)
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
-    private func memberThumbnailStrip(cluster: DuplicateCluster, thumbnailSize: CGFloat) -> some View {
+    private func memberThumbnailStrip(cluster: DuplicateCluster, thumbnailSize: CGFloat, review: DeduplicateProtectedReview) -> some View {
         ScrollView(.horizontal, showsIndicators: true) {
             HStack(spacing: 8) {
                 ForEach(cluster.members) { member in
-                    memberThumb(member: member, cluster: cluster, thumbnailSize: thumbnailSize)
+                    memberThumb(member: member, cluster: cluster, thumbnailSize: thumbnailSize, review: review)
                 }
             }
             .padding(.horizontal, DesignTokens.Spacing.md)
@@ -184,17 +190,17 @@ struct ClusterDetailPane: View {
         .accessibilityHint("Confirms keep and delete choices for this group, then selects the next group")
     }
 
-    private func detailContentCompact(focused: PhotoCandidate?, cluster: DuplicateCluster) -> some View {
+    private func detailContentCompact(focused: PhotoCandidate?, cluster: DuplicateCluster, review: DeduplicateProtectedReview) -> some View {
         scrollableWhenConstrained {
             VStack(spacing: 0) {
                 // The banner carries its own gutters, so it sits outside the
                 // padded stack to stay aligned with the wide layout.
                 warningBanner(for: cluster)
                 VStack(spacing: DesignTokens.Spacing.md) {
-                    preview(for: focused, cluster: cluster)
+                    preview(for: focused, cluster: cluster, review: review)
                         .frame(maxWidth: .infinity, minHeight: 200, maxHeight: .infinity)
                     if let focused {
-                        metadataPanel(for: focused, cluster: cluster)
+                        metadataPanel(for: focused, cluster: cluster, review: review)
                     }
                 }
                 .padding(DesignTokens.Spacing.md)
@@ -202,14 +208,14 @@ struct ClusterDetailPane: View {
         }
     }
 
-    private func detailContentWide(focused: PhotoCandidate?, cluster: DuplicateCluster) -> some View {
+    private func detailContentWide(focused: PhotoCandidate?, cluster: DuplicateCluster, review: DeduplicateProtectedReview) -> some View {
         HStack(alignment: .top, spacing: DesignTokens.Spacing.lg) {
-            previewArea(for: focused, cluster: cluster)
+            previewArea(for: focused, cluster: cluster, review: review)
                 .frame(minWidth: 160, maxWidth: .infinity, maxHeight: .infinity)
                 .layoutPriority(1)
             if let focused {
                 scrollableWhenConstrained {
-                    metadataPanel(for: focused, cluster: cluster)
+                    metadataPanel(for: focused, cluster: cluster, review: review)
                 }
                 .frame(width: 200)
             }
@@ -233,22 +239,22 @@ struct ClusterDetailPane: View {
     /// right — the "Compare" sheet remains available for slider/difference/
     /// flicker modes. Falls back to a single large preview otherwise.
     @ViewBuilder
-    private func previewArea(for focused: PhotoCandidate?, cluster: DuplicateCluster) -> some View {
-        let pair = sideBySidePair(for: focused, in: cluster)
+    private func previewArea(for focused: PhotoCandidate?, cluster: DuplicateCluster, review: DeduplicateProtectedReview) -> some View {
+        let pair = sideBySidePair(for: focused, in: cluster, review: review)
         if let pair {
             GeometryReader { geometry in
                 if geometry.size.width >= 480 {
                     HStack(spacing: DesignTokens.Spacing.md) {
-                        comparisonPane(member: pair.left, role: .keeper, cluster: cluster)
-                        comparisonPane(member: pair.right, role: .other, cluster: cluster)
+                        comparisonPane(member: pair.left, role: .keeper, cluster: cluster, review: review)
+                        comparisonPane(member: pair.right, role: .other, cluster: cluster, review: review)
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
-                    preview(for: focused, cluster: cluster)
+                    preview(for: focused, cluster: cluster, review: review)
                 }
             }
         } else {
-            preview(for: focused, cluster: cluster)
+            preview(for: focused, cluster: cluster, review: review)
         }
     }
 
@@ -283,9 +289,9 @@ struct ClusterDetailPane: View {
         let right: PhotoCandidate
     }
 
-    private func sideBySidePair(for focused: PhotoCandidate?, in cluster: DuplicateCluster) -> ComparisonPair? {
+    private func sideBySidePair(for focused: PhotoCandidate?, in cluster: DuplicateCluster, review: DeduplicateProtectedReview) -> ComparisonPair? {
         guard cluster.members.count >= 2 else { return nil }
-        let keeper = cluster.members.first(where: { isSuggestedKeeper($0, in: cluster) }) ?? cluster.members[0]
+        let keeper = cluster.members.first(where: { review.isSuggestedKeeper($0) }) ?? cluster.members[0]
         let other: PhotoCandidate
         if let focused, focused.id != keeper.id {
             other = focused
@@ -297,9 +303,9 @@ struct ClusterDetailPane: View {
         return ComparisonPair(left: keeper, right: other)
     }
 
-    private func comparisonPane(member: PhotoCandidate, role: ComparisonRole, cluster: DuplicateCluster) -> some View {
+    private func comparisonPane(member: PhotoCandidate, role: ComparisonRole, cluster: DuplicateCluster, review: DeduplicateProtectedReview) -> some View {
         let isFocused = member.path == focusedMemberPath
-        let decision = sessionStore.decisions.effectiveDecision(for: member, in: cluster)
+        let decision = review.effectiveDecision(for: member, in: cluster, decisions: sessionStore.decisions)
         return Button {
             focusedMemberPath = member.path
         } label: {
@@ -360,7 +366,7 @@ struct ClusterDetailPane: View {
         .background(.black.opacity(0.46), in: Capsule())
     }
 
-    private func preview(for member: PhotoCandidate?, cluster: DuplicateCluster) -> some View {
+    private func preview(for member: PhotoCandidate?, cluster: DuplicateCluster, review: DeduplicateProtectedReview) -> some View {
         ZStack {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color.black.opacity(0.34))
@@ -387,15 +393,15 @@ struct ClusterDetailPane: View {
         .accessibilityValue(member.map { selectedMember in
             DeduplicateAccessibilityText.photoPreviewDetail(
                 member: selectedMember,
-                decision: sessionStore.decisions.effectiveDecision(for: selectedMember, in: cluster),
-                isSuggestedKeeper: isSuggestedKeeper(selectedMember, in: cluster),
+                decision: review.effectiveDecision(for: selectedMember, in: cluster, decisions: sessionStore.decisions),
+                isSuggestedKeeper: review.isSuggestedKeeper(selectedMember),
                 confidence: cluster.annotation?.confidence,
                 keeperReason: cluster.annotation?.keeperReason
             )
         } ?? "")
     }
 
-    private func metadataPanel(for member: PhotoCandidate, cluster: DuplicateCluster) -> some View {
+    private func metadataPanel(for member: PhotoCandidate, cluster: DuplicateCluster, review: DeduplicateProtectedReview) -> some View {
         ZStack {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(DesignTokens.ColorSystem.imageStage)
@@ -462,7 +468,11 @@ struct ClusterDetailPane: View {
 
                 Divider().padding(.vertical, 2)
 
-                decisionControls(for: member, cluster: cluster)
+                protectionRow(for: member, review: review)
+
+                decisionControls(for: member, cluster: cluster, review: review)
+
+                protectThisFolderButton(for: member, review: review)
 
                 if let annotation = cluster.annotation {
                     Divider().padding(.vertical, 2)
@@ -598,11 +608,17 @@ struct ClusterDetailPane: View {
         return parts.joined(separator: ", ")
     }
 
-    private func decisionControls(for member: PhotoCandidate, cluster: DuplicateCluster) -> some View {
-        let current = sessionStore.decisions.effectiveDecision(for: member, in: cluster)
+    private func decisionControls(for member: PhotoCandidate, cluster: DuplicateCluster, review: DeduplicateProtectedReview) -> some View {
+        let current = review.effectiveDecision(for: member, in: cluster, decisions: sessionStore.decisions)
+        let allowsDelete = review.offersDelete(for: member)
         return Picker("Decision", selection: Binding<DedupeDecision>(
             get: { current },
-            set: { newValue in sessionStore.setDecision(newValue, forPath: member.path) }
+            set: { newValue in
+                // A protected member reads Keep and takes no other choice; the store ignores a Delete
+                // for it as well, so this is the second of two guards.
+                guard allowsDelete || newValue == .keep else { return }
+                sessionStore.setDecision(newValue, forPath: member.path)
+            }
         )) {
             Label("Keep", systemImage: "tray.and.arrow.down")
                 .tag(DedupeDecision.keep)
@@ -611,11 +627,42 @@ struct ClusterDetailPane: View {
         }
         .pickerStyle(.segmented)
         .labelsHidden()
+        // A protected member's Delete choice is not available; the whole control rests on Keep.
+        .disabled(!allowsDelete)
         .accessibilityIdentifier(AccessibilityIdentifiers.dedupeDecisionControl)
     }
 
-    private func memberThumb(member: PhotoCandidate, cluster: DuplicateCluster, thumbnailSize: CGFloat) -> some View {
-        let decision = sessionStore.decisions.effectiveDecision(for: member, in: cluster)
+    /// "Protected" with a lock, for a member inside a protected folder. Nothing for any other member.
+    @ViewBuilder
+    private func protectionRow(for member: PhotoCandidate, review: DeduplicateProtectedReview) -> some View {
+        if review.isProtected(member) {
+            let glyph = DedupeDecisionGlyph.protected
+            Label(LocalizedStringKey(glyph.label), systemImage: glyph.symbolName)
+                .scaledFont(.label, weight: .semibold)
+                .accessibilityIdentifier(AccessibilityIdentifiers.dedupeProtectedBadge)
+        }
+    }
+
+    /// "Protect This Folder": protects the folder the file sits in and updates the review at once.
+    /// Hidden for a file directly in the cleaned-up folder, outside it, or already protected.
+    @ViewBuilder
+    private func protectThisFolderButton(for member: PhotoCandidate, review: DeduplicateProtectedReview) -> some View {
+        if let folder = review.protectThisFolderTarget(for: member, root: rootPath), let onProtectFolder {
+            Button {
+                onProtectFolder(folder)
+            } label: {
+                Label("Protect This Folder", systemImage: "lock")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .accessibilityIdentifier(AccessibilityIdentifiers.dedupeProtectThisFolderButton)
+        }
+    }
+
+    private func memberThumb(member: PhotoCandidate, cluster: DuplicateCluster, thumbnailSize: CGFloat, review: DeduplicateProtectedReview) -> some View {
+        let decision = review.effectiveDecision(for: member, in: cluster, decisions: sessionStore.decisions)
+        let isProtected = review.isProtected(member)
+        let isSuggestedKeeper = review.isSuggestedKeeper(member)
         let isFocused = member.path == focusedMemberPath
         return Button {
             focusedMemberPath = member.path
@@ -633,13 +680,26 @@ struct ClusterDetailPane: View {
                         .stroke(isFocused ? DesignTokens.ColorSystem.accentWaypoint : Color.white.opacity(0.16), lineWidth: isFocused ? 2 : 0.5)
                 )
                 .overlay(alignment: .topLeading) {
-                    if isSuggestedKeeper(member, in: cluster) {
+                    if isSuggestedKeeper {
                         Image(systemName: "star.fill")
                             .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(DesignTokens.ColorSystem.accentWaypoint)
                             .padding(4)
                             .background(.black.opacity(0.45), in: Circle())
                             .padding(4)
+                    }
+                }
+                .overlay(alignment: .topTrailing) {
+                    // Decorative to the grid: VoiceOver reads the protection through the row label.
+                    if isProtected {
+                        Image(systemName: DedupeDecisionGlyph.protected.symbolName)
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(4)
+                            .background(.black.opacity(0.45), in: Circle())
+                            .padding(4)
+                            .accessibilityHidden(true)
+                            .accessibilityIdentifier(AccessibilityIdentifiers.dedupeProtectedBadge)
                     }
                 }
 
@@ -656,8 +716,19 @@ struct ClusterDetailPane: View {
                 NSWorkspace.shared.selectFile(member.path, inFileViewerRootedAtPath: "")
             }
             Divider()
-            Button("Keep") { sessionStore.setDecision(.keep, forPath: member.path) }
-            Button("Delete", role: .destructive) { sessionStore.setDecision(.delete, forPath: member.path) }
+            ForEach(review.decisionChoices(for: member), id: \.self) { choice in
+                switch choice {
+                case .keep:
+                    Button("Keep") { sessionStore.setDecision(.keep, forPath: member.path) }
+                case .delete:
+                    Button("Delete", role: .destructive) { sessionStore.setDecision(.delete, forPath: member.path) }
+                }
+            }
+            if let folder = review.protectThisFolderTarget(for: member, root: rootPath), let onProtectFolder {
+                Divider()
+                Button("Protect This Folder") { onProtectFolder(folder) }
+                    .accessibilityIdentifier(AccessibilityIdentifiers.dedupeProtectThisFolderButton)
+            }
         }
         .help(URL(fileURLWithPath: member.path).lastPathComponent)
         // Collapse the decorative badge/star symbols into one spoken element
@@ -666,8 +737,9 @@ struct ClusterDetailPane: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(DeduplicateAccessibilityText.memberLabel(
             member: member,
-            isSuggestedKeeper: isSuggestedKeeper(member, in: cluster),
-            keeperReason: cluster.annotation?.keeperReason
+            isSuggestedKeeper: isSuggestedKeeper,
+            keeperReason: cluster.annotation?.keeperReason,
+            protectedFolderName: isProtected ? DeduplicateAccessibilityText.protectedFolderName(forPath: member.path) : nil
         ))
         .accessibilityValue(DeduplicateAccessibilityText.memberValue(
             decision: decision,
@@ -685,8 +757,11 @@ struct ClusterDetailPane: View {
         .accessibilityAction(named: "Keep") {
             sessionStore.setDecision(.keep, forPath: member.path)
         }
-        .accessibilityAction(named: "Delete") {
-            sessionStore.setDecision(.delete, forPath: member.path)
+        .accessibilityActions {
+            // A protected member has no Delete action.
+            if review.offersDelete(for: member) {
+                Button("Delete") { sessionStore.setDecision(.delete, forPath: member.path) }
+            }
         }
     }
 
@@ -838,10 +913,6 @@ struct ClusterDetailPane: View {
     private func setFocusedDecision(_ decision: DedupeDecision, in cluster: DuplicateCluster) {
         guard let member = focusedMember(in: cluster) else { return }
         sessionStore.setDecision(decision, forPath: member.path)
-    }
-
-    private func isSuggestedKeeper(_ member: PhotoCandidate, in cluster: DuplicateCluster) -> Bool {
-        cluster.suggestedKeeperIDs.prefix(1).contains(member.id)
     }
 
     private func resizeThumbnailStrip(by translation: CGFloat, availableHeight: CGFloat) {
@@ -1064,5 +1135,83 @@ private struct LargePreviewImage: View {
             kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
         ]
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
+}
+
+// MARK: - Protected folders in the review (C-09)
+
+/// What one group's members look like when folders are protected: which members hold the lock, what
+/// each reads as, which choices it offers and where the keeper star sits. Built once per render of a
+/// group, so the store is asked once per member instead of once per member per use. Pure data after
+/// the build, so the rules are unit-tested without a window.
+struct DeduplicateProtectedReview {
+    private let protectedPaths: Set<String>
+    private let keeperIDs: Set<String>
+
+    init(
+        cluster: DuplicateCluster,
+        isProtected: (String) -> Bool,
+        isSuggestedKeeper: (PhotoCandidate) -> Bool
+    ) {
+        protectedPaths = Set(cluster.members.map(\.path).filter(isProtected))
+        keeperIDs = Set(cluster.members.filter(isSuggestedKeeper).map(\.id))
+    }
+
+    @MainActor
+    init(cluster: DuplicateCluster, store: DeduplicateSessionStore) {
+        self.init(
+            cluster: cluster,
+            isProtected: { store.isProtected(path: $0) },
+            isSuggestedKeeper: { store.isSuggestedKeeper($0, in: cluster) }
+        )
+    }
+
+    func isProtected(_ member: PhotoCandidate) -> Bool {
+        protectedPaths.contains(member.path)
+    }
+
+    /// The star: the store's answer (C-06 item 3), read once at build time.
+    func isSuggestedKeeper(_ member: PhotoCandidate) -> Bool {
+        keeperIDs.contains(member.id)
+    }
+
+    /// A protected member always reads Keep, whatever a saved or stale decision map says.
+    func effectiveDecision(for member: PhotoCandidate, in cluster: DuplicateCluster, decisions: DedupeDecisions) -> DedupeDecision {
+        isProtected(member) ? .keep : decisions.effectiveDecision(for: member, in: cluster)
+    }
+
+    func glyph(for member: PhotoCandidate, decision: DedupeDecision) -> DedupeDecisionGlyph {
+        if isProtected(member) { return .protected }
+        return decision == .keep ? .keep : .delete
+    }
+
+    /// False for a protected member: its Delete choice is disabled.
+    func offersDelete(for member: PhotoCandidate) -> Bool {
+        !isProtected(member)
+    }
+
+    /// The choices a member's menu lists, in order.
+    func decisionChoices(for member: PhotoCandidate) -> [DedupeDecision] {
+        offersDelete(for: member) ? [.keep, .delete] : [.keep]
+    }
+
+    /// The folder "Protect This Folder" would protect for a file: its own folder, when that lies
+    /// inside `root` and is not `root` itself; nil otherwise. Compared the way protection compares
+    /// (standardized, NFC, case-insensitive, whole components).
+    static func protectThisFolderTarget(forFile path: String, root: String) -> URL? {
+        let trimmedRoot = root.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedRoot.isEmpty else { return nil }
+        let folder = URL(fileURLWithPath: path).deletingLastPathComponent().standardizedFileURL
+        let folderKey = DeduplicationProtection.comparisonKey(folder.path)
+        let rootKey = DeduplicationProtection.comparisonKey(trimmedRoot)
+        let rootPrefix = rootKey.hasSuffix("/") ? rootKey : rootKey + "/"
+        guard folderKey != rootKey, folderKey.hasPrefix(rootPrefix) else { return nil }
+        return folder
+    }
+
+    /// As `protectThisFolderTarget(forFile:root:)`, and nil for a member that is already protected.
+    func protectThisFolderTarget(for member: PhotoCandidate, root: String) -> URL? {
+        guard !isProtected(member) else { return nil }
+        return Self.protectThisFolderTarget(forFile: member.path, root: root)
     }
 }

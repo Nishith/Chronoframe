@@ -113,6 +113,9 @@ enum AccessibilityIdentifiers {
     static let dedupeRemoveProtectedFolderButton = "dedupeRemoveProtectedFolderButton"
     static let dedupeStartNewProtectedListButton = "dedupeStartNewProtectedListButton"
     static let dedupeProtectionBlockNote = "dedupeProtectionBlockNote"
+    static let dedupeProtectThisFolderButton = "dedupeProtectThisFolderButton"
+    static let dedupeProtectedBadge = "dedupeProtectedBadge"
+    static let dedupeProtectedKeptNote = "dedupeProtectedKeptNote"
     static let dedupeOpenRunHistoryButton = "dedupeOpenRunHistoryButton"
     static let dedupePausedScanSection = "dedupePausedScanSection"
     static let dedupeRapidTriageButton = "dedupeRapidTriageButton"
@@ -246,6 +249,7 @@ enum AccessibilityIdentifiers {
         dedupeRestoredBanner, dedupeRestoredBannerDismiss, dedupeSavedReviewDiscard, dedupeSavedReviewResume,
         dedupeProtectedFoldersCard, dedupeAddProtectedFolderButton, dedupeProtectedFolderRow,
         dedupeRemoveProtectedFolderButton, dedupeStartNewProtectedListButton, dedupeProtectionBlockNote,
+        dedupeProtectThisFolderButton, dedupeProtectedBadge, dedupeProtectedKeptNote,
         dedupeLanes, dedupeLanesAcceptSafe, dedupeLanesQuickReview,
         dedupeLanesQuickReviewNearlyIdentical, quickReviewAcceptRest, dedupeFreeBatchCommit, dedupeUnlockAll,
         historyFilterControl, historyMode, historyFindRow, historyFindOpenReceipt, historyFindReveal, historyFindTruncated,

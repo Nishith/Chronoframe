@@ -191,17 +191,40 @@ enum DeduplicateAccessibilityText {
         reclaimableSummary(cluster: cluster, recoverableBytes: reclaimableBytes)
     }
 
+    /// `protectedFolderName` is non-nil for a member inside a protected folder: the label then ends
+    /// with "Protected folder <name>, will be kept" (an empty name reads the plain phrase). The lock
+    /// badge on the thumbnail is decorative; this is how VoiceOver learns of it.
     static func memberLabel(
         member: PhotoCandidate,
         isSuggestedKeeper: Bool,
-        keeperReason: KeeperReason? = nil
+        keeperReason: KeeperReason? = nil,
+        protectedFolderName: String? = nil
     ) -> String {
         let name = AccessibilityPathFormatter.formatFilename(URL(fileURLWithPath: member.path).lastPathComponent)
-        guard isSuggestedKeeper else { return name }
-        if let rationale = keeperRationale(keeperReason) {
-            return String(localized: "\(String(name)), suggested keeper, \(String(rationale))", bundle: .module)
+        let base: String
+        if !isSuggestedKeeper {
+            base = name
+        } else if let rationale = keeperRationale(keeperReason) {
+            base = String(localized: "\(String(name)), suggested keeper, \(String(rationale))", bundle: .module)
+        } else {
+            base = String(localized: "\(String(name)), suggested keeper", bundle: .module)
         }
-        return String(localized: "\(String(name)), suggested keeper", bundle: .module)
+        guard let protectedFolderName else { return base }
+        return "\(base), \(protectedFolderPhrase(named: protectedFolderName))"
+    }
+
+    /// "Protected folder Albums, will be kept"; the plain "Protected folder, will be kept" when
+    /// there is no name to speak. A `%@` template filled after the lookup, never an interpolated sentence.
+    static func protectedFolderPhrase(named folderName: String) -> String {
+        guard !folderName.isEmpty else {
+            return String(localized: "Protected folder, will be kept", bundle: .module)
+        }
+        return AppLocalization.format("Protected folder %@, will be kept", folderName, bundle: .module)
+    }
+
+    /// The name of the folder a file sits in, for the spoken label ("Albums" for `/…/Albums/a.jpg`).
+    static func protectedFolderName(forPath path: String) -> String {
+        URL(fileURLWithPath: path).deletingLastPathComponent().lastPathComponent
     }
 
     static func memberValue(
