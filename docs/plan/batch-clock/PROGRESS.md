@@ -36,7 +36,7 @@ Prefix `BCL`. Status values: todo, in-progress, review, done, blocked. After a c
 | G1 | Coverage scope, pending-tag count | done | build exit 0 | suite exit 0; coverage exit 0 | n/a | 0467d1ae | |
 | WP-05 | Sheet, panel, copy | done | build exit 0 | 6 classes exit 0 (5+11+8+63+9+19 tests) | approved | ce56a7e4 | |
 | WP-06 | Docs, strings | done | n/a (docs and JSON) | JSON parse exit 0; 66 keys validated | approved (round 2) | 552403a1 | |
-| G2 | Final gate | done | suite exit 0; xcode exit 0 | coverage exit 0; guards 14/14 exit 0; German check exit 0; migration smoke ok | n/a | G2HASH | app smoke may be blocked as in earlier plans |
+| G2 | Final gate | done | suite exit 0; xcode exit 0 | coverage exit 0; guards 14/14 exit 0; German check exit 0; migration smoke ok | n/a | 5db08bfd | app smoke may be blocked as in earlier plans |
 
 ## Proposals not in scope (for the owner to accept or drop later)
 - **"Fix from one photo".** Pick a photo, type its true date and time, compute the offset. A pure function producing `BatchClockCorrection.shift`, one control in the sheet. Declined for this build (D-BCL-121).
