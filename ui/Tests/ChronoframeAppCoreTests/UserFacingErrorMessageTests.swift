@@ -368,4 +368,18 @@ final class UserFacingErrorMessageTests: XCTestCase {
         XCTAssertFalse(text.contains("ENOTSUP") || text.contains("POSIX"), "The message must not show errno text")
         XCTAssertTrue(text.contains("your originals were untouched"))
     }
+
+    func testProtectionRefusalIsPlainAndSaysNothingWasMoved() {
+        let refusal = DeduplicateProtectionRefusal(itemCount: 2)
+        let expected = "A file in a protected folder was in the removal list, so nothing was moved to the Trash. Your files are untouched."
+
+        for context in [UserFacingErrorContext.generic, .run] {
+            XCTAssertEqual(UserFacingErrorMessage.message(for: refusal, context: context), expected)
+        }
+        XCTAssertEqual(refusal.errorDescription, expected)
+        XCTAssertEqual(refusal.localizedDescription, expected)
+        XCTAssertTrue(expected.contains("nothing was moved to the Trash"))
+        XCTAssertTrue(expected.contains("Your files are untouched"))
+        XCTAssertFalse(expected.contains("DeduplicateProtectionRefusal"), "The message must not show a type name")
+    }
 }
