@@ -11,7 +11,6 @@ final class SwiftOrganizerEngineOutcomeRecordTests: XCTestCase {
     private var temporaryDirectoryURL: URL!
 
     override func setUp() async throws {
-        try await super.setUp()
         temporaryDirectoryURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("SwiftOrganizerEngineOutcomeRecordTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: temporaryDirectoryURL, withIntermediateDirectories: true)
@@ -27,7 +26,6 @@ final class SwiftOrganizerEngineOutcomeRecordTests: XCTestCase {
             try? FileManager.default.removeItem(at: temporaryDirectoryURL)
         }
         temporaryDirectoryURL = nil
-        try await super.tearDown()
     }
 
     // MARK: - Tests
