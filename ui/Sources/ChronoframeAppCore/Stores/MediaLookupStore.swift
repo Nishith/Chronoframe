@@ -148,6 +148,10 @@ public final class MediaLookupStore: ObservableObject {
         }.value
         if failed {
             statusMessage = Self.indexFailureMessage
+        } else if !query.nameContains.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            // A search that finished before ingestion saw an incomplete index.
+            // `search()` bumps the generation, so a stale pass is still dropped.
+            await search()
         }
     }
 
@@ -197,11 +201,20 @@ public final class MediaLookupStore: ObservableObject {
             .sorted { ($0.createdAt, $0.path) < ($1.createdAt, $1.path) }
         let runIDsWithRecord = Set(outcomeEntries.compactMap { runID(inFileName: $0.path) })
 
+        // Resumed snapshots of one run share a filename timestamp, and a lexical
+        // path order puts `_resumed_10` before `_resumed_2`. Replay by the time
+        // each record finished so an older snapshot never overwrites a newer one.
+        var pendingRecords: [(entry: RunHistoryEntry, size: Int64, record: RunOutcomeRecord)] = []
         for entry in outcomeEntries {
             guard let size = fileSize(of: entry),
                   !index.isIndexed(destinationRoot: destinationRoot, relativePath: entry.relativePath, fileSize: size),
                   let record = try? RunOutcomeRecordIO.read(at: URL(fileURLWithPath: entry.path))
             else { continue }
+            pendingRecords.append((entry, size, record))
+        }
+        pendingRecords.sort { ($0.record.finishedAt, $0.entry.path) < ($1.record.finishedAt, $1.entry.path) }
+
+        for (entry, size, record) in pendingRecords {
             do {
                 // A record written for another root (a moved or renamed destination)
                 // is stored under this one, so it is marked indexed here too.

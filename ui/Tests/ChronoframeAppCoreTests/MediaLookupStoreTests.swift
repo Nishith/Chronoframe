@@ -8,7 +8,7 @@ final class MediaLookupStoreTests: XCTestCase {
     private var directory: URL!
     private var destination: URL!
 
-    override func setUpWithError() throws {
+    override func setUp() async throws {
         directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("MediaLookupStore-\(UUID().uuidString)", isDirectory: true)
         destination = directory.appendingPathComponent("Library", isDirectory: true)
@@ -18,7 +18,7 @@ final class MediaLookupStoreTests: XCTestCase {
         )
     }
 
-    override func tearDownWithError() throws {
+    override func tearDown() async throws {
         try? FileManager.default.removeItem(at: directory)
     }
 
@@ -510,6 +510,39 @@ final class MediaLookupStoreTests: XCTestCase {
 
         XCTAssertEqual(try index.search(MediaLookupQuery(nameContains: "img_0009")).count, 1)
         XCTAssertEqual(try index.search(MediaLookupQuery(nameContains: "in_receipt")).count, 0)
+    }
+
+    func testResumedSnapshotsReplayByFinishTimeNotFileName() async throws {
+        let index = try makeIndex()
+        let run = UUID()
+        // `_resumed_10` sorts before `_resumed_2` lexically; its record is the newer one.
+        let older = record(runID: run, scope: .resumed, finishedAt: 10, items: [item("SAME.JPG", destinationPath: destination.appendingPathComponent("old/SAME.JPG").path)])
+        let newer = record(runID: run, scope: .resumed, finishedAt: 20, items: [item("SAME.JPG", destinationPath: destination.appendingPathComponent("new/SAME.JPG").path)])
+        let olderEntry = try writeRecordEntry(older, stem: stem(run, suffix: "_resumed_2"), createdAt: 5)
+        let newerEntry = try writeRecordEntry(newer, stem: stem(run, suffix: "_resumed_10"), createdAt: 5)
+        let store = makeStore(index: index)
+
+        await store.ingest(from: [olderEntry, newerEntry], destinationRoot: destination.path)
+
+        let hits = try index.search(MediaLookupQuery(nameContains: "same"))
+        XCTAssertEqual(hits.count, 1)
+        XCTAssertTrue(hits.first?.destinationPath?.contains("/new/") == true)
+    }
+
+    func testIngestRefreshesAnActiveSearch() async throws {
+        let index = try makeIndex()
+        let store = makeStore(index: index)
+        store.query.nameContains = "late_arrival"
+        await store.search()
+        XCTAssertTrue(store.hits.isEmpty)
+
+        let entry = try writeRecordEntry(
+            record(runID: UUID(), items: [item("LATE_ARRIVAL.JPG")]),
+            stem: stem(UUID())
+        )
+        await store.ingest(from: [entry], destinationRoot: destination.path)
+
+        XCTAssertEqual(store.hits.count, 1)
     }
 
     func testRecordsAreIngestedInCreatedAtOrder() async throws {

@@ -10,8 +10,8 @@ import XCTest
 final class SwiftOrganizerEngineOutcomeRecordTests: XCTestCase {
     private var temporaryDirectoryURL: URL!
 
-    override func setUpWithError() throws {
-        try super.setUpWithError()
+    override func setUp() async throws {
+        try await super.setUp()
         temporaryDirectoryURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("SwiftOrganizerEngineOutcomeRecordTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: temporaryDirectoryURL, withIntermediateDirectories: true)
@@ -22,12 +22,12 @@ final class SwiftOrganizerEngineOutcomeRecordTests: XCTestCase {
         }
     }
 
-    override func tearDownWithError() throws {
+    override func tearDown() async throws {
         if let temporaryDirectoryURL {
             try? FileManager.default.removeItem(at: temporaryDirectoryURL)
         }
         temporaryDirectoryURL = nil
-        try super.tearDownWithError()
+        try await super.tearDown()
     }
 
     // MARK: - Tests
