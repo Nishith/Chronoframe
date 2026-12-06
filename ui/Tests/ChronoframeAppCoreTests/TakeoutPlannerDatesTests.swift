@@ -166,8 +166,13 @@ final class TakeoutPlannerDatesTests: XCTestCase {
 
         let expected = destinations(of: withoutRuns.sync, source: without, destination: withoutDestination)
         XCTAssertFalse(expected.isEmpty)
-        XCTAssertEqual(destinations(of: withRuns.sync, source: with, destination: withDestination), expected)
-        XCTAssertEqual(destinations(of: withRuns.async, source: with, destination: withDestination), expected)
+        // Every photo and video lands where it lands without sidecars; the
+        // matched sidecars themselves are extra companion copies (C-07).
+        func mediaOnly(_ map: [String: String]) -> [String: String] {
+            map.filter { !$0.key.lowercased().hasSuffix(".json") }
+        }
+        XCTAssertEqual(mediaOnly(destinations(of: withRuns.sync, source: with, destination: withDestination)), expected)
+        XCTAssertEqual(mediaOnly(destinations(of: withRuns.async, source: with, destination: withDestination)), expected)
         XCTAssertEqual(destinations(of: withoutRuns.async, source: without, destination: withoutDestination), expected)
 
         // Dates, sources, confidence and buckets of every row are the same.
@@ -307,8 +312,8 @@ final class TakeoutPlannerDatesTests: XCTestCase {
             XCTAssertEqual(result.takeout.unmatched, expectedUnmatched.count)
             XCTAssertEqual(result.takeout.ambiguous, 0)
             XCTAssertEqual(result.takeout.matchedSidecars, matched.count)
-            // Matched sidecars are not copied in this step.
-            XCTAssertTrue(result.transfers.allSatisfy { !$0.sourcePath.hasSuffix(".json") })
+            // Only matched sidecars are copied (C-07); unmatched ones never are.
+            XCTAssertEqual(Set(result.transfers.map(\.sourcePath).filter { $0.hasSuffix(".json") }), matched)
         }
     }
 

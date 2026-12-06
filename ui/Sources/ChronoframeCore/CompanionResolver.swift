@@ -36,10 +36,19 @@ public enum CompanionResolver {
         /// Companions with zero or more than one eligible owner, sorted by
         /// source path.
         public var unresolved: [UnresolvedCompanion]
+        /// Google Takeout sidecar source path to the text appended to its
+        /// owner's full destination file name. Empty unless `merging` added
+        /// matches; a companion listed here is planned by that suffix alone.
+        public var takeoutSuffixByCompanion: [String: String]
 
-        public init(ownersByCompanion: [String: String] = [:], unresolved: [UnresolvedCompanion] = []) {
+        public init(
+            ownersByCompanion: [String: String] = [:],
+            unresolved: [UnresolvedCompanion] = [],
+            takeoutSuffixByCompanion: [String: String] = [:]
+        ) {
             self.ownersByCompanion = ownersByCompanion
             self.unresolved = unresolved
+            self.takeoutSuffixByCompanion = takeoutSuffixByCompanion
         }
     }
 
@@ -140,6 +149,22 @@ public enum CompanionResolver {
         )
     }
 
+    /// Adds the Google Takeout sidecars the matcher paired with one photo to
+    /// a resolution: each match becomes an owner entry plus its destination
+    /// suffix, and each ambiguous sidecar is listed as not copied. An empty
+    /// `takeout` returns `resolution` unchanged.
+    public static func merging(_ resolution: Resolution, takeout: TakeoutResolution) -> Resolution {
+        var merged = resolution
+        for match in takeout.matches {
+            merged.ownersByCompanion[match.jsonPath] = match.mediaPath
+            merged.takeoutSuffixByCompanion[match.jsonPath] = match.destinationSuffix
+        }
+        if !takeout.ambiguous.isEmpty {
+            merged.unresolved = (merged.unresolved + takeout.ambiguous).sorted { $0.sourcePath < $1.sourcePath }
+        }
+        return merged
+    }
+
     /// Plans destinations for companions whose owner is among `ownerTransfers`
     /// (the final owner plan, including collision names and the duplicate
     /// directory). A companion whose owner is not planned is skipped silently
@@ -166,15 +191,18 @@ public enum CompanionResolver {
         var candidates: [Candidate] = []
         for companion in resolution.ownersByCompanion.keys.sorted() {
             guard let ownerSource = resolution.ownersByCompanion[companion],
-                  let owner = ownerBySource[ownerSource],
-                  let form = nameForm(companion: companion, owner: ownerSource) else {
+                  let owner = ownerBySource[ownerSource] else {
                 continue
             }
-            candidates.append(Candidate(
-                companion: companion,
-                owner: owner,
-                destination: destinationPath(companion: companion, owner: owner, form: form)
-            ))
+            let destination: String
+            if let suffix = resolution.takeoutSuffixByCompanion[companion] {
+                destination = takeoutDestinationPath(owner: owner, suffix: suffix)
+            } else if let form = nameForm(companion: companion, owner: ownerSource) {
+                destination = destinationPath(companion: companion, owner: owner, form: form)
+            } else {
+                continue
+            }
+            candidates.append(Candidate(companion: companion, owner: owner, destination: destination))
         }
 
         var plannedDestinationCounts: [String: Int] = [:]
@@ -253,6 +281,17 @@ public enum CompanionResolver {
             }
         }
         return nil
+    }
+
+    /// The owner's final destination directory, its full destination file
+    /// name and the sidecar suffix, so the sidecar sits beside its photo and
+    /// follows the photo's collision name.
+    private static func takeoutDestinationPath(owner: PlannedTransfer, suffix: String) -> String {
+        let ownerDestination = URL(fileURLWithPath: owner.destinationPath)
+        return ownerDestination
+            .deletingLastPathComponent()
+            .appendingPathComponent(ownerDestination.lastPathComponent + suffix)
+            .path
     }
 
     private static func destinationPath(companion: String, owner: PlannedTransfer, form: NameForm) -> String {

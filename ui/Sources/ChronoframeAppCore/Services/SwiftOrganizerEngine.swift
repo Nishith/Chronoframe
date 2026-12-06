@@ -1498,7 +1498,7 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
             logsDirectoryPath: executionResult.artifacts.logsDirectoryPath
         ),
            let receipt = try? RevertExecutor().loadReceipt(at: url) {
-            return receipt.transfers.filter { MediaLibraryRules.isCompanionFile(path: $0.dest) }.count
+            return receipt.transfers.filter { MediaLibraryRules.isCopiedCompanionFile(path: $0.dest) }.count
         }
 
         return executionResult.failedCount == 0

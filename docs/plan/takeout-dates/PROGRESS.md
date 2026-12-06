@@ -19,8 +19,8 @@ Run 2026-12-06 by the orchestrator.
 | WP-00 | Branch, baseline, plan commit | done | build 0 | suite 0, invariants 0 | n/a | f2fb2b53 | #315 merged; 3 line refs fixed |
 | WP-01 | Matcher, reader, fixtures | done | build 0 | ResolverTests 0 (18), ReaderTests 0 (9), FixtureBuilderTests 0 (2, smoke skipped unset) | approved, round 1 | 62da2429 | new files only; failing-first: resolver class did not compile (types missing); smoke path checked with `TKO_SMOKE_DIR` set: exit 0, 31 files; `git diff --check` 0; one test comment reworded by orchestrator ("rescued" → "fall back to", D-TKO-18) |
 | WP-02a | Rules and discovery routing | done | build 0 | TakeoutDiscoveryTests 0 (8), MediaDiscoveryTests 0 (14), CompanionResolverTests 0 (10) | approved, round 1 | c58a9224 | failing-first: test target did not compile (entry and predicate missing); `git diff --check` 0; every `MediaDiscovery.swift` line traces to C-03 (reviewer and orchestrator read the diff) |
-| WP-02b | Planner offers the date | done | build 0 | TakeoutDateReviewTests 0 (9), TakeoutPlannerDatesTests 0 (9, 1 extra case-sensitive-volume test skipped), DryRunPlannerParityTests 0 (17), DryRunPlannerExtraTests 0 (7), PreviewReviewModelsTests 0 (7) | approved, round 1 | (WP-02b commit) | failing-first: four classes did not compile (`TakeoutDateReview`, `.takeoutMetadata` missing); `git diff --check` 0; switches extended: only `DateResolutionSource.title`; existing `testUserVisibleTitlesCoverAllReviewStates` array gained "Google Takeout" (allCases list, necessary) |
-| WP-03 | Copy the matched sidecar | todo | | | | | orchestrator diff review of `CompanionResolver.swift` and four role lines |
+| WP-02b | Planner offers the date | done | build 0 | TakeoutDateReviewTests 0 (9), TakeoutPlannerDatesTests 0 (9, 1 extra case-sensitive-volume test skipped), DryRunPlannerParityTests 0 (17), DryRunPlannerExtraTests 0 (7), PreviewReviewModelsTests 0 (7) | approved, round 1 | bfe25ccc | failing-first: four classes did not compile (`TakeoutDateReview`, `.takeoutMetadata` missing); `git diff --check` 0; switches extended: only `DateResolutionSource.title`; existing `testUserVisibleTitlesCoverAllReviewStates` array gained "Google Takeout" (allCases list, necessary) |
+| WP-03 | Copy the matched sidecar | done | build 0 | TakeoutCompanionPlanningTests 0 (11), TakeoutCompanionTransferTests 0 (7), CompanionResolverTests 0 (13), CompanionPlanningTests 0 (20), CompanionTransferTests 0 (12), CompanionPreviewTests 0 (4), RunOutcomeRecordTests 0 (30), MediaLookupIndexTests 0 (47), SwiftOrganizerEngineOutcomeRecordTests 0 (22); also TakeoutPlannerDatesTests 0, DryRunPlannerParityTests 0 | approved, round 1 | (WP-03 commit) | failing-first: two new classes did not compile (`merging` missing); role lines proven by temporary revert (3 tests failed, e.g. count `0`); two WP-02b assertions updated by orchestrator (D-TKO-117); `git diff --check` 0 |
 | G1 | Invariant tags, coverage scope | todo | | | n/a | | no `AGENTS.md` edit (D-TKO-04) |
 | WP-04 | Preview screen | todo | | | | | |
 | WP-05 | Docs, strings, wording test | todo | | | | | |
@@ -38,12 +38,21 @@ Required for WP-02b and WP-03 (what to confirm is in `IMPLEMENTATION_PLAN.md`).
 - `PreviewReviewModels.swift`: one case appended after `.unknown` and its title; nothing iterates `DateResolutionSource.allCases` in Sources (grep).
 - Every changed line traces to C-04 or C-05. Result: pass.
 
+**WP-03, 2026-12-06 (orchestrator read `git diff ui/Sources/` in full).**
+- `git diff --stat`: production changes only in `CompanionResolver.swift`, `DryRunPlanner.swift`, `RunOutcomeRecord.swift`, `MediaLookupIndex.swift`, `SwiftOrganizerEngine.swift`. No executor, revert, database, lock, recovery, Reorganize or Dedupe file (D-TKO-22).
+- `CompanionResolver.swift`: `Resolution.takeoutSuffixByCompanion` (default `[:]`) and its init parameter (C-07.1); `merging` adds matches to `ownersByCompanion` plus the suffix and appends `ambiguous` to `unresolved` (C-07.1); in `plan` the old single `guard` (owner and `nameForm`) became `guard` (owner) plus `if suffix … else if nameForm … else continue`, which is the same path for every companion without a Takeout suffix (C-07.2); new private `takeoutDestinationPath` = owner destination directory + owner's full file name + suffix (C-07.2, D-TKO-15). The later nameTaken, unreadable and owner-skipped handling is shared and unchanged. `resolve`, `nameForm`, `destinationPath` and `companionExtensions` are not in the diff.
+- `DryRunPlanner.swift`: exactly the two `CompanionResolver.resolve(...)` results wrapped in `CompanionResolver.merging(..., takeout: takeoutResolution)`, identical in `plan` and `planAsync` (C-07.3).
+- Role lines: `RunOutcomeRecord.swift:336`, `:382`, `MediaLookupIndex.swift:267`, `SwiftOrganizerEngine.swift:1501`, each an exact `isCompanionFile` → `isCopiedCompanionFile` swap (C-07.4).
+- Every changed line traces to C-07. Result: pass.
+
 ## Runtime decisions logged
+- WP-03: D-TKO-112 (tag plan, before WP-03), D-TKO-113 to D-TKO-117.
 - WP-02b: D-TKO-109 to D-TKO-111.
 - WP-02a: D-TKO-107, D-TKO-108.
 - WP-01: D-TKO-101 to D-TKO-106 (Error conformance, full-path keys, disagreeing definition, exact forms read once, numeric timestamp forms, open-errno mapping).
 
 ## Log
+- 2026-12-06 WP-03 done: the nine Done-when test classes plus `TakeoutPlannerDatesTests` and `ChronoframeCoreDryRunPlannerParityTests` each exit 0, `cf_swift.sh build` 0, `git diff --check` 0 (orchestrator runs).
 - 2026-12-06 WP-02b done: `cf_swift.sh test ChronoframeCoreTakeoutDateReviewTests` 0, `… TakeoutPlannerDatesTests` 0, `… ChronoframeCoreDryRunPlannerParityTests` 0, `… DryRunPlannerExtraTests` 0, `… ChronoframeCorePreviewReviewModelsTests` 0, `cf_swift.sh build` 0, `git diff --check` 0 (orchestrator runs).
 - 2026-12-06 WP-02a done: `cf_swift.sh test ChronoframeCoreTakeoutDiscoveryTests` 0, `… ChronoframeCoreMediaDiscoveryTests` 0, `… CompanionResolverTests` 0, `cf_swift.sh build` 0, `git diff --check` 0 (orchestrator runs).
 - 2026-12-06 Note for owner: `65cb1076 BCL WP-00: plan` (docs/plan/batch-clock only, made by the parallel batch-clock session while this checkout was on `feature/takeout-dates`) sits between the base 3bd8f632 and `TKO WP-00`. It is also the base of `feature/batch-clock`. Left in place (no history rewrite); to drop it before a PR: `git rebase --onto origin/main 65cb1076 feature/takeout-dates`.

@@ -264,7 +264,7 @@ public final class MediaLookupIndex: @unchecked Sendable {
             return [
                 .text(destinationRoot), .text(runID), .text(transfer.source),
                 .text(name.lowercased()),
-                .text((MediaLibraryRules.isCompanionFile(path: transfer.dest) ? RunItemRole.companion : .media).rawValue),
+                .text((MediaLibraryRules.isCopiedCompanionFile(path: transfer.dest) ? RunItemRole.companion : .media).rawValue),
                 .null,
                 .text(transfer.hash), .text(RunItemOutcome.copiedVerified.rawValue), .text(transfer.dest),
                 .double(finishedAt.timeIntervalSince1970), .text(relativePath), .text(RunOutcomeSourceKind.folder.rawValue),

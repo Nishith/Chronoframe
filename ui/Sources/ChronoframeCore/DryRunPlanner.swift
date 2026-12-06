@@ -562,9 +562,12 @@ public struct DryRunPlanner: Sendable {
 
         // Histogram describes owners only; companions are appended afterwards.
         let dateHistogram = CopyPlanBuilder.dateHistogram(from: transfers, namingRules: namingRules)
-        let companionResolution = CompanionResolver.resolve(
-            companionPaths: companionSourcePaths,
-            mediaPaths: sourcePaths
+        let companionResolution = CompanionResolver.merging(
+            CompanionResolver.resolve(
+                companionPaths: companionSourcePaths,
+                mediaPaths: sourcePaths
+            ),
+            takeout: takeoutResolution
         )
         let companionCandidates = Self.companionCandidatePaths(resolution: companionResolution, ownerTransfers: transfers)
         try Self.throwIfCancelled(isCancelled)
@@ -1015,9 +1018,12 @@ public struct DryRunPlanner: Sendable {
 
         // Histogram describes owners only; companions are appended afterwards.
         let dateHistogram = CopyPlanBuilder.dateHistogram(from: transfers, namingRules: namingRules)
-        let companionResolution = CompanionResolver.resolve(
-            companionPaths: companionSourcePaths,
-            mediaPaths: sourcePaths
+        let companionResolution = CompanionResolver.merging(
+            CompanionResolver.resolve(
+                companionPaths: companionSourcePaths,
+                mediaPaths: sourcePaths
+            ),
+            takeout: takeoutResolution
         )
         let companionCandidates = Self.companionCandidatePaths(resolution: companionResolution, ownerTransfers: transfers)
         try Self.throwIfCancelled(isCancelled)
