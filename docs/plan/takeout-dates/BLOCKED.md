@@ -1,8 +1,19 @@
 # Google Takeout dates — blocked items
 
-Status: no open items. The plan has not started.
+Status: one open item (B-1, app smoke). Build finished through G2 on 2026-12-06.
 
 Entry format: see "Blocked items" in `docs/plan/next-half/AGENT_RULES.md`. Only Nishith marks an item resolved.
+
+## Open items
+
+### B-1 — App smoke check cannot be driven (G2 step 5)
+- **WP:** G2
+- **Command:** G2 step 5 after `TKO_SMOKE_DIR=$PWD/.tmp/tko-smoke docs/plan/next-half/bin/cf_swift.sh test TakeoutFixtureBuilderTests/testBuilderWritesSmokeFolderWhenAsked` (exit 0; 31 files written to `.tmp/tko-smoke/Takeout/Google Photos/…`)
+- **Error:** the orchestrator session has no tool that launches and drives a macOS app (no computer-use or app-control tool; only Chrome automation), so it cannot open Preview & Copy, filter, press "Use Google Takeout Date", Start Copying or Undo from History.
+- **Tried:** 1) wrote the smoke fixture folder (above); 2) checked the available tools for app control (none).
+- **Options:** 1) owner runs G2 step 5 by hand on `.tmp/tko-smoke` and saves `docs/plan/takeout-dates/evidence/preview-offer.png` and `preview-no-date.png`; 2) leave it to H-TKO-2, which covers the same screens on a real export.
+- **Recommendation:** 1, because the fixture folder is ready and takes about five minutes; H-TKO-2 still runs on a real export.
+- **Status:** open
 
 ## Conditions that would become entries (not open now)
 

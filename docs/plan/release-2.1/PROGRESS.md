@@ -18,7 +18,7 @@ This file holds state and links only. Scope and order live in [`../next-half/REA
 | 2 | B9 Verify my archive | `guardian-verify/` (to create) | card | — | — | Includes "start tracking this folder as it is today". |
 | 3 | B6 Batch camera-clock correction | `batch-clock/` (to create) | card | — | — | |
 | 4 | B11 Already-archived view in Photos import | `photos-archived-view/` (to create) | card | — | — | Needs item 1's index. |
-| 5 | B10 Takeout rescue | `takeout-dates/` (to create) | card | — | — | |
+| 5 | B10 Takeout rescue | [`takeout-dates/`](../takeout-dates/) | built | — | 0 pass, 0 fail, 5 open | Final gate G2 passed on `feature/takeout-dates` 2026-12-06; not pushed, no PR. Offers the Google Takeout date as a review alternative (conflicting and no-date rows) and copies the matched `.json` as a companion. App smoke not done ([B-1](../takeout-dates/BLOCKED.md)). Adds INV-TKO-A (number assigned at merge). |
 | 6 | B7 Protected folders, then keeper preference | `protected-folders/` (to create) | card | — | — | |
 | 7 | B12 Shortcuts actions and Finder Quick Actions | `shortcuts-actions/` (to create) | card | — | — | Needs items 1, 2 and 3. |
 | 8 | B13 Reviewer sample library | `press-kit/` (to create) | card | — | — | Needs every item above. |
@@ -42,6 +42,7 @@ Rows only Nishith can run: hardware, the running app, VoiceOver, a signed or MAS
 | Edit preservation | [`edit-preservation/EVIDENCE_LEDGER.md`](../edit-preservation/EVIDENCE_LEDGER.md) | 6 | 0 | 0 | 0 | 6 (H-EPR-1 to 6) | Companions in dedupe, organize and revert; edited Photos versions; resume; wording |
 | First-run experience | [`first-run-experience/EVIDENCE_LEDGER.md`](../first-run-experience/EVIDENCE_LEDGER.md) | 8 | 0 | 0 | 0 | 8 (H-FRX-1 to 8) | MAS build on a clean account: accounted-for line and Undo, free limit, duplicate lanes, free removal, guided setup, a 20,000-file collection, existing-account layout, VoiceOver |
 | Find and account | [`find-and-account/EVIDENCE_LEDGER.md`](../find-and-account/EVIDENCE_LEDGER.md) | 7 | 0 | 0 | 0 | 7 (H-FAA-1 to 7) | the See Every File button after a failed copy, 10,000-file copy and the See Every File sheet, Find a Photo with the drive ejected, Undo with the drive unreachable, VoiceOver in English and German, the UI-test lane, an Apple Photos import with an edited item and a sidecar |
+| Takeout dates | [`takeout-dates/EVIDENCE_LEDGER.md`](../takeout-dates/EVIDENCE_LEDGER.md) | 5 | 0 | 0 | 0 | 5 (H-TKO-1 to 5) | Real Takeout name forms, the offer and undo in the running app, 20,000-photo timing, wording read-through, VoiceOver |
 
 Several rows overlap and can be run in one sitting: the VoiceOver rows (H7, H-DDP-4, H-PIR-5, H-CLP-3, H-FRX-8), the app-smoke rows (H-DDP-5, H-PIR-6), and the clean-account MAS rows (H-FRX-1 to 5).
 
