@@ -38,6 +38,11 @@ public enum PreviewReviewFilter: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+public struct BatchClockApplyResult: Equatable, Sendable {
+    public let batch: ReviewOverrideBatchRecord
+    public let applied: Int
+}
+
 @MainActor
 public final class PreviewReviewStore: ObservableObject {
     @Published public private(set) var items: [PreviewReviewItem] = []
@@ -47,6 +52,10 @@ public final class PreviewReviewStore: ObservableObject {
     @Published public private(set) var isStale = false
     @Published public private(set) var errorMessage: String?
     @Published public var filter: PreviewReviewFilter = .needsAttention
+    /// The newest camera-clock batch not yet undone, for this destination.
+    @Published public private(set) var lastBatch: ReviewOverrideBatchRecord?
+    /// A plain sentence about the last batch action that did not go through.
+    @Published public private(set) var batchMessage: String?
 
     /// Undo target for Preview Triage edits. Bound from the view's
     /// `@Environment(\.undoManager)` so capture-date and event corrections are
@@ -58,6 +67,18 @@ public final class PreviewReviewStore: ObservableObject {
     /// file concurrently corrupts the heap, so every write chains after the
     /// previous one completes.
     private var persistQueue: Task<Void, Never>?
+
+    /// What the store keeps in memory about an applied batch so a later undo can
+    /// put the loaded items back without reading the preview file again.
+    private struct LocalBatchState {
+        var createdAt: Date
+        var artifactPath: String?
+        var snapshots: [String: PreviewReviewItem]
+        var written: [String: (date: Date, offset: Int?)]
+    }
+
+    private nonisolated static let retainedBatchCount = 20
+    private var localBatchStates: [UUID: LocalBatchState] = [:]
 
     private var makeDestinationScope: @MainActor @Sendable (String) -> SecurityScopedFolderAccess?
 
@@ -105,6 +126,9 @@ public final class PreviewReviewStore: ObservableObject {
         isLoading = false
         isStale = false
         errorMessage = nil
+        lastBatch = nil
+        batchMessage = nil
+        localBatchStates = [:]
     }
 
     public func load(artifactPath: String?, destinationRoot: String?) async {
@@ -127,6 +151,8 @@ public final class PreviewReviewStore: ObservableObject {
         isLoading = true
         isStale = false
         errorMessage = nil
+        // A rebuilt preview replaces the items the snapshots were taken from.
+        localBatchStates = [:]
 
         do {
             let loadedItems = try await Self.decodeItems(at: artifactPath)
@@ -146,6 +172,7 @@ public final class PreviewReviewStore: ObservableObject {
         }
 
         isLoading = false
+        await refreshLastBatch()
     }
 
     public func saveOverride(
@@ -297,7 +324,8 @@ public final class PreviewReviewStore: ObservableObject {
             sourcePath: item.sourcePath,
             captureDate: item.dateSource == .userOverride ? item.resolvedDate : nil,
             eventName: item.acceptedEventName,
-            dateConflictAccepted: item.dateConflictAccepted == true
+            dateConflictAccepted: item.dateConflictAccepted == true,
+            bucketTimeZoneOffsetSeconds: item.dateSource == .userOverride ? item.bucketTimeZoneOffsetSeconds : nil
         )
         let task = enqueuePersist(override, destinationRoot: destinationRoot)
         Task {
@@ -333,6 +361,370 @@ public final class PreviewReviewStore: ObservableObject {
     /// before tearing down a temporary destination.
     func drainPendingPersists() async {
         await persistQueue?.value
+    }
+
+    // MARK: - Camera-clock batch
+
+    public func refreshLastBatch() async {
+        guard let root = destinationRoot else {
+            lastBatch = nil
+            return
+        }
+        let result = await enqueueBatchWork(destinationRoot: root, requiresExistingDatabase: true) { _ in () }.value
+        guard destinationRoot == root else { return }
+        switch result {
+        case .success(let output):
+            if let ledger = output.ledger {
+                lastBatch = ledger.first
+            }
+        case .failure(let error):
+            if error is BatchDatabaseError {
+                lastBatch = nil
+            }
+        }
+    }
+
+    public func applyBatch(
+        _ preview: BatchClockPreview,
+        correction: BatchClockCorrection
+    ) async -> BatchClockApplyResult? {
+        guard let destinationRoot, !destinationRoot.isEmpty else {
+            batchMessage = CoreL10n.text("Chronoframe needs a destination folder before it can fix the camera clock. Nothing was changed.")
+            return nil
+        }
+        guard correction.isValid else {
+            batchMessage = CoreL10n.text("That is not a valid date change, so nothing was changed.")
+            return nil
+        }
+        guard !preview.entries.isEmpty else {
+            batchMessage = CoreL10n.text("No photos in this selection need a new date, so nothing was changed.")
+            return nil
+        }
+        return await applyEntries(
+            preview.entries,
+            rows: preview.rows,
+            kind: correction.kind,
+            detail: Self.detailJSON(for: correction),
+            destinationRoot: destinationRoot
+        )
+    }
+
+    public func undoLastBatch() async -> ReviewOverrideBatchUndoResult? {
+        guard let destinationRoot, !destinationRoot.isEmpty else {
+            batchMessage = CoreL10n.text("There is no camera clock correction to undo.")
+            return nil
+        }
+        let result = await enqueueBatchWork(destinationRoot: destinationRoot) { database in
+            guard let newest = try database.loadReviewOverrideBatches().first else {
+                throw ReviewOverrideBatchError.notUndoable
+            }
+            return (newest.id, try database.undoReviewOverrideBatch(id: newest.id, undoneAt: Date()))
+        }.value
+        switch result {
+        case .failure(let error):
+            batchMessage = Self.undoFailureMessage(for: error)
+            return nil
+        case .success(let output):
+            let (batchID, undone) = output.value
+            if undone.restored + undone.removed > 0 {
+                restoreLocalItems(forBatch: batchID)
+            } else {
+                localBatchStates[batchID] = nil
+            }
+            isStale = true
+            batchMessage = nil
+            if self.destinationRoot == destinationRoot, let ledger = output.ledger {
+                lastBatch = ledger.first
+            }
+            return undone
+        }
+    }
+
+    /// Updates the loaded items for a batch that was written, keeps the pre-batch
+    /// items for undo, marks the preview stale and registers one Undo step.
+    func completeApply(
+        _ result: BatchClockApplyResult,
+        snapshots: [String: PreviewReviewItem],
+        rows: [BatchClockPreviewRow]
+    ) {
+        let changed = rows.filter { $0.outcome == .changes && $0.newDate != nil }
+        var updated = items
+        let indexes = Self.indexes(of: updated)
+        var written: [String: (date: Date, offset: Int?)] = [:]
+        for row in changed {
+            guard let newDate = row.newDate, let index = indexes[row.sourcePath] else { continue }
+            updated[index].resolvedDate = newDate
+            updated[index].dateSource = .userOverride
+            updated[index].dateConfidence = .high
+            updated[index].issues.removeAll {
+                $0 == .unknownDate || $0 == .lowConfidenceDate || $0 == .conflictingDates
+            }
+            updated[index].alternativeDate = nil
+            updated[index].dateConflictAccepted = nil
+            updated[index].bucketTimeZoneOffsetSeconds = row.bucketTimeZoneOffsetSeconds
+            written[row.sourcePath] = (newDate, row.bucketTimeZoneOffsetSeconds)
+        }
+        items = updated
+        isStale = true
+        batchMessage = nil
+
+        localBatchStates[result.batch.id] = LocalBatchState(
+            createdAt: result.batch.createdAt,
+            artifactPath: artifactPath,
+            snapshots: snapshots,
+            written: written
+        )
+        while localBatchStates.count > Self.retainedBatchCount,
+              let oldest = localBatchStates.min(by: { $0.value.createdAt < $1.value.createdAt })?.key {
+            localBatchStates[oldest] = nil
+        }
+
+        registerBatchUndo(batch: result.batch, changedRows: changed)
+    }
+
+    /// The synchronous part of undoing a batch (loaded items, stale flag) plus
+    /// the enqueued database undo. Used by the Undo step; `undoLastBatch` is the
+    /// awaited route for the same write.
+    func performUndo(of batch: ReviewOverrideBatchRecord) {
+        guard let destinationRoot else { return }
+        restoreLocalItems(forBatch: batch.id)
+        isStale = true
+        batchMessage = nil
+        let batchID = batch.id
+        enqueueBatchWork(
+            destinationRoot: destinationRoot,
+            completion: { [weak self] result in
+                self?.finishUndo(result, destinationRoot: destinationRoot)
+            },
+            work: { database in
+                try database.undoReviewOverrideBatch(id: batchID, undoneAt: Date())
+            }
+        )
+    }
+
+    private func finishUndo(
+        _ result: Result<BatchDatabaseOutput<ReviewOverrideBatchUndoResult>, Error>,
+        destinationRoot: String
+    ) {
+        switch result {
+        case .failure(let error):
+            batchMessage = Self.undoFailureMessage(for: error)
+        case .success(let output):
+            if self.destinationRoot == destinationRoot, let ledger = output.ledger {
+                lastBatch = ledger.first
+            }
+        }
+    }
+
+    private func applyEntries(
+        _ entries: [ReviewOverrideBatchEntry],
+        rows: [BatchClockPreviewRow],
+        kind: String,
+        detail: String,
+        destinationRoot: String
+    ) async -> BatchClockApplyResult? {
+        let batchID = UUID()
+        let createdAt = Date()
+        let itemIndexes = Self.indexes(of: items)
+        var snapshots: [String: PreviewReviewItem] = [:]
+        for entry in entries {
+            if let index = itemIndexes[entry.sourcePath] {
+                snapshots[entry.sourcePath] = items[index]
+            }
+        }
+
+        let outcome = await enqueueBatchWork(destinationRoot: destinationRoot) { database in
+            let record = try database.applyReviewOverrideBatch(
+                id: batchID,
+                kind: kind,
+                detail: detail,
+                createdAt: createdAt,
+                entries: entries
+            )
+            try? database.pruneReviewOverrideBatches(keepNewest: PreviewReviewStore.retainedBatchCount)
+            return record
+        }.value
+
+        switch outcome {
+        case .failure(let error):
+            if let batchError = error as? ReviewOverrideBatchError, batchError == .tooManyEntries {
+                batchMessage = CoreL10n.text("That is more photos than one correction can change at once, so nothing was changed. Try a smaller selection.")
+            } else {
+                batchMessage = CoreL10n.text("Chronoframe could not save the correction, so nothing was changed. Your original photos were not touched.")
+            }
+            return nil
+        case .success(let output):
+            let result = BatchClockApplyResult(batch: output.value, applied: entries.count)
+            completeApply(result, snapshots: snapshots, rows: rows)
+            if self.destinationRoot == destinationRoot {
+                lastBatch = output.ledger?.first ?? output.value
+            }
+            return result
+        }
+    }
+
+    /// Puts the loaded items of a batch back from their snapshots, for the rows
+    /// that still hold what the batch wrote. The event name stays as it is now.
+    private func restoreLocalItems(forBatch id: UUID) {
+        guard let state = localBatchStates.removeValue(forKey: id),
+              state.artifactPath == artifactPath else {
+            return
+        }
+        var updated = items
+        let indexes = Self.indexes(of: updated)
+        for (sourcePath, snapshot) in state.snapshots {
+            guard let index = indexes[sourcePath],
+                  let written = state.written[sourcePath] else {
+                continue
+            }
+            let current = updated[index]
+            guard current.dateSource == .userOverride,
+                  let currentDate = current.resolvedDate,
+                  abs(currentDate.timeIntervalSince(written.date)) < 0.5,
+                  current.bucketTimeZoneOffsetSeconds == written.offset else {
+                continue
+            }
+            var restored = snapshot
+            restored.acceptedEventName = current.acceptedEventName
+            updated[index] = restored
+        }
+        items = updated
+    }
+
+    private func registerBatchUndo(batch: ReviewOverrideBatchRecord, changedRows: [BatchClockPreviewRow]) {
+        guard let undoManager else { return }
+        undoManager.registerUndo(withTarget: self) { target in
+            MainActor.assumeIsolated {
+                target.performUndo(of: batch)
+                target.registerBatchRedo(batch: batch, changedRows: changedRows)
+            }
+        }
+        undoManager.setActionName(CoreL10n.text("Fix Camera Clock"))
+    }
+
+    private func registerBatchRedo(batch: ReviewOverrideBatchRecord, changedRows: [BatchClockPreviewRow]) {
+        guard let undoManager else { return }
+        undoManager.registerUndo(withTarget: self) { target in
+            MainActor.assumeIsolated {
+                target.redoBatch(batch: batch, changedRows: changedRows)
+            }
+        }
+        undoManager.setActionName(CoreL10n.text("Fix Camera Clock"))
+    }
+
+    /// Redo writes the same entries again as a new batch.
+    private func redoBatch(batch: ReviewOverrideBatchRecord, changedRows: [BatchClockPreviewRow]) {
+        guard let destinationRoot else { return }
+        let entries = changedRows.compactMap { row -> ReviewOverrideBatchEntry? in
+            guard let identity = row.identity, let newDate = row.newDate else { return nil }
+            return ReviewOverrideBatchEntry(
+                identity: identity,
+                sourcePath: row.sourcePath,
+                captureDate: newDate,
+                bucketTimeZoneOffsetSeconds: row.bucketTimeZoneOffsetSeconds
+            )
+        }
+        guard !entries.isEmpty else { return }
+        Task {
+            _ = await applyEntries(
+                entries,
+                rows: changedRows,
+                kind: batch.kind,
+                detail: batch.detail,
+                destinationRoot: destinationRoot
+            )
+        }
+    }
+
+    private static func indexes(of items: [PreviewReviewItem]) -> [String: Int] {
+        var indexes: [String: Int] = [:]
+        for (index, item) in items.enumerated() where indexes[item.sourcePath] == nil {
+            indexes[item.sourcePath] = index
+        }
+        return indexes
+    }
+
+    private static func detailJSON(for correction: BatchClockCorrection) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(correction),
+              let text = String(data: data, encoding: .utf8) else {
+            return "{}"
+        }
+        return text
+    }
+
+    private static func undoFailureMessage(for error: Error) -> String {
+        if let batchError = error as? ReviewOverrideBatchError, batchError == .notUndoable {
+            return CoreL10n.text("There is no camera clock correction to undo.")
+        }
+        return CoreL10n.text("Chronoframe could not undo that correction. Your original photos were not touched.")
+    }
+
+    // MARK: - Batch database work
+
+    private enum BatchDatabaseError: Error {
+        case databaseMissing
+    }
+
+    private struct BatchDatabaseOutput<Value: Sendable>: Sendable {
+        let value: Value
+        /// The batches not yet undone after the work, newest first; nil when
+        /// the ledger could not be read.
+        let ledger: [ReviewOverrideBatchRecord]?
+    }
+
+    /// Runs `work` on one database connection, after every earlier write on the
+    /// shared `persistQueue` has finished, so connections never overlap.
+    /// `completion` runs on the main actor before the next queued write starts.
+    @discardableResult
+    private func enqueueBatchWork<Value: Sendable>(
+        destinationRoot: String,
+        requiresExistingDatabase: Bool = false,
+        completion: (@MainActor (Result<BatchDatabaseOutput<Value>, Error>) -> Void)? = nil,
+        work: @escaping @Sendable (OrganizerDatabase) throws -> Value
+    ) -> Task<Result<BatchDatabaseOutput<Value>, Error>, Never> {
+        let previous = persistQueue
+        let task = Task { @MainActor () -> Result<BatchDatabaseOutput<Value>, Error> in
+            await previous?.value
+            let scope = self.makeDestinationScope(destinationRoot)
+            defer { scope?.close() }
+            do {
+                let output = try await Self.runBatchWork(
+                    destinationRoot: destinationRoot,
+                    requiresExistingDatabase: requiresExistingDatabase,
+                    work: work
+                )
+                return .success(output)
+            } catch {
+                return .failure(error)
+            }
+        }
+        persistQueue = Task { @MainActor in
+            let result = await task.value
+            completion?(result)
+        }
+        return task
+    }
+
+    private nonisolated static func runBatchWork<Value: Sendable>(
+        destinationRoot: String,
+        requiresExistingDatabase: Bool,
+        work: @escaping @Sendable (OrganizerDatabase) throws -> Value
+    ) async throws -> BatchDatabaseOutput<Value> {
+        try await Task.detached(priority: .utility) {
+            let databaseURL = URL(fileURLWithPath: destinationRoot, isDirectory: true)
+                .appendingPathComponent(EngineArtifactLayout.chronoframeDefault.queueDatabaseFilename)
+            // Reading the ledger must not create a database in a folder that has none.
+            if requiresExistingDatabase,
+               !FileManager.default.fileExists(atPath: databaseURL.path) {
+                throw BatchDatabaseError.databaseMissing
+            }
+            let database = try OrganizerDatabase(url: databaseURL)
+            defer { database.close() }
+            let value = try work(database)
+            return BatchDatabaseOutput(value: value, ledger: try? database.loadReviewOverrideBatches())
+        }.value
     }
 
     public func acceptVisibleSuggestions() async {

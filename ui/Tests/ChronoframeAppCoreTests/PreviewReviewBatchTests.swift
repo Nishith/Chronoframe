@@ -1,0 +1,522 @@
+import Foundation
+import XCTest
+@testable import ChronoframeAppCore
+@testable import ChronoframeCore
+
+/// Store-level coverage for the camera-clock batch (BCL WP-04 / C-04).
+///
+/// Everything that creates an `UndoManager` is a synchronous test (D-BCL-116):
+/// an `UndoManager` created inside an async XCTest method corrupts the Swift
+/// task allocator (see the header of `PreviewReviewUndoTests`). The async tests
+/// here never bind an undo manager; they drive `applyBatch`, `undoLastBatch`
+/// and the store's persistence queue directly.
+@MainActor
+final class PreviewReviewBatchTests: XCTestCase {
+    nonisolated(unsafe) private var tempDir: URL!
+
+    override func setUp() {
+        super.setUp()
+        tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PreviewReviewBatchTests-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() {
+        try? FileManager.default.removeItem(at: tempDir)
+        tempDir = nil
+        super.tearDown()
+    }
+
+    // MARK: - Fixtures
+
+    /// 2024-06-15 12:00:00 UTC.
+    private let baseDate = Date(timeIntervalSince1970: 1_718_452_800)
+
+    private func identityRaw(_ number: Int) -> String { "\(1_000 + number)_digest\(number)" }
+
+    private func makeItem(_ number: Int, offset: Int? = 19_800) -> PreviewReviewItem {
+        PreviewReviewItem(
+            sourcePath: "/src/trip/IMG_\(number).JPG",
+            identityRawValue: identityRaw(number),
+            resolvedDate: baseDate.addingTimeInterval(TimeInterval(number) * 60),
+            dateSource: .photoMetadata,
+            dateConfidence: .high,
+            plannedDestinationPath: nil,
+            status: .ready,
+            issues: [],
+            bucketTimeZoneOffsetSeconds: offset
+        )
+    }
+
+    private func makeItems(_ count: Int) -> [PreviewReviewItem] {
+        (0..<count).map { makeItem($0) }
+    }
+
+    private var context: BatchClockContext {
+        BatchClockContext(sourceRoot: "/src", destinationRoot: tempDir.path, folderStructure: .yyyyMMDD)
+    }
+
+    private var artifactURL: URL { tempDir.appendingPathComponent("preview_review_test.jsonl") }
+
+    private func writeArtifact(_ items: [PreviewReviewItem]) throws -> String {
+        let encoder = JSONEncoder()
+        let lines = try items.map { item -> String in
+            String(data: try encoder.encode(item), encoding: .utf8) ?? ""
+        }
+        try lines.joined(separator: "\n").write(to: artifactURL, atomically: true, encoding: .utf8)
+        return artifactURL.path
+    }
+
+    private func makeLoadedStore(_ items: [PreviewReviewItem]) async throws -> PreviewReviewStore {
+        let artifact = try writeArtifact(items)
+        let store = PreviewReviewStore()
+        await store.load(artifactPath: artifact, destinationRoot: tempDir.path)
+        XCTAssertEqual(store.items.count, items.count)
+        return store
+    }
+
+    private func preview(
+        _ store: PreviewReviewStore,
+        _ correction: BatchClockCorrection = .shift(seconds: 7_200),
+        selection: BatchClockSelection = BatchClockSelection()
+    ) -> BatchClockPreview {
+        BatchClockPlanner.preview(
+            items: store.items,
+            selection: selection,
+            correction: correction,
+            partners: [:],
+            context: context
+        )
+    }
+
+    /// Applies the store's current preview and fails the test when it is refused.
+    private func apply(
+        _ store: PreviewReviewStore,
+        _ correction: BatchClockCorrection
+    ) async throws -> BatchClockApplyResult {
+        let batchPreview = preview(store, correction)
+        let result = await store.applyBatch(batchPreview, correction: correction)
+        return try XCTUnwrap(result)
+    }
+
+    private func undoNewest(_ store: PreviewReviewStore) async throws -> ReviewOverrideBatchUndoResult {
+        let result = await store.undoLastBatch()
+        return try XCTUnwrap(result)
+    }
+
+    private func withDatabase<T>(_ body: (OrganizerDatabase) throws -> T) throws -> T {
+        let database = try OrganizerDatabase(
+            url: tempDir.appendingPathComponent(EngineArtifactLayout.chronoframeDefault.queueDatabaseFilename)
+        )
+        defer { database.close() }
+        return try body(database)
+    }
+
+    private func savedOverride(_ item: PreviewReviewItem) throws -> ReviewOverride? {
+        try withDatabase { database in
+            try database.loadReviewOverride(
+                identity: try XCTUnwrap(FileIdentity(rawValue: try XCTUnwrap(item.identityRawValue))),
+                sourcePath: item.sourcePath
+            )
+        }
+    }
+
+    private func overrideCount() throws -> Int {
+        try withDatabase { try $0.loadReviewOverrides().count }
+    }
+
+    private func ledger() throws -> [ReviewOverrideBatchRecord] {
+        try withDatabase { try $0.loadReviewOverrideBatches() }
+    }
+
+    // MARK: - Apply
+
+    // AGENTS-INVARIANT-PENDING: BCL-A
+    func testApplyBatchUpdatesLocalItemsAndMarksThePreviewStale() async throws {
+        var items = makeItems(3)
+        items[1].issues = [.lowConfidenceDate]
+        items[1].dateConfidence = .low
+        items[1].dateSource = .filename
+        items[2].issues = [.conflictingDates]
+        items[2].alternativeDate = DateReviewAlternative(date: baseDate, source: .filename)
+        items[2].dateConflictAccepted = nil
+        let originals = items
+        let store = try await makeLoadedStore(items)
+        let batchPreview = preview(store, .shift(seconds: 7_200))
+        XCTAssertEqual(batchPreview.changeCount, 3)
+
+        let result = await store.applyBatch(batchPreview, correction: .shift(seconds: 7_200))
+
+        let applied = try XCTUnwrap(result)
+        XCTAssertEqual(applied.applied, 3)
+        XCTAssertTrue(store.isStale)
+        XCTAssertNil(store.batchMessage)
+        for (index, original) in originals.enumerated() {
+            let local = store.items[index]
+            let expectedDate = try XCTUnwrap(original.resolvedDate).addingTimeInterval(7_200)
+            XCTAssertEqual(local.resolvedDate, expectedDate)
+            XCTAssertEqual(local.dateSource, .userOverride)
+            XCTAssertEqual(local.dateConfidence, .high)
+            XCTAssertTrue(local.issues.isEmpty)
+            XCTAssertNil(local.alternativeDate)
+            XCTAssertNil(local.dateConflictAccepted)
+            // The offset the preview promised travels with the item.
+            XCTAssertEqual(local.bucketTimeZoneOffsetSeconds, 19_800)
+            // What the sheet showed is what the store now holds.
+            let row = try XCTUnwrap(batchPreview.rows.first { $0.sourcePath == original.sourcePath })
+            XCTAssertEqual(local.resolvedDate, row.newDate)
+            XCTAssertEqual(local.bucketTimeZoneOffsetSeconds, row.bucketTimeZoneOffsetSeconds)
+        }
+
+        let saved = try XCTUnwrap(savedOverride(originals[0]))
+        XCTAssertEqual(saved.captureDate, store.items[0].resolvedDate)
+        XCTAssertEqual(saved.bucketTimeZoneOffsetSeconds, 19_800)
+        XCTAssertEqual(saved.batchID, applied.batch.id)
+    }
+
+    func testApplyBatchWritesOneBatchAndPublishesItAsLast() async throws {
+        let store = try await makeLoadedStore(makeItems(3))
+        let correction = BatchClockCorrection.shift(seconds: -3_600)
+
+        let result = await store.applyBatch(preview(store, correction), correction: correction)
+
+        let applied = try XCTUnwrap(result)
+        // Compared by id: the ledger returns the stored time, which can differ from the in-memory one in the last bits.
+        XCTAssertEqual(store.lastBatch?.id, applied.batch.id)
+        XCTAssertEqual(store.lastBatch?.kind, applied.batch.kind)
+        XCTAssertEqual(store.lastBatch?.detail, applied.batch.detail)
+        XCTAssertEqual(applied.batch.itemCount, 3)
+        XCTAssertEqual(applied.batch.kind, "shift")
+        XCTAssertNil(applied.batch.undoneAt)
+        let decoded = try JSONDecoder().decode(BatchClockCorrection.self, from: Data(applied.batch.detail.utf8))
+        XCTAssertEqual(decoded, correction)
+        let records = try ledger()
+        XCTAssertEqual(records.map(\.id), [applied.batch.id])
+        XCTAssertEqual(try overrideCount(), 3)
+    }
+
+    func testApplyBatchFailureChangesNothingAndShowsAPlainMessage() async throws {
+        let items = makeItems(3)
+        let store = try await makeLoadedStore(items)
+        let good = preview(store, .shift(seconds: 7_200))
+        // The same entry twice breaks the ledger's primary key, so the
+        // transaction fails after rows were already written in it.
+        let failing = BatchClockPreview(rows: good.rows, entries: good.entries + [good.entries[0]])
+
+        let result = await store.applyBatch(failing, correction: .shift(seconds: 7_200))
+
+        XCTAssertNil(result)
+        let message = try XCTUnwrap(store.batchMessage)
+        XCTAssertFalse(message.isEmpty)
+        XCTAssertFalse(message.localizedCaseInsensitiveContains("SQLite"))
+        XCTAssertEqual(store.items, items)
+        XCTAssertFalse(store.isStale)
+        XCTAssertNil(store.lastBatch)
+        XCTAssertEqual(try overrideCount(), 0)
+        XCTAssertEqual(try ledger().count, 0)
+    }
+
+    func testApplyBatchWithNoDestinationOrNoEntriesChangesNothing() async throws {
+        let source = try await makeLoadedStore(makeItems(2))
+        let someBatch = preview(source)
+
+        // No destination: a store that never loaded a preview.
+        let unloaded = PreviewReviewStore()
+        let noDestination = await unloaded.applyBatch(someBatch, correction: .shift(seconds: 7_200))
+        XCTAssertNil(noDestination)
+        XCTAssertNotNil(unloaded.batchMessage)
+        XCTAssertNil(unloaded.lastBatch)
+
+        // No entries: a selection that matches nothing.
+        let emptyStore = try await makeLoadedStore(makeItems(2))
+        let empty = preview(emptyStore, selection: BatchClockSelection(firstDay: "2999-01-01"))
+        XCTAssertTrue(empty.entries.isEmpty)
+        let noEntries = await emptyStore.applyBatch(empty, correction: .shift(seconds: 7_200))
+        XCTAssertNil(noEntries)
+        XCTAssertNotNil(emptyStore.batchMessage)
+
+        // An invalid correction is refused even when entries exist.
+        let invalidStore = try await makeLoadedStore(makeItems(2))
+        let invalid = await invalidStore.applyBatch(preview(invalidStore), correction: .shift(seconds: Int.max))
+        XCTAssertNil(invalid)
+        XCTAssertNotNil(invalidStore.batchMessage)
+
+        for store in [emptyStore, invalidStore] {
+            XCTAssertFalse(store.isStale)
+            XCTAssertEqual(store.items, makeItems(2))
+            XCTAssertNil(store.lastBatch)
+        }
+        XCTAssertEqual(try overrideCount(), 0)
+        XCTAssertEqual(try ledger().count, 0)
+    }
+
+    func testApplyBatchPrunesToTwentyBatches() async throws {
+        let store = try await makeLoadedStore(makeItems(1))
+        let correction = BatchClockCorrection.shift(seconds: 60)
+        var lastID: UUID?
+        for _ in 0..<22 {
+            let result = await store.applyBatch(preview(store, correction), correction: correction)
+            lastID = result?.batch.id
+        }
+
+        let records = try ledger()
+        XCTAssertEqual(records.count, 20)
+        XCTAssertEqual(records.first?.id, lastID)
+        XCTAssertEqual(store.lastBatch?.id, lastID)
+    }
+
+    func testCompletingAnApplyRegistersOneNamedUndoStep() throws {
+        let items = makeItems(2)
+        let store = try makeLoadedStoreSynchronously(items)
+        let manager = UndoManager()
+        store.undoManager = manager
+        let batchPreview = preview(store, .shift(seconds: 7_200))
+        let snapshots = Dictionary(uniqueKeysWithValues: store.items.map { ($0.sourcePath, $0) })
+        let record = ReviewOverrideBatchRecord(
+            id: UUID(), createdAt: Date(), kind: "shift", detail: "{}", itemCount: 2, undoneAt: nil
+        )
+
+        store.completeApply(
+            BatchClockApplyResult(batch: record, applied: 2),
+            snapshots: snapshots,
+            rows: batchPreview.rows
+        )
+
+        XCTAssertTrue(manager.canUndo)
+        XCTAssertEqual(manager.undoActionName, "Fix Camera Clock")
+        XCTAssertTrue(store.isStale)
+        XCTAssertEqual(store.items[0].resolvedDate, try XCTUnwrap(items[0].resolvedDate).addingTimeInterval(7_200))
+        XCTAssertEqual(store.items[0].dateSource, .userOverride)
+        XCTAssertEqual(store.items[0].bucketTimeZoneOffsetSeconds, 19_800)
+        // Deliberately not undone here: performing the undo enqueues a database
+        // write that would outlive this synchronous test.
+        manager.removeAllActions()
+    }
+
+    // MARK: - Undo
+
+    func testUndoLastBatchRestoresRowsAndPublishesThePreviousBatch() async throws {
+        let items = makeItems(3)
+        let store = try await makeLoadedStore(items)
+        // A hand-made override on item 0, so batch 1 has a row to restore.
+        let handDate = baseDate.addingTimeInterval(-86_400)
+        await store.saveOverride(for: store.items[0], captureDate: handDate, eventName: nil)
+        await store.drainPendingPersists()
+
+        let first = BatchClockCorrection.shift(seconds: 7_200)
+        let batch1 = try await apply(store, first)
+        XCTAssertEqual(batch1.applied, 3)
+        let second = BatchClockCorrection.shift(seconds: 60)
+        let batch2 = try await apply(store, second)
+        XCTAssertEqual(store.lastBatch?.id, batch2.batch.id)
+
+        let undoTwo = await store.undoLastBatch()
+
+        XCTAssertEqual(undoTwo, ReviewOverrideBatchUndoResult(restored: 3, removed: 0, keptBecauseChanged: 0))
+        XCTAssertEqual(store.lastBatch?.id, batch1.batch.id)
+        XCTAssertTrue(store.isStale)
+
+        let undoOne = await store.undoLastBatch()
+
+        XCTAssertEqual(undoOne, ReviewOverrideBatchUndoResult(restored: 1, removed: 2, keptBecauseChanged: 0))
+        XCTAssertNil(store.lastBatch)
+        XCTAssertEqual(try savedOverride(items[0])?.captureDate, handDate)
+        XCTAssertNil(try savedOverride(items[1]))
+        XCTAssertNil(try savedOverride(items[2]))
+        XCTAssertEqual(try ledger().count, 0)
+    }
+
+    func testUndoReportsRowsKeptBecauseTheyWereEditedSince() async throws {
+        let items = makeItems(2)
+        let store = try await makeLoadedStore(items)
+        let correction = BatchClockCorrection.shift(seconds: 7_200)
+        _ = try await apply(store, correction)
+        let editedDate = baseDate.addingTimeInterval(999_999)
+        await store.saveOverride(for: store.items[0], captureDate: editedDate, eventName: nil)
+        await store.drainPendingPersists()
+
+        let result = try await undoNewest(store)
+
+        XCTAssertEqual(result.keptBecauseChanged, 1)
+        XCTAssertEqual(result.restored + result.removed, 1)
+        XCTAssertEqual(store.items[0].resolvedDate, editedDate)
+        XCTAssertEqual(try savedOverride(items[0])?.captureDate, editedDate)
+        XCTAssertNil(try savedOverride(items[1]))
+        XCTAssertEqual(store.items[1], items[1])
+    }
+
+    func testUndoRestoresLocalItemsFromSnapshotsAndMarksThePreviewStale() async throws {
+        var items = makeItems(3)
+        items[0].issues = [.lowConfidenceDate]
+        items[0].dateConfidence = .low
+        let store = try await makeLoadedStore(items)
+        let correction = BatchClockCorrection.shift(seconds: 7_200)
+        _ = try await apply(store, correction)
+        XCTAssertNotEqual(store.items, items)
+
+        let result = try await undoNewest(store)
+
+        XCTAssertEqual(result.removed, 3)
+        // Whole-item snapshots: the stripped issue and the old source come back.
+        XCTAssertEqual(store.items, items)
+        XCTAssertTrue(store.isStale)
+        XCTAssertNil(store.batchMessage)
+    }
+
+    func testUndoAfterRebuildStillRestoresTheDatabaseAndMarksStale() async throws {
+        let items = makeItems(2)
+        let store = try await makeLoadedStore(items)
+        let correction = BatchClockCorrection.shift(seconds: 7_200)
+        _ = try await apply(store, correction)
+
+        // The user rebuilds the preview: the artifact is rewritten (here with a
+        // different date on item 0) and reloaded, which drops the old snapshots.
+        var rebuilt = items
+        rebuilt[0].resolvedDate = baseDate.addingTimeInterval(500_000)
+        let artifact = try writeArtifact(rebuilt)
+        await store.load(artifactPath: artifact, destinationRoot: tempDir.path)
+        XCTAssertFalse(store.isStale)
+        XCTAssertEqual(store.items, rebuilt)
+        XCTAssertNotNil(store.lastBatch)
+
+        let result = try await undoNewest(store)
+
+        XCTAssertEqual(result.removed, 2)
+        XCTAssertTrue(store.isStale)
+        XCTAssertEqual(store.items, rebuilt)
+        XCTAssertEqual(try overrideCount(), 0)
+        XCTAssertNil(store.lastBatch)
+    }
+
+    func testUndoOnlyTargetsTheNewestBatch() async throws {
+        let items = makeItems(1)
+        let store = try await makeLoadedStore(items)
+        let first = BatchClockCorrection.shift(seconds: 3_600)
+        let batch1 = try await apply(store, first)
+        let firstDate = try XCTUnwrap(store.items[0].resolvedDate)
+        let second = BatchClockCorrection.shift(seconds: 60)
+        let batch2 = try await apply(store, second)
+        XCTAssertEqual(store.lastBatch?.id, batch2.batch.id)
+
+        _ = try await undoNewest(store)
+
+        XCTAssertEqual(try savedOverride(items[0])?.captureDate, firstDate)
+        XCTAssertEqual(try savedOverride(items[0])?.batchID, batch1.batch.id)
+        XCTAssertEqual(try ledger().map(\.id), [batch1.batch.id])
+        XCTAssertEqual(store.lastBatch?.id, batch1.batch.id)
+        XCTAssertEqual(store.items[0].resolvedDate, firstDate)
+    }
+
+    func testRefreshLastBatchAfterLoadReadsTheLedger() async throws {
+        let items = makeItems(2)
+        let identity = try XCTUnwrap(FileIdentity(rawValue: try XCTUnwrap(items[0].identityRawValue)))
+        let batchID = UUID()
+        let record = try withDatabase { database in
+            try database.applyReviewOverrideBatch(
+                id: batchID,
+                kind: "shift",
+                detail: "{}",
+                createdAt: Date(),
+                entries: [
+                    ReviewOverrideBatchEntry(
+                        identity: identity,
+                        sourcePath: items[0].sourcePath,
+                        captureDate: baseDate,
+                        bucketTimeZoneOffsetSeconds: nil
+                    )
+                ]
+            )
+        }
+
+        let store = try await makeLoadedStore(items)
+
+        XCTAssertEqual(store.lastBatch?.id, record.id)
+        XCTAssertEqual(store.lastBatch?.kind, "shift")
+        XCTAssertEqual(store.lastBatch?.itemCount, 1)
+
+        // Refreshing after the ledger changes underneath follows it.
+        try withDatabase { _ = try $0.undoReviewOverrideBatch(id: batchID, undoneAt: Date()) }
+        await store.refreshLastBatch()
+        XCTAssertNil(store.lastBatch)
+    }
+
+    func testLoadingAPreviewWithoutADatabaseDoesNotCreateOne() async throws {
+        let store = try await makeLoadedStore(makeItems(1))
+
+        XCTAssertNil(store.lastBatch)
+        let databaseURL = tempDir.appendingPathComponent(EngineArtifactLayout.chronoframeDefault.queueDatabaseFilename)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: databaseURL.path))
+    }
+
+    // MARK: - Interplay with per-item edits
+
+    func testUndoBatchAfterAPerItemUndoStillRestoresThatItem() async throws {
+        let items = makeItems(2)
+        let store = try await makeLoadedStore(items)
+        let correction = BatchClockCorrection.shift(seconds: 7_200)
+        _ = try await apply(store, correction)
+        let afterBatch = store.items[0]
+
+        // The ⌘Z-twice flow: a hand edit, then its per-item undo, which puts
+        // the batch's date back (with its offset) on a row no longer tagged.
+        await store.saveOverride(for: store.items[0], captureDate: baseDate.addingTimeInterval(555_555), eventName: nil)
+        store.applyRestore(afterBatch, actionName: "Edit Review Item")
+        await store.drainPendingPersists()
+        let restoredRow = try XCTUnwrap(savedOverride(items[0]))
+        XCTAssertNil(restoredRow.batchID)
+        XCTAssertEqual(restoredRow.bucketTimeZoneOffsetSeconds, 19_800)
+
+        let result = try await undoNewest(store)
+
+        XCTAssertEqual(result.keptBecauseChanged, 0)
+        XCTAssertEqual(result.restored + result.removed, 2)
+        XCTAssertNil(try savedOverride(items[0]))
+        XCTAssertEqual(store.items[0], items[0])
+    }
+
+    func testPerItemEditAfterABatchClearsBatchOwnershipOfThatRow() async throws {
+        let items = makeItems(2)
+        let store = try await makeLoadedStore(items)
+        let correction = BatchClockCorrection.shift(seconds: 7_200)
+        _ = try await apply(store, correction)
+        let batchRow = try XCTUnwrap(savedOverride(items[0]))
+        XCTAssertNotNil(batchRow.batchID)
+        let editedDate = baseDate.addingTimeInterval(777_777)
+
+        await store.saveOverride(for: store.items[0], captureDate: editedDate, eventName: nil)
+
+        let row = try XCTUnwrap(savedOverride(items[0]))
+        XCTAssertNil(row.batchID)
+        XCTAssertNil(row.bucketTimeZoneOffsetSeconds)
+        XCTAssertEqual(row.captureDate, editedDate)
+        // The other row is still the batch's.
+        XCTAssertNotNil(try savedOverride(items[1])?.batchID)
+    }
+
+    // MARK: - Synchronous helpers (undo manager tests)
+
+    private final class Box<T> { var value: T? }
+
+    private func runAsync<T>(
+        timeout: TimeInterval = 5,
+        _ operation: @escaping @MainActor () async -> T
+    ) -> T? {
+        let expectation = expectation(description: "async-op")
+        let box = Box<T>()
+        Task { @MainActor in
+            box.value = await operation()
+            expectation.fulfill()
+        }
+        wait(for: [expectation], timeout: timeout)
+        return box.value
+    }
+
+    private func makeLoadedStoreSynchronously(_ items: [PreviewReviewItem]) throws -> PreviewReviewStore {
+        let artifact = try writeArtifact(items)
+        let store = PreviewReviewStore()
+        let root = tempDir.path
+        _ = runAsync { await store.load(artifactPath: artifact, destinationRoot: root) }
+        XCTAssertEqual(store.items.count, items.count)
+        return store
+    }
+}
