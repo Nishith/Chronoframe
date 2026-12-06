@@ -1,0 +1,37 @@
+# Google Takeout dates — progress
+
+Status: **in progress** on `feature/takeout-dates` (base 3bd8f632). Written from `feature/find-and-account` at 58f4f350 (PR #315, open). Prefix `TKO`. Status values: todo, in-progress, review, done, blocked. "done" requires the Done-when commands with exit 0 recorded in Notes. After a context compaction: re-read `../next-half/AGENT_RULES.md`, this file and `BLOCKED.md`, then continue from the first WP that is not done.
+
+## Baseline (WP-00)
+Run 2026-12-06 by the orchestrator.
+- `git fetch origin main`: exit 0. `git log origin/main --oneline --grep='#315' -1`: `3bd8f632 Find and account: Copy Summary, See Every File, Find a Photo (#315)` (merged). `git switch -c feature/takeout-dates origin/main`: exit 0; `git branch --unset-upstream`: done (`git rev-parse @{u}` → no upstream). Base 3bd8f632.
+- `docs/plan/next-half/bin/cf_swift.sh build`: exit 0
+- `docs/plan/next-half/bin/cf_swift.sh suite`: exit 0 (48 shards; no `failed` test case, only existing skips)
+- `script/check_agents_invariants_have_tests.sh`: exit 0 (32 invariants)
+- Line references re-verified with `grep -n` on 3bd8f632. Unchanged: `companionExtensions` :16, `isCompanionFile` :40, `walk` :151, branch :182–184, `enumerateManifest` :374, branch :425–433, `discoverMediaAndCompanions` :72, `resolveResolvedDate` :367/:394, `addingDateReview` :475 (day rule :501), `DateClassification` :124, `resolveSourceDate` :138, `plan` :156, `planAsync` :556, `CompanionResolver.resolve` calls :510 and :910, `companionCandidatePaths` :958, `planCompanions` :989, `reviewIssues` :1031, `UnresolvedCompanion` :4, model lines :3/:55/:119/:198, the four role sites (`RunOutcomeRecord.swift:336`, `:382`, `MediaLookupIndex.swift:267`, `SwiftOrganizerEngine.swift:1501`), `ReorganizeExecutor.swift:588`, `PreviewReviewPanel.swift:187–199` and `:313–328`, `PreviewReviewStore.saveOverride` :151. **Moved, fixed in `CONTRACTS.md`:** `plan` discovery `:177–193` → `:176–190`; `planAsync` discovery `:586` → `:576`; `PreviewReviewItem.alternativeDate` `:224` → `:235` (`:224` is the struct declaration).
+
+## Plan history
+- 2026-12-06 plan written. Owner answers recorded as D-TKO-05a to D-TKO-05c (approved): keep the shortened-name variant strict and labelled; offer the Takeout date on no-date rows; Organize only. Approved the same day: UTC day (D-TKO-11), always on (D-TKO-17), the one FAQ sentence (D-TKO-18), P-TKO-1 not in this build; D-TKO-07, D-TKO-12 and the C-09 invariant text approved as written. Proposals P-TKO-2 to P-TKO-6 stay unaccepted and out of scope.
+
+## Work packages
+| WP | Title | Status | Compiled | Tested | Reviewer | Commit | Notes |
+|---|---|---|---|---|---|---|---|
+| WP-00 | Branch, baseline, plan commit | done | build 0 | suite 0, invariants 0 | n/a | (this commit) | #315 merged; 3 line refs fixed |
+| WP-01 | Matcher, reader, fixtures | todo | | | | | new files only |
+| WP-02a | Rules and discovery routing | todo | | | | | |
+| WP-02b | Planner offers the date | todo | | | | | orchestrator diff review of `DryRunPlanner.swift` |
+| WP-03 | Copy the matched sidecar | todo | | | | | orchestrator diff review of `CompanionResolver.swift` and four role lines |
+| G1 | Invariant tags, coverage scope | todo | | | n/a | | no `AGENTS.md` edit (D-TKO-04) |
+| WP-04 | Preview screen | todo | | | | | |
+| WP-05 | Docs, strings, wording test | todo | | | | | |
+| G2 | Final gate | todo | | | n/a | | app smoke may be blocked (as FAA B-1) |
+
+## Orchestrator diff reviews
+None yet. Required for WP-02b and WP-03 (what to confirm is in `IMPLEMENTATION_PLAN.md`).
+
+## Runtime decisions logged
+None yet. Log as `D-TKO-1NN` in `DECISIONS.md`.
+
+## Log
+- 2026-12-06 WP-00 done: branch, baseline, plan commit.
+- 2026-12-06 plan files written: `CONTRACTS.md`, `DECISIONS.md`, `IMPLEMENTATION_PLAN.md`, `PROGRESS.md`, `ACCEPTANCE_MATRIX.md`, `BLOCKED.md`, `EVIDENCE_LEDGER.md`. Nothing was built, run or committed.
