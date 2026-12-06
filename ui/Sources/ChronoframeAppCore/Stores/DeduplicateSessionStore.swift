@@ -12,6 +12,10 @@ public struct DeduplicateLaneSummary: Equatable, Sendable {
     public let bytes: Int64
 }
 
+public struct DeduplicateProtectionBlock: Equatable, Sendable {
+    public let problems: [DeduplicateFolderRulesProblem]
+}
+
 @MainActor
 public final class DeduplicateSessionStore: ObservableObject {
     public enum Status: Sendable, Equatable {
@@ -31,7 +35,11 @@ public final class DeduplicateSessionStore: ObservableObject {
         case failed(String)
     }
 
-    @Published public private(set) var status: Status = .idle
+    @Published public private(set) var status: Status = .idle {
+        didSet {
+            if oldValue == .committing && status != .committing { applyQueuedFolderRules() }
+        }
+    }
     /// Set when a commit was refused rather than broken (free-trial step 5).
     ///
     /// The dedupe workspace has its own store, so a refusal here has to be
@@ -66,6 +74,8 @@ public final class DeduplicateSessionStore: ObservableObject {
     /// Written by the view; captured into the saved review as the current position.
     @Published public var reviewFocusClusterID: UUID?
     public weak var undoManager: UndoManager?
+    /// Non-nil means a protected-folder rule could not be honored: no removal plan, no commit (C-06).
+    @Published public private(set) var protectionBlock: DeduplicateProtectionBlock?
 
     private func registerUndo(oldDecisions: DedupeDecisions, oldApproved: Set<DuplicateCluster.ID>, actionName: String) {
         guard let undoManager = undoManager else { return }
@@ -106,6 +116,12 @@ public final class DeduplicateSessionStore: ObservableObject {
     /// agree on which pair-as-unit toggles + similarity thresholds were
     /// in effect when the clusters were produced.
     private var lastScanConfiguration: DeduplicateConfiguration?
+    /// The protected folders last applied by `applyFolderRules`. Kept apart from
+    /// `lastScanConfiguration` so `isProtected` holds before any scan has started; the
+    /// protection in force is the union of the two, never less than either (C-06).
+    private var appliedProtectedFolders: [String] = []
+    /// Folder rules received while a commit runs; applied when it finishes (C-06 item 6).
+    private var queuedFolderRules: ResolvedDeduplicateFolderRules?
     /// True while the prepared commit plan is a free removal batch.
     private var preparedPlanIsFreeBatch = false
     private var freeBatchOfferCache: (
@@ -157,13 +173,98 @@ public final class DeduplicateSessionStore: ObservableObject {
         }
     }
 
+    // MARK: - Protected folders (C-06)
+
+    /// The protected folders in force: the scan configuration's list plus the last applied
+    /// one, never less than either.
+    private var effectiveProtectedFolders: [String] {
+        var folders = lastScanConfiguration?.protectedFolders ?? []
+        for folder in appliedProtectedFolders where !folders.contains(folder) {
+            folders.append(folder)
+        }
+        return folders
+    }
+
+    /// The scan configuration carrying the protection in force. Every plan entry point
+    /// builds from this, so none can use a copy captured at scan time.
+    private var protectedScanConfiguration: DeduplicateConfiguration? {
+        guard var configuration = lastScanConfiguration else { return nil }
+        configuration.protectedFolders = effectiveProtectedFolders
+        return configuration
+    }
+
+    public func isProtected(path: String) -> Bool {
+        DeduplicationProtection(folders: effectiveProtectedFolders).contains(path)
+    }
+
+    /// The star in the review: the protected copies of an exact, automatically eligible
+    /// group that has one, otherwise the clusterer's pick.
+    public func isSuggestedKeeper(_ member: PhotoCandidate, in cluster: DuplicateCluster) -> Bool {
+        if cluster.kind == .exactDuplicate,
+           DeduplicationPlanner.isAutomaticCommitEligible(cluster),
+           cluster.members.contains(where: { isProtected(path: $0.path) }) {
+            return isProtected(path: member.path)
+        }
+        return cluster.suggestedKeeperIDs.prefix(1).contains(member.id)
+    }
+
+    /// Called on every rules change and at scan start. During a commit the change waits
+    /// until the commit finishes and never alters the running commit.
+    public func applyFolderRules(_ resolved: ResolvedDeduplicateFolderRules) {
+        guard status != .committing else {
+            queuedFolderRules = resolved
+            return
+        }
+        installFolderRules(resolved, registersUndo: true)
+    }
+
+    private func applyQueuedFolderRules() {
+        guard let queued = queuedFolderRules else { return }
+        queuedFolderRules = nil
+        installFolderRules(queued, registersUndo: false)
+    }
+
+    private func installFolderRules(_ resolved: ResolvedDeduplicateFolderRules, registersUndo shouldRegisterUndo: Bool) {
+        queuedFolderRules = nil
+        appliedProtectedFolders = resolved.protectedFolders
+        lastScanConfiguration?.protectedFolders = resolved.protectedFolders
+        protectionBlock = resolved.problems.isEmpty ? nil : DeduplicateProtectionBlock(problems: resolved.problems)
+        // A plan frozen under the old protection is never committed.
+        if preparedCommitPlan != nil { discardPreparedCommitPlan() }
+        reconcileProtectedDecisions(registersUndo: shouldRegisterUndo)
+        freeBatchOfferCache = nil
+        recomputeLaneSummaries()
+    }
+
+    /// Every Delete on a protected path becomes Keep. One undo step; approvals are left as they are.
+    private func reconcileProtectedDecisions(registersUndo shouldRegisterUndo: Bool) {
+        let protection = DeduplicationProtection(folders: effectiveProtectedFolders)
+        let protectedDeletes = decisions.byPath.filter { $0.value == .delete && protection.contains($0.key) }
+        guard !protectedDeletes.isEmpty else { return }
+        let oldDecisions = decisions
+        let oldApproved = approvedClusterIDs
+        var byPath = decisions.byPath
+        for path in protectedDeletes.keys {
+            byPath[path] = .keep
+        }
+        decisions = DedupeDecisions(byPath: byPath, pairKeepOverrides: decisions.pairKeepOverrides)
+        if shouldRegisterUndo {
+            registerUndo(
+                oldDecisions: oldDecisions,
+                oldApproved: oldApproved,
+                actionName: String(localized: "Protect Folder", bundle: Bundle.module)
+            )
+        }
+        scheduleSave()
+    }
+
     /// The deletion plan the executor would build for the current
     /// decisions + clusters + active scan configuration. Drives the
     /// commit footer's pending-count + recoverable-bytes display, so the
     /// preview matches what actually happens (including pair-expanded
     /// partners that aren't cluster members).
     public func currentDeletionPlan() -> DeduplicationPlan {
-        guard let configuration = lastScanConfiguration else {
+        guard protectionBlock == nil, let configuration = protectedScanConfiguration else {
             return DeduplicationPlan(items: [])
         }
         let withSuggestions = applySuggestionsToDecisions()
@@ -199,7 +300,7 @@ public final class DeduplicateSessionStore: ObservableObject {
 
     /// Deletion plan scoped to reviewed clusters only.
     public func reviewedDeletionPlan() -> DeduplicationPlan {
-        guard let configuration = lastScanConfiguration else {
+        guard protectionBlock == nil, let configuration = protectedScanConfiguration else {
             return DeduplicationPlan(items: [])
         }
         return DeduplicationPlanner.plan(
@@ -245,7 +346,7 @@ public final class DeduplicateSessionStore: ObservableObject {
     /// The free removal batch for the reviewed groups, or nil when the whole
     /// reviewed plan fits in `remaining`. Cached: the footer asks on every render.
     public func freeBatchOffer(remaining: Int) -> FreeDedupeBatch? {
-        guard let configuration = lastScanConfiguration else { return nil }
+        guard protectionBlock == nil, let configuration = protectedScanConfiguration else { return nil }
         if let cache = freeBatchOfferCache,
            cache.remaining == remaining,
            cache.decisions == decisions,
@@ -283,6 +384,7 @@ public final class DeduplicateSessionStore: ObservableObject {
         configuration: DeduplicateConfiguration,
         securityScope: SecurityScopedFolderAccess? = nil
     ) {
+        guard protectionBlock == nil else { return }
         // Save while the review is still open: once the status changes, a
         // pending save is refused, and a failed commit would lose it.
         flushPendingReviewSave()
@@ -297,7 +399,7 @@ public final class DeduplicateSessionStore: ObservableObject {
         phaseCompleted = 0
         phaseTotal = 0
         status = .committing
-        let commitConfiguration = lastScanConfiguration ?? configuration
+        let commitConfiguration = protectedScanConfiguration ?? configuration
         activeCommitConfiguration = commitConfiguration
         let plan = preparedCommitPlan ?? freezeReviewedCommitPlan()
         preparedCommitPlan = nil
@@ -487,6 +589,7 @@ public final class DeduplicateSessionStore: ObservableObject {
     }
 
     public func setDecision(_ decision: DedupeDecision, forPath path: String) {
+        if decision == .delete && isProtected(path: path) { return }
         let oldDecisions = decisions
         let oldApproved = approvedClusterIDs
         var byPath = decisions.byPath
@@ -558,7 +661,8 @@ public final class DeduplicateSessionStore: ObservableObject {
         var byPath = decisions.byPath
         for member in cluster.members {
             // INV-31: a bulk Delete never marks a protected edited variant.
-            byPath[member.path] = member.isProtectedEditedVariant ? .keep : .delete
+            // INV-35: nor a file in a protected folder.
+            byPath[member.path] = member.isProtectedEditedVariant || isProtected(path: member.path) ? .keep : .delete
         }
         // Pair keep-overrides are deliberately not carried here pending a product decision.
         decisions = DedupeDecisions(byPath: byPath)
@@ -815,6 +919,8 @@ public final class DeduplicateSessionStore: ObservableObject {
                 // Only a restore that brought something back counts as work to save; an
                 // empty one must not let a reset or pause overwrite the saved review.
                 reviewHasUserChanges = restoration.restoredDecisionCount > 0 || !restoration.approvedClusterIDs.isEmpty
+                // A saved Delete on a path that is protected now is reconciled; no plan is built.
+                reconcileProtectedDecisions(registersUndo: false)
             }
         }
     }
@@ -876,7 +982,7 @@ public final class DeduplicateSessionStore: ObservableObject {
     }
 
     private func recomputeLaneSummaries() {
-        guard let configuration = lastScanConfiguration else {
+        guard let configuration = protectedScanConfiguration else {
             laneSummaries = [:]
             return
         }
@@ -912,13 +1018,14 @@ public final class DeduplicateSessionStore: ObservableObject {
     }
 
     private func suggestedDecisions(for clusters: [DuplicateCluster]) -> DedupeDecisions {
-        guard let configuration = lastScanConfiguration else {
+        guard let configuration = protectedScanConfiguration else {
             var byPath: [String: DedupeDecision] = [:]
             for cluster in clusters {
                 let keepers = Set(cluster.suggestedKeeperIDs.prefix(1))
                 for member in cluster.members {
                     // INV-31: a suggestion never marks an edited variant Delete.
-                    byPath[member.path] = keepers.contains(member.id) || member.isProtectedEditedVariant ? .keep : .delete
+                    // INV-35: nor a file in a protected folder.
+                    byPath[member.path] = keepers.contains(member.id) || member.isProtectedEditedVariant || isProtected(path: member.path) ? .keep : .delete
                 }
             }
             return DedupeDecisions(byPath: byPath)
@@ -935,7 +1042,7 @@ public final class DeduplicateSessionStore: ObservableObject {
     }
 
     private func automaticDecisions(for clusters: [DuplicateCluster]) -> DedupeDecisions {
-        guard let configuration = lastScanConfiguration else {
+        guard let configuration = protectedScanConfiguration else {
             return DedupeDecisions(byPath: [:])
         }
         return DeduplicationPlanner.automaticDecisions(
