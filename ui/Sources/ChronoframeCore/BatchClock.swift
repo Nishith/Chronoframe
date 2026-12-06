@@ -109,6 +109,8 @@ public enum BatchClockSkipReason: String, Equatable, Sendable {
     case outOfRange
     /// An identical copy of this file cannot take the correction, so the whole group is left as it is.
     case identicalCopyBlocks
+    /// A RAW+JPEG or Live Photo partner of this file cannot take the correction, so the pair is left as it is.
+    case partnerBlocks
 }
 
 public enum BatchClockRowOutcome: Equatable, Sendable {
@@ -137,6 +139,14 @@ public struct BatchClockPreviewRow: Equatable, Identifiable, Sendable {
     public let newFolder: String?
     public let outcome: BatchClockRowOutcome
 
+    /// The offset a batch writes with this row's new date. Always explicit: a
+    /// row without an offset buckets by the UTC day, and 0 says so, so the
+    /// Review list shows a written date on the day it is filed under rather
+    /// than in the viewer's zone.
+    public var writtenBucketTimeZoneOffsetSeconds: Int {
+        bucketTimeZoneOffsetSeconds ?? 0
+    }
+
     public var movesToAnotherFolder: Bool {
         guard outcome == .changes, let oldFolder, let newFolder else { return false }
         return oldFolder != newFolder
@@ -146,7 +156,7 @@ public struct BatchClockPreviewRow: Equatable, Identifiable, Sendable {
 extension BatchClockPreviewRow {
     /// The row as the sheet lists it when an identical copy cannot take the
     /// correction: nothing new is promised, the current date and folder stay.
-    fileprivate func blockedByAnIdenticalCopy() -> BatchClockPreviewRow {
+    fileprivate func blocked(by reason: BatchClockSkipReason) -> BatchClockPreviewRow {
         BatchClockPreviewRow(
             sourcePath: sourcePath,
             fileName: fileName,
@@ -160,7 +170,7 @@ extension BatchClockPreviewRow {
             newDayBucket: nil,
             oldFolder: oldFolder,
             newFolder: nil,
-            outcome: .skipped(.identicalCopyBlocks)
+            outcome: .skipped(reason)
         )
     }
 }
@@ -300,17 +310,46 @@ public enum BatchClockPlanner {
         // Rule 3a: the planner would give the members of an identity group that
         // are not written the date of the one that is, so a group that cannot
         // change as a whole is left as it is.
+        // Rule 3b: a RAW+JPEG or Live Photo pair moves together, so a member
+        // whose partner is listed but skipped does not change either.
+        // Each pass only turns `.changes` rows into skipped ones, so it ends.
         var indicesByIdentity: [FileIdentity: [Int]] = [:]
+        var indexByPath: [String: Int] = [:]
         for (index, row) in rows.enumerated() {
+            indexByPath[row.sourcePath] = index
             if let identity = row.identity {
                 indicesByIdentity[identity, default: []].append(index)
             }
         }
-        for indices in indicesByIdentity.values {
-            let changing = indices.filter { rows[$0].outcome == .changes }.count
-            if changing > 0, changing < indices.count {
-                for index in indices {
-                    rows[index] = rows[index].blockedByAnIdenticalCopy()
+        var partnerIndices: [Int: Set<Int>] = [:]
+        for (path, others) in partners {
+            guard let index = indexByPath[path] else { continue }
+            for other in others {
+                guard let otherIndex = indexByPath[other], otherIndex != index else { continue }
+                partnerIndices[index, default: []].insert(otherIndex)
+                partnerIndices[otherIndex, default: []].insert(index)
+            }
+        }
+        var blockedSomething = true
+        while blockedSomething {
+            blockedSomething = false
+            for indices in indicesByIdentity.values {
+                let changing = indices.filter { rows[$0].outcome == .changes }.count
+                if changing > 0, changing < indices.count {
+                    for index in indices where rows[index].outcome != .skipped(.identicalCopyBlocks) {
+                        rows[index] = rows[index].blocked(by: .identicalCopyBlocks)
+                        blockedSomething = true
+                    }
+                }
+            }
+            for (index, others) in partnerIndices where rows[index].outcome == .changes {
+                let partnerSkipped = others.contains { other in
+                    if case .skipped = rows[other].outcome { return true }
+                    return false
+                }
+                if partnerSkipped {
+                    rows[index] = rows[index].blocked(by: .partnerBlocks)
+                    blockedSomething = true
                 }
             }
         }
@@ -323,7 +362,7 @@ public enum BatchClockPlanner {
                         identity: identity,
                         sourcePath: row.sourcePath,
                         captureDate: newDate,
-                        bucketTimeZoneOffsetSeconds: row.bucketTimeZoneOffsetSeconds
+                        bucketTimeZoneOffsetSeconds: row.writtenBucketTimeZoneOffsetSeconds
                     )
                 )
             }

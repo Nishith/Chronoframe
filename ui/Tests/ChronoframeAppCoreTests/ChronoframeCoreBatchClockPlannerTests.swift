@@ -68,7 +68,8 @@ final class ChronoframeCoreBatchClockPlannerTests: XCTestCase {
         )
 
         XCTAssertEqual(preview.rows.map(\.bucketTimeZoneOffsetSeconds), [5 * 3_600, nil, -8 * 3_600])
-        XCTAssertEqual(preview.entries.map(\.bucketTimeZoneOffsetSeconds), [5 * 3_600, nil, -8 * 3_600])
+        // A date without an offset is written with an explicit 0 (both file by the UTC day).
+        XCTAssertEqual(preview.entries.map(\.bucketTimeZoneOffsetSeconds), [5 * 3_600, 0, -8 * 3_600])
     }
 
     func testShiftAcrossLocalMidnightMovesTheFolderByLocalDay() throws {
@@ -527,6 +528,74 @@ final class ChronoframeCoreBatchClockPlannerTests: XCTestCase {
         let thereRow = try XCTUnwrap(skippedPartner.rows.first { $0.sourcePath == there.sourcePath })
         XCTAssertEqual(thereRow.pairedWith, cooked.sourcePath)
         XCTAssertEqual(thereRow.outcome, .skipped(.alreadyInLibrary))
+        // ...and the selected half stays with it.
+        let cookedRow = try XCTUnwrap(skippedPartner.rows.first { $0.sourcePath == cooked.sourcePath })
+        XCTAssertEqual(cookedRow.outcome, .skipped(.partnerBlocks))
+        XCTAssertTrue(skippedPartner.entries.isEmpty)
+    }
+
+    func testAWrittenDateAlwaysCarriesAnExplicitOffset() throws {
+        // No offset buckets by the UTC day; the entry says 0 so every view reads the date in UTC.
+        let plain = item("/src/Trip/IMG_1.JPG", date: utc(2024, 6, 14, 23, 30, 0))
+        let zoned = item("/src/Trip/IMG_2.JPG", date: utc(2024, 6, 14, 23, 30, 0), offset: 32_400)
+
+        let preview = BatchClockPlanner.preview(
+            items: [plain, zoned],
+            selection: BatchClockSelection(),
+            correction: .shift(seconds: 3_600),
+            partners: [:],
+            context: context
+        )
+
+        let offsets = Dictionary(uniqueKeysWithValues: preview.entries.map { ($0.sourcePath, $0.bucketTimeZoneOffsetSeconds) })
+        XCTAssertEqual(offsets[plain.sourcePath], 0)
+        XCTAssertEqual(offsets[zoned.sourcePath], 32_400)
+        // The folder is the same either way: nil and 0 both file by the UTC day.
+        let plainRow = try XCTUnwrap(preview.rows.first { $0.sourcePath == plain.sourcePath })
+        XCTAssertNil(plainRow.bucketTimeZoneOffsetSeconds)
+        XCTAssertEqual(
+            DateClassification.bucket(for: plainRow.newDate, timeZoneOffsetSeconds: 0),
+            plainRow.newDayBucket
+        )
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testAPairWhoseOtherHalfCannotChangeIsLeftAsItIs() throws {
+        // Shift: the RAW has a date, its JPEG has none. Moving only the RAW would split the pair.
+        let raw = item("/src/Trip/IMG_1.CR2", date: utc(2024, 6, 14, 9, 0, 0), identity: "10_raw")
+        let jpeg = item("/src/Trip/IMG_1.JPG", date: nil)
+        // An identical copy of the RAW elsewhere would follow the RAW's row, so it is held back too.
+        let rawCopy = item("/src/Backup/IMG_1.CR2", date: utc(2024, 6, 14, 9, 0, 0), identity: "10_raw")
+        let unrelated = item("/src/Trip/IMG_2.JPG", date: utc(2024, 6, 14, 9, 0, 0))
+
+        let preview = BatchClockPlanner.preview(
+            items: [raw, jpeg, rawCopy, unrelated],
+            selection: BatchClockSelection(),
+            correction: .shift(seconds: 86_400),
+            partners: [raw.sourcePath: [jpeg.sourcePath], jpeg.sourcePath: [raw.sourcePath]],
+            context: context
+        )
+
+        let outcomes = Dictionary(uniqueKeysWithValues: preview.rows.map { ($0.sourcePath, $0.outcome) })
+        XCTAssertEqual(outcomes[jpeg.sourcePath], .skipped(.noDate))
+        XCTAssertEqual(outcomes[raw.sourcePath], .skipped(.identicalCopyBlocks))
+        XCTAssertEqual(outcomes[rawCopy.sourcePath], .skipped(.identicalCopyBlocks))
+        XCTAssertEqual(outcomes[unrelated.sourcePath], .changes)
+        XCTAssertEqual(preview.entries.map(\.sourcePath), [unrelated.sourcePath])
+        for row in preview.rows where row.sourcePath != unrelated.sourcePath {
+            XCTAssertNil(row.newFolder, row.sourcePath)
+        }
+
+        // Without the copy, the RAW carries the pair reason.
+        let pairOnly = BatchClockPlanner.preview(
+            items: [raw, jpeg],
+            selection: BatchClockSelection(),
+            correction: .shift(seconds: 86_400),
+            partners: [raw.sourcePath: [jpeg.sourcePath], jpeg.sourcePath: [raw.sourcePath]],
+            context: context
+        )
+        XCTAssertEqual(pairOnly.rows.first { $0.sourcePath == raw.sourcePath }?.outcome, .skipped(.partnerBlocks))
+        XCTAssertTrue(pairOnly.entries.isEmpty)
     }
 
     func testPartnerOutsideThePreviewIsIgnored() throws {
@@ -819,8 +888,10 @@ final class ChronoframeCoreBatchClockPlannerTests: XCTestCase {
         }
         XCTAssertEqual(changes, preview.changeCount)
         XCTAssertEqual(skipped, preview.skippedCount)
-        // 150 ready + 15 copies selected; 60 ready partners.
-        XCTAssertEqual(preview.changeCount, 150 + 15 + 60)
+        // 150 ready + 15 copies selected; 60 ready partners. The 20 selected items whose partner is
+        // already in the library or unreadable stay with that partner (rule 3b).
+        XCTAssertEqual(preview.changeCount, 150 + 15 + 60 - 20)
+        XCTAssertEqual(preview.skippedCount(.partnerBlocks), 20)
         XCTAssertEqual(preview.skippedCount(.alreadyInLibrary), 15 + 10)
         XCTAssertEqual(preview.skippedCount(.unreadable), 10 + 10)
         XCTAssertEqual(preview.skippedCount(.noDate), 10)
@@ -1055,7 +1126,7 @@ final class ChronoframeCoreBatchClockPlannerTests: XCTestCase {
 
         XCTAssertEqual(preview.entries.map(\.sourcePath), ["/src/a-changing.jpg", "/src/b-changing.jpg"])
         XCTAssertEqual(preview.entries.map(\.captureDate), [instant.addingTimeInterval(60), instant.addingTimeInterval(60)])
-        XCTAssertEqual(preview.entries.map(\.bucketTimeZoneOffsetSeconds), [nil, 5 * 3_600])
+        XCTAssertEqual(preview.entries.map(\.bucketTimeZoneOffsetSeconds), [0, 5 * 3_600])
         XCTAssertEqual(
             preview.entries.map(\.identity),
             [alsoChanging, changing].compactMap { $0.identityRawValue.flatMap(FileIdentity.init(rawValue:)) }

@@ -37,6 +37,8 @@ enum BatchClockCopy {
             return AppLocalization.string("Result is outside a valid date range")
         case .identicalCopyBlocks:
             return AppLocalization.string("An identical copy cannot be corrected, so this file is left as it is")
+        case .partnerBlocks:
+            return AppLocalization.string("The file it belongs with cannot be corrected, so this file is left as it is")
         }
     }
 

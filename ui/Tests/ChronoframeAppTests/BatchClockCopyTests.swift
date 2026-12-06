@@ -41,9 +41,10 @@ final class BatchClockCopyTests: XCTestCase {
             case .noDate: return "No date to shift"
             case .outOfRange: return "Result is outside a valid date range"
             case .identicalCopyBlocks: return "An identical copy cannot be corrected, so this file is left as it is"
+            case .partnerBlocks: return "The file it belongs with cannot be corrected, so this file is left as it is"
             }
         }
-        let all: [BatchClockSkipReason] = [.alreadyInLibrary, .unreadable, .noDate, .outOfRange, .identicalCopyBlocks]
+        let all: [BatchClockSkipReason] = [.alreadyInLibrary, .unreadable, .noDate, .outOfRange, .identicalCopyBlocks, .partnerBlocks]
         for reason in all {
             XCTAssertEqual(BatchClockCopy.skipReasonTitle(reason), expected(reason))
         }
@@ -90,7 +91,7 @@ final class BatchClockCopyTests: XCTestCase {
 
     func testNoStringSaysRunRevertMetadataChangedOrSafeToDelete() throws {
         var strings: [String] = []
-        for reason in [BatchClockSkipReason.alreadyInLibrary, .unreadable, .noDate, .outOfRange, .identicalCopyBlocks] {
+        for reason in [BatchClockSkipReason.alreadyInLibrary, .unreadable, .noDate, .outOfRange, .identicalCopyBlocks, .partnerBlocks] {
             strings.append(BatchClockCopy.skipReasonTitle(reason))
         }
         for count in [0, 1, 2, 250] {

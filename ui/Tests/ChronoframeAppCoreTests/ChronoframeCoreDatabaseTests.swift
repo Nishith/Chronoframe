@@ -473,6 +473,8 @@ final class ChronoframeCoreDatabaseTests: XCTestCase {
                 SchemaColumn(name: "prior_bucket_tz_offset", type: "INTEGER", primaryKeyPosition: 0),
                 SchemaColumn(name: "prior_conflict_accepted", type: "INTEGER", primaryKeyPosition: 0),
                 SchemaColumn(name: "prior_batch_id", type: "TEXT", primaryKeyPosition: 0),
+                SchemaColumn(name: "prior_inherited", type: "INTEGER", primaryKeyPosition: 0),
+                SchemaColumn(name: "prior_event_name", type: "TEXT", primaryKeyPosition: 0),
             ]
         )
     }
@@ -540,7 +542,7 @@ final class ChronoframeCoreDatabaseTests: XCTestCase {
             ]
         )
         XCTAssertEqual(try schemaColumns(table: "ReviewOverrideBatches", database: rawDatabase).count, 6)
-        XCTAssertEqual(try schemaColumns(table: "ReviewOverrideBatchItems", database: rawDatabase).count, 9)
+        XCTAssertEqual(try schemaColumns(table: "ReviewOverrideBatchItems", database: rawDatabase).count, 11)
 
         // The migrated file takes a batch end to end.
         let identity = try XCTUnwrap(FileIdentity(rawValue: "11_dated"))

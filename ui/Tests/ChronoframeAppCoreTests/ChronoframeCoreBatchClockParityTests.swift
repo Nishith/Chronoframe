@@ -70,9 +70,10 @@ final class ChronoframeCoreBatchClockParityTests: XCTestCase {
                     )
                     // The date the preview promised is the date the planner now resolves.
                     XCTAssertEqual(plannedBySource[row.sourcePath]?.resolvedDate, row.newDate, row.sourcePath)
+                    // A written date always carries an explicit offset (0 where the row had none).
                     XCTAssertEqual(
                         plannedBySource[row.sourcePath]?.bucketTimeZoneOffsetSeconds,
-                        row.bucketTimeZoneOffsetSeconds,
+                        row.writtenBucketTimeZoneOffsetSeconds,
                         row.sourcePath
                     )
                     checkedRows += 1
@@ -297,6 +298,7 @@ final class ChronoframeCoreBatchClockParityTests: XCTestCase {
         )
 
         let before = try scenario.plan(.yyyyMonEvent)
+        let rowsBefore = try scenario.overrideRows()
         let twins = before.previewReviewItems.filter { $0.sourcePath.hasSuffix("/b.jpg") }
         XCTAssertEqual(twins.count, 2)
         XCTAssertEqual(Set(twins.map(\.dateSource)), [.userOverride], "both copies get the hand-made date")
@@ -318,8 +320,11 @@ final class ChronoframeCoreBatchClockParityTests: XCTestCase {
 
         let undone = try scenario.undo(batchID)
         XCTAssertEqual(undone.keptBecauseChanged, 0)
-        XCTAssertEqual(undone.restored, 2)
-        XCTAssertEqual(undone.removed, 3)
+        // Only Trip/b.jpg had a row of its own. The row the batch made for Other/b.jpg is deleted, so
+        // the identity is back to one row and the planner's fallback reaches every copy again.
+        XCTAssertEqual(undone.restored, 1)
+        XCTAssertEqual(undone.removed, 4)
+        XCTAssertEqual(try scenario.overrideRows(), rowsBefore, "undo leaves exactly the rows that were there before")
 
         let after = try scenario.plan(.yyyyMonEvent)
         XCTAssertEqual(
@@ -487,6 +492,22 @@ final class ChronoframeCoreBatchClockParityTests: XCTestCase {
                 createdAt: Date(timeIntervalSince1970: 1_800_000_000),
                 entries: preview.entries
             )
+        }
+
+        /// Every override row as (path, date, offset, event, conflict), without timestamps or batch ids.
+        func overrideRows() throws -> [String] {
+            let database = try OrganizerDatabase(url: databaseURL)
+            defer { database.close() }
+            return try database.loadReviewOverrides().map { row in
+                [
+                    row.identity.rawValue,
+                    row.sourcePath,
+                    row.captureDate.map { String($0.timeIntervalSince1970) } ?? "-",
+                    row.bucketTimeZoneOffsetSeconds.map(String.init) ?? "-",
+                    row.eventName ?? "-",
+                    String(row.dateConflictAccepted),
+                ].joined(separator: "|")
+            }.sorted()
         }
 
         func undo(_ batchID: UUID) throws -> ReviewOverrideBatchUndoResult {

@@ -470,7 +470,7 @@ final class ChronoframeCoreReviewOverrideBatchTests: XCTestCase {
     }
 
     // AGENTS-INVARIANT: 36
-    func testUndoRestoresTheFallbackRowAsTheTwinsOwnRow() throws {
+    func testUndoDeletesTheRowItMadeForATwinThatHadNoneOfItsOwn() throws {
         let handMade = baseDate.addingTimeInterval(-86_400)
         try database.saveReviewOverride(
             ReviewOverride(
@@ -486,12 +486,32 @@ final class ChronoframeCoreReviewOverrideBatchTests: XCTestCase {
 
         let result = try database.undoReviewOverrideBatch(id: id, undoneAt: baseDate.addingTimeInterval(60))
 
+        // The twin goes back to having no row, so the identity's lone row reaches every copy again.
+        XCTAssertEqual(result, ReviewOverrideBatchUndoResult(restored: 0, removed: 1, keptBecauseChanged: 0))
+        XCTAssertNil(try loadTwin("b"))
+        let lone = try XCTUnwrap(loadTwin("a"))
+        XCTAssertEqual(lone.captureDate, handMade)
+        XCTAssertEqual(lone.bucketTimeZoneOffsetSeconds, 3_600)
+        XCTAssertEqual(lone.eventName, "Wedding")
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testUndoKeepsATwinsRowWhenAnEventNameWasGivenToItSinceTheBatch() throws {
+        try saveTwinEventName("Wedding", suffix: "a")
+        let id = UUID()
+        try apply(id, entries: [twin("b")])
+        // The user names the twin's event after the batch, keeping the batch date.
+        var named = try XCTUnwrap(loadTwin("b"))
+        named.eventName = "Reception"
+        try database.saveReviewOverride(named)
+
+        let result = try database.undoReviewOverrideBatch(id: id, undoneAt: baseDate.addingTimeInterval(60))
+
+        // Something of the user's remains in the row, so it stays with the date put back.
         XCTAssertEqual(result, ReviewOverrideBatchUndoResult(restored: 1, removed: 0, keptBecauseChanged: 0))
         let row = try XCTUnwrap(loadTwin("b"))
-        XCTAssertEqual(row.captureDate, handMade)
-        XCTAssertEqual(row.bucketTimeZoneOffsetSeconds, 3_600)
-        XCTAssertEqual(row.eventName, "Wedding")
-        XCTAssertNil(row.batchID)
+        XCTAssertEqual(row.eventName, "Reception")
+        XCTAssertNil(row.captureDate)
     }
 
     func testApplyDoesNotInheritAnEventNameWhenTwoRowsShareTheIdentity() throws {
@@ -505,19 +525,16 @@ final class ChronoframeCoreReviewOverrideBatchTests: XCTestCase {
     }
 
     // AGENTS-INVARIANT: 36
-    func testUndoOfATwinsInheritedEventNameKeepsTheNameAndDropsTheDate() throws {
+    func testUndoOfATwinsInheritedEventNameLeavesOnlyTheLoneRow() throws {
         try saveTwinEventName("Wedding", suffix: "a")
         let id = UUID()
         try apply(id, entries: [twin("b")])
 
         let result = try database.undoReviewOverrideBatch(id: id, undoneAt: baseDate.addingTimeInterval(60))
 
-        XCTAssertEqual(result, ReviewOverrideBatchUndoResult(restored: 1, removed: 0, keptBecauseChanged: 0))
-        let row = try XCTUnwrap(loadTwin("b"))
-        XCTAssertEqual(row.eventName, "Wedding")
-        XCTAssertNil(row.captureDate)
-        XCTAssertNil(row.bucketTimeZoneOffsetSeconds)
-        XCTAssertNil(row.batchID)
+        XCTAssertEqual(result, ReviewOverrideBatchUndoResult(restored: 0, removed: 1, keptBecauseChanged: 0))
+        XCTAssertNil(try loadTwin("b"))
+        XCTAssertEqual(try XCTUnwrap(loadTwin("a")).eventName, "Wedding")
     }
 
     func testUndoRecognisesARowRestoredWithoutABatchID() throws {

@@ -78,10 +78,20 @@ extension OrganizerDatabase {
                 prior_bucket_tz_offset INTEGER,
                 prior_conflict_accepted INTEGER NOT NULL DEFAULT 0,
                 prior_batch_id TEXT,
+                prior_inherited INTEGER NOT NULL DEFAULT 0,
+                prior_event_name TEXT,
                 PRIMARY KEY (batch_id, identity, source_path)
             );
             """
         )
+        // Added after the table first shipped on the feature branch; idempotent.
+        for statement in [
+            "ALTER TABLE ReviewOverrideBatchItems ADD COLUMN prior_inherited INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE ReviewOverrideBatchItems ADD COLUMN prior_event_name TEXT",
+        ] {
+            do { try database.execute(statement) }
+            catch let error as OrganizerDatabaseError where error.isDuplicateColumnName { continue }
+        }
     }
 
     // MARK: - Apply
@@ -126,8 +136,9 @@ extension OrganizerDatabase {
                 """
                 INSERT INTO ReviewOverrideBatchItems
                 (batch_id, identity, source_path, written_capture_date, written_bucket_tz_offset,
-                 prior_capture_date, prior_bucket_tz_offset, prior_conflict_accepted, prior_batch_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 prior_capture_date, prior_bucket_tz_offset, prior_conflict_accepted, prior_batch_id,
+                 prior_inherited, prior_event_name)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """
             )
             defer { sqlite3_finalize(itemStatement) }
@@ -160,8 +171,11 @@ extension OrganizerDatabase {
 
             var written = 0
             for entry in entries {
-                let prior = try readOverrideRow(identity: entry.identity, sourcePath: entry.sourcePath)
-                    ?? identityFallbackRows[entry.identity]
+                let ownRow = try readOverrideRow(identity: entry.identity, sourcePath: entry.sourcePath)
+                // A prior taken from the identity's lone row is inherited: undo deletes the row
+                // this batch creates for the path rather than leaving a second row behind.
+                let inherited = ownRow == nil ? identityFallbackRows[entry.identity] : nil
+                let prior = ownRow ?? inherited
 
                 sqlite3_reset(itemStatement)
                 sqlite3_clear_bindings(itemStatement)
@@ -174,6 +188,8 @@ extension OrganizerDatabase {
                 Self.bindOptionalInt(itemStatement, 7, prior?.bucketTimeZoneOffsetSeconds)
                 sqlite3_bind_int(itemStatement, 8, (prior?.dateConflictAccepted ?? false) ? 1 : 0)
                 Self.bindOptionalText(itemStatement, 9, prior?.batchID)
+                sqlite3_bind_int(itemStatement, 10, inherited == nil ? 0 : 1)
+                Self.bindOptionalText(itemStatement, 11, inherited?.eventName)
                 guard sqlite3_step(itemStatement) == SQLITE_DONE else {
                     throw OrganizerDatabaseError.stepFailed(lastErrorMessage())
                 }
@@ -272,7 +288,13 @@ extension OrganizerDatabase {
                 }
 
                 let priorDate = item.priorCaptureDate
-                if priorDate == nil && current.eventName == nil && !item.priorConflictAccepted {
+                // A row the batch created for a path that only inherited its identity's lone row holds
+                // nothing of its own while its event name is still the inherited one and no conflict was
+                // accepted on it since: delete it, so the identity is back to one row.
+                let inheritedOnly = item.priorInherited
+                    && current.eventName == item.priorEventName
+                    && !current.dateConflictAccepted
+                if inheritedOnly || (priorDate == nil && current.eventName == nil && !item.priorConflictAccepted) {
                     try deleteReviewOverride(identity: item.identity, sourcePath: item.sourcePath)
                     removed += 1
                     continue
@@ -394,6 +416,8 @@ extension OrganizerDatabase {
         var priorBucketTimeZoneOffsetSeconds: Int?
         var priorConflictAccepted: Bool
         var priorBatchID: String?
+        var priorInherited: Bool
+        var priorEventName: String?
     }
 
     private func readOverrideRow(identity: FileIdentity, sourcePath: String) throws -> OverrideRow? {
@@ -429,7 +453,8 @@ extension OrganizerDatabase {
         let statement = try prepare(
             """
             SELECT identity, source_path, written_capture_date, written_bucket_tz_offset,
-                   prior_capture_date, prior_bucket_tz_offset, prior_conflict_accepted, prior_batch_id
+                   prior_capture_date, prior_bucket_tz_offset, prior_conflict_accepted, prior_batch_id,
+                   prior_inherited, prior_event_name
             FROM ReviewOverrideBatchItems WHERE batch_id = ? ORDER BY rowid
             """
         )
@@ -465,7 +490,9 @@ extension OrganizerDatabase {
                         ? nil
                         : Int(sqlite3_column_int64(statement, 5)),
                     priorConflictAccepted: sqlite3_column_int(statement, 6) != 0,
-                    priorBatchID: Self.sqliteString(statement, column: 7)
+                    priorBatchID: Self.sqliteString(statement, column: 7),
+                    priorInherited: sqlite3_column_int(statement, 8) != 0,
+                    priorEventName: Self.sqliteString(statement, column: 9)
                 )
             )
         }

@@ -20,6 +20,10 @@
     "de": "Eine identische Kopie kann nicht korrigiert werden, daher bleibt diese Datei unverändert"
   },
   {
+    "key": "The file it belongs with cannot be corrected, so this file is left as it is",
+    "de": "Die zugehörige Datei kann nicht korrigiert werden, daher bleibt diese Datei unverändert"
+  },
+  {
     "key": "Unknown camera",
     "de": "Unbekannte Kamera"
   },

@@ -4852,6 +4852,23 @@
         }
       }
     },
+    "The file it belongs with cannot be corrected, so this file is left as it is" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die zugehörige Datei kann nicht korrigiert werden, daher bleibt diese Datei unverändert"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The file it belongs with cannot be corrected, so this file is left as it is"
+          }
+        }
+      }
+    },
     "the folders you choose" : {
       "extractionState" : "manual",
       "localizations" : {
