@@ -80,6 +80,23 @@ final class AccessibilityTests: XCTestCase {
         XCTAssertEqual(AccessibilityIdentifiers.sidebarDestination("organize"), "sidebarDestination-organize")
     }
 
+    /// The camera-clock sheet's controls are registered, so the uniqueness and
+    /// spacing checks above cover them.
+    func testBatchClockIdentifiersAreRegistered() {
+        let expected = [
+            AccessibilityIdentifiers.previewReviewFixClock: "previewReviewFixClock",
+            AccessibilityIdentifiers.previewReviewUndoBatch: "previewReviewUndoBatch",
+            AccessibilityIdentifiers.batchClockSheet: "batchClockSheet",
+            AccessibilityIdentifiers.batchClockMode: "batchClockMode",
+            AccessibilityIdentifiers.batchClockApply: "batchClockApply",
+            AccessibilityIdentifiers.batchClockRow: "batchClockRow",
+        ]
+        for (identifier, literal) in expected {
+            XCTAssertEqual(identifier, literal)
+            XCTAssertTrue(AccessibilityIdentifiers.all.contains(literal), "\(literal) is missing from AccessibilityIdentifiers.all")
+        }
+    }
+
     // MARK: - DesignTokens sanity
 
     /// Verifies that layout constants are positive values so the views render with non-zero frames.

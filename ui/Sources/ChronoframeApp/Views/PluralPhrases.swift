@@ -189,6 +189,63 @@ enum PluralPhrases {
         )
     }
 
+    // MARK: Camera clock
+
+    /// The four parts of the Fix Camera Clock summary line; each carries its own
+    /// count so every part agrees on its own.
+    static func batchClockSelected(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(count, one: "1 selected", other: "%@ selected", bundle: bundle)
+    }
+
+    static func batchClockPartners(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(
+            count,
+            one: "1 more because it belongs with them",
+            other: "%@ more because they belong with them",
+            bundle: bundle
+        )
+    }
+
+    static func batchClockChanging(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(count, one: "1 will change date", other: "%@ will change date", bundle: bundle)
+    }
+
+    static func batchClockMoving(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(count, one: "1 will move to another folder", other: "%@ will move to another folder", bundle: bundle)
+    }
+
+    /// The sheet's default button: "Apply to 12 Items".
+    static func batchClockApply(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(count, one: "Apply to 1 Item", other: "Apply to %@ Items", bundle: bundle)
+    }
+
+    static func batchClockApplied(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(
+            count,
+            one: "Camera clock corrected for 1 item. Rebuild the preview before copying.",
+            other: "Camera clock corrected for %@ items. Rebuild the preview before copying.",
+            bundle: bundle
+        )
+    }
+
+    static func batchClockUndone(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(
+            count,
+            one: "Undid the clock correction for 1 item.",
+            other: "Undid the clock correction for %@ items.",
+            bundle: bundle
+        )
+    }
+
+    static func batchClockKept(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(
+            count,
+            one: "1 was changed after the batch and was left as it is.",
+            other: "%@ were changed after the batch and were left as they are.",
+            bundle: bundle
+        )
+    }
+
     // MARK: Copy summary list
 
     /// "This list and the summary differ by 3. Open History for the full record."

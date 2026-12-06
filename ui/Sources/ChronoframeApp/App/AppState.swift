@@ -376,6 +376,21 @@ final class AppState: ObservableObject {
             || (!setupStore.sourcePath.isEmpty && !setupStore.destinationPath.isEmpty)
     }
 
+    /// What the Fix Camera Clock sheet needs to preview the folders a correction
+    /// would use. nil until a destination is known. The destination is the one
+    /// the loaded preview belongs to, because that is where the correction is saved.
+    var batchClockContext: BatchClockContext? {
+        let destination = (previewReviewStore.destinationRoot ?? setupStore.destinationPath)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !destination.isEmpty else { return nil }
+        return BatchClockContext(
+            sourceRoot: setupStore.sourcePath.trimmingCharacters(in: .whitespacesAndNewlines),
+            destinationRoot: destination,
+            folderStructure: preferencesStore.folderStructure,
+            namingRules: .chronoframeDefault
+        )
+    }
+
     /// True while a watched-source Review & Import flow is in flight;
     /// the toolbar Transfer button stays enabled from the import context
     /// even when Setup paths are empty.

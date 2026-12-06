@@ -14,17 +14,21 @@ enum PreviewReviewDateText {
         for date: Date,
         source: DateResolutionSource,
         bucketTimeZoneOffsetSeconds: Int? = nil,
+        includesTime: Bool = false,
         locale: Locale = .current
     ) -> String {
+        let time: Date.FormatStyle.TimeStyle = includesTime ? .shortened : .omitted
         guard let timeZone = timeZone(for: source, bucketTimeZoneOffsetSeconds: bucketTimeZoneOffsetSeconds) else {
-            return date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, locale: locale))
+            return date.formatted(Date.FormatStyle(date: .abbreviated, time: time, locale: locale))
         }
-        return date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, locale: locale, timeZone: timeZone))
+        return date.formatted(Date.FormatStyle(date: .abbreviated, time: time, locale: locale, timeZone: timeZone))
     }
 
     /// `nil` means "the viewer's local zone".
     private static func timeZone(for source: DateResolutionSource, bucketTimeZoneOffsetSeconds: Int?) -> TimeZone? {
-        if source == .userOverride {
+        // A date the user picked is shown in their zone, unless a camera-clock
+        // batch gave it an offset: then it shows the day it buckets into.
+        if source == .userOverride, bucketTimeZoneOffsetSeconds == nil {
             return nil
         }
         if source != .filename,
