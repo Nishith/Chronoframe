@@ -19,7 +19,7 @@ This file holds state and links only. Scope and order live in [`../next-half/REA
 | 3 | B6 Batch camera-clock correction | `batch-clock/` (to create) | card | — | — | |
 | 4 | B11 Already-archived view in Photos import | `photos-archived-view/` (to create) | card | — | — | Needs item 1's index. |
 | 5 | B10 Takeout rescue | `takeout-dates/` (to create) | card | — | — | |
-| 6 | B7 Protected folders, then keeper preference | `protected-folders/` (to create) | card | — | — | |
+| 6 | B7 Protected folders, then keeper preference | [`protected-folders/`](../protected-folders/) | built (stage 1) | — | 0 pass, 0 fail, 7 open | Stage 1 (protected folders) passed gates G1 and G2 on `feature/protected-folders` 2026-12-06; not pushed, no PR. Stage 2 (keeper preference) is gated by BLOCKED.md B-1. Working invariant id INV-35. |
 | 7 | B12 Shortcuts actions and Finder Quick Actions | `shortcuts-actions/` (to create) | card | — | — | Needs items 1, 2 and 3. |
 | 8 | B13 Reviewer sample library | `press-kit/` (to create) | card | — | — | Needs every item above. |
 | 9 | B14 Technical post and press page | `press-kit/` (to create) | card | — | — | No app code. |

@@ -333,6 +333,23 @@
         }
       }
     },
+    "%@ files were kept because of your protected folders." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Dateien wurden wegen deiner geschützten Ordner behalten."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ files were kept because of your protected folders."
+          }
+        }
+      }
+    },
     "%@ free here, and your folder holds about %@. It may not all fit. Pick a bigger drive, or continue: the copy pauses safely if space runs out." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -499,6 +516,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 could not be confirmed. Preview again to see what is left to copy."
+          }
+        }
+      }
+    },
+    "1 file was kept because of your protected folders." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Datei wurde wegen deiner geschützten Ordner behalten."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 file was kept because of your protected folders."
           }
         }
       }
@@ -2667,6 +2701,40 @@
         }
       }
     },
+    "Can't check this folder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Ordner kann nicht geprüft werden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't check this folder"
+          }
+        }
+      }
+    },
+    "Can't find this folder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Ordner wurde nicht gefunden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't find this folder"
+          }
+        }
+      }
+    },
     "Cancel" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2820,6 +2888,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Verbindung zu deinem NAS wird geprüft…"
+          }
+        }
+      }
+    },
+    "Choose a folder inside the one you're cleaning up." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle einen Ordner innerhalb des Ordners, den du bereinigst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a folder inside the one you're cleaning up."
           }
         }
       }
@@ -3577,6 +3662,23 @@
         }
       }
     },
+    "Folders on the old list stop being protected." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordner auf der alten Liste sind nicht mehr geschützt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folders on the old list stop being protected."
+          }
+        }
+      }
+    },
     "Found 1 media file, but a preview couldn't be created for it." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3798,6 +3900,23 @@
         }
       }
     },
+    "Nothing in these folders is moved to the Trash." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nichts in diesen Ordnern wird in den Papierkorb gelegt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing in these folders is moved to the Trash."
+          }
+        }
+      }
+    },
     "Open Receipt" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3862,6 +3981,159 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Present"
+          }
+        }
+      }
+    },
+    "Protect Folder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordner schützen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protect Folder"
+          }
+        }
+      }
+    },
+    "Protect This Folder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diesen Ordner schützen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protect This Folder"
+          }
+        }
+      }
+    },
+    "Protected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geschützt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protected"
+          }
+        }
+      }
+    },
+    "Protected folder %@, will be kept" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geschützter Ordner %@, wird behalten"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protected folder %@, will be kept"
+          }
+        }
+      }
+    },
+    "Protected folder, will be kept" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geschützter Ordner, wird behalten"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protected folder, will be kept"
+          }
+        }
+      }
+    },
+    "Protected Folders" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geschützte Ordner"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protected Folders"
+          }
+        }
+      }
+    },
+    "Removal is paused until the folders above are back or removed. Nothing was changed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Entfernen ist pausiert, bis die Ordner oben wieder da sind oder entfernt wurden. Es wurde nichts geändert."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removal is paused until the folders above are back or removed. Nothing was changed."
+          }
+        }
+      }
+    },
+    "Remove" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entfernen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove"
+          }
+        }
+      }
+    },
+    "Remove %@ from protected folders" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ aus den geschützten Ordnern entfernen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove %@ from protected folders"
           }
         }
       }
@@ -3985,6 +4257,40 @@
         }
       }
     },
+    "Start a New List" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue Liste beginnen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start a New List"
+          }
+        }
+      }
+    },
+    "Start a new list of protected folders?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue Liste geschützter Ordner beginnen?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start a new list of protected folders?"
+          }
+        }
+      }
+    },
     "System file" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3998,6 +4304,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "System file"
+          }
+        }
+      }
+    },
+    "That folder is already protected." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Ordner ist bereits geschützt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That folder is already protected."
+          }
+        }
+      }
+    },
+    "That isn't a folder." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das ist kein Ordner."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That isn't a folder."
+          }
+        }
+      }
+    },
+    "That's a link, not a folder. Choose the folder itself." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das ist ein Link, kein Ordner. Wähle den Ordner selbst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That's a link, not a folder. Choose the folder itself."
+          }
+        }
+      }
+    },
+    "That's the folder you're cleaning up. Choose a folder inside it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das ist der Ordner, den du bereinigst. Wähle einen Ordner darin."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That's the folder you're cleaning up. Choose a folder inside it."
           }
         }
       }
@@ -4185,6 +4559,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Waiting for the next copy"
+          }
+        }
+      }
+    },
+    "We couldn't read your list of protected folders, so nothing will be moved to the Trash. Nothing was changed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Liste geschützter Ordner konnte nicht gelesen werden. Deshalb wird nichts in den Papierkorb gelegt. Es wurde nichts geändert."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "We couldn't read your list of protected folders, so nothing will be moved to the Trash. Nothing was changed."
+          }
+        }
+      }
+    },
+    "We couldn't save your list of protected folders. Nothing was changed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Liste geschützter Ordner konnte nicht gespeichert werden. Es wurde nichts geändert."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "We couldn't save your list of protected folders. Nothing was changed."
           }
         }
       }
