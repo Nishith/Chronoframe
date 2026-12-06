@@ -13,14 +13,13 @@ final class VerifyAppStateTests: XCTestCase {
     private var tempRoot: URL!
     private var touchedDefaultsKeys: [String] = []
 
-    override func setUp() {
-        super.setUp()
+    override func setUp() async throws {
         tempRoot = FileManager.default.temporaryDirectory
             .appendingPathComponent("verify-appstate-tests-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
     }
 
-    override func tearDown() {
+    override func tearDown() async throws {
         #if DEBUG
         GuardianVerifyCapability.isEnabledOverride = nil
         #endif
@@ -29,7 +28,6 @@ final class VerifyAppStateTests: XCTestCase {
         }
         touchedDefaultsKeys = []
         try? FileManager.default.removeItem(at: tempRoot)
-        super.tearDown()
     }
 
     /// The folder identity keeps its UUID in standard defaults, keyed by path.
