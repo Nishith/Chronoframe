@@ -9,6 +9,7 @@ Format: `docs/plan/next-half/AGENT_RULES.md` "Blocked items". Only Nishith marks
 - **Tried:** one request with a message to the owner; the card timed out. No retry without the owner.
 - **Options:** 1) Owner approves screen control in a later session and the orchestrator captures the four states (not tracked, tracked, flipped byte found, CSV). 2) Owner runs the same steps by hand and drops screenshots in `evidence/`.
 - **Recommendation:** Option 1: rerun the app check before merge; fixtures and launch line are ready.
+- **G3 attempt (2026-12-06):** no computer-use tool was loaded in the orchestrator session (only a tool search turned up nothing matching screen control), so no access request could be made despite the pre-grant. Not retried; nothing marked verified. The worktree (and its DEBUG build) is removed at the end of the run (D-GVF-162); rebuild with `docs/plan/next-half/bin/cf_swift.sh xcode` on `feature/guardian-verify` to run the check.
 - **Status:** open
 
 ### B-2 — Base not ready: PR #315 (find-and-account) is not merged

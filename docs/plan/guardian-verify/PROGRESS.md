@@ -18,8 +18,8 @@ Plan approved 2026-12-02 and built the same day (WP-01 to WP-06, G1, G2; compile
 | G2 | Final gate and app check | done (app check blocked, B-1) | f1de544f | suite 0 (2925/0), coverage 0 (96.28%), invariants 0, guards 0, xcode 0, loc build 0, German check 0, diff-check 0 |
 | WP-00 (refresh) | Merge `origin/main` after #315, re-apply strings, re-baseline | done | 37cbf670, f49ba4d8 | B-2 resolved by 3bd8f632 on origin/main (owner to mark) |
 | WP-07 (refresh) | Photos-and-videos wording (C-08 A) | done | ccd0cc7d | approved 2026-12-05 (D-GVF-154) |
-| WP-08 (refresh) | Interplay pins with find-and-account (C-12) | done | | tests only |
-| G3 (refresh) | Final gate on the merged tree and the app check | todo | | closes B-1 only if the app check runs |
+| WP-08 (refresh) | Interplay pins with find-and-account (C-12) | done | 325471ea | tests only |
+| G3 (refresh) | Final gate on the merged tree and the app check | done (app check blocked, B-1) | G3 commit | closes B-1 only if the app check runs |
 
 ## Log
 - 2026-12-02: worktree created from origin/main d3ad03fe; upstream unset. Phase 0 read AGENT_RULES, next-half README (B9), release-2.1 tracker, product review, AGENTS INV-23 to INV-32, SAFETY_AND_RECOVERY Guardian section, the Guardian Core/AppCore/App sources and the FAA plan (via `git show`). Plan written; 8 questions asked; answers recorded.
@@ -46,3 +46,8 @@ Plan approved 2026-12-02 and built the same day (WP-01 to WP-06, G1, G2; compile
 - 2026-12-06: WP-07 committed ccd0cc7d. WP-08 in progress; cf-implementer briefed (worktree root).
 - 2026-12-06: WP-08 implemented (cf-implementer): two pinning tests added; not seen failing first, by design (D-GVF-156). Review (cf-reviewer) approved: by reading, the reader test fails without the `audit_receipt_`/`.json` name filter (run_outcome body is a valid COMPLETED receipt), the engine test fails if `receiptMatchCount` counted provenance keys (would be 4) or if the probe reported companions. No production file changed (`git diff --name-only -- ui/Sources` empty).
 - 2026-12-06: WP-08 orchestrator: `cf_swift.sh test ChronoframeCoreGuardianVerifyBaselineTests` 0 (20 tests); `cf_swift.sh test SwiftGuardianVerifyEngineTests` 0 (22 tests); `cf_swift.sh build` 0; `git diff --check` 0. Compiled + tested.
+- 2026-12-06: WP-08 committed 325471ea.
+- 2026-12-06: G3 step 1 (worktree): `cf_swift.sh suite` 0 (3116 test cases passed, 0 failed); `cf_swift.sh coverage` 0 (meaningful 96.37%; GuardianVerifyBaseline 98.4%, GuardianVerifyReport 97.9%); `script/check_agents_invariants_have_tests.sh` 0 (33); `script/check_verify_never_reaches_mirror_or_restore.sh` 0; `cf_swift.sh guards origin/main` 0 (15 guards, each 0); `cf_swift.sh xcode` 0; `xcodebuild … SWIFT_EMIT_LOC_STRINGS=YES build` 0; `python3 script/check_german_localization.py --baseline-ref origin/main --stringsdata-directory …` 0 (app 1943 / core 344, zero missing); `git diff --check` 0; `git diff --check origin/main...HEAD` 0. `git diff origin/main -- ui/Sources/ChronoframeCore/GuardianCapability.swift` prints nothing.
+- 2026-12-06: G3 step 2: `verify_changes.json` added to the Guardian state clause of root `CLAUDE.md` (D-GVF-159); B9 tracker row in `docs/plan/release-2.1/PROGRESS.md` stays `built`, notes list G3.
+- 2026-12-06: G3 step 3: app check not run, no computer-use tool in the session (B-1 stays open). Nothing verified. Owner rows stay todo-hardware.
+- 2026-12-06: G3 step 4: commit `GVF G3: final gate on merged tree`. Plan complete apart from B-1 and the owner rows.

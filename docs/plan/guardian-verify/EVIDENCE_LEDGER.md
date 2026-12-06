@@ -22,6 +22,15 @@ Refreshed 2026-12-05. Rows A-1 to A-9 are from the 2026-12-02 build on d3ad03fe 
 | A-15 | `add_translated_keys.py` app.json / core.json (WP-00 step 5) | 0 / 0 | f49ba4d8 | app added 47 kept 1, core added 9 kept 0; no origin/main key lost; D-GVF-163 |
 | A-16 | WP-07 tests: `cf_swift.sh test VerifyCopyTests` / `VerifyViewTests` / `AccessibilityTests` | 0 / 0 / 0 | WP-07 | 9 / 7 / 8 tests |
 | A-17 | WP-07 `xcodebuild … SWIFT_EMIT_LOC_STRINGS=YES build` and `check_german_localization.py --baseline-ref origin/main` | 0 / 0 | WP-07 | app 1943 / core 344 German strings; zero missing keys; 5 keys added by add_translated_keys.py (kept 48) |
+| A-18 | WP-08 `cf_swift.sh test ChronoframeCoreGuardianVerifyBaselineTests` / `SwiftGuardianVerifyEngineTests` | 0 / 0 | 325471ea | 20 / 22 tests; pinning tests, not seen failing first (D-GVF-156) |
+| A-19 | G3 `cf_swift.sh suite` | 0 | G3 | 3116 test cases passed, 0 failed |
+| A-20 | G3 `cf_swift.sh coverage` | 0 | G3 | meaningful 96.37%; GuardianVerifyBaseline 98.4%, GuardianVerifyReport 97.9% |
+| A-21 | G3 `script/check_agents_invariants_have_tests.sh` / `script/check_verify_never_reaches_mirror_or_restore.sh` | 0 / 0 | G3 | 33 invariants tagged |
+| A-22 | G3 `cf_swift.sh guards origin/main` | 0 | G3 | 15 guards, each 0 |
+| A-23 | G3 `cf_swift.sh xcode` | 0 | G3 | BUILD SUCCEEDED |
+| A-24 | G3 `xcodebuild … SWIFT_EMIT_LOC_STRINGS=YES build` / `check_german_localization.py --baseline-ref origin/main …` | 0 / 0 | G3 | app 1943 / core 344 German strings; zero missing keys |
+| A-25 | G3 `git diff --check` / `git diff --check origin/main...HEAD` | 0 / 0 | G3 | |
+| A-26 | G3 app check (DEBUG build, /private/tmp fixtures) | — | — | not run: no computer-use tool loaded in the session, so no access request could be made (B-1) |
 
 ## Planning evidence (2026-12-05, read-only, no build run)
 | Row | Command | Result |
