@@ -12,6 +12,8 @@ Status: planned 2026-12-06. No row is run. Only Nishith marks a row. Use copies 
 | H-BCL-6 | VoiceOver through the sheet (English and German): correction fields, filters, one table row, Apply, Undo Last Batch. Read the sheet copy for the words "run", "revert", "metadata" and "safe to delete" | Each row reads its file, old date and folder, new date and folder; no clipped German label; none of those four words appears | todo-hardware | note |
 | H-BCL-7 | UI-test lane: `xcodebuild -project ui/Chronoframe.xcodeproj -scheme Chronoframe -destination "platform=macOS" test`. Then open the sheet on a preview of about 20,000 files | Exit 0, including `testAccessibilityAuditAcrossScenarios`; the sheet opens in under 2 s and typing in a filter stays responsive | todo-hardware | command output |
 
+G2 evidence collected 2026-12-06: migration smoke at docs/plan/batch-clock/evidence/migration-smoke.md; app smoke not done (D-BCL-124), left to H-BCL-1.
+
 ## Owner merge steps (the plan's session did not do these)
 
 Do them on `feature/batch-clock` when you merge it, after the rows above you care about:

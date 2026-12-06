@@ -31,7 +31,7 @@ struct BatchClockSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Fix Camera Clock")
+            Text("Camera Clock Correction")
                 .font(.title2.weight(.bold))
                 .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
 
@@ -49,7 +49,7 @@ struct BatchClockSheet: View {
         .padding(DesignTokens.Layout.contentPadding)
         .frame(minWidth: 900, idealWidth: 1_100, minHeight: 640, idealHeight: 780)
         .darkroom()
-        .navigationTitle("Fix Camera Clock")
+        .navigationTitle("Camera Clock Correction")
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityIdentifiers.batchClockSheet)
         .task { await model.prepare() }

@@ -1319,6 +1319,40 @@
         }
       }
     },
+    "Chronoframe could not save the correction, so nothing was changed. Your original photos were not touched.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe konnte die Korrektur nicht speichern, daher wurde nichts geändert. Deine Originalfotos blieben unangetastet."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe could not save the correction, so nothing was changed. Your original photos were not touched."
+          }
+        }
+      }
+    },
+    "Chronoframe could not undo that correction. Your original photos were not touched.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe konnte diese Korrektur nicht rückgängig machen. Deine Originalfotos blieben unangetastet."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe could not undo that correction. Your original photos were not touched."
+          }
+        }
+      }
+    },
     "Chronoframe could not update Setup. Choose the folder again, or check that the drive is connected.": {
       "extractionState": "manual",
       "localizations": {
@@ -1682,6 +1716,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "O Chronoframe manteve este arquivo porque ele foi alterado desde a transferência original. Arquivo: %@."
+          }
+        }
+      }
+    },
+    "Chronoframe needs a destination folder before it can fix the camera clock. Nothing was changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe braucht einen Zielordner, bevor die Kamerauhr korrigiert werden kann. Es wurde nichts geändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe needs a destination folder before it can fix the camera clock. Nothing was changed."
           }
         }
       }
@@ -2244,6 +2295,23 @@
         }
       }
     },
+    "Fix Camera Clock": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kamerauhr korrigieren"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fix Camera Clock"
+          }
+        }
+      }
+    },
     "Folders to organize and destination are set.": {
       "extractionState": "manual",
       "localizations": {
@@ -2463,6 +2531,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Im Ordner Unknown_Date warten keine Dateien."
+          }
+        }
+      }
+    },
+    "No photos in this selection need a new date, so nothing was changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kein Foto in dieser Auswahl braucht ein neues Datum, daher wurde nichts geändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No photos in this selection need a new date, so nothing was changed."
           }
         }
       }
@@ -2773,6 +2858,40 @@
         }
       }
     },
+    "That is more photos than one correction can change at once, so nothing was changed. Try a smaller selection.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das sind mehr Fotos, als eine Korrektur auf einmal ändern kann, daher wurde nichts geändert. Wähle weniger Fotos aus."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That is more photos than one correction can change at once, so nothing was changed. Try a smaller selection."
+          }
+        }
+      }
+    },
+    "That is not a valid date change, so nothing was changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das ist keine gültige Datumsänderung, daher wurde nichts geändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That is not a valid date change, so nothing was changed."
+          }
+        }
+      }
+    },
     "The NAS became unavailable while Chronoframe was reading this file.": {
       "extractionState": "manual",
       "localizations": {
@@ -2979,6 +3098,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "The transfer did not finish: %lld failed and 1 was skipped. Originals were left untouched."
+          }
+        }
+      }
+    },
+    "There is no camera clock correction to undo.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es gibt keine Korrektur der Kamerauhr, die rückgängig gemacht werden kann."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There is no camera clock correction to undo."
           }
         }
       }

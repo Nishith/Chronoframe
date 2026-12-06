@@ -129,7 +129,7 @@ ui/Sources/
 
 | Path | Purpose |
 |------|---------|
-| `.organize_cache.db` | SQLite: `FileCache`, `CopyJobs`, `DedupeFeatures`, `DedupeVideoFeatures`, `ReviewOverrides` |
+| `.organize_cache.db` | SQLite: `FileCache`, `CopyJobs`, `DedupeFeatures`, `DedupeVideoFeatures`, `ReviewOverrides`, `ReviewOverrideBatches`, `ReviewOverrideBatchItems` |
 | `.organize_logs/audit_receipt_*.json` | Organize transfer receipt (used by revert) |
 | `.organize_logs/dedupe_audit_receipt_*.json` | Deduplicate receipt |
 | `.organize_logs/dedupe_audit_receipt_*.json.spool` | Versioned append-only dedupe recovery journal, retained when needed |
