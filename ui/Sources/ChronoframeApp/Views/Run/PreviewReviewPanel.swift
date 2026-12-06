@@ -184,17 +184,11 @@ private struct PreviewReviewRow: View {
                         .scaledFont(.label)
                         .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
 
-                        if let alternative = item.alternativeDate, let selected = item.resolvedDate {
-                            let selectedText = PreviewReviewDateText.string(
-                                for: selected,
-                                source: item.dateSource,
-                                bucketTimeZoneOffsetSeconds: item.bucketTimeZoneOffsetSeconds
-                            )
-                            let alternativeText = PreviewReviewDateText.string(for: alternative.date, source: alternative.source)
-                            Text("\(AppLocalization.string(item.dateSource.title)): \(selectedText) · \(AppLocalization.string(alternative.source.title)): \(alternativeText)")
+                        if let summary = PreviewReviewDateText.alternativeSummary(for: item) {
+                            Text(summary.text)
                                 .scaledFont(.label)
                                 .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
-                                .accessibilityLabel("Chosen date \(AppLocalization.string(item.dateSource.title)), \(selectedText). Alternative date \(AppLocalization.string(alternative.source.title)), \(alternativeText)")
+                                .accessibilityLabel(summary.accessibility)
                         }
 
                     }

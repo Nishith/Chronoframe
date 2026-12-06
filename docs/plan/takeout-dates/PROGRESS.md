@@ -21,8 +21,8 @@ Run 2026-12-06 by the orchestrator.
 | WP-02a | Rules and discovery routing | done | build 0 | TakeoutDiscoveryTests 0 (8), MediaDiscoveryTests 0 (14), CompanionResolverTests 0 (10) | approved, round 1 | c58a9224 | failing-first: test target did not compile (entry and predicate missing); `git diff --check` 0; every `MediaDiscovery.swift` line traces to C-03 (reviewer and orchestrator read the diff) |
 | WP-02b | Planner offers the date | done | build 0 | TakeoutDateReviewTests 0 (9), TakeoutPlannerDatesTests 0 (9, 1 extra case-sensitive-volume test skipped), DryRunPlannerParityTests 0 (17), DryRunPlannerExtraTests 0 (7), PreviewReviewModelsTests 0 (7) | approved, round 1 | bfe25ccc | failing-first: four classes did not compile (`TakeoutDateReview`, `.takeoutMetadata` missing); `git diff --check` 0; switches extended: only `DateResolutionSource.title`; existing `testUserVisibleTitlesCoverAllReviewStates` array gained "Google Takeout" (allCases list, necessary) |
 | WP-03 | Copy the matched sidecar | done | build 0 | TakeoutCompanionPlanningTests 0 (11), TakeoutCompanionTransferTests 0 (7), CompanionResolverTests 0 (13), CompanionPlanningTests 0 (20), CompanionTransferTests 0 (12), CompanionPreviewTests 0 (4), RunOutcomeRecordTests 0 (30), MediaLookupIndexTests 0 (47), SwiftOrganizerEngineOutcomeRecordTests 0 (22); also TakeoutPlannerDatesTests 0, DryRunPlannerParityTests 0 | approved, round 1 | 76335bd8 | failing-first: two new classes did not compile (`merging` missing); role lines proven by temporary revert (3 tests failed, e.g. count `0`); two WP-02b assertions updated by orchestrator (D-TKO-117); `git diff --check` 0 |
-| G1 | Invariant tags, coverage scope | done | n/a | suite 0, coverage 0, invariants 0 | n/a | (G1 commit) | `grep -rn "AGENTS-INVARIANT: TKO-A" ui/Tests \| wc -l` = 13 (≥12); all C-09 tests tagged (fifth name mapped per D-TKO-112); numbered 1, 4, 7, 8, 9, 15 present in Takeout tests; orchestrator added `TKO-A` lines to four WP-01/02a tests (D-TKO-112); three basenames added to `MEANINGFUL_BASENAMES`; meaningful coverage 96.34% (TakeoutDateReview 94.6%, TakeoutSidecarReader 95.0%, TakeoutSidecarResolver 99.3%); `git diff --check` 0; `AGENTS.md` not edited (D-TKO-04) |
-| WP-04 | Preview screen | todo | | | | | |
+| G1 | Invariant tags, coverage scope | done | n/a | suite 0, coverage 0, invariants 0 | n/a | 98d2fa16 | `grep -rn "AGENTS-INVARIANT: TKO-A" ui/Tests \| wc -l` = 13 (≥12); all C-09 tests tagged (fifth name mapped per D-TKO-112); numbered 1, 4, 7, 8, 9, 15 present in Takeout tests; orchestrator added `TKO-A` lines to four WP-01/02a tests (D-TKO-112); three basenames added to `MEANINGFUL_BASENAMES`; meaningful coverage 96.34% (TakeoutDateReview 94.6%, TakeoutSidecarReader 95.0%, TakeoutSidecarResolver 99.3%); `git diff --check` 0; `AGENTS.md` not edited (D-TKO-04) |
+| WP-04 | Preview screen | done | build 0 | PreviewReviewDateTextTests 0 (10), PreviewReviewStoreTakeoutTests 0 (3), PreviewReviewUndoTests 0 (10); `check_no_raw_animations.sh` 0 | approved, round 1 | (WP-04 commit) | failing-first: text tests did not compile (`alternativeSummary` missing); store tests are characterization tests (D-TKO-118); new string keys: `Google Takeout`, `No date found. Alternative date %@, %@.`; `git diff --check` 0; not verified in the running app |
 | WP-05 | Docs, strings, wording test | todo | | | | | |
 | G2 | Final gate | todo | | | n/a | | app smoke may be blocked (as FAA B-1) |
 
@@ -46,12 +46,14 @@ Required for WP-02b and WP-03 (what to confirm is in `IMPLEMENTATION_PLAN.md`).
 - Every changed line traces to C-07. Result: pass.
 
 ## Runtime decisions logged
+- WP-04: D-TKO-118.
 - WP-03: D-TKO-112 (tag plan, before WP-03), D-TKO-113 to D-TKO-117.
 - WP-02b: D-TKO-109 to D-TKO-111.
 - WP-02a: D-TKO-107, D-TKO-108.
 - WP-01: D-TKO-101 to D-TKO-106 (Error conformance, full-path keys, disagreeing definition, exact forms read once, numeric timestamp forms, open-errno mapping).
 
 ## Log
+- 2026-12-06 WP-04 done: `cf_swift.sh test PreviewReviewDateTextTests` 0, `… PreviewReviewStoreTakeoutTests` 0, `… PreviewReviewUndoTests` 0, `script/check_no_raw_animations.sh` 0, `cf_swift.sh build` 0, `git diff --check` 0 (orchestrator runs).
 - 2026-12-06 G1 done: `script/check_agents_invariants_have_tests.sh` 0 (32 invariants), `cf_swift.sh suite` 0 (no failed test case), `cf_swift.sh coverage` 0 (96.34%), `git diff --check` 0. Acceptance matrix rows A-TKO-01 to A-TKO-14 updated through cf-data-entry.
 - 2026-12-06 WP-03 done: the nine Done-when test classes plus `TakeoutPlannerDatesTests` and `ChronoframeCoreDryRunPlannerParityTests` each exit 0, `cf_swift.sh build` 0, `git diff --check` 0 (orchestrator runs).
 - 2026-12-06 WP-02b done: `cf_swift.sh test ChronoframeCoreTakeoutDateReviewTests` 0, `… TakeoutPlannerDatesTests` 0, `… ChronoframeCoreDryRunPlannerParityTests` 0, `… DryRunPlannerExtraTests` 0, `… ChronoframeCorePreviewReviewModelsTests` 0, `cf_swift.sh build` 0, `git diff --check` 0 (orchestrator runs).
