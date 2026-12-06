@@ -1,0 +1,98 @@
+[
+  {
+    "key": "Protected Folders",
+    "de": "Geschützte Ordner"
+  },
+  {
+    "key": "Nothing in these folders is moved to the Trash.",
+    "de": "Nichts in diesen Ordnern wird in den Papierkorb gelegt."
+  },
+  {
+    "key": "Remove",
+    "de": "Entfernen"
+  },
+  {
+    "key": "Start a New List",
+    "de": "Neue Liste beginnen"
+  },
+  {
+    "key": "Start a new list of protected folders?",
+    "de": "Neue Liste geschützter Ordner beginnen?"
+  },
+  {
+    "key": "Folders on the old list stop being protected.",
+    "de": "Ordner auf der alten Liste sind nicht mehr geschützt."
+  },
+  {
+    "key": "Can't find this folder",
+    "de": "Dieser Ordner wurde nicht gefunden"
+  },
+  {
+    "key": "Can't check this folder",
+    "de": "Dieser Ordner kann nicht geprüft werden"
+  },
+  {
+    "key": "Removal is paused until the folders above are back or removed. Nothing was changed.",
+    "de": "Das Entfernen ist pausiert, bis die Ordner oben wieder da sind oder entfernt wurden. Es wurde nichts geändert."
+  },
+  {
+    "key": "We couldn't read your list of protected folders, so nothing will be moved to the Trash. Nothing was changed.",
+    "de": "Deine Liste geschützter Ordner konnte nicht gelesen werden. Deshalb wird nichts in den Papierkorb gelegt. Es wurde nichts geändert."
+  },
+  {
+    "key": "We couldn't save your list of protected folders. Nothing was changed.",
+    "de": "Deine Liste geschützter Ordner konnte nicht gespeichert werden. Es wurde nichts geändert."
+  },
+  {
+    "key": "Remove %@ from protected folders",
+    "de": "%@ aus den geschützten Ordnern entfernen"
+  },
+  {
+    "key": "Choose a folder inside the one you're cleaning up.",
+    "de": "Wähle einen Ordner innerhalb des Ordners, den du bereinigst."
+  },
+  {
+    "key": "That's the folder you're cleaning up. Choose a folder inside it.",
+    "de": "Das ist der Ordner, den du bereinigst. Wähle einen Ordner darin."
+  },
+  {
+    "key": "That folder is already protected.",
+    "de": "Dieser Ordner ist bereits geschützt."
+  },
+  {
+    "key": "That's a link, not a folder. Choose the folder itself.",
+    "de": "Das ist ein Link, kein Ordner. Wähle den Ordner selbst."
+  },
+  {
+    "key": "That isn't a folder.",
+    "de": "Das ist kein Ordner."
+  },
+  {
+    "key": "1 file was kept because of your protected folders.",
+    "de": "1 Datei wurde wegen deiner geschützten Ordner behalten."
+  },
+  {
+    "key": "%@ files were kept because of your protected folders.",
+    "de": "%@ Dateien wurden wegen deiner geschützten Ordner behalten."
+  },
+  {
+    "key": "Protected",
+    "de": "Geschützt"
+  },
+  {
+    "key": "Protect This Folder",
+    "de": "Diesen Ordner schützen"
+  },
+  {
+    "key": "Protected folder, will be kept",
+    "de": "Geschützter Ordner, wird behalten"
+  },
+  {
+    "key": "Protected folder %@, will be kept",
+    "de": "Geschützter Ordner %@, wird behalten"
+  },
+  {
+    "key": "Protect Folder",
+    "de": "Ordner schützen"
+  }
+]

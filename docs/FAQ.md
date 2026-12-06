@@ -138,6 +138,12 @@ A: When your reviewed groups hold more files than the free allowance has left, t
 
 A: No. An edited version is saved as `<name>-edited.<ext>` beside the original, and Deduplicate never selects it on its own. It stays when its original is deleted, and the commit footer says how many edited versions were kept. It moves to the Trash only if you mark that exact file Delete. A file you named that way yourself, beside one with the same name, is protected too.
 
+**Q: Can I stop Deduplicate from touching certain folders?**
+
+A: Yes. On the Deduplicate start screen, use **Protected Folders** and **Add Folder…** to choose folders inside the one you are cleaning up. A file inside a protected folder is never moved to the Trash by Deduplicate, whatever you mark in review: its row shows a lock and reads Keep. When the copies are exact identical copies in a group Chronoframe rates high confidence, and one of them is protected, Chronoframe suggests keeping the protected one. A RAW+JPEG or Live Photo partner and any `.xmp` or `.aae` sidecar of a protected file stay with it. Folder names match without regard to upper and lower case, so Chronoframe may protect slightly more than you expect, never less. **Protect This Folder** on a photo's context menu adds the folder it sits in.
+
+If Chronoframe can't read your list, or a protected folder is missing or can't be checked (a renamed folder or an unplugged drive, for example), it pauses all removal until you fix or remove the entry, and nothing is changed. Protected folders apply to Deduplicate only: Organize, Reorganize, Revert and Library Guardian ignore them, so Reorganize can still move files in a protected folder. The list is stored on this Mac, outside your photo folders, and is not part of the free allowance in the Mac App Store build. See [Protected folders](./SAFETY_AND_RECOVERY.md#protected-folders).
+
 **Q: Can I deduplicate a folder on my NAS?**
 
 A: No, not for now. Deduplicate moves files to the macOS Trash, and Chronoframe has not verified that files moved to the Trash from a network share can be put back, so it refuses any folder that isn't on this Mac or an attached drive. Nothing is changed. NAS Library, which only reads your library, isn't available in release builds yet. See [Troubleshooting](./TROUBLESHOOTING.md#choose-a-folder-on-this-mac-or-an-attached-drive).

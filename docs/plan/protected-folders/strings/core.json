@@ -1,0 +1,10 @@
+[
+  {
+    "key": "A file in a protected folder was in the removal list, so nothing was moved to the Trash. Your files are untouched.",
+    "de": "Eine Datei in einem geschützten Ordner war in der Liste der zu entfernenden Dateien. Deshalb wurde nichts in den Papierkorb gelegt. Deine Dateien blieben unangetastet."
+  },
+  {
+    "key": "Protect Folder",
+    "de": "Ordner schützen"
+  }
+]

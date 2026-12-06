@@ -90,6 +90,18 @@ Deduplicate review state lives outside the folder being reviewed, under the app'
 
 A save with no choices and no reviewed groups removes the file instead of writing it. A file that is missing, unreadable, or a different version loads as no saved review. Restore sets review state only: it builds no plan and approves no commit. The file is written after a user change (debounced by half a second), on pause, cancel, reset, rescan and app termination, and removed when a commit for that folder finishes or by **Discard Saved Review**. Restore and drop rules are in [Safety and Recovery](SAFETY_AND_RECOVERY.md#saved-deduplicate-reviews).
 
+### Protected Folders
+
+The folders a person has marked as protected for one dedupe folder live beside the saved reviews, under `Chronoframe/dedupe_folder_rules/`:
+
+| Path | Purpose |
+| :--- | :--- |
+| `dedupe_folder_rules/<key>.json` | Protected folders for one dedupe folder (INV-35): `version` (1), `folderPath` (the standardized dedupe folder when saved), `protectedRelativePaths` (no leading `/`, no `.` or `..` component, sorted), `preferredRelativePaths` (not used yet, written empty), `savedAt`. `<key>` is `DeduplicateReviewKeys.folderKey`, the same key as `dedupe_reviews/`. Sorted-key JSON with ISO-8601 dates, replaced atomically |
+
+Paths are stored relative to the dedupe folder. The file is named for that folder's standardized path, so a renamed or moved dedupe folder finds no file and loads as no rules, with no block, until protected folders are added again; a remount at the same path keeps the file. A protected folder inside the dedupe folder that is renamed or missing sets the block. The file is app-side state outside the folder; nothing is written into the folder or into a protected folder. A save with an empty list removes the file. Unlike the saved review, a file that exists but cannot be used (not readable, not valid JSON, or a version other than 1) loads as `.unreadable`, never as "no rules"; only a missing file loads as none. `DeduplicateFolderRulesResolver` turns the list into absolute folders and reports `protectedFolderMissing` or `protectedFolderUnavailable` from an `lstat` check; an inaccessible path is never read as missing. Any problem sets `DeduplicateSessionStore.protectionBlock`, which empties the plan and disables the commit and free-batch paths until the list is fixed.
+
+`DeduplicationProtection` is the one matcher the planner, free batch, session store and engine share. It standardizes the path lexically, applies Unicode NFC, lowercases, and tests equality or a `/`-bounded prefix against each protected folder. It performs no filesystem access and does not resolve links. An entry that is empty or not absolute makes it protect every path. `DeduplicationPlanner.plan` forces Keep on a protected member, a member whose enabled-kind partner or sidecar is protected, and a member that owns a protected sidecar, and ends with a sweep that drops any protected item and its whole mutation unit. `NativeDeduplicateEngine.commit` independently throws `DeduplicateProtectionRefusal` (a count, no paths) before the network check, the lock, the run ID or any write. Organize, Revert, Reorganize and Guardian do not read these files. See [Safety and Recovery](SAFETY_AND_RECOVERY.md#protected-folders).
+
 ## Architecture
 
 Chronoframe ships a native macOS app and a SwiftPM CLI.

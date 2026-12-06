@@ -30,7 +30,7 @@ important library, especially before a large first run or filesystem migration.
 | Operation | What can change | Main safeguards |
 | :--- | :--- | :--- |
 | Organize | New copies in the destination | Read-only source, preview, no overwrite, atomic copy, verification, durable queue and receipt |
-| Deduplicate | Approved destination files move to Trash | Immutable plan, expected content identity, pair-unit rules, quarantine and descriptor verification, durable journal, Trash only |
+| Deduplicate | Approved destination files move to Trash | Immutable plan, expected content identity, pair-unit rules, protected folders, quarantine and descriptor verification, durable journal, Trash only |
 | Reorganize | Existing destination files move to a new layout | Previewed move plan, content recheck, collision protection, pending receipt, per-item mutation state |
 | Revert | Files created or moved by a recorded run | Receipt scope, current-content verification, path containment, no overwrite |
 | Guardian scrub | Nothing (read-only integrity check) | No library lock, hashes against a trusted manifest kept outside the library, never advances trust automatically |
@@ -350,6 +350,92 @@ as an edited version and protects it:
 The link is the file name, nothing more. A file you named `holiday-edited.jpg`
 yourself, beside `holiday.jpg`, is protected the same way. That errs on the safe
 side: the file is never moved to the Trash on Chronoframe's own initiative.
+
+### Protected folders
+
+You can mark folders inside the folder you are deduplicating as protected, on
+the Deduplicate start screen (**Protected Folders**). The rule is one sentence:
+a file inside a protected folder is never moved to the Trash by Deduplicate
+(INV-35).
+
+**What is guaranteed.**
+
+- A protected file is never in the plan, whatever its group, confidence or
+  Keep/Delete choice. Marking it Delete does nothing: the row shows a lock, reads
+  Keep, and its Delete choice is off.
+- A RAW+JPEG or Live Photo partner of a protected file stays too, and so does an
+  `.xmp` or `.aae` sidecar of one. The unit is left whole. This applies to a pair
+  kind only while its "treat as a unit" setting is on; with the setting off,
+  Chronoframe already treats the two files as separate, and only the protected one
+  is held back. A file whose sidecar is protected stays, and so does every other
+  file that shares that sidecar.
+- Inside a group of identical copies that Chronoframe rates high confidence, a
+  protected copy is the one Chronoframe suggests keeping, and it suggests the unprotected copies for the Trash, as it
+  would for any single keeper. An edited version still stays unless you mark that
+  exact file Delete, and a copy that owns a RAW or Live Photo partner stays unless
+  a protected copy has its own partner. In a group of look-alikes protection only
+  keeps the protected file; it never picks a keeper for you. A Keep or Delete you
+  set yourself on an unprotected file is respected.
+- Nothing moves to the Trash until you confirm, exactly as without protection.
+  The commit footer says how many files were kept because of your protected
+  folders when that number is above zero.
+
+**How a path is matched.** Chronoframe compares paths as text and never looks at
+the disk to decide. It resolves `.` and `..`, ignores a trailing slash, ignores
+upper and lower case, and treats composed and decomposed Unicode letters as the
+same. A file is inside a folder
+only when the folder's path is a whole-name prefix of the file's: protecting
+`Album` protects `Album/2019/a.jpg` but not `Album2/a.jpg`. Case is ignored even on
+a drive that tells `Album` and `album` apart, so a protected `Album` also protects
+`album`. That is deliberate: if the match is wrong, it is wrong on the side of
+keeping more files. A folder you add must be a real folder inside the folder you
+are deduplicating, not a link, and not the folder itself.
+
+**When Chronoframe stops removing.** Protection fails closed. If any of these
+happens, Deduplicate pauses every removal, not only the files in that folder, and
+changes nothing:
+
+- Chronoframe cannot read your list of protected folders. The start screen offers
+  **Start a New List** (the old entries are dropped only after you confirm).
+- A protected folder cannot be found, for example because it was renamed, moved,
+  or its drive is not connected.
+- A protected folder cannot be checked, for example because macOS denies access.
+
+While paused, the commit buttons are off and a line says why, and the plan shows
+nothing to remove. The pause clears when the folder is back, or when you remove it
+from the list (leave the review and use the start screen). Chronoframe re-reads the
+list when you switch back to the app and again when a commit starts.
+
+**Deduplicate only.** Protected folders apply to Deduplicate and nothing else.
+Organize (which only copies), Revert, Reorganize and Library Guardian do not read
+the list. Reorganize can still move a file that sits in a protected folder. The
+Protected Folders card says "moved to the Trash", not "untouched", for that
+reason.
+
+**Last line of defense.** The planner is not the only check. Before a commit
+takes the destination lock, reserves anything or writes a receipt,
+`NativeDeduplicateEngine.commit` compares every item in the plan with the
+protected folders it was given. If any item is inside one, the commit is refused
+with "A file in a protected folder was in the removal list, so nothing was moved
+to the Trash. Your files are untouched." Nothing is moved, and the refusal carries
+a count, not file paths.
+
+**Where it lives.** One small file per folder, at
+`Application Support/Chronoframe/dedupe_folder_rules/<key>.json`. It holds the
+protected folders as paths relative to the folder you are deduplicating. The
+file is named for the path of that folder, so if you rename or move that folder,
+Chronoframe treats it as a new folder with no protected folders until you add
+them again. A protected folder inside it that is renamed or missing pauses
+removal (see above). It is stored on this Mac,
+outside your photo folder, and Chronoframe never writes anything into a protected
+folder or into the folder you deduplicate for this feature. It holds no photo
+data. Deleting the file removes the protection.
+
+**The free removal allowance.** In the Mac App Store build, protection does not
+change the allowance. It adds no limit and counts nothing itself. The free batch
+and **Unlock to Remove All** use the same planner as every other commit, so a
+protected file is never in either, and the counts you see are the counts of the
+plan after protection.
 
 ### Saved Deduplicate reviews
 
