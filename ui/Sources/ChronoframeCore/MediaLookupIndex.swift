@@ -111,7 +111,16 @@ public enum MediaLookupIndexError: Error, LocalizedError, CustomStringConvertibl
 public final class MediaLookupIndex: @unchecked Sendable {
     private var database: OpaquePointer?
     private let lock = NSLock()
+    /// The SQLite result code of the last `execute` or `prepare` that failed.
+    private var lastErrorCode: Int32 = SQLITE_OK
 
+    /// Opens the index at `url`. The index is only a cache (D-FAA-02), so a file
+    /// SQLite cannot read as an index (corrupt, not a database, a schema this
+    /// version cannot use) is moved aside under a timestamped name, together
+    /// with its -wal and -shm files, and a fresh one is created. This is tried
+    /// once; if the fresh index cannot be opened either, that error is thrown.
+    /// Unsafe locations (a link, a directory) and busy or unwritable files are
+    /// not recoverable this way and throw straight away.
     public init(url: URL) throws {
         do {
             try FileManager.default.createDirectory(
@@ -122,28 +131,53 @@ public final class MediaLookupIndex: @unchecked Sendable {
             throw MediaLookupIndexError.storeFailed(diagnostic: error.localizedDescription)
         }
 
+        do {
+            try openDatabase(at: url)
+        } catch let failure as OpenFailure {
+            guard failure.isRecoverable else { throw failure.error }
+            do {
+                try Self.moveAside(url)
+            } catch {
+                throw failure.error
+            }
+            do {
+                try openDatabase(at: url)
+            } catch let second as OpenFailure {
+                throw second.error
+            }
+        }
+    }
+
+    /// An open that failed, and whether replacing the file could fix it.
+    private struct OpenFailure: Error {
+        let error: MediaLookupIndexError
+        let isRecoverable: Bool
+    }
+
+    private func openDatabase(at url: URL) throws {
         // Same anchor sequence as NASAssessmentStore and OrganizerDatabase:
         // open without following links, then confirm SQLite opened that file.
         let anchor: DestinationMetadataFile.Anchor
         do {
             anchor = try DestinationMetadataFile.openAnchor(at: url)
         } catch {
-            throw MediaLookupIndexError.storeFailed(diagnostic: error.localizedDescription)
+            throw OpenFailure(error: .storeFailed(diagnostic: error.localizedDescription), isRecoverable: false)
         }
 
         let flags = SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX
         var handle: OpaquePointer?
         guard sqlite3_open_v2(url.path, &handle, flags, nil) == SQLITE_OK else {
             let message = Self.errorMessage(from: handle)
+            let code = handle.map { sqlite3_errcode($0) } ?? SQLITE_CANTOPEN
             sqlite3_close(handle)
-            throw MediaLookupIndexError.storeFailed(diagnostic: message)
+            throw OpenFailure(error: .storeFailed(diagnostic: message), isRecoverable: Self.isRecoverable(code))
         }
 
         do {
             try anchor.confirmPathStillRefersToFile()
         } catch {
             sqlite3_close(handle)
-            throw MediaLookupIndexError.storeFailed(diagnostic: error.localizedDescription)
+            throw OpenFailure(error: .storeFailed(diagnostic: error.localizedDescription), isRecoverable: false)
         }
 
         database = handle
@@ -154,9 +188,34 @@ public final class MediaLookupIndex: @unchecked Sendable {
             try execute("PRAGMA journal_mode=WAL;")
             try execute("PRAGMA synchronous=FULL;")
             try initializeSchema()
-        } catch {
+        } catch let error as MediaLookupIndexError {
+            // `lastErrorCode`, not `sqlite3_errcode`: a rolled-back transaction has
+            // already reset the connection's own code.
+            let code = lastErrorCode
             close()
-            throw error
+            throw OpenFailure(error: error, isRecoverable: Self.isRecoverable(code))
+        }
+    }
+
+    /// Only a file SQLite reads as damaged or foreign, or a schema it cannot
+    /// use, is worth replacing. Busy, read-only, permission and I/O failures
+    /// say nothing about the file's contents.
+    private static func isRecoverable(_ code: Int32) -> Bool {
+        switch code & 0xFF {
+        case SQLITE_CORRUPT, SQLITE_NOTADB, SQLITE_ERROR, SQLITE_MISMATCH: return true
+        default: return false
+        }
+    }
+
+    /// Renames the index and its -wal/-shm files to `<name>.unreadable-<timestamp>`.
+    private static func moveAside(_ url: URL) throws {
+        let stamp = String(Int64(Date().timeIntervalSince1970 * 1000))
+        let manager = FileManager.default
+        for suffix in ["", "-wal", "-shm"] {
+            let source = URL(fileURLWithPath: url.path + suffix)
+            guard manager.fileExists(atPath: source.path) else { continue }
+            let target = URL(fileURLWithPath: url.path + ".unreadable-\(stamp)" + suffix)
+            try manager.moveItem(at: source, to: target)
         }
     }
 
@@ -602,12 +661,14 @@ public final class MediaLookupIndex: @unchecked Sendable {
         }
     }
 
+
     // MARK: SQLite plumbing
 
     private func execute(_ sql: String) throws {
         var errorPointer: UnsafeMutablePointer<CChar>?
         guard sqlite3_exec(database, sql, nil, nil, &errorPointer) == SQLITE_OK else {
             let message = errorPointer.map { String(cString: $0) } ?? Self.errorMessage(from: database)
+            lastErrorCode = database.map { sqlite3_errcode($0) } ?? SQLITE_ERROR
             sqlite3_free(errorPointer)
             throw MediaLookupIndexError.storeFailed(diagnostic: message)
         }
@@ -617,6 +678,7 @@ public final class MediaLookupIndex: @unchecked Sendable {
         var statement: OpaquePointer?
         guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK, let statement else {
             let message = Self.errorMessage(from: database)
+            lastErrorCode = database.map { sqlite3_errcode($0) } ?? SQLITE_ERROR
             sqlite3_finalize(statement)
             throw MediaLookupIndexError.storeFailed(diagnostic: message)
         }

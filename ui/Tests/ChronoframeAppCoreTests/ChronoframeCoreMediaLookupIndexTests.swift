@@ -837,6 +837,36 @@ final class ChronoframeCoreMediaLookupIndexTests: XCTestCase {
         XCTAssertEqual(try found("/photos/2020"), ["lower.jpg"])
     }
 
+    // MARK: - Unreadable index recovery (CR #315)
+
+    func testUnreadableIndexFileIsMovedAsideAndRebuilt() throws {
+        try FileManager.default.createDirectory(at: indexURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let garbage = Data("this is definitely not a database, just some text padded out to look big enough".utf8)
+        try garbage.write(to: indexURL)
+        try garbage.write(to: URL(fileURLWithPath: indexURL.path + "-wal"))
+
+        let index = try makeIndex()
+        try index.ingest(record: record(items: [item("fresh.jpg")]), relativePath: "r.json", fileSize: 1)
+        XCTAssertEqual(names(try index.search(MediaLookupQuery(nameContains: "fresh"))), ["fresh.jpg"])
+
+        let siblings = try FileManager.default.contentsOfDirectory(atPath: indexURL.deletingLastPathComponent().path)
+        let aside = siblings.filter { $0.hasPrefix("index.db.unreadable-") }
+        XCTAssertTrue(aside.contains { !$0.hasSuffix("-wal") && !$0.hasSuffix("-shm") }, "The unreadable file is kept under a new name: \(siblings)")
+        XCTAssertTrue(aside.contains { $0.hasSuffix("-wal") }, "Its -wal file moves with it")
+    }
+
+    func testUnreadableIndexThatCannotBeMovedAsideStillThrowsPlainError() throws {
+        try FileManager.default.createDirectory(at: indexURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("this is definitely not a database, just some text padded out to look big enough".utf8).write(to: indexURL)
+        // A read-only folder: the file cannot be renamed and no new one created.
+        chmod(indexURL.deletingLastPathComponent().path, 0o555)
+        defer { chmod(indexURL.deletingLastPathComponent().path, 0o755) }
+
+        XCTAssertThrowsError(try MediaLookupIndex(url: indexURL)) { error in
+            XCTAssertTrue(error is MediaLookupIndexError, "Got \(type(of: error))")
+        }
+    }
+
     // MARK: - Errors
 
     func testErrorsCarryNoSQLiteText() throws {
@@ -846,17 +876,12 @@ final class ChronoframeCoreMediaLookupIndexTests: XCTestCase {
         var errors: [Error] = []
         do { _ = try MediaLookupIndex(url: blocker.appendingPathComponent("index.db")) } catch { errors.append(error) }
 
-        // A file that is not an index.
-        let corrupt = directory.appendingPathComponent("corrupt.db")
-        try Data("this is definitely not a database, just some text padded out to look big enough".utf8).write(to: corrupt)
-        do { _ = try MediaLookupIndex(url: corrupt) } catch { errors.append(error) }
-
         // A location that is a directory.
         let folder = directory.appendingPathComponent("folder.db", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         do { _ = try MediaLookupIndex(url: folder) } catch { errors.append(error) }
 
-        XCTAssertEqual(errors.count, 3, "Every unusable location must throw")
+        XCTAssertEqual(errors.count, 2, "Every unusable location must throw")
         for error in errors {
             XCTAssertTrue(error is MediaLookupIndexError, "Got \(type(of: error))")
             let text = [error.localizedDescription, String(describing: error), "\(error)"].joined(separator: " ").lowercased()
