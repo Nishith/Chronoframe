@@ -31104,6 +31104,108 @@
           }
         }
       }
+    },
+    "Choose a destination in Organize › Choose Folders" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a destination in Organize › Choose Folders"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle unter „Organisieren › Ordner wählen“ ein Ziel"
+          }
+        }
+      }
+    },
+    "Choose a destination in Organize › Choose Folders, then a preview will create the first report here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a destination in Organize › Choose Folders, then a preview will create the first report here."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle unter „Organisieren › Ordner wählen“ ein Ziel. Eine Vorschau erstellt dann hier den ersten Bericht."
+          }
+        }
+      }
+    },
+    "Return to Choose Folders" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Return to Choose Folders"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zurück zu „Ordner wählen“"
+          }
+        }
+      }
+    },
+    "Capture the source and destination set in Choose Folders." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capture the source and destination set in Choose Folders."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Übernimm Quelle und Ziel aus „Ordner wählen“."
+          }
+        }
+      }
+    },
+    "Use applies a profile to Choose Folders. Overwrite refreshes it with the current paths." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use applies a profile to Choose Folders. Overwrite refreshes it with the current paths."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Verwenden“ übernimmt ein Profil in „Ordner wählen“. „Überschreiben“ aktualisiert es mit den aktuellen Pfaden."
+          }
+        }
+      }
+    },
+    "Open in Choose Folders" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open in Choose Folders"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In „Ordner wählen“ öffnen"
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

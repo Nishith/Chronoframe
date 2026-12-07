@@ -312,7 +312,7 @@ struct RunHistoryView: View {
         }
         if historyStore.entries.isEmpty {
             return historyStore.destinationRoot.isEmpty
-                ? String(localized: "Choose a destination in Setup, then a preview will create the first report here.", bundle: .module)
+                ? String(localized: "Choose a destination in Organize › Choose Folders, then a preview will create the first report here.", bundle: .module)
                 : String(localized: "Start a preview or copy to build the first entries in this archive.", bundle: .module)
         }
         return PluralPhrases.historySummary(reports: historyStore.entries.count, folders: historyStore.transferredSources.count)
