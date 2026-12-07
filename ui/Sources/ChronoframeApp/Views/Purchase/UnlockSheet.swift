@@ -19,6 +19,8 @@ import ChronoframeCore
 struct UnlockSheet: View {
     /// Nil for a voluntary purchase: no refused operation or automatic retry.
     var refusal: TrialAuthorizationRefusal? = nil
+    /// The person opened this sheet themselves; no run was refused.
+    var wasRequested = false
     @ObservedObject var entitlementStore: EntitlementStore
     /// A smaller run the remaining allowance covers, when one was offered (T15).
     var offeredBatch: FreeTestBatch?
@@ -45,6 +47,7 @@ struct UnlockSheet: View {
     private var model: UnlockSheetModel {
         UnlockSheetModel.make(
             refusal: refusal,
+            wasRequested: wasRequested,
             product: entitlementStore.product,
             isLoadingProduct: isLoadingProduct,
             isPurchasing: entitlementStore.isPurchasing,

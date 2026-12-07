@@ -546,6 +546,14 @@ final class AppState: ObservableObject {
     /// refused, so no store holds it; it lives here until the sheet closes.
     @Published private(set) var requestedUnlockRefusal: TrialAuthorizationRefusal?
 
+    /// True when the open unlock sheet is one the person asked for, not one an
+    /// operation was refused for, so its copy must not describe a refused run.
+    var unlockWasRequested: Bool {
+        runSessionStore.lastRefusal == nil
+            && deduplicateSessionStore.lastRefusal == nil
+            && requestedUnlockRefusal != nil
+    }
+
     /// Free organize copies left, for the preview and the actions it offers; nil
     /// when the allowance does not apply or is not known (FRX C-07).
     var organizeAllowanceRemaining: Int? {

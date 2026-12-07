@@ -5785,6 +5785,38 @@
         }
       }
     },
+    "Your free allowance is used up. Unlock Chronoframe to copy the %@ still waiting.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your free allowance is used up. Unlock Chronoframe to copy the %@ still waiting."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein kostenloses Kontingent ist aufgebraucht. Schalte Chronoframe frei, um die noch wartenden %@ zu kopieren."
+          }
+        }
+      }
+    },
+    "Your free allowance has %@ left. Unlock Chronoframe to copy the %@ still waiting.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your free allowance has %@ left. Unlock Chronoframe to copy the %@ still waiting."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein kostenloses Kontingent umfasst noch %1$@. Schalte Chronoframe frei, um die noch wartenden %2$@ zu kopieren."
+          }
+        }
+      }
+    },
     "Your free allowance has %@ left, and this run would %@ %lld. %@": {
       "localizations": {
         "en": {

@@ -1429,6 +1429,20 @@ final class AppStateTests: XCTestCase {
         )
     }
 
+    /// CR #307: the sheet copy depends on whether a run was refused or the person asked.
+    @MainActor
+    func testRequestedUnlockIsMarkedRequestedAndClearsOnDismiss() {
+        let harness = AppStateHarness()
+        let state = makeMeteredState(harness: harness, organizeUsed: 120)
+        XCTAssertFalse(state.unlockWasRequested)
+
+        state.requestUnlockForPlan(requested: 600)
+        XCTAssertTrue(state.unlockWasRequested)
+
+        state.dismissUnlockSheet()
+        XCTAssertFalse(state.unlockWasRequested)
+    }
+
     // MARK: - Free removal batch (FRX C-13)
 
     /// A store of its own, so no saved review lands in the user's Application Support.
