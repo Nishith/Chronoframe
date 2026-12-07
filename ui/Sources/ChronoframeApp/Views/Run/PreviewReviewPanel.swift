@@ -153,8 +153,23 @@ private struct PreviewReviewRow: View {
         self.store = store
         self.isSelected = isSelected
         self.onSelect = onSelect
-        self._selectedDate = State(initialValue: item.resolvedDate ?? Date())
+        self._selectedDate = State(initialValue: Self.pickerDay(for: item) ?? Self.todayPickerDay())
         self._eventName = State(initialValue: item.acceptedEventName ?? item.eventSuggestion?.suggestedName ?? "")
+    }
+
+    /// Midnight UTC of the day the row shows, which is the value the picker works in.
+    private static func pickerDay(for item: PreviewReviewItem) -> Date? {
+        item.resolvedDate.map {
+            ReviewDateDay.utcMidnight(
+                of: $0,
+                source: item.dateSource,
+                bucketTimeZoneOffsetSeconds: item.bucketTimeZoneOffsetSeconds
+            )
+        }
+    }
+
+    private static func todayPickerDay() -> Date {
+        ReviewDateDay.utcMidnight(of: Date(), in: .current)
     }
 
     var body: some View {
@@ -225,7 +240,7 @@ private struct PreviewReviewRow: View {
         // Using the two-arg `onChange(of:perform:)` form because
         // the package targets macOS 14+.
         .onChange(of: item) { _, newItem in
-            selectedDate = newItem.resolvedDate ?? selectedDate
+            selectedDate = Self.pickerDay(for: newItem) ?? selectedDate
             eventName = newItem.acceptedEventName
                 ?? newItem.eventSuggestion?.suggestedName
                 ?? eventName
@@ -306,8 +321,11 @@ private struct PreviewReviewRow: View {
 
     @ViewBuilder
     private var editorControls: some View {
+        // The picker works in UTC: its value is midnight UTC of the chosen day, which
+        // is exactly what the planner files by (see `ReviewDateDay`).
         DatePicker("Date", selection: $selectedDate, displayedComponents: [.date])
             .labelsHidden()
+            .environment(\.timeZone, ReviewDateDay.bucketTimeZone(for: .userOverride, bucketTimeZoneOffsetSeconds: nil))
             .frame(width: 150)
 
         if let alternative = item.alternativeDate {
@@ -315,7 +333,7 @@ private struct PreviewReviewRow: View {
                 Task {
                     await store.saveOverride(
                         for: item,
-                        captureDate: alternative.date,
+                        captureDate: ReviewDateDay.utcMidnight(of: alternative.date, source: alternative.source),
                         eventName: item.acceptedEventName,
                         actionName: "Use Alternative Date"
                     )
