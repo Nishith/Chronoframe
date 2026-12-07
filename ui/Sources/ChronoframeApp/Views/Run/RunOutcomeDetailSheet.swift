@@ -72,6 +72,26 @@ struct RunOutcomeDetailSheet: View {
         var unresolved: String?
     }
 
+    /// Whether "Rebuild Preview" would preview the record's own folders. It
+    /// previews whatever Setup holds, so the record's source and destination
+    /// must be the Setup ones (compared as standardized paths; an empty Setup
+    /// folder never matches).
+    nonisolated static func canRebuildPreview(
+        record: RunOutcomeRecord,
+        setupSourcePath: String,
+        setupDestinationPath: String
+    ) -> Bool {
+        func standardized(_ path: String) -> String? {
+            let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { return nil }
+            return URL(fileURLWithPath: trimmed).standardizedFileURL.path
+        }
+        guard let source = standardized(setupSourcePath), let destination = standardized(setupDestinationPath) else {
+            return false
+        }
+        return standardized(record.sourceRoot) == source && standardized(record.destinationRoot) == destination
+    }
+
     /// "Waiting" only exists for a free batch.
     nonisolated static func availableFilters(for record: RunOutcomeRecord) -> [Filter] {
         var filters: [Filter] = [.all, .copied, .alreadyThere, .notCopied]
@@ -253,17 +273,26 @@ struct RunOutcomeDetailSheet: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     noteText(unresolved)
                     Spacer(minLength: 0)
-                    Button {
-                        dismiss()
-                        Task { await appState.startPreview() }
-                    } label: {
-                        Label("Rebuild Preview", systemImage: "arrow.triangle.2.circlepath")
+                    // The preview is built from the folders now in Setup, so the
+                    // button only belongs to a record of those same folders; a
+                    // record opened from History may be for others.
+                    if Self.canRebuildPreview(
+                        record: record,
+                        setupSourcePath: appState.setupStore.sourcePath,
+                        setupDestinationPath: appState.setupStore.destinationPath
+                    ) {
+                        Button {
+                            dismiss()
+                            Task { await appState.startPreview() }
+                        } label: {
+                            Label("Rebuild Preview", systemImage: "arrow.triangle.2.circlepath")
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(!appState.canStartRun)
+                        .accessibilityLabel("Rebuild Preview")
+                        .accessibilityIdentifier(AccessibilityIdentifiers.runOutcomeDetailRebuildPreview)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .disabled(!appState.canStartRun)
-                    .accessibilityLabel("Rebuild Preview")
-                    .accessibilityIdentifier(AccessibilityIdentifiers.runOutcomeDetailRebuildPreview)
                 }
             }
         }
