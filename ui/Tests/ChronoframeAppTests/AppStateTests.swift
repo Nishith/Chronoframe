@@ -1443,6 +1443,56 @@ final class AppStateTests: XCTestCase {
         XCTAssertFalse(state.unlockWasRequested)
     }
 
+    /// CR #307: the finished-copy card has no Start Copying, so after the purchase the
+    /// person is led to a fresh preview, and nothing is copied until they confirm.
+    @MainActor
+    func testUnlockRequestedFromFinishedRunStartsAFreshPreviewAfterPurchase() async {
+        let harness = AppStateHarness()
+        let state = makeMeteredState(harness: harness, organizeUsed: 500)
+        harness.engine.startMode = .events([
+            .complete(RunSummary(
+                status: .dryRunFinished,
+                title: "Preview complete",
+                metrics: RunMetrics(plannedCount: 6_000),
+                artifacts: RunArtifactPaths(destinationRoot: "/tmp/destination")
+            ))
+        ])
+
+        state.requestUnlockForPlan(requested: 6_000, fromFinishedRun: true)
+        await state.retryAfterUnlock()
+
+        XCTAssertNil(state.requestedUnlockRefusal)
+        let previewed = await waitForCondition { harness.runSessionStore.summary?.status == .dryRunFinished }
+        XCTAssertTrue(previewed)
+        XCTAssertEqual(harness.engine.startConfigurations.map(\.mode), [.preview], "copying must wait for the person")
+    }
+
+    @MainActor
+    func testUnlockRequestedFromThePreviewStartsNothingAfterPurchase() async {
+        let harness = AppStateHarness()
+        let state = makeMeteredState(harness: harness, organizeUsed: 120)
+
+        state.requestUnlockForPlan(requested: 600)
+        await state.retryAfterUnlock()
+
+        XCTAssertNil(state.requestedUnlockRefusal)
+        XCTAssertTrue(harness.engine.startConfigurations.isEmpty)
+        XCTAssertTrue(harness.engine.preflightConfigurations.isEmpty)
+    }
+
+    @MainActor
+    func testDismissingAnUnlockRequestedFromFinishedRunStartsNothingLater() async {
+        let harness = AppStateHarness()
+        let state = makeMeteredState(harness: harness, organizeUsed: 500)
+
+        state.requestUnlockForPlan(requested: 6_000, fromFinishedRun: true)
+        state.dismissUnlockSheet()
+        state.requestUnlockForPlan(requested: 6_000)
+        await state.retryAfterUnlock()
+
+        XCTAssertTrue(harness.engine.startConfigurations.isEmpty)
+    }
+
     // MARK: - Free removal batch (FRX C-13)
 
     /// A store of its own, so no saved review lands in the user's Application Support.
