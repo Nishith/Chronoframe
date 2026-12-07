@@ -162,6 +162,19 @@ final class GuidedSetupModelTests: XCTestCase {
         XCTAssertNil(destinationModel(destinationPath: "", estimate: estimate, free: 1).spaceLine)
     }
 
+    /// An incomplete estimate is a lower bound, so the shortfall warning says
+    /// "at least", matching the measure line above it.
+    func testSpaceLineWarningSaysAtLeastForAnIncompleteEstimate() {
+        let partial = FolderSizeEstimate(fileCount: 40, totalBytes: 80_000_000_000, isComplete: false)
+        let tight = destinationModel(destinationPath: "/Archive", estimate: partial, free: 20_000_000_000)
+        XCTAssertEqual(
+            tight.spaceLine,
+            "\(size(20_000_000_000)) free here, and your folder holds at least \(size(80_000_000_000)). It may not all fit. Pick a bigger drive, or continue: the copy pauses safely if space runs out."
+        )
+        XCTAssertTrue(tight.spaceIsWarning)
+        XCTAssertTrue(tight.canContinue)
+    }
+
     func testSpaceLineSaysEstimate() {
         let estimate = FolderSizeEstimate(fileCount: 900, totalBytes: 10_000_000_000, isComplete: true)
         let roomy = destinationModel(destinationPath: "/Archive", estimate: estimate, free: 500_000_000_000)

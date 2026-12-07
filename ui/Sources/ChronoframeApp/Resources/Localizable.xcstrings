@@ -31206,6 +31206,23 @@
           }
         }
       }
+    },
+    "%@ free here, and your folder holds at least %@. It may not all fit. Pick a bigger drive, or continue: the copy pauses safely if space runs out." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ free here, and your folder holds at least %@. It may not all fit. Pick a bigger drive, or continue: the copy pauses safely if space runs out."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hier sind %1$@ frei, und dein Ordner enthält mindestens %2$@. Möglicherweise passt nicht alles. Wähle ein größeres Laufwerk oder fahre fort: Der Kopiervorgang pausiert sicher, wenn der Speicherplatz ausgeht."
+          }
+        }
+      }
     }
   },
   "version" : "1.1"
