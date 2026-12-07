@@ -67,6 +67,7 @@ final class FreeTestBatchRunTests: XCTestCase {
 
         XCTAssertNil(store.prompt, "The batch sheet was the confirmation; asking again is asking twice")
         XCTAssertEqual(engine.startBatches.first, selection)
+        XCTAssertTrue(store.runUsedFreeTestBatch, "the Run screen needs to know the run was a batch")
     }
 
     /// Without a batch the existing confirmation still stands.
@@ -79,6 +80,7 @@ final class FreeTestBatchRunTests: XCTestCase {
 
         XCTAssertEqual(store.prompt?.kind, .confirmTransfer)
         XCTAssertTrue(engine.startBatches.isEmpty)
+        XCTAssertFalse(store.runUsedFreeTestBatch)
     }
 
     // MARK: - A stale queue blocks the batch
