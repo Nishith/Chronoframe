@@ -200,6 +200,17 @@ final class SetupCoordinator {
         return await task.value
     }
 
+    /// Runs `replace`, which swaps the whole folder list from outside Setup
+    /// (History's "Use Again"), after any list edit in flight has finished, so
+    /// a suspended add or remove cannot write its stale list over it. A profile
+    /// that `replace` leaves keeps the destination Setup shows, as add/remove do.
+    func replaceSourceList(_ replace: @escaping @MainActor () -> Void) async {
+        await serializedListEdit {
+            self.adoptProfileDestination()
+            replace()
+        }
+    }
+
     /// Editing the list while a profile is active leaves profile mode. The
     /// destination Setup shows becomes the manual destination, so a run, which
     /// no longer reads the profile's keys, and a relaunch both reach the folder

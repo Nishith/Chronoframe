@@ -989,7 +989,7 @@ final class AppStateTests: XCTestCase {
             lastCopiedCount: 10,
             totalCopiedCount: 10
         )
-        appState.useHistoricalSource(record)
+        await appState.useHistoricalSource(record)
 
         XCTAssertEqual(appState.selection, .organize)
         XCTAssertEqual(appState.organizeSubSelection, .setup)
