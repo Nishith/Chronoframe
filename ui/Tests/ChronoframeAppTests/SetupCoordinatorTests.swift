@@ -1035,6 +1035,41 @@ final class SetupCoordinatorTests: XCTestCase {
         XCTAssertEqual(relaunched.setupStore.destinationPath, "/Volumes/YAML-Trips", "Relaunch restores the same destination")
     }
 
+    /// While a profile is active Setup shows the profile's folder; the hidden
+    /// manual list must not reject a destination, and the profile's own
+    /// folder must.
+    @MainActor
+    func testSelectDestinationWhileProfileActiveChecksTheProfileSourceNotTheHiddenList() async throws {
+        let fixture = try SetupCoordinatorFixture()
+        defer { fixture.tearDown() }
+        let hidden = try fixture.makeFolder("Hidden")
+        let insideHidden = try fixture.makeFolder("Hidden/Out")
+        let profileSource = try fixture.makeFolder("ProfileSource")
+        let insideProfile = try fixture.makeFolder("ProfileSource/Out")
+        let safe = try fixture.makeFolder("Safe")
+        let setup = fixture.harness.setupStore
+
+        await fixture.coordinator.addSourceItems([hidden])
+        fixture.harness.repository.profiles = [
+            Profile(name: "travel", sourcePath: profileSource.path, destinationPath: safe.path)
+        ]
+        fixture.coordinator.refreshProfiles()
+        fixture.coordinator.useProfile(named: "travel")
+        XCTAssertTrue(setup.usingProfile, "Setup for the test")
+        fixture.errors.all.removeAll()
+
+        await fixture.coordinator.selectDestinationFolder(insideHidden)
+        XCTAssertNil(fixture.errors.last ?? nil, "A folder Setup does not show must not reject the destination")
+        XCTAssertEqual(setup.destinationPath, insideHidden.path)
+
+        await fixture.coordinator.selectDestinationFolder(insideProfile)
+        XCTAssertEqual(
+            fixture.errors.last,
+            "\u{201C}ProfileSource\u{201D} and the destination overlap. Choose a destination outside the folders you are organizing; nothing was changed."
+        )
+        XCTAssertEqual(setup.destinationPath, insideHidden.path, "A refused destination leaves the previous one")
+    }
+
     /// A destination chosen while the profile was active is already the
     /// manual one; leaving the profile must not replace it with the
     /// profile's older bookmark.

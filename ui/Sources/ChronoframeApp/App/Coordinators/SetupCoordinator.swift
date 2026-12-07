@@ -510,7 +510,10 @@ final class SetupCoordinator {
             return
         }
 
-        if let conflict = SourceItemList(items: setupStore.sourceItems).firstConflict(withDestination: url.path) {
+        // Check the folders the run would use. While a profile is active the
+        // store's list is the hidden manual one, not what Setup shows.
+        let sources = setupStore.usingProfile ? currentSourceItemList() : SourceItemList(items: setupStore.sourceItems)
+        if let conflict = sources.firstConflict(withDestination: url.path) {
             setTransientErrorMessage(conflict.localizedDescription)
             return
         }
