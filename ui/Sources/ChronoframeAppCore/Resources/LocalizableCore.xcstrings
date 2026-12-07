@@ -4649,6 +4649,22 @@
         }
       }
     },
+    "This network folder can't guarantee that a move never replaces an existing file, so Chronoframe stopped. Your files were left where they were.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This network folder can't guarantee that a move never replaces an existing file, so Chronoframe stopped. Your files were left where they were."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Netzwerkordner kann nicht garantieren, dass ein Verschieben nie eine vorhandene Datei ersetzt. Chronoframe hat deshalb angehalten. Deine Dateien sind dort geblieben, wo sie waren."
+          }
+        }
+      }
+    },
     "%@ of %@ files": {
       "localizations": {
         "en": {

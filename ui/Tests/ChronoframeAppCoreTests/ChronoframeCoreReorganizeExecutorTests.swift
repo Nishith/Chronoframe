@@ -900,6 +900,8 @@ final class ChronoframeCoreReorganizeExecutorTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: secondURL.path))
         XCTAssertEqual(receipt.status, "ABORTED")
         XCTAssertNotNil(receipt.abortReason)
+        XCTAssertEqual(result.failedCount, 1, "The stopped move counts as a failure so the run cannot read as complete")
+        XCTAssertEqual(result.abortReason, receipt.abortReason)
         XCTAssertTrue(receipt.items.allSatisfy { !$0.completed })
         XCTAssertTrue(issues.values.contains { $0.severity == .error })
     }
@@ -985,6 +987,7 @@ final class ChronoframeCoreReorganizeExecutorTests: XCTestCase {
         XCTAssertEqual(result.movedCount, 0)
         XCTAssertEqual(result.failedCount, 1)
         XCTAssertEqual(operations.exclusiveRenameCount, 1, "The restore stops at the first unsupported rename")
+        XCTAssertNotNil(result.abortReason)
         XCTAssertEqual(operations.moveItemCount, 0)
         XCTAssertFalse(FileManager.default.fileExists(atPath: first.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: second.path))

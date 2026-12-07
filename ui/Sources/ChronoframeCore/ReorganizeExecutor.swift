@@ -50,19 +50,25 @@ public struct ReorganizeExecutionResult: Equatable, Sendable {
     public var failedCount: Int
     public var totalMoves: Int
     public var receiptPath: String?
+    /// Why the run stopped before finishing its moves (a cancellation, or a
+    /// network folder that cannot guarantee no-replace moves), or nil when it
+    /// ran to the end.
+    public var abortReason: String?
 
     public init(
         movedCount: Int,
         skippedCount: Int,
         failedCount: Int,
         totalMoves: Int,
-        receiptPath: String? = nil
+        receiptPath: String? = nil,
+        abortReason: String? = nil
     ) {
         self.movedCount = movedCount
         self.skippedCount = skippedCount
         self.failedCount = failedCount
         self.totalMoves = totalMoves
         self.receiptPath = receiptPath
+        self.abortReason = abortReason
     }
 }
 
@@ -494,6 +500,7 @@ public struct ReorganizeExecutor: Sendable {
                 case .atomicNoReplaceUnsupportedRemote:
                     let message = "This network folder can't guarantee that a move never replaces an existing file, so Chronoframe stopped before moving: \(move.destinationPath). Your files were left where they were."
                     abortReason = message
+                    failedCount += 1
                     observer.onIssue(RunIssue(severity: .error, message: message))
                 }
                 if abortReason != nil { break }
@@ -552,7 +559,8 @@ public struct ReorganizeExecutor: Sendable {
             skippedCount: skippedCount,
             failedCount: failedCount,
             totalMoves: plan.moves.count,
-            receiptPath: receiptURL.path
+            receiptPath: receiptURL.path,
+            abortReason: abortReason
         )
     }
 
@@ -581,6 +589,7 @@ public struct ReorganizeExecutor: Sendable {
         var skippedCount = 0
         var failedCount = 0
         var abortedRestore = false
+        var restoreAbortReason: String?
 
         for item in completedItems {
             if isCancelled() { break }
@@ -623,10 +632,9 @@ public struct ReorganizeExecutor: Sendable {
                     observer.onIssue(RunIssue(severity: .warning, message: "Original path already exists, skipping: \(item.sourcePath)"))
                 case .atomicNoReplaceUnsupportedRemote:
                     failedCount += 1
-                    observer.onIssue(RunIssue(
-                        severity: .error,
-                        message: "This network folder can't guarantee that a move never replaces an existing file, so Chronoframe stopped before restoring: \(item.sourcePath). Your files were left where they were."
-                    ))
+                    let message = "This network folder can't guarantee that a move never replaces an existing file, so Chronoframe stopped before restoring: \(item.sourcePath). Your files were left where they were."
+                    observer.onIssue(RunIssue(severity: .error, message: message))
+                    restoreAbortReason = message
                     abortedRestore = true
                 }
                 if abortedRestore { break }
@@ -642,7 +650,8 @@ public struct ReorganizeExecutor: Sendable {
             skippedCount: skippedCount,
             failedCount: failedCount,
             totalMoves: completedItems.count,
-            receiptPath: receiptURL.path
+            receiptPath: receiptURL.path,
+            abortReason: restoreAbortReason
         )
     }
 

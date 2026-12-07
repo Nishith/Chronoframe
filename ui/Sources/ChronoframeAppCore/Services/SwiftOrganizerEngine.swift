@@ -434,9 +434,10 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
 
                 continuation.yield(
                     .complete(
-                        RunSummary(
-                            status: stoppedEarly ? .cancelled : .reorganized,
-                            title: stoppedEarly ? CoreL10n.text("Cancelled") : CoreL10n.text("Reorganize complete"),
+                        ReorganizeRunSummary.make(
+                            result: result,
+                            cancelled: stoppedEarly,
+                            completeTitle: CoreL10n.text("Reorganize complete"),
                             metrics: metrics,
                             artifacts: artifacts
                         )
