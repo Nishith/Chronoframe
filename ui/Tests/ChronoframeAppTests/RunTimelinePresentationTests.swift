@@ -15,7 +15,11 @@ final class RunTimelinePresentationTests: XCTestCase {
         phase: RunPhase? = nil,
         planned: Int,
         copied: Int,
-        buckets: [DateHistogramBucket]
+        buckets: [DateHistogramBucket],
+        failed: Int = 0,
+        alreadyInDestination: Int = 0,
+        usedFreeTestBatch: Bool = false,
+        warnings: Int = 0
     ) -> RunTimelineView {
         RunTimelineView(
             model: RunWorkspaceModel(
@@ -27,18 +31,21 @@ final class RunTimelinePresentationTests: XCTestCase {
                     progress: 0.5,
                     metrics: RunMetrics(
                         plannedCount: planned,
+                        alreadyInDestinationCount: alreadyInDestination,
                         copiedCount: copied,
+                        failedCount: failed,
                         dateHistogram: buckets
                     ),
                     summary: nil,
                     lastErrorMessage: nil,
-                    warningCount: 0,
+                    warningCount: warnings,
                     errorCount: 0,
                     issueCount: 0,
                     logEntries: [],
                     historyDestinationRoot: "/Volumes/Archive",
                     currentSourceRoot: "/Volumes/Ingest",
-                    canStartRun: false
+                    canStartRun: false,
+                    usedFreeTestBatch: usedFreeTestBatch
                 )
             )
         )
@@ -50,6 +57,29 @@ final class RunTimelinePresentationTests: XCTestCase {
             DateHistogramBucket(key: "2021-05", plannedCount: 30),
             DateHistogramBucket(key: "2022-01", plannedCount: 30),
         ]
+    }
+
+    func testSubtitleDoesNotSayEveryFrameIsHomeWhenFilesFailed() {
+        let clean = makeView(status: .finished, planned: 100, copied: 100, buckets: sampleBuckets)
+        XCTAssertEqual(clean.subtitle, "Every frame is home.")
+
+        let failed = makeView(status: .finished, planned: 100, copied: 98, buckets: sampleBuckets, failed: 2)
+        XCTAssertEqual(failed.subtitle, "Finished, but some files were not copied. See Problems for details.")
+    }
+
+    func testNothingToCopySubtitleOnlyClaimsAFullLibraryWhenFilesWereFoundThere() {
+        let upToDate = makeView(status: .nothingToCopy, planned: 0, copied: 0, buckets: [], alreadyInDestination: 12)
+        XCTAssertEqual(upToDate.subtitle, "Your organized library already has everything it needs.")
+
+        let emptySource = makeView(status: .nothingToCopy, planned: 0, copied: 0, buckets: [])
+        XCTAssertEqual(emptySource.subtitle, "No files to copy were found in these folders.")
+
+        // A free test batch that reduced to nothing: warning only, library count non-zero.
+        let batch = makeView(
+            status: .nothingToCopy, planned: 0, copied: 0, buckets: [],
+            alreadyInDestination: 12, usedFreeTestBatch: true, warnings: 1
+        )
+        XCTAssertEqual(batch.subtitle, "Nothing was copied. See Problems for why.")
     }
 
     func testPartwayThroughACopyNoBarClaimsItsMonthIsDone() {

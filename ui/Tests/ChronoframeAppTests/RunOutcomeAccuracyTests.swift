@@ -151,6 +151,29 @@ final class RunOutcomeAccuracyTests: XCTestCase {
         XCTAssertFalse(hero.message.contains("already in your organized library"))
     }
 
+    func testSummaryTileAndOutcomeMessageDoNotCallAProblemRunDone() {
+        let failed = model(status: .finished, summaryMetrics: RunMetrics(copiedCount: 98, failedCount: 2))
+        XCTAssertEqual(failed.throughputSummaryValue, "Needs attention")
+
+        let clean = model(status: .finished, summaryMetrics: RunMetrics(copiedCount: 100))
+        XCTAssertEqual(clean.throughputSummaryValue, "Done")
+
+        let batch = model(
+            status: .nothingToCopy,
+            summaryMetrics: RunMetrics(alreadyInDestinationCount: 12),
+            warnings: 1,
+            usedFreeTestBatch: true
+        )
+        XCTAssertEqual(batch.throughputSummaryValue, "Needs attention")
+        XCTAssertEqual(batch.outcomeSummaryMessage, "Nothing was copied. See Problems for why.")
+
+        let empty = model(status: .nothingToCopy, summaryMetrics: RunMetrics())
+        XCTAssertEqual(empty.outcomeSummaryMessage, "No files to copy were found.")
+
+        let upToDate = model(status: .nothingToCopy, summaryMetrics: RunMetrics(alreadyInDestinationCount: 12))
+        XCTAssertEqual(upToDate.outcomeSummaryMessage, "Nothing needed copying.")
+    }
+
     // MARK: Stopping
 
     // AGENTS-INVARIANT: 10

@@ -693,6 +693,10 @@ struct RunWorkspaceModel {
             switch context.status {
             case .reverted where outcomeMetrics.unavailableCount > 0:
                 return String(localized: "Needs attention", bundle: .module)
+            case .finished where hasOutcomeIssues:
+                return String(localized: "Needs attention", bundle: .module)
+            case .nothingToCopy where hasOutcomeIssues || context.usedFreeTestBatch:
+                return String(localized: "Needs attention", bundle: .module)
             case .finished, .nothingToCopy, .reverted, .reorganized:
                 return String(localized: "Done", bundle: .module)
             default:
@@ -797,6 +801,10 @@ struct RunWorkspaceModel {
         switch context.status {
         case .finished:
             return String(localized: "Your originals were not changed. The report and the receipt for undoing this copy are in History.", bundle: .module)
+        case .nothingToCopy where hasOutcomeIssues || context.usedFreeTestBatch:
+            return String(localized: "Nothing was copied. See Problems for why.", bundle: .module)
+        case .nothingToCopy where nothingToCopyIsNotUpToDate:
+            return String(localized: "No files to copy were found.", bundle: .module)
         case .nothingToCopy:
             return String(localized: "Nothing needed copying.", bundle: .module)
         case .reverted where outcomeMetrics.unavailableCount > 0:

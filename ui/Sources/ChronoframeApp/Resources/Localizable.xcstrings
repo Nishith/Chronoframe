@@ -31002,6 +31002,74 @@
           }
         }
       }
+    },
+    "Finished, but some files were not copied. See Problems for details." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finished, but some files were not copied. See Problems for details."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fertig, aber einige Dateien wurden nicht kopiert. Details findest du unter „Probleme“."
+          }
+        }
+      }
+    },
+    "Nothing was copied. See Problems for why." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing was copied. See Problems for why."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wurde nichts kopiert. Den Grund findest du unter „Probleme“."
+          }
+        }
+      }
+    },
+    "No files to copy were found in these folders." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No files to copy were found in these folders."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In diesen Ordnern wurden keine Dateien zum Kopieren gefunden."
+          }
+        }
+      }
+    },
+    "No files to copy were found." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No files to copy were found."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wurden keine Dateien zum Kopieren gefunden."
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

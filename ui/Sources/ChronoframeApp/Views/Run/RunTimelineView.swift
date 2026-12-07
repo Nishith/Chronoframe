@@ -273,8 +273,14 @@ struct RunTimelineView: View {
             return String(localized: "Reading dates from your folders.", bundle: .module)
         case .dryRunFinished:
             return String(localized: "Each bar is one month of files this plan will copy.", bundle: .module)
+        case .finished where model.hasOutcomeIssues:
+            return String(localized: "Finished, but some files were not copied. See Problems for details.", bundle: .module)
         case .finished:
             return String(localized: "Every frame is home.", bundle: .module)
+        case .nothingToCopy where model.hasOutcomeIssues || model.context.usedFreeTestBatch:
+            return String(localized: "Nothing was copied. See Problems for why.", bundle: .module)
+        case .nothingToCopy where model.nothingToCopyIsNotUpToDate:
+            return String(localized: "No files to copy were found in these folders.", bundle: .module)
         case .nothingToCopy:
             return String(localized: "Your organized library already has everything it needs.", bundle: .module)
         case .failed:
