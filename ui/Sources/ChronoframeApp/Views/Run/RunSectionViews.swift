@@ -60,7 +60,7 @@ struct RunHeroSection: View {
     var body: some View {
         DetailHeroCard(
             title: model.heroState.title,
-            message: model.heroState.message,
+            message: .verbatim(model.heroState.message),
             badgeTitle: model.heroState.badgeTitle,
             badgeSystemImage: model.heroState.badgeSymbol,
             tint: model.heroState.tone.color,

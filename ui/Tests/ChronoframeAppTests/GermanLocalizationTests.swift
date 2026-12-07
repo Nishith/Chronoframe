@@ -189,4 +189,18 @@ final class GermanLocalizationTests: XCTestCase {
             XCTAssertNotEqual(AppLocalization.string(key, bundle: german), key, key)
         }
     }
+
+    /// Deduplicate banner and history metrics pass these lowercase labels as
+    /// keys, so each needs its own catalog entry.
+    func testDeduplicateMetricLabelsResolveInGerman() throws {
+        let german = try germanAppBundle()
+        let expected = [
+            "group": "Gruppe", "groups": "Gruppen", "recoverable": "freigebbar",
+            "file removed": "Datei entfernt", "files removed": "Dateien entfernt",
+            "saved": "gespart", "failed": "fehlgeschlagen",
+        ]
+        for (key, value) in expected {
+            XCTAssertEqual(AppLocalization.string(key, bundle: german), value, key)
+        }
+    }
 }

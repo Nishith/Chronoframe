@@ -97,7 +97,7 @@ struct HealthDashboardView: View {
         return false
     }
 
-    private var heroMessage: String {
+    private var heroMessage: MeridianMessage {
         if hasNoOrganizedHistory {
             return "Nothing has been organized into this folder yet. Health checks become useful after your first copy."
         }
