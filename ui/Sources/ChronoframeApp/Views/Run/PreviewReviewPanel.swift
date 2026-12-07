@@ -362,7 +362,7 @@ private struct PreviewReviewRow: View {
 
         Button {
             Task {
-                await store.saveOverride(for: item, captureDate: selectedDate, eventName: eventName)
+                await store.saveRowEdit(for: item, pickedDay: selectedDate, eventName: eventName)
             }
         } label: {
             Label("Save", systemImage: "checkmark.circle")

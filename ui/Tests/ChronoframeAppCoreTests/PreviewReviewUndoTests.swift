@@ -299,10 +299,50 @@ final class PreviewReviewUndoTests: XCTestCase {
         runAsync { await store.drainPendingPersists() }
     }
 
-    // MARK: - Review date day (CR #261 time zone)
+    // MARK: - Row Save path (CR #272 Keep-then-Save, CR #261 time zone)
 
     private func utc(_ iso: String) throws -> Date {
         try XCTUnwrap(ISO8601DateFormatter().date(from: iso))
+    }
+
+    func testSavingAnEventNameAfterKeepKeepsTheDateTheBucketAndTheDestination() throws {
+        // Offset EXIF date: 2026-01-01 02:00 +05:30 is 2025-12-31 20:30 UTC. It shows (and
+        // files) as Jan 1; an override would re-bucket it to Dec 31 by its UTC day.
+        var conflict = makeConflictItem()
+        conflict.resolvedDate = try utc("2025-12-31T20:30:00Z")
+        conflict.bucketTimeZoneOffsetSeconds = 19_800
+        let store = try makeLoadedStore(conflict)
+        runAsync { await store.keepCurrentDate(for: store.items[0]) }
+        // What the row's DatePicker holds: the day on the row, as midnight UTC.
+        let picker = try utc("2026-01-01T00:00:00Z")
+
+        runAsync { await store.saveRowEdit(for: store.items[0], pickedDay: picker, eventName: "Trip") }
+
+        let item = store.items[0]
+        XCTAssertEqual(item.resolvedDate, conflict.resolvedDate)
+        XCTAssertEqual(item.dateSource, .photoMetadata)
+        XCTAssertEqual(item.bucketTimeZoneOffsetSeconds, 19_800)
+        XCTAssertEqual(item.dateConflictAccepted, true)
+        XCTAssertEqual(item.acceptedEventName, "Trip")
+        XCTAssertEqual(item.plannedDestinationPath, conflict.plannedDestinationPath)
+        let saved = try XCTUnwrap(savedOverride(for: item))
+        XCTAssertNil(saved.captureDate)
+        XCTAssertTrue(saved.dateConflictAccepted)
+        XCTAssertEqual(saved.eventName, "Trip")
+    }
+
+    func testSavingADifferentPickedDayWritesAUTCMidnightOverride() throws {
+        let store = try makeLoadedStore(makeConflictItem())
+        let picked = try utc("2019-07-20T00:00:00Z")
+
+        runAsync { await store.saveRowEdit(for: store.items[0], pickedDay: picked, eventName: nil) }
+
+        let item = store.items[0]
+        XCTAssertEqual(item.resolvedDate, picked)
+        XCTAssertEqual(item.dateSource, .userOverride)
+        XCTAssertNil(item.bucketTimeZoneOffsetSeconds)
+        XCTAssertEqual(try savedOverride(for: item)?.captureDate, picked)
+        XCTAssertEqual(DateClassification.bucket(for: picked), "2019-07-20")
     }
 
     func testFilenameAlternativeAndPickerAgreeOnTheCalendarDayWestOfUTC() throws {
@@ -337,7 +377,7 @@ final class PreviewReviewUndoTests: XCTestCase {
         // Picking Jul 20 afterwards files under Jul 20, not Jul 21 (the old local-time
         // picker value 17:00 PDT on Jul 20 is Jul 21 00:00Z).
         let picked = try utc("2019-07-20T00:00:00Z")
-        runAsync { await store.saveOverride(for: store.items[0], captureDate: picked, eventName: nil) }
+        runAsync { await store.saveRowEdit(for: store.items[0], pickedDay: picked, eventName: nil) }
         XCTAssertEqual(DateClassification.bucket(for: try XCTUnwrap(store.items[0].resolvedDate)), "2019-07-20")
         runAsync { await store.drainPendingPersists() }
     }

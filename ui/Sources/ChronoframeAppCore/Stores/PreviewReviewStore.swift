@@ -148,6 +148,31 @@ public final class PreviewReviewStore: ObservableObject {
         isLoading = false
     }
 
+    /// The row's Save button. `pickedDay` is the date picker's value (midnight UTC of
+    /// the chosen day, see `ReviewDateDay`). A date override is written only when the
+    /// picked day differs from the day the row already shows, so naming an event never
+    /// replaces a kept date (or its bucket offset) with the picker's value.
+    public func saveRowEdit(
+        for item: PreviewReviewItem,
+        pickedDay: Date,
+        eventName: String?
+    ) async {
+        let current = items.first(where: { $0.sourcePath == item.sourcePath }) ?? item
+        let shownDay = current.resolvedDate.map {
+            ReviewDateDay.utcMidnight(
+                of: $0,
+                source: current.dateSource,
+                bucketTimeZoneOffsetSeconds: current.bucketTimeZoneOffsetSeconds
+            )
+        }
+        let pickedDate = ReviewDateDay.utcMidnight(of: pickedDay, in: TimeZone(secondsFromGMT: 0)!)
+        await saveOverride(
+            for: item,
+            captureDate: shownDay == pickedDate ? nil : pickedDate,
+            eventName: eventName
+        )
+    }
+
     public func saveOverride(
         for item: PreviewReviewItem,
         captureDate: Date?,
@@ -170,7 +195,7 @@ public final class PreviewReviewStore: ObservableObject {
             sourcePath: item.sourcePath,
             captureDate: captureDate,
             eventName: eventName,
-            // A kept date survives an event-name edit; an entered date replaces it.
+            // A kept date survives an event-name edit (nil captureDate); an entered date replaces it.
             dateConflictAccepted: captureDate == nil && previous?.dateConflictAccepted == true
         )
 
