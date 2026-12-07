@@ -6,6 +6,7 @@ import json
 import re
 import struct
 import subprocess
+import sys
 
 ROOT = Path(__file__).resolve().parent
 FILES = [
@@ -78,6 +79,11 @@ def verify(name, width, height, seconds):
 
 
 if __name__ == '__main__':
+    missing = [name for name, *_ in FILES if not (ROOT / 'exports' / name).exists()]
+    if missing:
+        sys.exit('Nothing to verify: missing ' + ', '.join(missing) + ' in exports/. '
+                 'Run produce.py first (exports and work/ are generated, not checked in).')
+    (ROOT / 'work').mkdir(exist_ok=True)
     results = [verify(*item) for item in FILES]
     report = dict(passed=all(r['passed'] for r in results), files=results,
                   visual_review='Full-edit contact sheets and full-size comparison, confirmation, and restore frames.',

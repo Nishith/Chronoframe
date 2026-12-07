@@ -33,6 +33,10 @@ struct DeduplicateStatusView<Primary: View, Secondary: View>: View {
     }
 
     let style: Style
+    /// `title`, `message`, `detail` and `warning` are already localized,
+    /// ready-to-display text and are rendered verbatim: they can carry paths
+    /// and error text, which must never be Markdown-parsed or looked up as
+    /// catalog keys. Localize literals at the call site.
     let title: String
     let message: String?
     let warning: String?
@@ -67,11 +71,11 @@ struct DeduplicateStatusView<Primary: View, Secondary: View>: View {
                 icon
 
                 VStack(spacing: 6) {
-                    Text(LocalizedStringKey(title), bundle: .module)
+                    Text(verbatim: title)
                         .font(.headline)
                         .multilineTextAlignment(.center)
                     if let detail, !detail.isEmpty {
-                        Text(LocalizedStringKey(detail), bundle: .module)
+                        Text(verbatim: detail)
                             .font(.caption)
                             .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
                             .monospacedDigit()
@@ -79,7 +83,7 @@ struct DeduplicateStatusView<Primary: View, Secondary: View>: View {
                 }
 
                 if let message, !message.isEmpty {
-                    Text(LocalizedStringKey(message), bundle: .module)
+                    Text(verbatim: message)
                         .multilineTextAlignment(.center)
                         .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
                         .padding(.horizontal)

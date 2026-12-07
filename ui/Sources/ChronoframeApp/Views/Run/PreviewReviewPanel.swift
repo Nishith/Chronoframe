@@ -83,7 +83,7 @@ struct PreviewReviewPanel: View {
             } else if let errorMessage = store.errorMessage {
                 EmptyStateView(
                     title: "Review Could Not Load",
-                    message: errorMessage,
+                    message: .verbatim(errorMessage),
                     systemImage: "exclamationmark.triangle"
                 )
             } else if store.items.isEmpty {

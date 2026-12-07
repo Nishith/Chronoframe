@@ -6951,6 +6951,40 @@
           }
         }
       }
+    },
+    "Cleaned up 1 temporary file left by an interrupted run": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleaned up 1 temporary file left by an interrupted run"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 temporäre Datei eines abgebrochenen Durchlaufs bereinigt"
+          }
+        }
+      }
+    },
+    "Cleaned up %lld temporary files left by an interrupted run": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleaned up %lld temporary files left by an interrupted run"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld temporäre Dateien eines abgebrochenen Durchlaufs bereinigt"
+          }
+        }
+      }
     }
   }
 }
