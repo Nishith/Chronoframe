@@ -1458,13 +1458,83 @@ final class AppStateTests: XCTestCase {
             ))
         ])
 
+        // A finished Setup transfer is what the finished-copy card follows; the
+        // follow-up preview goes back to where that copy came from.
+        harness.engine.preflightResult = .success(RunPreflight(
+            configuration: RunConfiguration(mode: .transfer, sourcePath: "/tmp/source", destinationPath: "/tmp/destination"),
+            resolvedSourcePath: "/tmp/source",
+            resolvedDestinationPath: "/tmp/destination"
+        ))
+        harness.engine.startMode = .events([
+            .complete(RunSummary(
+                status: .finished,
+                title: "Transfer complete",
+                metrics: RunMetrics(copiedCount: 1),
+                artifacts: RunArtifactPaths(destinationRoot: "/tmp/destination")
+            ))
+        ])
+        await state.startTransfer()
+        state.confirmRunPrompt()
+        let transferred = await waitForCondition { harness.runSessionStore.summary?.status == .finished }
+        XCTAssertTrue(transferred)
+        harness.engine.preflightResult = .success(RunPreflight(
+            configuration: RunConfiguration(mode: .preview, sourcePath: "/tmp/source", destinationPath: "/tmp/destination"),
+            resolvedSourcePath: "/tmp/source",
+            resolvedDestinationPath: "/tmp/destination"
+        ))
+        harness.engine.startMode = .events([
+            .complete(RunSummary(
+                status: .dryRunFinished,
+                title: "Preview complete",
+                metrics: RunMetrics(plannedCount: 6_000),
+                artifacts: RunArtifactPaths(destinationRoot: "/tmp/destination")
+            ))
+        ])
+        let startsBefore = harness.engine.startConfigurations.count
+
         state.requestUnlockForPlan(requested: 6_000, fromFinishedRun: true)
         await state.retryAfterUnlock()
 
         XCTAssertNil(state.requestedUnlockRefusal)
         let previewed = await waitForCondition { harness.runSessionStore.summary?.status == .dryRunFinished }
         XCTAssertTrue(previewed)
-        XCTAssertEqual(harness.engine.startConfigurations.map(\.mode), [.preview], "copying must wait for the person")
+        XCTAssertEqual(
+            harness.engine.startConfigurations.dropFirst(startsBefore).map(\.mode), [.preview],
+            "copying must wait for the person"
+        )
+    }
+
+    /// PR #321: the preview after an unlock follows the finished copy, never whatever
+    /// Setup has since been pointed at.
+    @MainActor
+    func testUnlockRequestedFromFinishedRunStartsNothingWhenSetupChangedSinceTheCopy() async {
+        let harness = AppStateHarness()
+        let state = makeMeteredState(harness: harness, organizeUsed: 500)
+        harness.engine.preflightResult = .success(RunPreflight(
+            configuration: RunConfiguration(mode: .transfer, sourcePath: "/tmp/source", destinationPath: "/tmp/destination"),
+            resolvedSourcePath: "/tmp/source",
+            resolvedDestinationPath: "/tmp/destination"
+        ))
+        harness.engine.startMode = .events([
+            .complete(RunSummary(
+                status: .finished,
+                title: "Transfer complete",
+                metrics: RunMetrics(copiedCount: 1),
+                artifacts: RunArtifactPaths(destinationRoot: "/tmp/destination")
+            ))
+        ])
+        await state.startTransfer()
+        state.confirmRunPrompt()
+        let transferred = await waitForCondition { harness.runSessionStore.summary?.status == .finished }
+        XCTAssertTrue(transferred)
+        let preflightsBefore = harness.engine.preflightConfigurations.count
+
+        harness.setupStore.sourcePath = "/tmp/some-other-folder"
+        state.requestUnlockForPlan(requested: 6_000, fromFinishedRun: true)
+        await state.retryAfterUnlock()
+
+        XCTAssertEqual(harness.engine.preflightConfigurations.count, preflightsBefore)
+        XCTAssertEqual(harness.engine.startConfigurations.count, 1, "Only the finished copy ever started")
     }
 
     @MainActor

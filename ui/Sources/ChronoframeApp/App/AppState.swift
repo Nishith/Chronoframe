@@ -684,12 +684,20 @@ final class AppState: ObservableObject {
         requestedUnlockRefusal = nil
 
         // The finished-copy card has no Start Copying, and its unlock button is
-        // gone now, so lead to a fresh preview of what is left. Copying stays the
-        // person's next click; a re-plan also sees the files copied a moment ago.
+        // gone now, so lead to a fresh preview of what is left, from where that
+        // copy came: a Watched Sources import goes back to its source, a Photos
+        // import back to Photos, and a Setup run only while Setup still points at
+        // the same folders. Copying stays the person's next click; a re-plan also
+        // sees the files copied a moment ago.
         if wasRequestedFromFinishedRun,
            runSessionStore.lastRefusal == nil,
            deduplicateSessionStore.lastRefusal == nil {
-            await startPreview()
+            guard !deduplicateSessionStore.isWorking else {
+                transientErrorMessage = String(localized: "Finish the duplicate cleanup before organizing.", bundle: .module)
+                return
+            }
+            previewReviewStore.reset()
+            await runCoordinator.startPreviewOfLastTransferSource()
             return
         }
 
