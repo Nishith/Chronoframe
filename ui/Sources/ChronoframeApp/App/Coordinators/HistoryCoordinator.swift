@@ -17,6 +17,9 @@ final class HistoryCoordinator {
     /// Called after a historical folder replaces the folder list, so Setup can
     /// drop state that belonged to the replaced list.
     private let didReplaceSourceList: @MainActor () -> Void
+    /// Runs a whole-list replacement after any in-flight folder-list edit, and
+    /// keeps an active profile's destination (see `SetupCoordinator`).
+    private let replaceSourceList: @MainActor (@escaping @MainActor () -> Void) async -> Void
 
     init(
         preferencesStore: PreferencesStore,
@@ -28,7 +31,8 @@ final class HistoryCoordinator {
         navigate: @escaping @MainActor (AppRoute) -> Void,
         reportTransientError: @escaping @MainActor (String) -> Void = { _ in },
         makeSecurityScopeForDestination: @escaping @MainActor (String) -> SecurityScopedFolderAccess? = { _ in nil },
-        didReplaceSourceList: @escaping @MainActor () -> Void = {}
+        didReplaceSourceList: @escaping @MainActor () -> Void = {},
+        replaceSourceList: @escaping @MainActor (@escaping @MainActor () -> Void) async -> Void = { $0() }
     ) {
         self.preferencesStore = preferencesStore
         self.setupStore = setupStore
@@ -40,6 +44,7 @@ final class HistoryCoordinator {
         self.reportTransientError = reportTransientError
         self.makeSecurityScopeForDestination = makeSecurityScopeForDestination
         self.didReplaceSourceList = didReplaceSourceList
+        self.replaceSourceList = replaceSourceList
     }
 
     /// Triggers a revert of the receipt. Audit receipts go through the
@@ -99,7 +104,12 @@ final class HistoryCoordinator {
         finderService.openPath(entry.path)
     }
 
-    func useHistoricalSource(_ record: TransferredSourceRecord) {
+    func useHistoricalSource(_ record: TransferredSourceRecord) async {
+        await replaceSourceList { [self] in applyHistoricalSource(record) }
+        navigate(.organize(.setup))
+    }
+
+    private func applyHistoricalSource(_ record: TransferredSourceRecord) {
         if setupStore.usingProfile {
             setupStore.clearProfileSelection()
             preferencesStore.lastSelectedProfileName = ""
@@ -140,8 +150,6 @@ final class HistoryCoordinator {
             preferencesStore.removeBookmark(for: key)
         }
         didReplaceSourceList()
-
-        navigate(.organize(.setup))
     }
 
     func revealTransferredSource(_ record: TransferredSourceRecord) {

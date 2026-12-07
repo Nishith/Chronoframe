@@ -178,6 +178,9 @@ final class AppState: ObservableObject {
         },
         didReplaceSourceList: { [weak self] in
             self?.setupCoordinator.forgetUnreachableSavedItems()
+        },
+        replaceSourceList: { [weak self] replace in
+            await self?.setupCoordinator.replaceSourceList(replace)
         }
     )
 
@@ -331,6 +334,7 @@ final class AppState: ObservableObject {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.deduplicateSessionStore.flushPendingReviewSave()
+                self?.photosImportStore.flushPendingProgress()
             }
         }
 
@@ -1281,9 +1285,9 @@ final class AppState: ObservableObject {
 
     /// Repopulates the Setup view with a previously-used source path and switches to it.
     /// Clears any active profile selection so the manual source path takes effect.
-    func useHistoricalSource(_ record: TransferredSourceRecord) {
+    func useHistoricalSource(_ record: TransferredSourceRecord) async {
         runCoordinator.invalidateWatchedImportContext()
-        historyCoordinator.useHistoricalSource(record)
+        await historyCoordinator.useHistoricalSource(record)
     }
 
     // MARK: - Watched sources

@@ -672,7 +672,7 @@ struct RunHistoryView: View {
             Spacer(minLength: DesignTokens.Spacing.md)
 
             Button("Use Again") {
-                appState.useHistoricalSource(record)
+                Task { await appState.useHistoricalSource(record) }
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
