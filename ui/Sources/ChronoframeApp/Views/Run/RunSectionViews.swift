@@ -347,9 +347,13 @@ struct RunPreviewSummarySection: View {
 
                 let exceptions = model.previewHeadline.exceptions
                 if exceptions.isEmpty {
-                    Text("No problems found.")
-                        .scaledFont(.body)
-                        .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
+                    // The headline already explains an empty preview; "No problems
+                    // found" would only add a second, vaguer reassurance.
+                    if model.context.metrics.plannedCount > 0 || model.context.metrics.alreadyInDestinationCount > 0 {
+                        Text("No problems found.")
+                            .scaledFont(.body)
+                            .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
+                    }
                 } else {
                     ForEach(exceptions) { exception in
                         exceptionRow(exception)

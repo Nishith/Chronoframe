@@ -30951,6 +30951,40 @@
           }
         }
       }
+    },
+    "Nothing can be copied yet. Some files could not be read." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be copied yet. Some files could not be read."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es kann noch nichts kopiert werden. Einige Dateien konnten nicht gelesen werden."
+          }
+        }
+      }
+    },
+    "No photos or videos were found in these folders. Nothing needs copying." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No photos or videos were found in these folders. Nothing needs copying."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In diesen Ordnern wurden keine Fotos oder Videos gefunden. Es muss nichts kopiert werden."
+          }
+        }
+      }
     }
   },
   "version" : "1.1"
