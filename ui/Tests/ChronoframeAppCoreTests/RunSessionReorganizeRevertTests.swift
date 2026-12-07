@@ -180,7 +180,7 @@ final class RunSessionReorganizeRevertTests: XCTestCase {
     func testReorganizeIntoQualifiedNetworkFolderStillRuns() async throws {
         let fixture = try makeFixture(fileCount: 1)
         defer { try? FileManager.default.removeItem(at: fixture.root) }
-        let (store, engine) = makeStoreAndEngine(root: fixture.root, qualifier: remoteQualifier { _, _ in 0 })
+        let (store, engine) = makeStoreAndEngine(root: fixture.root, qualifier: remoteQualifier { from, to in TransferExecutor.systemExclusiveRename(from: from, to: to) == 0 ? 0 : errno })
 
         store.requestReorganize(destinationRoot: fixture.root.path, targetStructure: .yyyyMMDD)
         let engineAsked = await waitForCondition { engine.reorganizeRequests.count == 1 }
