@@ -1106,7 +1106,7 @@ final class ChronoframeUITests: XCTestCase {
             XCTAssertTrue(app.windows[Self.settingsWindowIdentifier].waitForExistence(timeout: 5))
             XCTAssertTrue(app.descendants(matching: .any)["profileName-Meridian Travel"].exists)
             XCTAssertTrue(app.descendants(matching: .any)["activeProfileBadge"].exists)
-            XCTAssertTrue(app.buttons["Open in Setup"].exists)
+            XCTAssertTrue(app.buttons["Open in Choose Folders"].exists)
             XCTAssertTrue(app.staticTexts["Saved Profiles"].exists)
             XCTAssertTrue(app.buttons["Save"].exists)
         }

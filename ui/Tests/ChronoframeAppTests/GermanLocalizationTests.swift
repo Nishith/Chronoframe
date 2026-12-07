@@ -179,6 +179,24 @@ final class GermanLocalizationTests: XCTestCase {
         }
     }
 
+    /// The tab is named "Choose Folders" (German "Ordner wählen"); hints and
+    /// Profiles copy must not send people to a tab called "Setup".
+    func testHintsAndProfilesCopyNameTheChooseFoldersTab() throws {
+        let german = try germanAppBundle()
+        for key in [
+            "Choose a destination in Organize › Choose Folders",
+            "Choose a destination in Organize › Choose Folders, then a preview will create the first report here.",
+            "Return to Choose Folders",
+            "Capture the source and destination set in Choose Folders.",
+            "Use applies a profile to Choose Folders. Overwrite refreshes it with the current paths.",
+            "Open in Choose Folders",
+        ] {
+            XCTAssertTrue(key.contains("Choose Folders"), key)
+            XCTAssertFalse(key.contains("Setup"), key)
+            XCTAssertTrue(AppLocalization.string(key, bundle: german).contains("Ordner wählen"), key)
+        }
+    }
+
     func testSharedCoreDisplayAndNativeButtonKeysResolveInTheAppTable() throws {
         let german = try germanAppBundle()
         for key in [
@@ -187,6 +205,20 @@ final class GermanLocalizationTests: XCTestCase {
             "Add Folders…", "Choose Destination…",
         ] {
             XCTAssertNotEqual(AppLocalization.string(key, bundle: german), key, key)
+        }
+    }
+
+    /// Deduplicate banner and history metrics pass these lowercase labels as
+    /// keys, so each needs its own catalog entry.
+    func testDeduplicateMetricLabelsResolveInGerman() throws {
+        let german = try germanAppBundle()
+        let expected = [
+            "group": "Gruppe", "groups": "Gruppen", "recoverable": "freigebbar",
+            "file removed": "Datei entfernt", "files removed": "Dateien entfernt",
+            "saved": "gespart", "failed": "fehlgeschlagen",
+        ]
+        for (key, value) in expected {
+            XCTAssertEqual(AppLocalization.string(key, bundle: german), value, key)
         }
     }
 }

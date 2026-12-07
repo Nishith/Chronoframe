@@ -60,7 +60,7 @@ struct RunHeroSection: View {
     var body: some View {
         DetailHeroCard(
             title: model.heroState.title,
-            message: model.heroState.message,
+            message: .verbatim(model.heroState.message),
             badgeTitle: model.heroState.badgeTitle,
             badgeSystemImage: model.heroState.badgeSymbol,
             tint: model.heroState.tone.color,
@@ -347,9 +347,13 @@ struct RunPreviewSummarySection: View {
 
                 let exceptions = model.previewHeadline.exceptions
                 if exceptions.isEmpty {
-                    Text("No problems found.")
-                        .scaledFont(.body)
-                        .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
+                    // The headline already explains an empty preview; "No problems
+                    // found" would only add a second, vaguer reassurance.
+                    if model.context.metrics.plannedCount > 0 || model.context.metrics.alreadyInDestinationCount > 0 {
+                        Text("No problems found.")
+                            .scaledFont(.body)
+                            .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
+                    }
                 } else {
                     ForEach(exceptions) { exception in
                         exceptionRow(exception)
@@ -786,6 +790,8 @@ extension RunAnnouncementPlanner.Snapshot {
             progress: model.context.progress,
             isCancelling: model.context.isCancelling,
             hasOutcomeIssues: model.hasOutcomeIssues,
+            nothingCopiedNeedsAttention: model.hasOutcomeIssues || model.context.usedFreeTestBatch,
+            nothingToCopyIsNotUpToDate: model.nothingToCopyIsNotUpToDate,
             revertedCount: model.outcomeMetrics.revertedCount,
             unavailableCount: model.outcomeMetrics.unavailableCount
         )

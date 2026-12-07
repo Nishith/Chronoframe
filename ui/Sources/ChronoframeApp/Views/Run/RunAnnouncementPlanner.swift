@@ -23,6 +23,11 @@ enum RunAnnouncementPlanner {
         var isCancelling: Bool
         /// The finished run reported failed, errored or unreadable files.
         var hasOutcomeIssues: Bool
+        /// A `.nothingToCopy` run that is not "up to date": it had problems, was
+        /// a free test batch whose files moved, or found nothing at all. The two
+        /// flags let the announcement agree with the hero.
+        var nothingCopiedNeedsAttention: Bool
+        var nothingToCopyIsNotUpToDate: Bool
         /// An undo's counts: copies removed, and copies that could not be
         /// checked because the drive or folder could not be reached.
         var revertedCount: Int
@@ -34,6 +39,8 @@ enum RunAnnouncementPlanner {
             progress: Double,
             isCancelling: Bool = false,
             hasOutcomeIssues: Bool = false,
+            nothingCopiedNeedsAttention: Bool = false,
+            nothingToCopyIsNotUpToDate: Bool = false,
             revertedCount: Int = 0,
             unavailableCount: Int = 0
         ) {
@@ -42,6 +49,8 @@ enum RunAnnouncementPlanner {
             self.progress = progress
             self.isCancelling = isCancelling
             self.hasOutcomeIssues = hasOutcomeIssues
+            self.nothingCopiedNeedsAttention = nothingCopiedNeedsAttention
+            self.nothingToCopyIsNotUpToDate = nothingToCopyIsNotUpToDate
             self.revertedCount = revertedCount
             self.unavailableCount = unavailableCount
         }
@@ -90,6 +99,13 @@ enum RunAnnouncementPlanner {
                     message: String(localized: "Copy finished with problems. Your original files were left untouched.", bundle: .module),
                     priority: .high
                 )
+            }
+            if new.status == .nothingToCopy, new.nothingToCopyIsNotUpToDate {
+                // Say what the hero says: not "nothing new", which sounds like success.
+                let text = new.nothingCopiedNeedsAttention
+                    ? String(localized: "Nothing was copied. See Problems for why.", bundle: .module)
+                    : String(localized: "No files to copy were found.", bundle: .module)
+                return Announcement(message: text, priority: .high)
             }
             if new.status == .reverted, new.unavailableCount > 0 {
                 // Never announce completion for copies that could not be checked.

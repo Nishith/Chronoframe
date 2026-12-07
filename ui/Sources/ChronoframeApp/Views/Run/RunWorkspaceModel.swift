@@ -134,6 +134,10 @@ struct RunWorkspaceContext {
     /// Free organize copies left on this device's allowance; nil when the
     /// allowance does not apply or is not known (FRX C-07).
     var organizeAllowanceRemaining: Int?
+    /// The run was limited to a confirmed free test batch. A batch that
+    /// reduces to nothing finishes as `.nothingToCopy` with only a warning, so
+    /// this is the one signal that says the library is not "up to date".
+    var usedFreeTestBatch: Bool
 
     init(
         status: RunStatus,
@@ -157,7 +161,8 @@ struct RunWorkspaceContext {
         currentFileURL: URL? = nil,
         isCancelling: Bool = false,
         photosEditedVersionCounts: PhotosImportEditedVersionCounts? = nil,
-        organizeAllowanceRemaining: Int? = nil
+        organizeAllowanceRemaining: Int? = nil,
+        usedFreeTestBatch: Bool = false
     ) {
         self.status = status
         self.currentMode = currentMode
@@ -181,6 +186,7 @@ struct RunWorkspaceContext {
         self.isCancelling = isCancelling
         self.photosEditedVersionCounts = photosEditedVersionCounts
         self.organizeAllowanceRemaining = organizeAllowanceRemaining
+        self.usedFreeTestBatch = usedFreeTestBatch
     }
 }
 
@@ -236,7 +242,8 @@ struct RunWorkspaceModel {
                 currentFileURL: runSessionStore.currentFileURL,
                 isCancelling: runSessionStore.isCancelling,
                 photosEditedVersionCounts: photosEditedVersionCounts,
-                organizeAllowanceRemaining: organizeAllowanceRemaining
+                organizeAllowanceRemaining: organizeAllowanceRemaining,
+                usedFreeTestBatch: runSessionStore.runUsedFreeTestBatch
             )
         )
     }
@@ -274,6 +281,30 @@ struct RunWorkspaceModel {
     var hasOutcomeIssues: Bool {
         outcomeMetrics.failedCount > 0 || outcomeMetrics.errorCount > 0
             || outcomeMetrics.hashErrorCount > 0 || context.issueCount > 0
+    }
+
+    /// What the "Stopping…" hero says. Only a copy writes a receipt and leaves
+    /// copied files behind; a preview copies nothing, and undo and reorganize
+    /// have their own leftovers.
+    private func stoppingMessage(for mode: RunMode) -> String {
+        switch mode {
+        case .preview:
+            return String(localized: "Waiting for Chronoframe to stop. Your originals are not changed and nothing has been copied.", bundle: .module)
+        case .revert:
+            return String(localized: "Waiting for Chronoframe to stop. Your originals are not changed. Copies already undone stay undone.", bundle: .module)
+        case .reorganize:
+            return String(localized: "Waiting for Chronoframe to stop. Your originals are not changed. Files already moved stay where they are.", bundle: .module)
+        case .transfer:
+            return String(localized: "Waiting for Chronoframe to stop and save its receipt. Your originals are not changed. Files already copied stay in place.", bundle: .module)
+        }
+    }
+
+    /// A `.nothingToCopy` run says "Already up to date" only when files were
+    /// found in the library and nothing went wrong. An empty source, a free test
+    /// batch whose files moved (a warning, not an error), or a run with
+    /// problems all end here too and must not claim that.
+    var nothingToCopyIsNotUpToDate: Bool {
+        hasOutcomeIssues || context.usedFreeTestBatch || outcomeMetrics.alreadyInDestinationCount == 0
     }
 
     /// Evaluated only for a ready, current preview with something to copy; every
@@ -349,7 +380,7 @@ struct RunWorkspaceModel {
             if context.isCancelling {
                 return RunHeroState(
                     title: String(localized: "Stopping…", bundle: .module),
-                    message: String(localized: "Waiting for Chronoframe to stop and save its receipt. Your originals are not changed. Files already copied stay in place.", bundle: .module),
+                    message: stoppingMessage(for: mode),
                     badgeTitle: String(localized: "Stopping…", bundle: .module),
                     badgeSymbol: "arrow.triangle.2.circlepath",
                     heroSymbol: "bolt.horizontal.circle",
@@ -420,20 +451,27 @@ struct RunWorkspaceModel {
                 primaryAction: .openDestination
             )
 
-        case .nothingToCopy where hasOutcomeIssues || outcomeMetrics.alreadyInDestinationCount == 0:
+        case .nothingToCopy where nothingToCopyIsNotUpToDate:
             // "Already up to date" is only true when files were found in the
             // library and nothing went wrong. A free test batch whose files
-            // moved, an empty source, or a run with warnings all end here too.
+            // moved, an empty source, or a run with problems all end here too.
+            let needsAttention = hasOutcomeIssues || context.usedFreeTestBatch
+            let message: String
+            if context.usedFreeTestBatch {
+                message = String(localized: "The files in that batch have moved or changed, so nothing was copied. Your originals were not changed. See Problems for why.", bundle: .module)
+            } else if hasOutcomeIssues {
+                message = String(localized: "Chronoframe copied nothing this time. Your originals were not changed. See Problems for why.", bundle: .module)
+            } else {
+                message = String(localized: "Chronoframe found nothing to copy. Your originals were not changed.", bundle: .module)
+            }
             return RunHeroState(
                 title: String(localized: "Nothing was copied", bundle: .module),
-                message: hasOutcomeIssues
-                    ? String(localized: "Chronoframe copied nothing this time. Your originals were not changed. See Problems for why.", bundle: .module)
-                    : String(localized: "Chronoframe found nothing to copy. Your originals were not changed.", bundle: .module),
+                message: message,
                 badgeTitle: String(localized: "Nothing copied", bundle: .module),
                 badgeSymbol: "info.circle.fill",
                 heroSymbol: "info.circle.fill",
-                tone: hasOutcomeIssues ? .warning : .ready,
-                primaryAction: hasOutcomeIssues ? .showIssues : .openDestination
+                tone: needsAttention ? .warning : .ready,
+                primaryAction: needsAttention ? .showIssues : .openDestination
             )
 
         case .nothingToCopy:
@@ -671,6 +709,10 @@ struct RunWorkspaceModel {
             switch context.status {
             case .reverted where outcomeMetrics.unavailableCount > 0:
                 return String(localized: "Needs attention", bundle: .module)
+            case .finished where hasOutcomeIssues:
+                return String(localized: "Needs attention", bundle: .module)
+            case .nothingToCopy where hasOutcomeIssues || context.usedFreeTestBatch:
+                return String(localized: "Needs attention", bundle: .module)
             case .finished, .nothingToCopy, .reverted, .reorganized:
                 return String(localized: "Done", bundle: .module)
             default:
@@ -775,6 +817,10 @@ struct RunWorkspaceModel {
         switch context.status {
         case .finished:
             return String(localized: "Your originals were not changed. The report and the receipt for undoing this copy are in History.", bundle: .module)
+        case .nothingToCopy where hasOutcomeIssues || context.usedFreeTestBatch:
+            return String(localized: "Nothing was copied. See Problems for why.", bundle: .module)
+        case .nothingToCopy where nothingToCopyIsNotUpToDate:
+            return String(localized: "No files to copy were found.", bundle: .module)
         case .nothingToCopy:
             return String(localized: "Nothing needed copying.", bundle: .module)
         case .reverted where outcomeMetrics.unavailableCount > 0:

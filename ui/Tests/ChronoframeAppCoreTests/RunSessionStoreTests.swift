@@ -1629,6 +1629,13 @@ final class RunSessionStoreTests: XCTestCase {
             RunSessionStore.completionNotificationText(summary: summary(.failed), usedFreeTestBatch: false)?.title,
             "Copy failed"
         )
+        // A failed Reorganize or Undo is never announced as a failed copy.
+        for mode in [RunMode.reorganize, .revert] {
+            XCTAssertEqual(
+                RunSessionStore.completionNotificationText(summary: summary(.failed), usedFreeTestBatch: false, mode: mode)?.title,
+                "Failed"
+            )
+        }
     }
 
     /// "Already up to date" is a claim about the destination, so it needs

@@ -5,9 +5,14 @@ import hashlib
 import json
 import re
 import subprocess
+import sys
 
 root = Path(__file__).resolve().parent
 video = root / 'exports/Chronoframe-App-Store-Preview.mp4'
+if not video.exists():
+    sys.exit(f'Nothing to verify: {video} does not exist. Run produce.py first '
+             '(exports and work/ are generated, not checked in).')
+(root / 'work').mkdir(exist_ok=True)
 probe = json.loads(subprocess.check_output([
     'ffprobe', '-v', 'error', '-count_frames', '-show_streams', '-show_format',
     '-of', 'json', str(video)]))

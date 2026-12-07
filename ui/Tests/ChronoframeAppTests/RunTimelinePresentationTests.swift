@@ -15,7 +15,11 @@ final class RunTimelinePresentationTests: XCTestCase {
         phase: RunPhase? = nil,
         planned: Int,
         copied: Int,
-        buckets: [DateHistogramBucket]
+        buckets: [DateHistogramBucket],
+        failed: Int = 0,
+        alreadyInDestination: Int = 0,
+        usedFreeTestBatch: Bool = false,
+        warnings: Int = 0
     ) -> RunTimelineView {
         RunTimelineView(
             model: RunWorkspaceModel(
@@ -27,18 +31,21 @@ final class RunTimelinePresentationTests: XCTestCase {
                     progress: 0.5,
                     metrics: RunMetrics(
                         plannedCount: planned,
+                        alreadyInDestinationCount: alreadyInDestination,
                         copiedCount: copied,
+                        failedCount: failed,
                         dateHistogram: buckets
                     ),
                     summary: nil,
                     lastErrorMessage: nil,
-                    warningCount: 0,
+                    warningCount: warnings,
                     errorCount: 0,
                     issueCount: 0,
                     logEntries: [],
                     historyDestinationRoot: "/Volumes/Archive",
                     currentSourceRoot: "/Volumes/Ingest",
-                    canStartRun: false
+                    canStartRun: false,
+                    usedFreeTestBatch: usedFreeTestBatch
                 )
             )
         )
@@ -50,6 +57,29 @@ final class RunTimelinePresentationTests: XCTestCase {
             DateHistogramBucket(key: "2021-05", plannedCount: 30),
             DateHistogramBucket(key: "2022-01", plannedCount: 30),
         ]
+    }
+
+    func testSubtitleDoesNotSayEveryFrameIsHomeWhenFilesFailed() {
+        let clean = makeView(status: .finished, planned: 100, copied: 100, buckets: sampleBuckets)
+        XCTAssertEqual(clean.subtitle, "Every frame is home.")
+
+        let failed = makeView(status: .finished, planned: 100, copied: 98, buckets: sampleBuckets, failed: 2)
+        XCTAssertEqual(failed.subtitle, "Finished, but some files were not copied. See Problems for details.")
+    }
+
+    func testNothingToCopySubtitleOnlyClaimsAFullLibraryWhenFilesWereFoundThere() {
+        let upToDate = makeView(status: .nothingToCopy, planned: 0, copied: 0, buckets: [], alreadyInDestination: 12)
+        XCTAssertEqual(upToDate.subtitle, "Your organized library already has everything it needs.")
+
+        let emptySource = makeView(status: .nothingToCopy, planned: 0, copied: 0, buckets: [])
+        XCTAssertEqual(emptySource.subtitle, "No files to copy were found in these folders.")
+
+        // A free test batch that reduced to nothing: warning only, library count non-zero.
+        let batch = makeView(
+            status: .nothingToCopy, planned: 0, copied: 0, buckets: [],
+            alreadyInDestination: 12, usedFreeTestBatch: true, warnings: 1
+        )
+        XCTAssertEqual(batch.subtitle, "Nothing was copied. See Problems for why.")
     }
 
     func testPartwayThroughACopyNoBarClaimsItsMonthIsDone() {
@@ -111,8 +141,47 @@ final class RunTimelinePresentationTests: XCTestCase {
         )
         XCTAssertEqual(
             running.accessibilityValue(selectedKey: "2021-05"),
-            "Selected month: 2021-05. 100 planned files across 3 months. 55 copied so far for the run as a whole."
+            "Selected month: May 2021. 100 planned files across 3 months. 55 copied so far for the run as a whole."
         )
+    }
+
+    func testAccessibilityValueIsPreviewAppropriateAndStatusAware() {
+        // A preview has copied nothing: no "0 copied so far", and the month is
+        // spoken, not read as "2021-05".
+        let preview = makeView(status: .dryRunFinished, planned: 100, copied: 0, buckets: sampleBuckets)
+        XCTAssertEqual(preview.accessibilityValue(selectedKey: nil), "100 planned files across 3 months. Unselected.")
+        XCTAssertEqual(
+            preview.accessibilityValue(selectedKey: "2021-05"),
+            "Selected month: May 2021. 100 planned files across 3 months."
+        )
+        XCTAssertFalse(preview.accessibilityValue(selectedKey: "2021-05").contains("2021-05"))
+
+        let finished = makeView(status: .finished, planned: 100, copied: 98, buckets: sampleBuckets)
+        XCTAssertEqual(
+            finished.accessibilityValue(selectedKey: nil),
+            "100 planned files across 3 months. 98 copied for the run as a whole. Unselected."
+        )
+
+        let stopped = makeView(status: .failed, planned: 100, copied: 12, buckets: sampleBuckets)
+        XCTAssertEqual(
+            stopped.accessibilityValue(selectedKey: nil),
+            "100 planned files across 3 months. 12 copied before the run stopped. Unselected."
+        )
+    }
+
+    func testGermanAccessibilityTemplatesAreTranslated() throws {
+        let german = try germanAppBundle()
+        for key in [
+            "Selected month: %@.",
+            "Unselected.",
+            "%lld copied so far for the run as a whole.",
+            "%lld copied for the run as a whole.",
+            "%lld copied before the run stopped.",
+        ] {
+            let value = german.localizedString(forKey: key, value: "MISSING", table: nil)
+            XCTAssertNotEqual(value, "MISSING", key)
+            XCTAssertNotEqual(value, key, key)
+        }
     }
 
     // MARK: - Singular counts
@@ -131,7 +200,7 @@ final class RunTimelinePresentationTests: XCTestCase {
         )
         XCTAssertEqual(
             view.accessibilityValue(selectedKey: "2021-04"),
-            "Selected month: 2021-04. 1 planned file across 1 month. 0 copied so far for the run as a whole."
+            "Selected month: April 2021. 1 planned file across 1 month. 0 copied so far for the run as a whole."
         )
     }
 
