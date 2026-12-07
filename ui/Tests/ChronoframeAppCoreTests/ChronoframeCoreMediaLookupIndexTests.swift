@@ -816,6 +816,27 @@ final class ChronoframeCoreMediaLookupIndexTests: XCTestCase {
         XCTAssertTrue(reopened.hasRecord(destinationRoot: destinationA, runID: runID))
     }
 
+    // MARK: - Source folder prefix (CR #315)
+
+    func testSourceFolderPrefixStopsAtAPathBoundaryAndIsCaseSensitive() throws {
+        let index = try makeIndex()
+        try index.ingest(record: record(items: [
+            item("in.jpg", folder: "/Photos/2020"),
+            item("deep.jpg", folder: "/Photos/2020/Trip"),
+            item("sibling.jpg", folder: "/Photos/2020-old"),
+            item("lower.jpg", folder: "/photos/2020"),
+        ]), relativePath: "r.json", fileSize: 1)
+
+        func found(_ prefix: String) throws -> Set<String> {
+            Set(names(try index.search(MediaLookupQuery(nameContains: ".jpg", sourceFolderPrefix: prefix))))
+        }
+        XCTAssertEqual(try found("/Photos/2020"), ["in.jpg", "deep.jpg"])
+        XCTAssertEqual(try found("/Photos/2020/"), ["in.jpg", "deep.jpg"], "A trailing slash is the same folder")
+        XCTAssertEqual(try found("/Photos/2020/Trip"), ["deep.jpg"])
+        XCTAssertEqual(try found("/Photos/202"), [], "A partial folder name matches nothing")
+        XCTAssertEqual(try found("/photos/2020"), ["lower.jpg"])
+    }
+
     // MARK: - Errors
 
     func testErrorsCarryNoSQLiteText() throws {

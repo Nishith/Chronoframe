@@ -346,8 +346,16 @@ public final class MediaLookupIndex: @unchecked Sendable {
             values.append(.text(destinationRoot))
         }
         if let prefix = lookup.sourceFolderPrefix, !prefix.isEmpty {
-            conditions.append("source_path LIKE ? ESCAPE '\\'")
-            values.append(.text("\(Self.escapeLike(prefix))%"))
+            // The folder itself or anything under it at a "/" boundary, compared
+            // as exact text: "/Photos/2020" must not match "/Photos/2020-old" or
+            // "/photos/2020". `substr` counts characters, so use the same unit.
+            var folder = prefix
+            while folder.count > 1, folder.hasSuffix("/") { folder.removeLast() }
+            let underFolder = folder.hasSuffix("/") ? folder : folder + "/"
+            conditions.append("(source_path = ? OR substr(source_path, 1, ?) = ?)")
+            values.append(.text(folder))
+            values.append(.int(Int64(underFolder.unicodeScalars.count)))
+            values.append(.text(underFolder))
         }
         if let after = lookup.finishedAfter {
             conditions.append("run_finished_at >= ?")
