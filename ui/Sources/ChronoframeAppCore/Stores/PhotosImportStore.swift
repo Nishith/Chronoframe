@@ -569,7 +569,10 @@ public final class PhotosImportStore: ObservableObject {
                 importID: finished.importID,
                 stagingDirectoryURL: stagingDirectory,
                 destinationPath: finished.destinationPath,
-                destinationBookmarkKeys: finished.destinationBookmarkKeys,
+                // The current capture's keys, not the ones saved at prepare time: a
+                // resume only proves the path matches, and the manual key may have
+                // been re-pointed since. The saved keys are the fallback.
+                destinationBookmarkKeys: destination?.bookmarkKeys ?? finished.destinationBookmarkKeys,
                 assetIDs: finished.exportedAssetIDs,
                 sourceDateHints: finished.mergedSourceDateHints,
                 assetIdentifiersByStagedPath: assetIdentifiersByStagedPath

@@ -1402,6 +1402,27 @@ final class PhotosImportResumeTests: XCTestCase {
     }
 
     @MainActor
+    func testResumedContextUsesTheCurrentDestinationBookmarkKeys() async throws {
+        let staging = makeTempParent()
+        let exporter = ScriptedExporter()
+        let store = makeStore(ids: ["a", "b", "c"], exporter: exporter, staging: staging)
+        exporter.beforeWrite = { id in
+            if id == "c" { await MainActor.run { store.cancelPreparation() } }
+        }
+        _ = await store.prepareImport(destination: destinationA)
+        exporter.beforeWrite = nil
+
+        // The same folder, now reached through a different bookmark (a profile
+        // after the manual key was re-pointed).
+        let repointed = PhotosImportStore.DestinationCapture(path: destinationA.path, bookmarkKeys: ["profile.destination"])
+        store.refreshResumableImport(destination: repointed)
+        let resumed = await store.resumeImport(destination: repointed)
+        let context = try XCTUnwrap(resumed)
+
+        XCTAssertEqual(context.destinationBookmarkKeys, ["profile.destination"])
+    }
+
+    @MainActor
     func testNewImportDefaultsToOriginalsOnlyAndResumeKeepsThat() async throws {
         let staging = makeTempParent()
         let exporter = ScriptedExporter()
