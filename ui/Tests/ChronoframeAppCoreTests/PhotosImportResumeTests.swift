@@ -1423,6 +1423,25 @@ final class PhotosImportResumeTests: XCTestCase {
     }
 
     @MainActor
+    func testOfferedResumeShowsTheCheckpointsEditedVersionsChoice() async throws {
+        let staging = makeTempParent()
+        let exporter = ScriptedExporter()
+        let first = makeStore(ids: ["a", "b", "c"], exporter: exporter, staging: staging)
+        exporter.beforeWrite = { id in
+            if id == "c" { await MainActor.run { first.cancelPreparation() } }
+        }
+        _ = await first.prepareImport(destination: destinationA, includeEditedVersions: true)
+        exporter.beforeWrite = nil
+
+        let relaunched = makeStore(ids: ["a", "b", "c"], exporter: exporter, staging: staging)
+        XCTAssertFalse(relaunched.includeEditedVersions)
+        relaunched.refreshResumableImport(destination: destinationA)
+
+        XCTAssertNotNil(relaunched.resumable)
+        XCTAssertTrue(relaunched.includeEditedVersions, "The toggle shows what Resume will do")
+    }
+
+    @MainActor
     func testNewImportDefaultsToOriginalsOnlyAndResumeKeepsThat() async throws {
         let staging = makeTempParent()
         let exporter = ScriptedExporter()

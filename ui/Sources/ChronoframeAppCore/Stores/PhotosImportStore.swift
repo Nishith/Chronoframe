@@ -415,6 +415,12 @@ public final class PhotosImportStore: ObservableObject {
             try? fileManager.removeItem(at: older.stagingDirectoryURL)
         }
         resumable = candidates.first
+        // The toggle and caption describe what Resume will do, so while an
+        // import is offered they show its recorded choice (the view locks the
+        // toggle then, so the two cannot drift apart).
+        if let first = candidates.first {
+            includeEditedVersions = first.checkpoint.includeEditedVersions
+        }
     }
 
     /// How long a finished export is kept when its destination cannot be
