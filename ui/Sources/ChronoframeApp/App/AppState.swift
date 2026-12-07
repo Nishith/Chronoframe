@@ -331,6 +331,7 @@ final class AppState: ObservableObject {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.deduplicateSessionStore.flushPendingReviewSave()
+                self?.photosImportStore.flushPendingProgress()
             }
         }
 
