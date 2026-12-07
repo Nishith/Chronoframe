@@ -141,8 +141,47 @@ final class RunTimelinePresentationTests: XCTestCase {
         )
         XCTAssertEqual(
             running.accessibilityValue(selectedKey: "2021-05"),
-            "Selected month: 2021-05. 100 planned files across 3 months. 55 copied so far for the run as a whole."
+            "Selected month: May 2021. 100 planned files across 3 months. 55 copied so far for the run as a whole."
         )
+    }
+
+    func testAccessibilityValueIsPreviewAppropriateAndStatusAware() {
+        // A preview has copied nothing: no "0 copied so far", and the month is
+        // spoken, not read as "2021-05".
+        let preview = makeView(status: .dryRunFinished, planned: 100, copied: 0, buckets: sampleBuckets)
+        XCTAssertEqual(preview.accessibilityValue(selectedKey: nil), "100 planned files across 3 months. Unselected.")
+        XCTAssertEqual(
+            preview.accessibilityValue(selectedKey: "2021-05"),
+            "Selected month: May 2021. 100 planned files across 3 months."
+        )
+        XCTAssertFalse(preview.accessibilityValue(selectedKey: "2021-05").contains("2021-05"))
+
+        let finished = makeView(status: .finished, planned: 100, copied: 98, buckets: sampleBuckets)
+        XCTAssertEqual(
+            finished.accessibilityValue(selectedKey: nil),
+            "100 planned files across 3 months. 98 copied for the run as a whole. Unselected."
+        )
+
+        let stopped = makeView(status: .failed, planned: 100, copied: 12, buckets: sampleBuckets)
+        XCTAssertEqual(
+            stopped.accessibilityValue(selectedKey: nil),
+            "100 planned files across 3 months. 12 copied before the run stopped. Unselected."
+        )
+    }
+
+    func testGermanAccessibilityTemplatesAreTranslated() throws {
+        let german = try germanAppBundle()
+        for key in [
+            "Selected month: %@.",
+            "Unselected.",
+            "%lld copied so far for the run as a whole.",
+            "%lld copied for the run as a whole.",
+            "%lld copied before the run stopped.",
+        ] {
+            let value = german.localizedString(forKey: key, value: "MISSING", table: nil)
+            XCTAssertNotEqual(value, "MISSING", key)
+            XCTAssertNotEqual(value, key, key)
+        }
     }
 
     // MARK: - Singular counts
@@ -161,7 +200,7 @@ final class RunTimelinePresentationTests: XCTestCase {
         )
         XCTAssertEqual(
             view.accessibilityValue(selectedKey: "2021-04"),
-            "Selected month: 2021-04. 1 planned file across 1 month. 0 copied so far for the run as a whole."
+            "Selected month: April 2021. 1 planned file across 1 month. 0 copied so far for the run as a whole."
         )
     }
 

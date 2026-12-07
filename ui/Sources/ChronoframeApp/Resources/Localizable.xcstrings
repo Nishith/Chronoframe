@@ -31121,6 +31121,91 @@
           }
         }
       }
+    },
+    "Selected month: %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selected month: %@."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausgewählter Monat: %@."
+          }
+        }
+      }
+    },
+    "Unselected." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unselected."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Auswahl."
+          }
+        }
+      }
+    },
+    "%lld copied so far for the run as a whole." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld copied so far for the run as a whole."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld davon bisher für den gesamten Vorgang kopiert."
+          }
+        }
+      }
+    },
+    "%lld copied for the run as a whole." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld copied for the run as a whole."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld davon für den gesamten Vorgang kopiert."
+          }
+        }
+      }
+    },
+    "%lld copied before the run stopped." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld copied before the run stopped."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld davon kopiert, bevor der Vorgang angehalten wurde."
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

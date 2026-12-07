@@ -169,7 +169,7 @@ struct RunTimelineView: View {
         .background(DesignTokens.ColorSystem.imageStage.opacity(0.4), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
-    private static func formatMonthYear(_ key: String) -> String {
+    static func formatMonthYear(_ key: String) -> String {
         guard key != "Unknown", key.count >= 7 else {
             return key == "Unknown" ? "Unknown Date" : key
         }
@@ -304,13 +304,34 @@ struct RunTimelineView: View {
         }
     }
 
+    /// Spoken summary of the chart. The progress clause follows the same status
+    /// switch as `progressCaption`: a preview has copied nothing, so it says
+    /// nothing about copies, and a finished or stopped run is not "so far".
+    /// The selected month is spoken the way the visible title shows it.
     func accessibilityValue(selectedKey: String?) -> String {
         let total = buckets.reduce(0) { $0 + $1.plannedCount }
         let copied = model.context.metrics.copiedCount
+        var sentences: [String] = []
         if let selected = selectedKey {
-            return String(localized: "Selected month: \(selected). \(TimelinePlurals.plannedFiles(total)) \(TimelinePlurals.acrossMonths(buckets.count)). \(copied) copied so far for the run as a whole.", bundle: .module)
+            sentences.append(String(localized: "Selected month: \(Self.formatMonthYear(selected)).", bundle: .module))
         }
-        return String(localized: "\(TimelinePlurals.plannedFiles(total)) \(TimelinePlurals.acrossMonths(buckets.count)). \(copied) copied so far for the run as a whole. Unselected.", bundle: .module)
+        sentences.append("\(TimelinePlurals.plannedFiles(total)) \(TimelinePlurals.acrossMonths(buckets.count)).")
+        if model.context.metrics.plannedCount > 0 {
+            switch model.context.status {
+            case .running where model.context.currentPhase == .copy:
+                sentences.append(String(localized: "\(copied) copied so far for the run as a whole.", bundle: .module))
+            case .finished:
+                sentences.append(String(localized: "\(copied) copied for the run as a whole.", bundle: .module))
+            case .failed, .cancelled:
+                sentences.append(String(localized: "\(copied) copied before the run stopped.", bundle: .module))
+            default:
+                break
+            }
+        }
+        if selectedKey == nil {
+            sentences.append(String(localized: "Unselected.", bundle: .module))
+        }
+        return sentences.joined(separator: " ")
     }
 }
 
