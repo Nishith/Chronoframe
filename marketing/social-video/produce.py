@@ -127,7 +127,7 @@ def prepare():
         dest=RAW/filename
         if not dest.exists():shutil.copy2(source,dest)
         provenance.append(dict(file=filename,sha256=hashlib.sha256(dest.read_bytes()).hexdigest(),
-                               recorded='2026-09-21',original=str(source)))
+                               recorded='2026-09-21',original=source.relative_to(REPO).as_posix()))
     (ROOT/'source-provenance.json').write_text(json.dumps(provenance,indent=2)+'\n')
     (ROOT/'edit.json').write_text(json.dumps(dict(youtube=YOUTUBE,vertical=VERTICAL),indent=2)+'\n')
     for profile,scenes in [('youtube',YOUTUBE),('vertical',VERTICAL)]:
