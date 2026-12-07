@@ -283,6 +283,22 @@ struct RunWorkspaceModel {
             || outcomeMetrics.hashErrorCount > 0 || context.issueCount > 0
     }
 
+    /// What the "Stopping…" hero says. Only a copy writes a receipt and leaves
+    /// copied files behind; a preview copies nothing, and undo and reorganize
+    /// have their own leftovers.
+    private func stoppingMessage(for mode: RunMode) -> String {
+        switch mode {
+        case .preview:
+            return String(localized: "Waiting for Chronoframe to stop. Your originals are not changed and nothing has been copied.", bundle: .module)
+        case .revert:
+            return String(localized: "Waiting for Chronoframe to stop. Your originals are not changed. Copies already undone stay undone.", bundle: .module)
+        case .reorganize:
+            return String(localized: "Waiting for Chronoframe to stop. Your originals are not changed. Files already moved stay where they are.", bundle: .module)
+        case .transfer:
+            return String(localized: "Waiting for Chronoframe to stop and save its receipt. Your originals are not changed. Files already copied stay in place.", bundle: .module)
+        }
+    }
+
     /// A `.nothingToCopy` run says "Already up to date" only when files were
     /// found in the library and nothing went wrong. An empty source, a free test
     /// batch whose files moved (a warning, not an error), or a run with
@@ -364,7 +380,7 @@ struct RunWorkspaceModel {
             if context.isCancelling {
                 return RunHeroState(
                     title: String(localized: "Stopping…", bundle: .module),
-                    message: String(localized: "Waiting for Chronoframe to stop and save its receipt. Your originals are not changed. Files already copied stay in place.", bundle: .module),
+                    message: stoppingMessage(for: mode),
                     badgeTitle: String(localized: "Stopping…", bundle: .module),
                     badgeSymbol: "arrow.triangle.2.circlepath",
                     heroSymbol: "bolt.horizontal.circle",

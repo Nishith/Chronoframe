@@ -31070,6 +31070,57 @@
           }
         }
       }
+    },
+    "Waiting for Chronoframe to stop. Your originals are not changed and nothing has been copied." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for Chronoframe to stop. Your originals are not changed and nothing has been copied."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe wird angehalten. Deine Originale wurden nicht verändert und es wurde noch nichts kopiert."
+          }
+        }
+      }
+    },
+    "Waiting for Chronoframe to stop. Your originals are not changed. Copies already undone stay undone." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for Chronoframe to stop. Your originals are not changed. Copies already undone stay undone."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe wird angehalten. Deine Originale wurden nicht verändert. Bereits rückgängig gemachte Kopien bleiben entfernt."
+          }
+        }
+      }
+    },
+    "Waiting for Chronoframe to stop. Your originals are not changed. Files already moved stay where they are." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for Chronoframe to stop. Your originals are not changed. Files already moved stay where they are."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe wird angehalten. Deine Originale wurden nicht verändert. Bereits verschobene Dateien bleiben, wo sie sind."
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

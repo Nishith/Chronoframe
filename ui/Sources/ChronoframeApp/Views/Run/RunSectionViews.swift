@@ -790,6 +790,8 @@ extension RunAnnouncementPlanner.Snapshot {
             progress: model.context.progress,
             isCancelling: model.context.isCancelling,
             hasOutcomeIssues: model.hasOutcomeIssues,
+            nothingCopiedNeedsAttention: model.hasOutcomeIssues || model.context.usedFreeTestBatch,
+            nothingToCopyIsNotUpToDate: model.nothingToCopyIsNotUpToDate,
             revertedCount: model.outcomeMetrics.revertedCount,
             unavailableCount: model.outcomeMetrics.unavailableCount
         )
