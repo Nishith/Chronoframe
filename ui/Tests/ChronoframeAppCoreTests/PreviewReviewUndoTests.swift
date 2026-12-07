@@ -331,6 +331,22 @@ final class PreviewReviewUndoTests: XCTestCase {
         XCTAssertEqual(saved.eventName, "Trip")
     }
 
+    func testSavingAnEventNameKeepsAnEarlierEnteredDate() throws {
+        // A row that is not kept: Save with the shown day unchanged still writes that
+        // day, so an earlier entered date is not dropped back to the file's own date.
+        let store = try makeLoadedStore(makeConflictItem())
+        let entered = try utc("2019-07-20T00:00:00Z")
+        runAsync { await store.saveRowEdit(for: store.items[0], pickedDay: entered, eventName: nil) }
+
+        runAsync { await store.saveRowEdit(for: store.items[0], pickedDay: entered, eventName: "Trip") }
+
+        let item = store.items[0]
+        XCTAssertEqual(item.resolvedDate, entered)
+        XCTAssertEqual(item.dateSource, .userOverride)
+        XCTAssertEqual(item.acceptedEventName, "Trip")
+        XCTAssertEqual(try savedOverride(for: item)?.captureDate, entered)
+    }
+
     func testSavingADifferentPickedDayWritesAUTCMidnightOverride() throws {
         let store = try makeLoadedStore(makeConflictItem())
         let picked = try utc("2019-07-20T00:00:00Z")
