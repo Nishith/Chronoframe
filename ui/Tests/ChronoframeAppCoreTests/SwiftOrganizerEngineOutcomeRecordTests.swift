@@ -339,6 +339,40 @@ final class SwiftOrganizerEngineOutcomeRecordTests: XCTestCase {
         XCTAssertFalse(record.isComplete)
     }
 
+    // AGENTS-INVARIANT: 30
+    func testFreeBatchRecordListsSidecarOfAPhotoOutsideTheBatchAsWaiting() async throws {
+        let (source, destination) = try makeFolders()
+        let inBatch = source.appendingPathComponent("IMG_20240102_101010.jpg")
+        let inBatchSidecar = source.appendingPathComponent("IMG_20240102_101010.xmp")
+        let outside = source.appendingPathComponent("IMG_20240103_101010.jpg")
+        let outsideSidecar = source.appendingPathComponent("IMG_20240103_101010.xmp")
+        try Data("alpha".utf8).write(to: inBatch)
+        try Data("<xmp-a/>".utf8).write(to: inBatchSidecar)
+        try Data("beta".utf8).write(to: outside)
+        try Data("<xmp-b/>".utf8).write(to: outsideSidecar)
+        let batch = FreeTestBatchSelection(confirmedIdentities: [
+            inBatch.path: try FileIdentityHasher().hashIdentity(at: inBatch),
+            inBatchSidecar.path: try FileIdentityHasher().hashIdentity(at: inBatchSidecar),
+        ])
+
+        let events = try await collect(try makeEngine().start(transferConfiguration(source, destination), batch: batch))
+        let summary = try completeSummary(events)
+        XCTAssertEqual(summary.status, .finished)
+
+        let record = try RunOutcomeRecordIO.read(at: URL(fileURLWithPath: try XCTUnwrap(summary.artifacts.outcomeRecordPath)))
+        XCTAssertEqual(record.scope, .freeBatch)
+        XCTAssertEqual(record.items.first { $0.sourcePath == inBatchSidecar.path }?.outcome, .copiedVerified)
+        let waitingSidecar = try XCTUnwrap(
+            record.items.first { $0.sourcePath == outsideSidecar.path },
+            "One outcome per file found: the sidecar of a photo outside the batch is listed"
+        )
+        XCTAssertEqual(waitingSidecar.role, .companion)
+        XCTAssertEqual(waitingSidecar.ownerSourcePath, outside.path)
+        XCTAssertEqual(waitingSidecar.outcome, .waiting)
+        XCTAssertEqual(record.items.first { $0.sourcePath == outside.path }?.outcome, .waiting)
+        XCTAssertEqual(record.count(.waiting, includingCompanions: true), 2)
+    }
+
     // MARK: - Endings that copy nothing (WP-08, C-13, D-FAA-213)
 
     func testAlreadyUpToDateWritesRecordOfAlreadyPresentFiles() async throws {
