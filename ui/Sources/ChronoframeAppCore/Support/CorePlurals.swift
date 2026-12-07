@@ -21,8 +21,8 @@ enum CorePlurals {
 
     static func cleanedTemporaryFiles(_ count: Int, bundle: Bundle = .module) -> String {
         count == 1
-            ? CoreL10n.text("Cleaned 1 orphaned .tmp file", bundle: bundle)
-            : CoreL10n.text("Cleaned \(count) orphaned .tmp files", bundle: bundle)
+            ? CoreL10n.text("Cleaned up 1 temporary file left by an interrupted run", bundle: bundle)
+            : CoreL10n.text("Cleaned up \(count) temporary files left by an interrupted run", bundle: bundle)
     }
 
     static func unreadableSourceFiles(_ count: Int, bundle: Bundle = .module) -> String {
