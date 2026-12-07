@@ -181,7 +181,12 @@ final class NASLibraryViewModel: ObservableObject {
         store.chooseKeeper(digest: digest, relativePath: relativePath)
     }
 
-    /// The file a preview would show: the group's first member by sorted path.
+    /// The file a preview would show: the group's first member by sorted path. The NFC path is for
+    /// display and ordering; the file is opened by its recorded on-disk spelling, which on a
+    /// byte-exact share can be a decomposed name the NFC path does not reach.
+    ///
+    /// `URL(fileURLWithPath:)` and `appendingPathComponent` decompose Unicode, so the returned URL
+    /// is built from the exact path bytes instead; otherwise the recorded spelling would be lost.
     func previewURL(for group: NASExactGroup) -> URL? {
         guard let library = store.library, let first = group.memberRelativePaths.sorted().first else { return nil }
         let volume = library.lastObservation.volume
@@ -191,10 +196,14 @@ final class NASLibraryViewModel: ObservableObject {
             root = root.appendingPathComponent(library.lastObservation.rootRelativePath, isDirectory: true)
         }
         root = root.standardizedFileURL
-        let url = root.appendingPathComponent(first, isDirectory: false).standardizedFileURL
+        let onDisk = group.onDiskRelativePath(for: first)
+        let url = root.appendingPathComponent(onDisk, isDirectory: false).standardizedFileURL
         // A member path that climbs out of the library root is never read.
         guard url.path == root.path || url.path.hasPrefix(root.path + "/") else { return nil }
-        return url
+        let components = onDisk.split(separator: "/", omittingEmptySubsequences: true)
+        guard !components.contains(".."), !components.contains(".") else { return url }
+        let exactPath = root.path + "/" + components.joined(separator: "/")
+        return exactPath.withCString { URL(fileURLWithFileSystemRepresentation: $0, isDirectory: false, relativeTo: nil) }
     }
 
     /// The only path to a preview. The store records the request (and refuses it outside a

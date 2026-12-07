@@ -571,13 +571,15 @@ private final class NASScanSession: @unchecked Sendable {
                 if MediaLibraryRules.shouldSkipDiscoveredFile(named: child.rawName) { continue }
                 if MediaLibraryRules.isSupportedMediaFile(path: childPath) {
                     let kind: NASItemKind = MediaLibraryRules.isVideoFile(path: childPath) ? .video : .photo
-                    if !nasSameSpelling(rawRelativePath, relativePath) { onDiskPaths[relativePath] = rawRelativePath }
+                    let spellingDiffers = !nasSameSpelling(rawRelativePath, relativePath)
+                    if spellingDiffers { onDiskPaths[relativePath] = rawRelativePath }
                     itemBuffer.append(NASItemRow(
                         relativePath: relativePath,
                         kind: kind,
                         size: entry.size,
                         modificationTime: entry.modificationTime,
-                        fileID: entry.fileID
+                        fileID: entry.fileID,
+                        onDiskRelativePath: spellingDiffers ? rawRelativePath : nil
                     ))
                     row.mediaFileCount += 1
                     row.mediaBytes += entry.size
