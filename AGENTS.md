@@ -163,6 +163,17 @@ Store account. `LiveAppTransactionClient` uses `AppTransaction.appTransactionID`
 Swift 6.1+ and retains the original-purchase-date fallback for the Swift 6.0 CI toolchain.
 - `prodsec/Chronoframe/` contains historical review artifacts. Keep their findings for audit traceability, but do not treat old proposed implementations as current architecture.
 
+## Work Tracking
+
+Pending work is tracked as issues in the private repository `Nishith/chronoframe-planning`, with one milestone per release. **Status lives there and nowhere else.** A `docs/plan/<topic>/` folder says how something will be built and `DECISIONS.md` says why; neither says whether it is done.
+
+- Start from an issue. Name it in the first commit on the branch (`Refs Nishith/chronoframe-planning#N`) and close it from the pull request body with `Closes Nishith/chronoframe-planning#N`.
+- Run `script/backlog_snapshot.sh` at the start of a session and again after any loss of context. It writes `.tmp/BACKLOG.md` (ignored, never committed): the active issue in full, then the open issues by milestone. Pass an issue number to choose the active issue before the branch has a commit that names one.
+- The issue body is the checkpoint. At each checkpoint edit its checklist and its `State` section (branch, what is done, what is next, what blocks). Comments are for discussion, not status. Single-session scratch notes go under `.tmp/`.
+- Do not add `PROGRESS.md` files, status tables, or "remaining work" lists to this repository.
+- An issue labelled `proposal` is not accepted; do not start it until the owner removes the label. An `owner-check` issue needs the owner's hands: prepare what you can, but never tick a row you did not watch pass on a real Mac.
+- A cloud session reads the tracker only after `Nishith/chronoframe-planning` is attached to it. When the tracker cannot be reached the script says so, removes any old snapshot, and exits 0; carry on and say that status could not be read.
+
 ## User-Facing Error Handling
 
 License settings purchases and restores must dismiss pending operation refusals before the shared entitlement store publishes ownership. `UnlockSheet.onBeforeUnlock` handles both actions in the voluntary sheet; the License pane's direct restore follows the same rule. `AppState.retryAfterUnlock` requires a still-active refusal, so a queued callback after dismissal cannot start work. `SettingsUnlockSafetyTests` covers both windows' shared state and preserves normal operation-triggered retries.
