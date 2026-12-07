@@ -24,6 +24,7 @@ repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 tracker="${CHRONOFRAME_TRACKER_REPO:-Nishith/chronoframe-planning}"
 out="${CHRONOFRAME_BACKLOG_OUT:-$repo_root/.tmp/BACKLOG.md}"
 base_ref="${CHRONOFRAME_BACKLOG_BASE:-origin/main}"
+page_size="${CHRONOFRAME_BACKLOG_PAGE_SIZE:-100}"
 active="${1:-}"
 
 give_up() {
@@ -54,16 +55,24 @@ trap 'rm -f "$rows"' EXIT
 
 # One row per open issue: due date, milestone, number, title, labels.
 # Paged by hand; --paginate can stop after the first page in some sessions.
+# The first line of each response is the size of the page as the API returned
+# it. Whether to ask for another page is decided from that, not from the rows
+# left after pull requests are filtered out: a full page that holds even one
+# pull request would otherwise look short and end the listing early.
 page=1
 while :; do
-    chunk="$(gh api "repos/$tracker/issues?state=open&per_page=100&page=$page" --jq '
-        .[] | select(.pull_request | not)
-        | [(.milestone.due_on // "9999"), (.milestone.title // "No milestone"),
-           (.number | tostring), .title, ([.labels[].name] | join(", "))]
-        | @tsv' 2>/dev/null)" || give_up "could not read $tracker (not signed in, or the repository is not attached to this session)"
-    [[ -z "$chunk" ]] && break
-    printf '%s\n' "$chunk" >>"$rows"
-    [[ "$(printf '%s\n' "$chunk" | wc -l)" -lt 100 ]] && break
+    response="$(gh api "repos/$tracker/issues?state=open&per_page=$page_size&page=$page" --jq '
+        (length | tostring),
+        (.[] | select(.pull_request | not)
+         | [(.milestone.due_on // "9999"), (.milestone.title // "No milestone"),
+            (.number | tostring), .title, ([.labels[].name] | join(", "))]
+         | @tsv)' 2>/dev/null)" || give_up "could not read $tracker (not signed in, or the repository is not attached to this session)"
+    returned="${response%%$'\n'*}"
+    [[ "$returned" =~ ^[0-9]+$ ]] || give_up "unexpected answer from $tracker while listing issues"
+    if [[ "$response" == *$'\n'* ]]; then
+        printf '%s\n' "${response#*$'\n'}" >>"$rows"
+    fi
+    [[ "$returned" -lt "$page_size" ]] && break
     page=$((page + 1))
 done
 
