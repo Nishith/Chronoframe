@@ -146,6 +146,8 @@ protocol ReorganizeFileOperations: Sendable {
     func fileExists(atPath path: String, isDirectory: UnsafeMutablePointer<ObjCBool>?) -> Bool
     func createDirectory(at url: URL, withIntermediateDirectories createIntermediates: Bool) throws
     func moveItem(at sourceURL: URL, to destinationURL: URL) throws
+    /// `renamex_np(from, to, RENAME_EXCL)`: returns 0, or the errno on failure.
+    func exclusiveRename(from sourcePath: String, to destinationPath: String) -> Int32
     func contentsOfDirectory(atPath path: String) throws -> [String]
     func removeItem(at url: URL) throws
     func enumerator(
@@ -170,6 +172,10 @@ private struct FileManagerReorganizeFileOperations: ReorganizeFileOperations {
 
     func moveItem(at sourceURL: URL, to destinationURL: URL) throws {
         try FileManager.default.moveItem(at: sourceURL, to: destinationURL)
+    }
+
+    func exclusiveRename(from sourcePath: String, to destinationPath: String) -> Int32 {
+        TransferExecutor.systemExclusiveRename(from: sourcePath, to: destinationPath) == 0 ? 0 : errno
     }
 
     func contentsOfDirectory(atPath path: String) throws -> [String] {
@@ -197,6 +203,7 @@ public struct ReorganizeExecutor: Sendable {
     private let namingRules: PlannerNamingRules
     private let hasher: FileIdentityHasher
     private let fileOperations: any ReorganizeFileOperations
+    private let remotePolicyProvider: @Sendable (URL) -> NASRemoteCopyPolicy
 
     public init(
         namingRules: PlannerNamingRules = .chronoframeDefault,
@@ -205,16 +212,50 @@ public struct ReorganizeExecutor: Sendable {
         self.namingRules = namingRules
         self.hasher = hasher
         self.fileOperations = FileManagerReorganizeFileOperations()
+        self.remotePolicyProvider = { NASRemoteCopyPolicy.resolve(destinationRoot: $0) }
     }
 
     init(
         namingRules: PlannerNamingRules = .chronoframeDefault,
         hasher: FileIdentityHasher = FileIdentityHasher(),
-        fileOperations: any ReorganizeFileOperations
+        fileOperations: any ReorganizeFileOperations,
+        remotePolicyProvider: @escaping @Sendable (URL) -> NASRemoteCopyPolicy = { NASRemoteCopyPolicy.resolve(destinationRoot: $0) }
     ) {
         self.namingRules = namingRules
         self.hasher = hasher
         self.fileOperations = fileOperations
+        self.remotePolicyProvider = remotePolicyProvider
+    }
+
+    private enum MoveOutcome {
+        case moved
+        case destinationExists
+        /// The filesystem has no `RENAME_EXCL` and the destination is remote (INV-28): nothing was moved.
+        case atomicNoReplaceUnsupportedRemote
+    }
+
+    /// Moves a file into place without ever replacing an existing name (INV-28). Uses
+    /// `renamex_np(RENAME_EXCL)`; a filesystem without it falls back to the `fileExists` check plus
+    /// `moveItem` on a local destination only. Any other errno is thrown as a POSIX error.
+    private func moveWithoutReplacing(
+        from sourceURL: URL,
+        to destinationURL: URL,
+        policy: NASRemoteCopyPolicy
+    ) throws -> MoveOutcome {
+        let code = fileOperations.exclusiveRename(from: sourceURL.path, to: destinationURL.path)
+        switch code {
+        case 0:
+            return .moved
+        case EEXIST:
+            return .destinationExists
+        case ENOTSUP, EINVAL:
+            if policy.isRemote { return .atomicNoReplaceUnsupportedRemote }
+            guard !fileOperations.fileExists(atPath: destinationURL.path) else { return .destinationExists }
+            try fileOperations.moveItem(at: sourceURL, to: destinationURL)
+            return .moved
+        default:
+            throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
+        }
     }
 
     /// Walk the destination root and produce a plan that describes every file
@@ -344,6 +385,7 @@ public struct ReorganizeExecutor: Sendable {
         var skippedCount = 0
         var failedCount = 0
         let rootURL = URL(fileURLWithPath: plan.destinationRoot, isDirectory: true).standardizedFileURL
+        let policy = remotePolicyProvider(rootURL)
         let logsDirectoryURL = rootURL.appendingPathComponent(
             EngineArtifactLayout.chronoframeDefault.logsDirectoryName,
             isDirectory: true
@@ -440,7 +482,21 @@ public struct ReorganizeExecutor: Sendable {
                     at: destinationURL.deletingLastPathComponent(),
                     withIntermediateDirectories: true
                 )
-                try fileOperations.moveItem(at: sourceURL, to: destinationURL)
+                switch try moveWithoutReplacing(from: sourceURL, to: destinationURL, policy: policy) {
+                case .moved:
+                    break
+                case .destinationExists:
+                    skippedCount += 1
+                    receiptItems[index].mutationState = .skipped
+                    observer.onIssue(RunIssue(severity: .warning, message: "Destination exists, skipping: \(move.destinationPath)"))
+                    observer.onTaskProgress(movedCount + skippedCount + failedCount, plan.moves.count)
+                    continue
+                case .atomicNoReplaceUnsupportedRemote:
+                    let message = "This network folder can't guarantee that a move never replaces an existing file, so Chronoframe stopped before moving: \(move.destinationPath). Your files were left where they were."
+                    abortReason = message
+                    observer.onIssue(RunIssue(severity: .error, message: message))
+                }
+                if abortReason != nil { break }
                 movedCount += 1
                 receiptItems[index].completed = true
                 receiptItems[index].mutationState = .moved
@@ -517,12 +573,14 @@ public struct ReorganizeExecutor: Sendable {
         let data = try Data(contentsOf: receiptURL)
         let receipt = try JSONDecoder().decode(ReorganizeAuditReceipt.self, from: data)
         let rootURL = URL(fileURLWithPath: receipt.destinationRoot, isDirectory: true).standardizedFileURL
+        let policy = remotePolicyProvider(rootURL)
         let completedItems = receipt.items.filter(\.completed).reversed()
         observer.onTaskStart(completedItems.count)
 
         var movedCount = 0
         var skippedCount = 0
         var failedCount = 0
+        var abortedRestore = false
 
         for item in completedItems {
             if isCancelled() { break }
@@ -557,8 +615,21 @@ public struct ReorganizeExecutor: Sendable {
                     continue
                 }
                 try fileOperations.createDirectory(at: originalURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try fileOperations.moveItem(at: currentURL, to: originalURL)
-                movedCount += 1
+                switch try moveWithoutReplacing(from: currentURL, to: originalURL, policy: policy) {
+                case .moved:
+                    movedCount += 1
+                case .destinationExists:
+                    skippedCount += 1
+                    observer.onIssue(RunIssue(severity: .warning, message: "Original path already exists, skipping: \(item.sourcePath)"))
+                case .atomicNoReplaceUnsupportedRemote:
+                    failedCount += 1
+                    observer.onIssue(RunIssue(
+                        severity: .error,
+                        message: "This network folder can't guarantee that a move never replaces an existing file, so Chronoframe stopped before restoring: \(item.sourcePath). Your files were left where they were."
+                    ))
+                    abortedRestore = true
+                }
+                if abortedRestore { break }
             } catch {
                 failedCount += 1
                 observer.onIssue(RunIssue(severity: .error, message: "Could not restore \(item.destinationPath): \(error.localizedDescription)"))

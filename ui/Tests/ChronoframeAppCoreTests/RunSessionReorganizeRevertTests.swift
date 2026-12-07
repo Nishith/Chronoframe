@@ -274,12 +274,16 @@ private final class GatedReorganizeFileOperations: ReorganizeFileOperations, @un
     }
     func moveItem(at sourceURL: URL, to destinationURL: URL) throws {
         try FileManager.default.moveItem(at: sourceURL, to: destinationURL)
+    }
+    func exclusiveRename(from sourcePath: String, to destinationPath: String) -> Int32 {
+        guard TransferExecutor.systemExclusiveRename(from: sourcePath, to: destinationPath) == 0 else { return errno }
         let shouldPause = lock.withLock {
             if paused { return false }
             paused = true
             return true
         }
         if shouldPause { _ = gate.wait(timeout: .now() + 10) }
+        return 0
     }
     func contentsOfDirectory(atPath path: String) throws -> [String] {
         try FileManager.default.contentsOfDirectory(atPath: path)
