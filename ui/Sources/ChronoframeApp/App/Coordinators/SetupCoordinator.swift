@@ -437,8 +437,8 @@ final class SetupCoordinator {
     }
 
     /// Resolves the saved folder list in index order without removing anything:
-    /// unlike `BookmarkPathResolver.resolveSourceItemURLs`, a bookmark that does
-    /// not resolve is reported, not deleted.
+    /// a bookmark that does not resolve is reported, not deleted (an
+    /// inaccessible folder is not a missing one).
     private func resolveSavedSourceItems() -> [SavedSourceItem] {
         let prefix = Self.sourceItemKeyPrefix
         let keys = preferencesStore.bookmarkKeys(withPrefix: prefix)
