@@ -17,7 +17,8 @@ final class RunOutcomeAccuracyTests: XCTestCase {
         warnings: Int = 0,
         errors: Int = 0,
         isCancelling: Bool = false,
-        mode: RunMode = .transfer
+        mode: RunMode = .transfer,
+        usedFreeTestBatch: Bool = false
     ) -> RunWorkspaceModel {
         RunWorkspaceModel(
             context: RunWorkspaceContext(
@@ -44,7 +45,8 @@ final class RunOutcomeAccuracyTests: XCTestCase {
                 historyDestinationRoot: "",
                 currentSourceRoot: "",
                 canStartRun: true,
-                isCancelling: isCancelling
+                isCancelling: isCancelling,
+                usedFreeTestBatch: usedFreeTestBatch
             )
         )
     }
@@ -127,6 +129,26 @@ final class RunOutcomeAccuracyTests: XCTestCase {
         XCTAssertEqual(hero.title, "Nothing was copied")
         XCTAssertEqual(hero.tone, .warning)
         XCTAssertEqual(hero.primaryAction, .showIssues)
+    }
+
+    func testFreeTestBatchReducedToNothingIsNotUpToDateWithTheRealEngineShape() {
+        // What SwiftOrganizerEngine emits when a confirmed batch matches no
+        // planned transfer: one warning issue, no error, no failed or hash-error
+        // counts, and a non-zero library count from the re-plan.
+        let m = model(
+            status: .nothingToCopy,
+            summaryMetrics: RunMetrics(alreadyInDestinationCount: 12),
+            warnings: 1,
+            usedFreeTestBatch: true
+        )
+        XCTAssertFalse(m.hasOutcomeIssues, "the real flow does not raise outcome issues for a warning")
+        XCTAssertTrue(m.nothingToCopyIsNotUpToDate)
+        let hero = m.heroState
+        XCTAssertEqual(hero.title, "Nothing was copied")
+        XCTAssertEqual(hero.tone, .warning)
+        XCTAssertEqual(hero.primaryAction, .showIssues)
+        XCTAssertTrue(hero.message.contains("moved or changed"), hero.message)
+        XCTAssertFalse(hero.message.contains("already in your organized library"))
     }
 
     // MARK: Stopping

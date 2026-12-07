@@ -91,6 +91,10 @@ public final class RunSessionStore: ObservableObject {
 
     /// Whether the run currently streaming is limited to a confirmed batch.
     private var currentRunUsedFreeTestBatch = false
+    /// Whether the current (or most recently finished) run was limited to a
+    /// confirmed free test batch. The Run screen needs it to tell a batch that
+    /// reduced to nothing apart from a library that is genuinely up to date.
+    public var runUsedFreeTestBatch: Bool { currentRunUsedFreeTestBatch }
     /// Scope of the run currently streaming, carried into its completion
     /// record so consumers acknowledge only what the run could have handled.
     ///

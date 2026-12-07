@@ -30985,6 +30985,23 @@
           }
         }
       }
+    },
+    "The files in that batch have moved or changed, so nothing was copied. Your originals were not changed. See Problems for why." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The files in that batch have moved or changed, so nothing was copied. Your originals were not changed. See Problems for why."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Dateien in diesem Testlauf wurden verschoben oder verändert, daher wurde nichts kopiert. Deine Originale wurden nicht verändert. Den Grund findest du unter „Probleme“."
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

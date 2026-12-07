@@ -134,6 +134,10 @@ struct RunWorkspaceContext {
     /// Free organize copies left on this device's allowance; nil when the
     /// allowance does not apply or is not known (FRX C-07).
     var organizeAllowanceRemaining: Int?
+    /// The run was limited to a confirmed free test batch. A batch that
+    /// reduces to nothing finishes as `.nothingToCopy` with only a warning, so
+    /// this is the one signal that says the library is not "up to date".
+    var usedFreeTestBatch: Bool
 
     init(
         status: RunStatus,
@@ -157,7 +161,8 @@ struct RunWorkspaceContext {
         currentFileURL: URL? = nil,
         isCancelling: Bool = false,
         photosEditedVersionCounts: PhotosImportEditedVersionCounts? = nil,
-        organizeAllowanceRemaining: Int? = nil
+        organizeAllowanceRemaining: Int? = nil,
+        usedFreeTestBatch: Bool = false
     ) {
         self.status = status
         self.currentMode = currentMode
@@ -181,6 +186,7 @@ struct RunWorkspaceContext {
         self.isCancelling = isCancelling
         self.photosEditedVersionCounts = photosEditedVersionCounts
         self.organizeAllowanceRemaining = organizeAllowanceRemaining
+        self.usedFreeTestBatch = usedFreeTestBatch
     }
 }
 
@@ -236,7 +242,8 @@ struct RunWorkspaceModel {
                 currentFileURL: runSessionStore.currentFileURL,
                 isCancelling: runSessionStore.isCancelling,
                 photosEditedVersionCounts: photosEditedVersionCounts,
-                organizeAllowanceRemaining: organizeAllowanceRemaining
+                organizeAllowanceRemaining: organizeAllowanceRemaining,
+                usedFreeTestBatch: runSessionStore.runUsedFreeTestBatch
             )
         )
     }
@@ -274,6 +281,14 @@ struct RunWorkspaceModel {
     var hasOutcomeIssues: Bool {
         outcomeMetrics.failedCount > 0 || outcomeMetrics.errorCount > 0
             || outcomeMetrics.hashErrorCount > 0 || context.issueCount > 0
+    }
+
+    /// A `.nothingToCopy` run says "Already up to date" only when files were
+    /// found in the library and nothing went wrong. An empty source, a free test
+    /// batch whose files moved (a warning, not an error), or a run with
+    /// problems all end here too and must not claim that.
+    var nothingToCopyIsNotUpToDate: Bool {
+        hasOutcomeIssues || context.usedFreeTestBatch || outcomeMetrics.alreadyInDestinationCount == 0
     }
 
     /// Evaluated only for a ready, current preview with something to copy; every
@@ -420,20 +435,27 @@ struct RunWorkspaceModel {
                 primaryAction: .openDestination
             )
 
-        case .nothingToCopy where hasOutcomeIssues || outcomeMetrics.alreadyInDestinationCount == 0:
+        case .nothingToCopy where nothingToCopyIsNotUpToDate:
             // "Already up to date" is only true when files were found in the
             // library and nothing went wrong. A free test batch whose files
-            // moved, an empty source, or a run with warnings all end here too.
+            // moved, an empty source, or a run with problems all end here too.
+            let needsAttention = hasOutcomeIssues || context.usedFreeTestBatch
+            let message: String
+            if context.usedFreeTestBatch {
+                message = String(localized: "The files in that batch have moved or changed, so nothing was copied. Your originals were not changed. See Problems for why.", bundle: .module)
+            } else if hasOutcomeIssues {
+                message = String(localized: "Chronoframe copied nothing this time. Your originals were not changed. See Problems for why.", bundle: .module)
+            } else {
+                message = String(localized: "Chronoframe found nothing to copy. Your originals were not changed.", bundle: .module)
+            }
             return RunHeroState(
                 title: String(localized: "Nothing was copied", bundle: .module),
-                message: hasOutcomeIssues
-                    ? String(localized: "Chronoframe copied nothing this time. Your originals were not changed. See Problems for why.", bundle: .module)
-                    : String(localized: "Chronoframe found nothing to copy. Your originals were not changed.", bundle: .module),
+                message: message,
                 badgeTitle: String(localized: "Nothing copied", bundle: .module),
                 badgeSymbol: "info.circle.fill",
                 heroSymbol: "info.circle.fill",
-                tone: hasOutcomeIssues ? .warning : .ready,
-                primaryAction: hasOutcomeIssues ? .showIssues : .openDestination
+                tone: needsAttention ? .warning : .ready,
+                primaryAction: needsAttention ? .showIssues : .openDestination
             )
 
         case .nothingToCopy:
