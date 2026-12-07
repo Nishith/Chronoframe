@@ -1037,7 +1037,8 @@ public final class RunSessionStore: ObservableObject {
     /// `@MainActor`, which its statics inherit, and this one has no reason to.
     nonisolated static func completionNotificationText(
         summary: RunSummary,
-        usedFreeTestBatch: Bool
+        usedFreeTestBatch: Bool,
+        mode: RunMode? = nil
     ) -> (title: String, body: String)? {
         switch summary.status {
         case .finished where summary.metrics.failedCount > 0
@@ -1094,7 +1095,12 @@ public final class RunSessionStore: ObservableObject {
             }
             return (CoreL10n.text("Already up to date"), CoreL10n.text("Everything in your folders is already in the destination."))
         case .failed:
-            return (CoreL10n.text("Copy failed"), summary.failureMessage ?? summary.title)
+            // Only a copy (or its preview) is a "Copy"; a failed Reorganize or
+            // Undo must not be announced as one.
+            let title = mode == .reorganize || mode == .revert
+                ? CoreL10n.text("Failed")
+                : CoreL10n.text("Copy failed")
+            return (title, summary.failureMessage ?? summary.title)
         case .cancelled:
             return nil  // user-initiated, no notification needed
         default:
@@ -1106,7 +1112,8 @@ public final class RunSessionStore: ObservableObject {
         guard Self.isRunningInAppBundle, !Self.notificationsDisabledForUITest else { return }
         guard let text = Self.completionNotificationText(
             summary: summary,
-            usedFreeTestBatch: currentRunUsedFreeTestBatch
+            usedFreeTestBatch: currentRunUsedFreeTestBatch,
+            mode: currentMode
         ) else { return }
         let content = UNMutableNotificationContent()
         content.title = text.title
