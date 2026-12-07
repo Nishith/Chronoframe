@@ -867,6 +867,47 @@ final class ChronoframeCoreMediaLookupIndexTests: XCTestCase {
         }
     }
 
+    // MARK: - Name normalisation (CR #315)
+
+    func testSearchMatchesAcrossUnicodeNormalisationForms() throws {
+        let index = try makeIndex()
+        let decomposed = "Cafe\u{301}.JPG"
+        let precomposed = "Se\u{f1}or.jpg"
+        try index.ingest(record: record(items: [item(decomposed), item(precomposed)]), relativePath: "r.json", fileSize: 1)
+
+        XCTAssertEqual(names(try index.search(MediaLookupQuery(nameContains: "caf\u{e9}"))), [decomposed], "NFC query finds an NFD name")
+        XCTAssertEqual(names(try index.search(MediaLookupQuery(nameContains: "CAFE\u{301}"))), [decomposed])
+        XCTAssertEqual(names(try index.search(MediaLookupQuery(nameContains: "sen\u{303}or"))), [precomposed], "NFD query finds an NFC name")
+    }
+
+    func testLegacyReceiptNameIsNormalisedToo() throws {
+        let index = try makeIndex()
+        let receipt = RevertReceipt(
+            transfers: [RevertReceiptTransfer(source: "/Users/test/Camera/Cafe\u{301}.jpg", dest: "\(destinationA)/2024/Cafe\u{301}.jpg", hash: "h")],
+            runID: UUID()
+        )
+        try index.ingestLegacyReceipt(receipt, destinationRoot: destinationA, relativePath: ".organize_logs/audit_receipt_x.json", fileSize: 1, finishedAt: date(1))
+        XCTAssertEqual(try index.search(MediaLookupQuery(nameContains: "caf\u{e9}")).count, 1)
+    }
+
+    func testIndexWrittenBeforeNameNormalisationIsRebuilt() throws {
+        do {
+            let index = try makeIndex()
+            try index.ingest(record: record(items: [item("old.jpg")]), relativePath: "r.json", fileSize: 1)
+            XCTAssertTrue(index.isIndexed(destinationRoot: destinationA, relativePath: "r.json", fileSize: 1))
+        }
+        // Put the file back to what the first version of the index left behind.
+        rawExecute("PRAGMA user_version = 0;")
+
+        let reopened = try makeIndex()
+        XCTAssertFalse(reopened.isIndexed(destinationRoot: destinationA, relativePath: "r.json", fileSize: 1), "Marks are dropped so History reads the record again")
+        XCTAssertTrue(try reopened.search(MediaLookupQuery(nameContains: "old")).isEmpty)
+
+        try reopened.ingest(record: record(items: [item("old.jpg")]), relativePath: "r.json", fileSize: 1)
+        let current = try makeIndex()
+        XCTAssertEqual(names(try current.search(MediaLookupQuery(nameContains: "old"))), ["old.jpg"], "A current index is not dropped on reopening")
+    }
+
     // MARK: - Errors
 
     func testErrorsCarryNoSQLiteText() throws {

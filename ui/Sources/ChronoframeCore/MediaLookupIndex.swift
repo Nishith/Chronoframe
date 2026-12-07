@@ -263,7 +263,7 @@ public final class MediaLookupIndex: @unchecked Sendable {
                 : item.destinationPath
             return [
                 .text(destinationRoot), .text(runID), .text(item.sourcePath),
-                .text(item.sourceName.lowercased()), .text(item.role.rawValue), Self.optional(item.ownerSourcePath),
+                .text(Self.normalizedName(item.sourceName)), .text(item.role.rawValue), Self.optional(item.ownerSourcePath),
                 Self.optional(item.identityRawValue), .text(item.outcome.rawValue), Self.optional(path),
                 .double(record.finishedAt.timeIntervalSince1970), Self.optional(receipt), .text(record.sourceKind.rawValue),
                 Self.optional(item.photosAssetIdentifier),
@@ -322,7 +322,7 @@ public final class MediaLookupIndex: @unchecked Sendable {
             let name = URL(fileURLWithPath: transfer.source).lastPathComponent
             return [
                 .text(destinationRoot), .text(runID), .text(transfer.source),
-                .text(name.lowercased()),
+                .text(Self.normalizedName(name)),
                 .text((MediaLibraryRules.isCompanionFile(path: transfer.dest) ? RunItemRole.companion : .media).rawValue),
                 .null,
                 .text(transfer.hash), .text(RunItemOutcome.copiedVerified.rawValue), .text(transfer.dest),
@@ -389,7 +389,7 @@ public final class MediaLookupIndex: @unchecked Sendable {
     /// Newest copy first, then by name. Rows this version cannot interpret are
     /// left out rather than guessed.
     public func search(_ lookup: MediaLookupQuery) throws -> [MediaLookupHit] {
-        let needle = lookup.nameContains.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let needle = Self.normalizedName(lookup.nameContains.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !needle.isEmpty, lookup.limit > 0 else { return [] }
 
         // Outcomes this version can read only: a row it would drop afterwards
@@ -544,6 +544,14 @@ public final class MediaLookupIndex: @unchecked Sendable {
         case null
     }
 
+    /// The form a name is stored and searched in: canonical composition, then
+    /// lowercase. A name typed as "café" (one character) must find the file
+    /// whose name the filesystem or a camera wrote as "cafe" plus a combining
+    /// accent, so both sides go through this one function.
+    static func normalizedName(_ text: String) -> String {
+        text.precomposedStringWithCanonicalMapping.lowercased()
+    }
+
     private static func optional(_ text: String?) -> Value {
         text.map { Value.text($0) } ?? .null
     }
@@ -655,12 +663,25 @@ public final class MediaLookupIndex: @unchecked Sendable {
             "CREATE TABLE IF NOT EXISTS IndexedRecords (destination_root TEXT NOT NULL, relative_path TEXT NOT NULL, file_size INTEGER NOT NULL, PRIMARY KEY (destination_root, relative_path));",
         ]
         try inTransaction {
+            // Version 2 stores names Unicode-normalised (canonical composition,
+            // lowercase). Rows written by version 1 are not, so they are dropped
+            // with their indexed marks: the index is a cache, and History reads
+            // every record and receipt again the next time it loads.
+            let version = try queryOne("PRAGMA user_version;", []) { Self.int64($0, 0) } ?? 0
+            if version < Self.schemaVersion {
+                try execute("DROP TABLE IF EXISTS Mappings;")
+                try execute("DROP TABLE IF EXISTS IndexedRecords;")
+            }
             for statement in statements {
                 try execute(statement)
+            }
+            if version < Self.schemaVersion {
+                try execute("PRAGMA user_version = \(Self.schemaVersion);")
             }
         }
     }
 
+    private static let schemaVersion: Int64 = 2
 
     // MARK: SQLite plumbing
 
