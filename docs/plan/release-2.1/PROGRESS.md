@@ -1,6 +1,6 @@
 # Release 2.1 — tracker
 
-Status (2026-12-10): item 1 merged; 2, 3, 5 and 6 (stage 1) built with open PRs; 4 and 7 are cards; 8 and 9 in progress. The owner's to-do list is `OWNER_CHECKLIST.md` beside this file (local, not committed). 2.1 ships when every row in the three tables below is done; there is no date. Press outreach follows the release.
+Status (2026-12-10): item 1 merged; 2, 3, 5 and 6 (stage 1) built with open PRs; 4 and 7 moved to 2.2; 8 and 9 in progress. The owner's to-do list is `OWNER_CHECKLIST.md` beside this file (local, not committed). 2.1 ships when every row in the three tables below is done; there is no date. Press outreach follows the release.
 
 This file holds state and links only. Scope and order live in [`../next-half/README.md`](../next-half/README.md), "Release 2.1 scope and press lens". Detail lives in each plan folder, which stays the source of truth: when this file and a plan's `PROGRESS.md` disagree, the plan is right and this file is stale.
 
@@ -17,10 +17,10 @@ This file holds state and links only. Scope and order live in [`../next-half/REA
 | 1 | Find and account (rank 4) | [`find-and-account/`](../find-and-account/) | merged | #315 | 0 pass, 0 fail, 7 open (H-FAA-5 result recorded in #319, awaiting owner) | Merged 2026-12-06. App smoke not done ([B-1](../find-and-account/BLOCKED.md)). Adds INV-30. |
 | 2 | B9 Verify my archive | `guardian-verify/` (on the PR branch) | built | #316 | 0 pass, 0 fail, 11 open (H-GVF-1 to 11) | Plan says the owner rows run before merge (checklist decision 2). Release gate `GuardianVerifyCapability`, on in release. PR is behind `main`. Includes "start tracking this folder as it is today". |
 | 3 | B6 Batch camera-clock correction | `batch-clock/` (on the PR branch) | built | #317 | 0 pass, 0 fail, 7 open (H-BCL-1 to 7) | Conflicts with `main` since #321 (2026-12-10). |
-| 4 | B11 Already-archived view in Photos import | `photos-archived-view/` (to create) | card | — | — | Needs item 1's index (merged). In or out of 2.1 is an open owner question (2026-12-10). |
+| 4 | B11 Already-archived view in Photos import | `photos-archived-view/` (to create) | moved to 2.2 | — | — | Owner moved it to 2.2 on 2026-12-10. |
 | 5 | B10 Takeout rescue | `takeout-dates/` (on the PR branch) | built | #318 (draft) | 0 pass, 0 fail, 5 open (H-TKO-1 to 5) | `main` merged in 2026-12-10 (3794b423); full suite exit 0. Offers the Google Takeout date as a review alternative and copies the matched `.json` as a companion. App smoke not done. Adds INV-TKO-A (number assigned at merge). |
 | 6 | B7 Protected folders, then keeper preference | `protected-folders/` (on the PR branch) | built (stage 1) | #320 | 0 pass, 0 fail, 7 open (H-PRF-1 to 7; H-PRF-8 and 9 gated with stage 2) | Sandbox scope fix for the Codex finding pushed 2026-12-10 (337b311d, D-PRF-134). Stage 2 (keeper preference) not built; recommended out of 2.1 (checklist decision 3). Renamed folder loses its list (D-PRF-133, checklist decision 5). Adds INV-35. |
-| 7 | B12 Shortcuts actions and Finder Quick Actions | `shortcuts-actions/` (to create) | card | — | — | Needs items 1, 2 and 3 merged. In or out of 2.1 is an open owner question (2026-12-10). |
+| 7 | B12 Shortcuts actions and Finder Quick Actions | `shortcuts-actions/` (to create) | moved to 2.2 | — | — | Owner moved it to 2.2 on 2026-12-10. |
 | 8 | B13 Reviewer sample library | `press-kit/` (to create) | in progress | — | — | Generator and walkthrough started 2026-12-10 on its own branch; steps for unmerged items marked. |
 | 9 | B14 Technical post and press page | `press-kit/` (to create) | in progress | — | — | Drafts started 2026-12-10 under `marketing/press-2.1/`; unpublished. |
 | — | NAS public (rank 1) | [`nas-public/`](../nas-public/) | merged (#266), flag off | #266 | 2 pass, 0 fail, 10 open | Required for 2.1. Ships as read-from-NAS: assess, review and copy from a share to this Mac. Copying into an SMB share stays refused (D-NASP-130, D-NASP-131). |
@@ -89,3 +89,4 @@ Run once, on the commit that will ship, after every feature row is `merged`.
 - 2026-12-01: find-and-account follow-ups WP-08 to WP-10 built after the owner's review of the build; gate G3 passed. Feature row stays `built`.
 - 2026-12-02: find-and-account third batch built after a second owner review: WP-11 (one no-copy Copy Summary per source folder), WP-12 ("See Every File…" after a failed copy); gate G4 passed. Feature row stays `built`; owner row H-FAA-7 added (7 open).
 - 2026-12-10: tracker refreshed from `gh pr view` and each ledger (on `main`, or the PR branch for unmerged plans). Rows 1 to 9 and the owner-check table updated; owner checklist referenced. #320 got the D-PRF-134 scope fix; `main` merged into #318; #317 now conflicts with `main`. Nothing marked pass or fail.
+- 2026-12-10: owner moved B11 and B12 to 2.2 (NAS public stays); decided Verify my archive is free (#316 has no unlock gate, checked); asked for INV-02 (`F_FULLFSYNC`) and INV-08 (destination boundary) to be reworded for the technical post.
