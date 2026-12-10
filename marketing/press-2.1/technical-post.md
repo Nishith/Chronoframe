@@ -273,7 +273,7 @@ an invariant's text; see Appendix B.
 | 5 | Two rules | Nothing in the destination is overwritten; collisions get a distinct name | INV-04 | main |
 | 6 | Verified copy | Identity = size + BLAKE2b-512 digest | INV-05 (BLAKE2b); `FileIdentity`, `BLAKE2bHasher.digestByteCount = 64` | main |
 | 7 | Verified copy | Temp file, flush, atomic rename | INV-02 | main |
-| 8 | Verified copy | Flush uses `F_FULLFSYNC` | INV-02 ("flushed"); `F_FULLFSYNC` named only in INV-28 for remote | main, *doc only* for local (see B-1) |
+| 8 | Verified copy | Flush uses `F_FULLFSYNC` | INV-02 (text being tightened in a separate PR to name `F_FULLFSYNC`); INV-28 for remote | main (see B-1) |
 | 9 | Verified copy | Re-hash before install; bad copy removed | INV-07 | main |
 | 10 | Verified copy | `renamex_np`/`RENAME_EXCL` no-replace install | INV-04; INV-28 (remote) | main |
 | 11 | Verified copy | Verification on by default; local opt-out | INV-03, INV-07 | main |
@@ -291,7 +291,7 @@ an invariant's text; see Appendix B.
 | 23 | Copy Summary | Copied only when the receipt lists it; Not confirmed otherwise | INV-30 | main (#315) |
 | 24 | Copy Summary | Present / missing / unavailable; unreachable never reported missing | INV-30 | main (#315) |
 | 25 | Undo | Removes a copy only if its current hash matches the receipt | INV-08 | main |
-| 26 | Undo | Hash via open fd, path re-checked before removal; out-of-destination entry refused | INV-08 (tagged test `testRevertPostHashBoundaryRecheckRefusesSymlinkSwappedPath`) | main, containment *doc only* in invariant text (see B-2) |
+| 26 | Undo | Hash via open fd, path re-checked before removal; out-of-destination entry refused | INV-08 (text being extended in a separate PR to cover containment; tagged test `testRevertPostHashBoundaryRecheckRefusesSymlinkSwappedPath`) | main (see B-2) |
 | 27 | Undo | Unreachable file skipped, counted, not removed; "Undo not finished" | INV-30 | main |
 | 28 | Undo | Undo This Copy is the same revert as History | INV-08 (tagged test `testUndoLastCopyRevertsThatReceiptOnly`) | main |
 | 29 | Undo | Dedupe moves to Trash only; no hard delete in commit path | INV-12 | main |
@@ -322,16 +322,16 @@ an invariant's text; see Appendix B.
 
 ## Appendix B — Gaps for the owner (delete before publishing)
 
-- **B-1, local `F_FULLFSYNC`.** The code flushes local copies with
-  `F_FULLFSYNC` and throws if it fails (`TransferExecutor.fsyncFile`), but
-  INV-02 says only "flushed". Either keep the sentence (code-true, test-tag
-  not specific) or soften to "flushed to disk".
-- **B-2, undo path containment.** Refusing a receipt entry outside the
-  destination is enforced (`RevertExecutor`, `destinationBoundary`) and covered
-  by an INV-08-tagged test, but not written into INV-08's text. Either add it
-  to INV-08 or drop the sentence.
+- **B-1, local `F_FULLFSYNC`.** Resolved 2026-12-10: keep the sentence. The
+  owner is tightening INV-02's text in a separate PR. Check that PR merged
+  before publishing.
+- **B-2, undo path containment.** Resolved 2026-12-10: keep the sentence. INV-08's
+  text is being extended in the same separate PR. Check that PR merged before
+  publishing.
 - **B-3, invariant numbering.** #316 uses 33, #320 uses 35, #317 uses 36, #318
   is unnumbered. Re-check the numbers in rows 38–50 after merge.
-- **B-4, Verify and the free allowance.** The #316 plan doesn't say whether
-  Verify needs the unlock. The post doesn't mention price; the press page lists
-  it as an open question.
+- **B-4, Verify and the free allowance.** Resolved 2026-12-10: Verify is free
+  for everyone. The press page says so; the post doesn't mention price.
+- **B-5, 2.1 scope.** B11 and B12 moved to 2.2 (2026-12-10); neither file
+  mentions them. The post's "Shortcuts action" in the lock section refers to
+  the App Intents already on main (INV-19, INV-21), not B12.
