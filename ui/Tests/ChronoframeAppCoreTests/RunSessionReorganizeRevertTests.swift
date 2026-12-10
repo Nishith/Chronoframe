@@ -180,7 +180,7 @@ final class RunSessionReorganizeRevertTests: XCTestCase {
     func testReorganizeIntoQualifiedNetworkFolderStillRuns() async throws {
         let fixture = try makeFixture(fileCount: 1)
         defer { try? FileManager.default.removeItem(at: fixture.root) }
-        let (store, engine) = makeStoreAndEngine(root: fixture.root, qualifier: remoteQualifier { _, _ in 0 })
+        let (store, engine) = makeStoreAndEngine(root: fixture.root, qualifier: remoteQualifier { from, to in TransferExecutor.systemExclusiveRename(from: from, to: to) == 0 ? 0 : errno })
 
         store.requestReorganize(destinationRoot: fixture.root.path, targetStructure: .yyyyMMDD)
         let engineAsked = await waitForCondition { engine.reorganizeRequests.count == 1 }
@@ -274,12 +274,16 @@ private final class GatedReorganizeFileOperations: ReorganizeFileOperations, @un
     }
     func moveItem(at sourceURL: URL, to destinationURL: URL) throws {
         try FileManager.default.moveItem(at: sourceURL, to: destinationURL)
+    }
+    func exclusiveRename(from sourcePath: String, to destinationPath: String) -> Int32 {
+        guard TransferExecutor.systemExclusiveRename(from: sourcePath, to: destinationPath) == 0 else { return errno }
         let shouldPause = lock.withLock {
             if paused { return false }
             paused = true
             return true
         }
         if shouldPause { _ = gate.wait(timeout: .now() + 10) }
+        return 0
     }
     func contentsOfDirectory(atPath path: String) throws -> [String] {
         try FileManager.default.contentsOfDirectory(atPath: path)

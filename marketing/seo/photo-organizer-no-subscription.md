@@ -51,9 +51,9 @@ privacy, or the simple principle that memories shouldn't have a landlord.
 ## Where Chronoframe fits
 
 Chronoframe is built for exactly this setup, with the incentives to match:
-it's a one-time purchase ($14.99 intro price) with no subscription, no
-account, no uploads, and no analytics — it runs entirely on your Mac, and
-works offline. It organizes scattered photos and videos into dated folders
+it's free to try, and one $14.99 lifetime unlock removes the limits —
+no subscription, no account, no uploads, and no analytics. It runs
+entirely on your Mac and works offline. It organizes scattered photos and videos into dated folders
 with a full preview before any copy, verifies every file it writes, keeps
 your sources read-only, and finds exact and near-duplicate photos so your
 local library doesn't silently bloat. Deletions only ever go to the macOS
@@ -65,12 +65,13 @@ future-proof — maintained by an app that never holds it hostage.
 ## A note on viewing
 
 Organizing and viewing are different jobs. A dated folder library pairs
-fine with Apple Photos as a viewer (import without copying, or browse in
-Finder/Quick Look), or with any image browser you like. Keeping the
+fine with any viewer: browse in Finder and Quick Look, point an image
+browser at the folders, or import them into Apple Photos (Photos keeps
+its own copy, so that costs extra disk space). Keeping the
 *organization* in plain folders means you can change viewers anytime
 without migrating anything.
 
 ---
 
-**CTA block:** One-time purchase. No subscription, no account, no
+**CTA block:** Free to try, one-time unlock. No subscription, no account, no
 uploads — ever. [Download Chronoframe on the Mac App Store]

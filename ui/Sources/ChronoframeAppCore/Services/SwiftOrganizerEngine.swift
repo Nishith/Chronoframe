@@ -434,9 +434,10 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
 
                 continuation.yield(
                     .complete(
-                        RunSummary(
-                            status: stoppedEarly ? .cancelled : .reorganized,
-                            title: stoppedEarly ? CoreL10n.text("Cancelled") : CoreL10n.text("Reorganize complete"),
+                        ReorganizeRunSummary.make(
+                            result: result,
+                            cancelled: stoppedEarly,
+                            completeTitle: CoreL10n.text("Reorganize complete"),
                             metrics: metrics,
                             artifacts: artifacts
                         )
@@ -810,7 +811,9 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
                 startedAt: startedAt,
                 runStatus: status,
                 previewItems: result.previewReviewItems,
-                companionOwners: result.companionOwners,
+                // The unreduced plan's: a sidecar whose owner is outside a free
+                // test batch is still a file found, listed as waiting (INV-30).
+                companionOwners: plan.companionOwners,
                 unresolvedCompanions: result.copyPlan.unresolvedCompanions,
                 batchSourcePaths: retainedBatchSourcePaths,
                 exclusions: result.exclusions,
@@ -1084,7 +1087,8 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
             startedAt: startedAt,
             runStatus: completedStatus,
             previewItems: result.previewReviewItems,
-            companionOwners: result.companionOwners,
+            // The unreduced plan's: see `noCopyArtifacts` above.
+            companionOwners: plan.companionOwners,
             unresolvedCompanions: result.copyPlan.unresolvedCompanions,
             batchSourcePaths: retainedBatchSourcePaths,
             exclusions: result.exclusions,

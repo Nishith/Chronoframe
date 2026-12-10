@@ -97,6 +97,17 @@ public final class PhotosImportStore: ObservableObject {
     private let stagingReferenceChecker: any PhotosStagingReferenceChecking
     private let exportExecutorFactory: (any PhotosResourceExporting) -> PhotosExportExecutor
     private let now: @Sendable () -> Date
+    /// Progress checkpoints are written at most this often (seconds). Stop,
+    /// pause, completion, failure and app termination always write at once.
+    /// Losing the last interval's records to a crash is safe: those assets'
+    /// files are unrecorded, so a resume deletes them
+    /// (`removeUnrecordedFiles`) and exports the assets again under names the
+    /// recorded checkpoint still reserves.
+    private let progressSaveInterval: TimeInterval
+    private let uptime: @Sendable () -> TimeInterval
+    private var lastProgressSave: TimeInterval?
+    private var hasUnsavedProgress = false
+    private var trailingSave: Task<Void, Never>?
     private let cancellation = PhotosPreparationCancellation()
     /// The checkpoint of the export in flight; only `runExport` and the event
     /// handler it drives touch these.
@@ -132,7 +143,9 @@ public final class PhotosImportStore: ObservableObject {
         checkpointStore: any PhotosImportCheckpointStoring = PhotosImportFileCheckpointStore(),
         stagingReferenceChecker: any PhotosStagingReferenceChecking = PendingCopyJobStagingReferenceChecker(),
         exportExecutorFactory: @escaping (any PhotosResourceExporting) -> PhotosExportExecutor = { PhotosExportExecutor(exporter: $0) },
-        now: @escaping @Sendable () -> Date = Date.init
+        now: @escaping @Sendable () -> Date = Date.init,
+        progressSaveInterval: TimeInterval = 1,
+        uptime: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) {
         self.access = access
         self.catalog = catalog
@@ -143,6 +156,8 @@ public final class PhotosImportStore: ObservableObject {
         self.stagingReferenceChecker = stagingReferenceChecker
         self.exportExecutorFactory = exportExecutorFactory
         self.now = now
+        self.progressSaveInterval = max(0, progressSaveInterval)
+        self.uptime = uptime
         self.authorization = access.currentAuthorization()
     }
 
@@ -400,6 +415,12 @@ public final class PhotosImportStore: ObservableObject {
             try? fileManager.removeItem(at: older.stagingDirectoryURL)
         }
         resumable = candidates.first
+        // The toggle and caption describe what Resume will do, so while an
+        // import is offered they show its recorded choice (the view locks the
+        // toggle then, so the two cannot drift apart).
+        if let first = candidates.first {
+            includeEditedVersions = first.checkpoint.includeEditedVersions
+        }
     }
 
     /// How long a finished export is kept when its destination cannot be
@@ -554,7 +575,10 @@ public final class PhotosImportStore: ObservableObject {
                 importID: finished.importID,
                 stagingDirectoryURL: stagingDirectory,
                 destinationPath: finished.destinationPath,
-                destinationBookmarkKeys: finished.destinationBookmarkKeys,
+                // The current capture's keys, not the ones saved at prepare time: a
+                // resume only proves the path matches, and the manual key may have
+                // been re-pointed since. The saved keys are the fallback.
+                destinationBookmarkKeys: destination?.bookmarkKeys ?? finished.destinationBookmarkKeys,
                 assetIDs: finished.exportedAssetIDs,
                 sourceDateHints: finished.mergedSourceDateHints,
                 assetIdentifiersByStagedPath: assetIdentifiersByStagedPath
@@ -602,6 +626,8 @@ public final class PhotosImportStore: ObservableObject {
     private func saveProgress(_ checkpoint: PhotosImportCheckpoint, in stagingDirectory: URL) -> Bool {
         do {
             try checkpointStore.save(checkpoint, in: stagingDirectory)
+            lastProgressSave = uptime()
+            hasUnsavedProgress = false
             return true
         } catch {
             checkpointSaveFailed = true
@@ -637,9 +663,49 @@ public final class PhotosImportStore: ObservableObject {
     }
 
     private func finishExport() {
+        trailingSave?.cancel()
+        trailingSave = nil
+        hasUnsavedProgress = false
+        lastProgressSave = nil
         activeCheckpoint = nil
         activeStagingDirectory = nil
         preparation = nil
+    }
+
+    /// Writes the in-memory progress now if it is ahead of the disk. Called
+    /// when the app terminates mid-export; a failure is ignored because the
+    /// last saved checkpoint is still resumable.
+    public func flushPendingProgress() {
+        guard hasUnsavedProgress, let checkpoint = activeCheckpoint, let directory = activeStagingDirectory else { return }
+        _ = saveProgress(checkpoint, in: directory)
+    }
+
+    /// Records `checkpoint` as the export's progress and writes it unless one
+    /// was written within `progressSaveInterval`; a skipped write is picked up
+    /// by a trailing save so a long asset never leaves finished ones unsaved.
+    /// Returns false when a write failed (the export is stopped).
+    private func recordProgress(_ checkpoint: PhotosImportCheckpoint, in stagingDirectory: URL) -> Bool {
+        let due = lastProgressSave.map { uptime() - $0 >= progressSaveInterval } ?? true
+        if due {
+            guard saveProgress(checkpoint, in: stagingDirectory) else { return false }
+            activeCheckpoint = checkpoint
+            return true
+        }
+        activeCheckpoint = checkpoint
+        hasUnsavedProgress = true
+        if trailingSave == nil {
+            let delay = progressSaveInterval
+            trailingSave = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                guard !Task.isCancelled, let self else { return }
+                self.trailingSave = nil
+                guard self.hasUnsavedProgress, !self.checkpointSaveFailed,
+                      let pending = self.activeCheckpoint, let directory = self.activeStagingDirectory
+                else { return }
+                if !self.saveProgress(pending, in: directory) { self.cancellation.cancel() }
+            }
+        }
+        return true
     }
 
     /// Applies one executor event: progress, and the checkpoint write that
@@ -698,19 +764,17 @@ public final class PhotosImportStore: ObservableObject {
             pendingEditedFile = nil
             pendingEditedFailure = false
             pendingEditedNotIncluded = false
-            guard saveProgress(checkpoint, in: stagingDirectory) else {
+            guard recordProgress(checkpoint, in: stagingDirectory) else {
                 cancellation.cancel()
                 return
             }
-            activeCheckpoint = checkpoint
             preparation = updated(completed: progress.completed + 1, label: nil, waiting: false)
         case .assetFailed(let assetID, let message):
             checkpoint.recordFailure(PhotosAssetExportFailure(assetID: assetID, message: message), at: now())
-            guard saveProgress(checkpoint, in: stagingDirectory) else {
+            guard recordProgress(checkpoint, in: stagingDirectory) else {
                 cancellation.cancel()
                 return
             }
-            activeCheckpoint = checkpoint
             preparation = updated(failed: progress.failed + 1, label: nil, waiting: false)
         }
     }

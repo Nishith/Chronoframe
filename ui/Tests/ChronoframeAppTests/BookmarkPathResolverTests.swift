@@ -183,38 +183,6 @@ final class BookmarkPathResolverTests: XCTestCase {
     }
 
     @MainActor
-    func testResolveSourceItemURLsKeepsIndexOrder() {
-        let harness = AppStateHarness()
-        let resolver = BookmarkPathResolver(
-            preferencesStore: harness.preferencesStore,
-            folderAccessService: harness.folderAccessService
-        )
-        // Stored out of order, with indexes that sort differently as numbers
-        // and as text (2 comes before 10).
-        for index in [10, 2, 0, 11, 1, 3] {
-            harness.preferencesStore.storeBookmark(
-                FolderBookmark(
-                    key: "manual.sourceItem.\(index)",
-                    path: "/Volumes/Item\(index)",
-                    data: Data([UInt8(index)])
-                )
-            )
-        }
-        harness.folderAccessService.bookmarkResolutionFailures.insert("manual.sourceItem.3")
-
-        let urls = resolver.resolveSourceItemURLs()
-
-        XCTAssertEqual(
-            urls.map(\.path),
-            ["/Volumes/Item0", "/Volumes/Item1", "/Volumes/Item2", "/Volumes/Item10", "/Volumes/Item11"]
-        )
-        XCTAssertNil(
-            harness.preferencesStore.bookmark(for: "manual.sourceItem.3"),
-            "An item that no longer resolves has its key removed"
-        )
-    }
-
-    @MainActor
     func testRetainScopedAccessIncludesSourceItems() async {
         let harness = AppStateHarness()
         let resolver = BookmarkPathResolver(

@@ -72,12 +72,13 @@ final class PreviewReviewDateTextTests: XCTestCase {
         )
     }
 
-    func testUserPickedDateStaysInTheViewersLocalZone() throws {
-        // Local midnight in Los Angeles, as a DatePicker would produce.
-        let picked = try XCTUnwrap(ISO8601DateFormatter().date(from: "2019-07-14T07:00:00Z"))
+    func testUserOverrideShowsTheUTCDayItBucketsInto() throws {
+        // A date saved as midnight UTC of the chosen day (what the picker and the
+        // alternative button store); local Los Angeles would call it Jul 13.
+        let stored = try utcMidnight("2019-07-14T00:00:00Z")
 
         XCTAssertEqual(
-            PreviewReviewDateText.string(for: picked, source: .userOverride, locale: enUS),
+            PreviewReviewDateText.string(for: stored, source: .userOverride, locale: enUS),
             "Jul 14, 2019"
         )
     }
