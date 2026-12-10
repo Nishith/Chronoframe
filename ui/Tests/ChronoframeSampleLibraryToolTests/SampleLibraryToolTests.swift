@@ -1,0 +1,373 @@
+import CoreGraphics
+import Foundation
+import ImageIO
+import UniformTypeIdentifiers
+import XCTest
+@testable import ChronoframeCore
+@testable import ChronoframeSampleLibraryTool
+
+/// The reviewer sample library (B13) must produce, as Chronoframe itself reads
+/// them, every shape the walkthrough promises. These tests check the files
+/// against Core's own rules rather than against the spec, so a change in
+/// either side that breaks the walkthrough fails here.
+final class SampleLibraryToolTests: XCTestCase {
+    private var container: URL!
+    private var root: URL!
+
+    override func setUpWithError() throws {
+        container = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SampleLibraryToolTests-\(UUID().uuidString)", isDirectory: true)
+        root = container.appendingPathComponent("Sample Library", isDirectory: true)
+    }
+
+    override func tearDownWithError() throws {
+        if let container, container.lastPathComponent.hasPrefix("SampleLibraryToolTests-") {
+            try? FileManager.default.removeItem(at: container)
+        }
+    }
+
+    private func generate() throws {
+        try SampleLibraryGenerator.generate(into: root)
+    }
+
+    private func url(_ relative: String) -> URL {
+        root.appendingPathComponent(relative)
+    }
+
+    private func paths(with feature: SampleFeature) -> [String] {
+        SampleLibrarySpec.entries.filter { $0.features.contains(feature) }.map(\.path)
+    }
+
+    // MARK: - Generation
+
+    func testGenerateWritesEveryEntryAndEveryFeature() throws {
+        try generate()
+        for entry in SampleLibrarySpec.entries {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: url(entry.path).path), entry.path)
+        }
+        for feature in SampleFeature.allCases {
+            XCTAssertFalse(paths(with: feature).isEmpty, "\(feature) has no file")
+        }
+        let written = try FileManager.default.subpathsOfDirectory(atPath: root.path)
+            .filter { !url($0).hasDirectoryPath && !isDirectory(url($0)) }
+        XCTAssertEqual(Set(written), Set(SampleLibrarySpec.entries.map(\.path)))
+    }
+
+    func testGenerateRefusesAFolderThatAlreadyHasFiles() throws {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let keep = root.appendingPathComponent("mine.txt")
+        try Data("keep".utf8).write(to: keep)
+
+        XCTAssertThrowsError(try generate()) { error in
+            XCTAssertEqual(error as? SampleLibraryError, .folderNotEmpty(root.path))
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path), ["mine.txt"])
+        XCTAssertEqual(try Data(contentsOf: keep), Data("keep".utf8))
+    }
+
+    func testGenerateIsRepeatable() throws {
+        try generate()
+        let second = container.appendingPathComponent("Second", isDirectory: true)
+        try SampleLibraryGenerator.generate(into: second)
+        for entry in SampleLibrarySpec.entries {
+            XCTAssertEqual(
+                try Data(contentsOf: url(entry.path)),
+                try Data(contentsOf: second.appendingPathComponent(entry.path)),
+                entry.path
+            )
+        }
+    }
+
+    // MARK: - Duplicates
+
+    func testExactCopiesAreByteIdenticalAndNoOtherTwoFilesAre() throws {
+        try generate()
+        var copyPairs: Set<[String]> = []
+        for entry in SampleLibrarySpec.entries {
+            if case let .copy(of: original) = entry.content {
+                XCTAssertEqual(try Data(contentsOf: url(entry.path)), try Data(contentsOf: url(original)), entry.path)
+                copyPairs.insert([original, entry.path].sorted())
+            }
+        }
+        XCTAssertEqual(copyPairs.count, 3)
+
+        let media = SampleLibrarySpec.entries.map(\.path).filter { MediaLibraryRules.isSupportedMediaFile(path: $0) }
+        var byIdentity: [String: [String]] = [:]
+        let hasher = FileIdentityHasher()
+        for path in media {
+            let identity = try hasher.hashIdentity(at: url(path)).rawValue
+            byIdentity[identity, default: []].append(path)
+        }
+        let identicalGroups = Set(byIdentity.values.filter { $0.count > 1 }.map { $0.sorted() })
+        XCTAssertEqual(identicalGroups, copyPairs)
+    }
+
+    func testDeduplicateScannerFindsExactCopiesBurstAndLookAlikes() async throws {
+        try generate()
+        let configuration = DeduplicateConfiguration(destinationPath: root.path, workerCount: 2)
+        var clusters: [DuplicateCluster] = []
+        for try await event in DeduplicateScanner().scan(configuration: configuration) {
+            if case let .clusterDiscovered(cluster) = event {
+                clusters.append(cluster)
+            }
+        }
+
+        func names(_ kind: ClusterKind) -> Set<Set<String>> {
+            Set(clusters.filter { $0.kind == kind }.map { cluster in
+                Set(cluster.members.map { relativePath($0.path) })
+            })
+        }
+
+        XCTAssertEqual(names(.burst), [Set(paths(with: .burst))])
+        XCTAssertEqual(names(.nearDuplicate), [Set(paths(with: .lookAlike))])
+        let exact = names(.exactDuplicate)
+        XCTAssertTrue(exact.contains(["iPhone/IMG_0101.JPG", "Old laptop backup/IMG_0101.JPG"]), "\(exact)")
+        XCTAssertTrue(exact.contains(["iPhone/IMG_0104.JPG", "Old laptop backup/IMG_0104.JPG"]), "\(exact)")
+        XCTAssertTrue(
+            exact.contains { $0.contains("Old laptop backup/L1000042.JPG") && $0.contains("Leica/L1000042.JPG") },
+            "\(exact)"
+        )
+        XCTAssertEqual(exact.count, 3, "\(exact)")
+        // The RAW+JPEG pair's JPEG is the one kept, not the backup copy.
+        let leica = try XCTUnwrap(clusters.first { cluster in
+            cluster.kind == .exactDuplicate && cluster.members.contains { relativePath($0.path) == "Leica/L1000042.JPG" }
+        })
+        XCTAssertEqual(
+            leica.suggestedKeeperIDs.map(relativePath), ["Leica/L1000042.JPG"],
+            "members: \(leica.members.map { relativePath($0.path) })"
+        )
+        // Nothing else looks alike: no cluster holds a file the spec did not mean to group.
+        let grouped = Set(clusters.flatMap(\.members).map { relativePath($0.path) })
+        let expected = Set(paths(with: .burst) + paths(with: .lookAlike) + paths(with: .exactDuplicate))
+            .union(["iPhone/IMG_0101.JPG", "iPhone/IMG_0104.JPG", "Leica/L1000042.JPG", "Leica/L1000042.DNG"])
+        XCTAssertTrue(grouped.isSubset(of: expected), "unexpected: \(grouped.subtracting(expected))")
+    }
+
+    func testRawAndJpegArePairedAndBurstFramesAreCloseButDistinct() async throws {
+        try generate()
+        let pairs = await DeduplicatePairDetector.detectPairs(
+            in: SampleLibrarySpec.entries.map { url($0.path).path },
+            includeLivePhotos: false
+        )
+        let pair = try XCTUnwrap(pairs[url("Leica/L1000042.DNG").path])
+        XCTAssertEqual(pair.kind, .rawJpeg)
+        XCTAssertEqual(Set([pair.primaryPath, pair.secondaryPath]), [url("Leica/L1000042.DNG").path, url("Leica/L1000042.JPG").path])
+        XCTAssertEqual(Set(pairs.keys).count, 2, "only the Leica files are a pair")
+
+        let burst = try paths(with: .burst).map { try XCTUnwrap(PerceptualHash.dhash(at: url($0))) }
+        XCTAssertEqual(Set(burst.indices.map { try! Data(contentsOf: url(paths(with: .burst)[$0])) }).count, 3)
+        for hash in burst.dropFirst() {
+            XCTAssertLessThanOrEqual((hash ^ burst[0]).nonzeroBitCount, 10)
+        }
+    }
+
+    // MARK: - Companions
+
+    func testXmpAndAaeEachResolveToExactlyOneOwner() throws {
+        try generate()
+        let all = SampleLibrarySpec.entries.map { url($0.path).path }
+        let resolution = CompanionResolver.resolve(
+            companionPaths: all.filter { MediaLibraryRules.isCompanionFile(path: $0) },
+            mediaPaths: all.filter { MediaLibraryRules.isSupportedMediaFile(path: $0) }
+        )
+        XCTAssertEqual(resolution.unresolved, [])
+        XCTAssertEqual(resolution.ownersByCompanion, [
+            url("Leica/L1000042.DNG.xmp").path: url("Leica/L1000042.DNG").path,
+            url("iPhone/IMG_0107.AAE").path: url("iPhone/IMG_0107.JPG").path,
+        ])
+    }
+
+    // MARK: - Dates
+
+    func testCanonBatchIsOneDayThreeHoursBehindAndEveryOtherCameraIsRight() throws {
+        try generate()
+        let reader = NativeMediaMetadataDateReader()
+        let canon = paths(with: .wrongCameraClock)
+        XCTAssertEqual(canon.count, SampleLibrarySpec.canonTrueTimes.count)
+        for (path, trueTime) in zip(canon, SampleLibrarySpec.canonTrueTimes) {
+            let read = try XCTUnwrap(reader.photoMetadataResolvedDate(at: url(path)), path)
+            XCTAssertEqual(read.date.timeIntervalSince(trueTime.date), -(24 + 3) * 3600, path)
+            XCTAssertNil(read.bucketTimeZoneOffsetSeconds, path)
+            XCTAssertEqual(cameraModel(at: url(path)), "Canon EOS R6", path)
+        }
+
+        for path in paths(with: .ordinaryPhoto) + paths(with: .burst) + paths(with: .lookAlike) {
+            let read = try XCTUnwrap(reader.photoMetadataResolvedDate(at: url(path)), path)
+            XCTAssertEqual(read.bucketTimeZoneOffsetSeconds, 3600, path)
+            XCTAssertEqual(cameraModel(at: url(path)), "iPhone 15", path)
+            let day = Calendar(identifier: .gregorian).dateComponents(
+                in: TimeZone(secondsFromGMT: 3600)!, from: read.date
+            )
+            XCTAssertEqual(day.year, 2024, path)
+            XCTAssertEqual(day.month, 6, path)
+            XCTAssertTrue((14...16).contains(day.day ?? 0), path)
+        }
+    }
+
+    func testConflictingDateFileIsFlaggedWithTheFilenameDateAsTheAlternative() throws {
+        try generate()
+        let resolved = FileDateResolver().resolveResolvedDate(for: url("From friends/IMG_20190814_103000.JPG").path)
+        XCTAssertEqual(resolved.source, .photoMetadata)
+        XCTAssertEqual(resolved.dateReviewIssue, .conflictingDates)
+        XCTAssertEqual(resolved.alternativeDate?.source, .filename)
+        XCTAssertEqual(resolved.alternativeDate?.date, utc(2019, 8, 14))
+        XCTAssertEqual(resolved.date, utc(2021, 3, 2, 9))
+
+        // Nothing else in the library asks for a date review.
+        for entry in SampleLibrarySpec.entries
+        where MediaLibraryRules.isSupportedMediaFile(path: entry.path) && !entry.features.contains(.conflictingDates) {
+            XCTAssertNil(FileDateResolver().resolveResolvedDate(for: url(entry.path).path).dateReviewIssue, entry.path)
+        }
+    }
+
+    func testTakeoutSidecarsAreGoogleShapedAndNamedForTheirPhotos() throws {
+        try generate()
+        let folder = "Takeout/Google Photos/Photos from 2019"
+        let exportDay = SampleLibrarySpec.takeoutExportDay
+        let reader = NativeMediaMetadataDateReader()
+
+        // harbour.jpg: the photo's own date and the .json agree.
+        let harbourTaken = try sidecarTakenTime(url("\(folder)/harbour.jpg.json"), title: "harbour.jpg")
+        let harbourExif = try XCTUnwrap(reader.photoMetadataDate(at: url("\(folder)/harbour.jpg")))
+        XCTAssertLessThan(abs(harbourExif.timeIntervalSince(harbourTaken)), 86_400)
+
+        // market.jpg: no date inside the photo, only the export day on disk;
+        // the .json (supplemental form) has a day more than a day away.
+        let marketTaken = try sidecarTakenTime(
+            url("\(folder)/market.jpg.supplemental-metadata.json"), title: "market.jpg"
+        )
+        XCTAssertNil(reader.photoMetadataDate(at: url("\(folder)/market.jpg")))
+        XCTAssertEqual(reader.fileSystemModificationDate(at: url("\(folder)/market.jpg")), exportDay)
+        XCTAssertEqual(marketTaken, utc(2019, 9, 21, 15, 4))
+        XCTAssertGreaterThan(exportDay.timeIntervalSince(marketTaken), 86_400 * 2)
+
+        // The album file is not a photo sidecar: it names no photo.
+        let album = try JSONSerialization.jsonObject(with: Data(contentsOf: url("\(folder)/metadata.json"))) as? [String: Any]
+        XCTAssertEqual(album?["title"] as? String, "Photos from 2019")
+        XCTAssertNil(album?["photoTakenTime"])
+    }
+
+    // MARK: - Damage (step two)
+
+    func testDamageChangesOneByteKeepsDatesAndASecondRunPutsItBack() throws {
+        try generate()
+        let target = try XCTUnwrap(SampleLibraryDamager.firstSampleJPEG(in: root))
+        let before = try Data(contentsOf: target)
+        let datesBefore = try FileManager.default.attributesOfItem(atPath: target.path)
+
+        let result = try SampleLibraryDamager.damage(in: root)
+        XCTAssertEqual(result.file, target)
+        let after = try Data(contentsOf: target)
+        XCTAssertEqual(after.count, before.count)
+        let changed = zip(before, after).enumerated().filter { $0.element.0 != $0.element.1 }.map(\.offset)
+        XCTAssertEqual(changed, [result.offset])
+        XCTAssertEqual(result.newByte, result.oldByte ^ 0x01)
+        let datesAfter = try FileManager.default.attributesOfItem(atPath: target.path)
+        XCTAssertEqual(datesAfter[.modificationDate] as? Date, datesBefore[.modificationDate] as? Date)
+        XCTAssertTrue(SampleLibraryDamager.isSamplePicture(target), "the file still opens as a sample picture")
+
+        let again = try SampleLibraryDamager.damage(in: root)
+        XCTAssertEqual(again.file, target)
+        XCTAssertEqual(try Data(contentsOf: target), before)
+    }
+
+    func testDamageRefusesAFolderWithoutSamplePhotos() throws {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let realPhoto = root.appendingPathComponent("IMG_0001.JPG")
+        try writePlainJPEG(to: realPhoto)
+        let hiddenSample = root.appendingPathComponent(".organize_logs/sample.jpg")
+        try FileManager.default.createDirectory(at: hiddenSample.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try SampleImageRenderer.write(SamplePicture(seed: 1, caption: "hidden"), to: hiddenSample)
+        let before = try Data(contentsOf: realPhoto)
+
+        XCTAssertThrowsError(try SampleLibraryDamager.damage(in: root)) { error in
+            XCTAssertEqual(error as? SampleLibraryError, .noSampleFiles(root.path))
+        }
+        XCTAssertEqual(try Data(contentsOf: realPhoto), before)
+    }
+
+    // MARK: - Command line
+
+    func testCommandLineRejectsUnknownOrMissingArguments() {
+        for arguments in [[], ["generate"], ["erase", "/tmp/x"], ["generate", "/tmp/a", "/tmp/b"]] {
+            XCTAssertThrowsError(try SampleLibraryTool.run(arguments), "\(arguments)")
+        }
+    }
+
+    func testCommandLineGenerateThenDamage() throws {
+        let generated = try SampleLibraryTool.run(["generate", root.path])
+        XCTAssertTrue(generated.contains("\(SampleLibrarySpec.entries.count) files."))
+        let damaged = try SampleLibraryTool.run(["damage", root.path])
+        let target = try XCTUnwrap(SampleLibraryDamager.firstSampleJPEG(in: root))
+        XCTAssertTrue(damaged.hasPrefix("Changed one byte in \(relativePath(target.path))\n"), damaged)
+    }
+
+    func testRelativePathAgreesAcrossASymlinkedParent() throws {
+        // The folder is named through one spelling and the file through the
+        // resolved one, as `/tmp` and `/private/tmp` (or `/var` and
+        // `/private/var`) are on macOS.
+        let realFolder = container.appendingPathComponent("real/lib", isDirectory: true)
+        let file = realFolder.appendingPathComponent("2019/08/03/a.jpg")
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data([0]).write(to: file)
+        let link = container.appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: realFolder.deletingLastPathComponent())
+        let folderThroughLink = link.appendingPathComponent("lib")
+
+        XCTAssertEqual(SampleLibraryTool.relativePath(of: file, in: folderThroughLink), "2019/08/03/a.jpg")
+        XCTAssertEqual(SampleLibraryTool.relativePath(of: file, in: URL(fileURLWithPath: "/elsewhere")), file.path)
+    }
+
+    // MARK: - Helpers
+
+    private func relativePath(_ path: String) -> String {
+        let resolvedRoot = root.resolvingSymlinksInPath().path + "/"
+        let resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        return resolved.hasPrefix(resolvedRoot) ? String(resolved.dropFirst(resolvedRoot.count)) : path
+    }
+
+    private func isDirectory(_ url: URL) -> Bool {
+        var flag: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.path, isDirectory: &flag) && flag.boolValue
+    }
+
+    private func cameraModel(at url: URL) -> String? {
+        guard
+            let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+            let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+        else {
+            return nil
+        }
+        return tiff[kCGImagePropertyTIFFModel] as? String
+    }
+
+    private func sidecarTakenTime(_ url: URL, title: String) throws -> Date {
+        let object = try XCTUnwrap(
+            try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any], url.path
+        )
+        XCTAssertEqual(object["title"] as? String, title)
+        let taken = try XCTUnwrap(object["photoTakenTime"] as? [String: Any])
+        let seconds = try XCTUnwrap(taken["timestamp"] as? String, "timestamp is a string, as Google writes it")
+        return Date(timeIntervalSince1970: try XCTUnwrap(TimeInterval(seconds)))
+    }
+
+    private func utc(_ year: Int, _ month: Int, _ day: Int, _ hour: Int = 0, _ minute: Int = 0) -> Date {
+        WallClock(year: year, month: month, day: day, hour: hour, minute: minute, offsetSeconds: 0).date
+    }
+
+    private func writePlainJPEG(to url: URL) throws {
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue
+        ))
+        context.setFillColor(red: 0.2, green: 0.4, blue: 0.6, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 16, height: 16))
+        let image = try XCTUnwrap(context.makeImage())
+        let destination = try XCTUnwrap(
+            CGImageDestinationCreateWithURL(url as CFURL, UTType.jpeg.identifier as CFString, 1, nil)
+        )
+        CGImageDestinationAddImage(destination, image, nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+    }
+}

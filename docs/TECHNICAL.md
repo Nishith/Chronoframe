@@ -107,6 +107,7 @@ Chronoframe/
       ChronoframeIconTool/  # Retired hexagon icon renderer
       ChronoframeVideoCalibrationTool/  # Video dedupe calibration
       ChronoframeNASProbeTool/  # Real-share NAS qualification
+      ChronoframeSampleLibraryTool/  # Reviewer sample library (docs/REVIEWER_SAMPLE_LIBRARY.md)
     Tests/
     Chronoframe.xcodeproj
   docs/screenshots/

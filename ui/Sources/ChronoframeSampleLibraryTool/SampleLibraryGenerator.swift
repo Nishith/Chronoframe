@@ -1,0 +1,155 @@
+import Foundation
+import ImageIO
+
+enum SampleLibraryError: Error, CustomStringConvertible, Equatable {
+    case folderNotEmpty(String)
+    case notAFolder(String)
+    case noSampleFiles(String)
+    case writeFailed(String)
+
+    var description: String {
+        switch self {
+        case let .folderNotEmpty(path):
+            return "\(path) already has files in it. Name a new or empty folder."
+        case let .notAFolder(path):
+            return "\(path) is not a folder."
+        case let .noSampleFiles(path):
+            return "\(path) holds no sample-library photo, so nothing was changed. Name the folder you organized the sample library into."
+        case let .writeFailed(path):
+            return "Could not change \(path)."
+        }
+    }
+}
+
+enum SampleLibraryGenerator {
+    /// Writes every entry of `SampleLibrarySpec` under `root`. `root` must be
+    /// missing or empty: the generator never overwrites or deletes anything.
+    @discardableResult
+    static func generate(into root: URL, entries: [SampleEntry] = SampleLibrarySpec.entries) throws -> [URL] {
+        let fileManager = FileManager.default
+        var isDirectory: ObjCBool = false
+        if fileManager.fileExists(atPath: root.path, isDirectory: &isDirectory) {
+            guard isDirectory.boolValue else { throw SampleLibraryError.notAFolder(root.path) }
+            let existing = try fileManager.contentsOfDirectory(atPath: root.path).filter { $0 != ".DS_Store" }
+            guard existing.isEmpty else { throw SampleLibraryError.folderNotEmpty(root.path) }
+        }
+        try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
+
+        var written: [URL] = []
+        var dateByPath: [String: Date] = [:]
+        for entry in entries {
+            let url = root.appendingPathComponent(entry.path)
+            try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let fileDate: Date?
+            switch entry.content {
+            case let .picture(picture):
+                try SampleImageRenderer.write(picture, to: url)
+                fileDate = entry.fileDate ?? picture.captured?.date
+            case let .copy(of: original):
+                try fileManager.copyItem(at: root.appendingPathComponent(original), to: url)
+                fileDate = entry.fileDate ?? dateByPath[original]
+            case let .text(text):
+                try Data(text.utf8).write(to: url, options: .withoutOverwriting)
+                fileDate = entry.fileDate ?? companionDate(for: entry.path, in: dateByPath)
+            }
+            if let fileDate {
+                try fileManager.setAttributes([.creationDate: fileDate, .modificationDate: fileDate], ofItemAtPath: url.path)
+                dateByPath[entry.path] = fileDate
+            }
+            written.append(url)
+        }
+        return written
+    }
+
+    /// A companion gets its photo's date, as a camera or Photos would write it.
+    private static func companionDate(for path: String, in dateByPath: [String: Date]) -> Date? {
+        let directory = (path as NSString).deletingLastPathComponent
+        var stem = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+        if (stem as NSString).pathExtension.isEmpty == false {
+            stem = (stem as NSString).deletingPathExtension
+        }
+        return dateByPath.first { key, _ in
+            (key as NSString).deletingLastPathComponent == directory
+                && (((key as NSString).lastPathComponent as NSString).deletingPathExtension) == stem
+        }?.value
+    }
+}
+
+/// Step two: change one byte of one organized sample photo, so Verify my
+/// archive has something to find.
+enum SampleLibraryDamager {
+    struct Result: Equatable {
+        var file: URL
+        var offset: Int
+        var oldByte: UInt8
+        var newByte: UInt8
+    }
+
+    /// Flips the lowest bit of the byte halfway through the first sample
+    /// JPEG under `root` (sorted by path), and puts the file's dates back so
+    /// only the content differs. Running it again flips the same bit back.
+    /// Refuses when no file under `root` carries the sample marker, so it can
+    /// never change a real photo.
+    static func damage(in root: URL) throws -> Result {
+        let fileManager = FileManager.default
+        var isDirectory: ObjCBool = false
+        guard fileManager.fileExists(atPath: root.path, isDirectory: &isDirectory), isDirectory.boolValue else {
+            throw SampleLibraryError.notAFolder(root.path)
+        }
+        guard let target = firstSampleJPEG(in: root) else {
+            throw SampleLibraryError.noSampleFiles(root.path)
+        }
+
+        let attributes = try fileManager.attributesOfItem(atPath: target.path)
+        guard let handle = try? FileHandle(forUpdating: target) else {
+            throw SampleLibraryError.writeFailed(target.path)
+        }
+        defer { try? handle.close() }
+        let size = Int((attributes[.size] as? NSNumber)?.int64Value ?? 0)
+        let offset = size / 2
+        try handle.seek(toOffset: UInt64(offset))
+        guard let old = try handle.read(upToCount: 1)?.first else {
+            throw SampleLibraryError.writeFailed(target.path)
+        }
+        let new = old ^ 0x01
+        try handle.seek(toOffset: UInt64(offset))
+        try handle.write(contentsOf: Data([new]))
+        try handle.synchronize()
+        try handle.close()
+
+        var restored: [FileAttributeKey: Any] = [:]
+        if let modified = attributes[.modificationDate] { restored[.modificationDate] = modified }
+        if let created = attributes[.creationDate] { restored[.creationDate] = created }
+        try fileManager.setAttributes(restored, ofItemAtPath: target.path)
+        return Result(file: target, offset: offset, oldByte: old, newByte: new)
+    }
+
+    /// The first JPEG under `root`, in path order, whose TIFF description is
+    /// the sample marker. Hidden folders (`.organize_logs`) are skipped.
+    static func firstSampleJPEG(in root: URL) -> URL? {
+        guard let enumerator = FileManager.default.enumerator(
+            at: root, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
+            options: [.skipsHiddenFiles, .skipsPackageDescendants]
+        ) else {
+            return nil
+        }
+        let candidates = enumerator.compactMap { $0 as? URL }.filter { url in
+            let ext = url.pathExtension.lowercased()
+            guard ext == "jpg" || ext == "jpeg" else { return false }
+            let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            return values?.isRegularFile == true && values?.isSymbolicLink != true
+        }.sorted { $0.path < $1.path }
+        return candidates.first(where: isSamplePicture)
+    }
+
+    static func isSamplePicture(_ url: URL) -> Bool {
+        guard
+            let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+            let tiff = properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any]
+        else {
+            return false
+        }
+        return tiff[kCGImagePropertyTIFFImageDescription] as? String == SampleLibrarySpec.marker
+    }
+}

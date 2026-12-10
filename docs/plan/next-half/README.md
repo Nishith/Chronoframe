@@ -159,7 +159,7 @@ Order after Round 4 (2026-11-10): **B11** (rank 6), B6 (7), B7 (8), B8 (9), B9 (
 - **Invariants to tag:** Guardian scrub read-only (23); source read-only; App Intents never purchase (existing guard).
 
 ### B13 — Reviewer sample library (`feature/press-kit`)
-- **Status:** accepted as 2.1 scope 2026-12-01. No implementation plan yet.
+- **Status:** accepted as 2.1 scope 2026-12-01. Built 2026-12-10 on `claude/press-kit-library-b3ddbc`: `ChronoframeSampleLibraryTool` (`generate`, `damage`) and `docs/REVIEWER_SAMPLE_LIBRARY.md`. It is a Swift tool rather than the owner's Python builder because that builder needs Pillow from PyPI. In-app walkthrough steps for #316, #317 and #318 still need an owner check.
 - **Job:** a writer with no messy archive to hand sees every 2.1 capability in a few minutes.
 - **Scope:** a script that generates a small folder from synthetic, license-free images: exact and near duplicates, a RAW+JPEG pair, an `.xmp` and an `.aae` companion, a batch with a wrong camera clock, a Takeout-style JSON pair, and a conflicting-date file. A second step changes one byte in one organized file so Verify has something to find. A one-page walkthrough lists the steps and what each shows.
 - **Out:** real photographs, anything bundled in the app, any network download at run time.
