@@ -22,7 +22,11 @@ final class ProtectedFoldersRig {
     var bestOf: URL { root.appendingPathComponent("Albums/Best Of", isDirectory: true) }
     var other: URL { root.appendingPathComponent("Albums/Other", isDirectory: true) }
 
-    init() throws {
+    /// `wrapRulesStore` lets a test observe the store the app reads (the rig's own
+    /// `rulesStore` still writes the same files).
+    init(
+        wrapRulesStore: (DeduplicateFolderRulesFileStore, MockFolderAccessService) -> any DeduplicateFolderRulesStoring = { store, _ in store }
+    ) throws {
         scratch = FileManager.default.temporaryDirectory
             .appendingPathComponent("ProtectedFoldersRig-\(UUID().uuidString)", isDirectory: true)
         root = scratch.appendingPathComponent("Library", isDirectory: true)
@@ -47,7 +51,7 @@ final class ProtectedFoldersRig {
                 exporter: AppStatePhotosExporterStub(),
                 stagingParentURL: harness.photosStagingParent
             ),
-            deduplicateFolderRulesStore: rulesStore,
+            deduplicateFolderRulesStore: wrapRulesStore(rulesStore, harness.folderAccessService),
             folderAccessService: harness.folderAccessService,
             finderService: harness.finderService,
             profilesRepository: harness.repository,

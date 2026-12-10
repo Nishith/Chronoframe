@@ -1936,6 +1936,38 @@ final class AppStateTests: XCTestCase {
     }
 
     // AGENTS-INVARIANT: 35
+    /// In the sandboxed app the resolver's `lstat` of each protected folder fails unless the
+    /// Deduplicate folder's bookmark scope is held, and a failed check reads as "unavailable",
+    /// which blocks every removal. The rules must be resolved inside that scope, and the scope
+    /// closed again afterwards.
+    @MainActor
+    func testProtectedFoldersAreResolvedWhileTheDeduplicateFolderScopeIsHeld() throws {
+        var observer: ScopeObservingRulesStore?
+        let rig = try ProtectedFoldersRig(wrapRulesStore: { store, folderAccess in
+            let wrapped = ScopeObservingRulesStore(base: store) { folderAccess.openScopedAccessKeys }
+            observer = wrapped
+            return wrapped
+        })
+        addTeardownBlock { @MainActor in rig.tearDown() }
+        try rig.saveRules(["Albums/Best Of"])
+        rig.harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "deduplicate.destination", path: rig.root.path, data: Data([1]))
+        )
+
+        rig.appState.refreshDeduplicateFolderRules()
+
+        let openScopesDuringLoad = try XCTUnwrap(observer).openScopesAtLoad
+        XCTAssertEqual(openScopesDuringLoad.count, 1)
+        XCTAssertTrue(
+            openScopesDuringLoad.first?.contains { $0.contains("deduplicate.destination") } ?? false,
+            "The Deduplicate folder's scope must be open while its protected folders are checked; got \(openScopesDuringLoad)"
+        )
+        XCTAssertTrue(rig.harness.folderAccessService.openScopedAccessKeys.isEmpty, "The scope is closed afterwards")
+        XCTAssertEqual(rig.appState.deduplicateFolderRules.protectedFolders, [rig.absolutePath("Albums/Best Of")])
+        XCTAssertTrue(rig.appState.deduplicateFolderRules.problems.isEmpty)
+    }
+
+    // AGENTS-INVARIANT: 35
     @MainActor
     func testScanConfigurationCarriesResolvedProtectedFolders() async throws {
         let rig = try protectedFoldersRig()
@@ -2146,4 +2178,24 @@ private final class RecordingDedupeSnapshotStore: DeduplicateReviewSnapshotStori
     }
 
     func remove(folderPath: String) {}
+}
+
+/// Records which security scopes are open each time the app reads the protected-folder list.
+private final class ScopeObservingRulesStore: DeduplicateFolderRulesStoring, @unchecked Sendable {
+    private let base: DeduplicateFolderRulesFileStore
+    private let openScopes: () -> [[String]]
+    private(set) var openScopesAtLoad: [[[String]]] = []
+
+    init(base: DeduplicateFolderRulesFileStore, openScopes: @escaping () -> [[String]]) {
+        self.base = base
+        self.openScopes = openScopes
+    }
+
+    func load(folderPath: String) -> DeduplicateFolderRulesLoad {
+        openScopesAtLoad.append(openScopes())
+        return base.load(folderPath: folderPath)
+    }
+
+    func save(_ rules: DeduplicateFolderRules) throws { try base.save(rules) }
+    func remove(folderPath: String) { base.remove(folderPath: folderPath) }
 }

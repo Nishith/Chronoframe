@@ -942,6 +942,10 @@ final class AppState: ObservableObject {
         if root.isEmpty {
             resolved = ResolvedDeduplicateFolderRules(protectedFolders: [], preferredFolders: [], problems: [])
         } else {
+            // The resolver checks each protected folder on disk. In the sandbox that check fails
+            // without the folder's bookmark scope and would read as "unavailable", pausing removal.
+            let scope = deduplicateSecurityScope(destination: root)
+            defer { scope?.close() }
             resolved = DeduplicateFolderRulesResolver.resolve(
                 deduplicateFolderRulesStore.load(folderPath: root),
                 root: root
