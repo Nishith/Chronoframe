@@ -787,6 +787,28 @@ final class ChronoframeCoreNASAssessmentScannerTests: XCTestCase {
         XCTAssertEqual(missingFailure as? NASAssessmentError, .rootUnavailable(path: missing.standardizedFileURL.path))
     }
 
+    func testOnDiskSpellingIsPersistedForDecomposedNames() async throws {
+        let decomposed = "Cafe\u{301}.jpg"
+        let composed = "Caf\u{E9}.jpg"
+        let fixture = try makeFixture([
+            .file(decomposed, bytes(1, count: 2000)),
+            .file("Other/b.jpg", bytes(1, count: 2000)),
+        ])
+        let store = try makeStore(fixture)
+        let result = await run(fixture, store: store, reader: ScannerReaderProbe().makeReader())
+        let generation = try XCTUnwrap(result.summary).generation
+
+        let group = try XCTUnwrap(try store.exactGroups(generation: generation).first)
+        XCTAssertEqual(group.memberRelativePaths, [composed, "Other/b.jpg"])
+        // Swift String equality is canonical, so compare the persisted spelling by bytes.
+        let onDisk = try XCTUnwrap(group.memberOnDiskPaths[composed])
+        XCTAssertEqual(Array(onDisk.utf8), Array(decomposed.utf8))
+        XCTAssertNil(group.memberOnDiskPaths["Other/b.jpg"], "A name already in NFC records no separate on-disk path.")
+        XCTAssertEqual(Array(group.onDiskRelativePath(for: composed).utf8), Array(decomposed.utf8))
+        XCTAssertEqual(group.onDiskRelativePath(for: "Other/b.jpg"), "Other/b.jpg")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.rootPath + "/" + group.onDiskRelativePath(for: composed)))
+    }
+
     func testUnicodeAndCaseCollisionPathsAreDistinct() async throws {
         // Part A: an NFD-named file on disk is reported under its NFC relative path and is still readable.
         let decomposed = "Cafe\u{301}.jpg"

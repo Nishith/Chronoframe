@@ -494,6 +494,45 @@ final class PreviewReviewBatchTests: XCTestCase {
     }
 
     // AGENTS-INVARIANT: 36
+    func testRowSaveOnTheSameDayKeepsACorrectedDateAndItsOffset() async throws {
+        // The row's Save button passes the picker's day as midnight UTC. On a corrected
+        // row whose day is unchanged (only an event name added), the corrected time and
+        // offset must survive, so the photo keeps its name and day folder.
+        let items = makeItems(2)
+        let store = try await makeLoadedStore(items)
+        _ = try await apply(store, .shift(seconds: 7_200))
+        let corrected = store.items[0]
+        let correctedDate = try XCTUnwrap(corrected.resolvedDate)
+        let shownDay = ReviewDateDay.utcMidnight(
+            of: correctedDate,
+            source: corrected.dateSource,
+            bucketTimeZoneOffsetSeconds: corrected.bucketTimeZoneOffsetSeconds
+        )
+
+        await store.saveRowEdit(for: corrected, pickedDay: shownDay, eventName: "Trip")
+
+        let row = try XCTUnwrap(savedOverride(items[0]))
+        XCTAssertEqual(row.captureDate, correctedDate)
+        XCTAssertEqual(row.bucketTimeZoneOffsetSeconds, 19_800)
+        XCTAssertEqual(row.eventName, "Trip")
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testRowSaveOnADifferentDayReplacesACorrectedDate() async throws {
+        let items = makeItems(2)
+        let store = try await makeLoadedStore(items)
+        _ = try await apply(store, .shift(seconds: 7_200))
+        let corrected = store.items[0]
+        let otherDay = try XCTUnwrap(ISO8601DateFormatter().date(from: "2020-02-02T00:00:00Z"))
+
+        await store.saveRowEdit(for: corrected, pickedDay: otherDay, eventName: nil)
+
+        let row = try XCTUnwrap(savedOverride(items[0]))
+        XCTAssertEqual(row.captureDate, otherDay)
+        XCTAssertNil(row.bucketTimeZoneOffsetSeconds, "an entered date has no offset")
+    }
+
+    // AGENTS-INVARIANT: 36
     func testSavingABatchDateAgainWithAnEventNameKeepsItsOffset() async throws {
         // Accept Event Name and Accept Visible Events save the row's current date with a name.
         let items = makeItems(2)

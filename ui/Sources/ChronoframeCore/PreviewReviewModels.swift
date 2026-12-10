@@ -134,6 +134,53 @@ public struct DateReviewAlternative: Equatable, Codable, Sendable {
     }
 }
 
+/// The calendar day a review row is filed under, independent of the Mac's time zone.
+///
+/// The planner buckets every date by its UTC day unless an offset is known. A date the
+/// user entered has none (a camera-clock correction keeps the photo's offset), so it is
+/// stored, shown and picked as "midnight UTC of the day on the row": all three then
+/// agree on the same day in any zone.
+public enum ReviewDateDay {
+    /// The zone whose calendar day the planner uses for a date from `source`.
+    public static func bucketTimeZone(
+        for source: DateResolutionSource,
+        bucketTimeZoneOffsetSeconds: Int?
+    ) -> TimeZone {
+        let utc = TimeZone(secondsFromGMT: 0)!
+        // Filename dates are midnight UTC. Any other date, a camera-clock correction
+        // included, is filed under its offset when it has one.
+        if source == .filename {
+            return utc
+        }
+        if let offset = bucketTimeZoneOffsetSeconds, let zone = TimeZone(secondsFromGMT: offset) {
+            return zone
+        }
+        return utc
+    }
+
+    /// Midnight UTC of `date`'s calendar day in `timeZone`.
+    public static func utcMidnight(of date: Date, in timeZone: TimeZone) -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let parts = calendar.dateComponents([.year, .month, .day], from: date)
+        var utcCalendar = Calendar(identifier: .gregorian)
+        utcCalendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        return utcCalendar.date(from: parts) ?? date
+    }
+
+    /// Midnight UTC of the day a row with this date is filed under (and shown as).
+    public static func utcMidnight(
+        of date: Date,
+        source: DateResolutionSource,
+        bucketTimeZoneOffsetSeconds: Int? = nil
+    ) -> Date {
+        utcMidnight(
+            of: date,
+            in: bucketTimeZone(for: source, bucketTimeZoneOffsetSeconds: bucketTimeZoneOffsetSeconds)
+        )
+    }
+}
+
 public enum EventSuggestionMode: String, Codable, Sendable, CaseIterable {
     case off
     case suggest

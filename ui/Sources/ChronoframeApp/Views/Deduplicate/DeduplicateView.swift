@@ -289,13 +289,12 @@ struct DeduplicateView: View {
     private var scanningView: some View {
         DeduplicateStatusView(
             style: .progress,
-            title: sessionStore.currentPhase?.title ?? "Scanning",
+            title: sessionStore.currentPhase.map { AppLocalization.string($0.title) }
+                ?? String(localized: "Scanning", bundle: .module),
             message: sessionStore.clusters.isEmpty
                 ? nil
-                : "Found \(sessionStore.clusters.count) group\(sessionStore.clusters.count == 1 ? "" : "s") so far…",
-            detail: sessionStore.phaseTotal > 0
-                ? "\(sessionStore.phaseCompleted) of \(sessionStore.phaseTotal)"
-                : nil,
+                : PluralPhrases.groupsFoundSoFar(sessionStore.clusters.count),
+            detail: Self.progressDetail(completed: sessionStore.phaseCompleted, total: sessionStore.phaseTotal),
             primary: {
                 Button("Cancel", role: .destructive) {
                     appState.cancelRun()
@@ -319,9 +318,7 @@ struct DeduplicateView: View {
         return DeduplicateStatusView(
             style: .progress,
             title: Self.committingTitle(fileCount: total),
-            detail: total > 0
-                ? "\(sessionStore.phaseCompleted) of \(total)"
-                : nil,
+            detail: Self.progressDetail(completed: sessionStore.phaseCompleted, total: total),
             primary: {
                 Button("Cancel", role: .destructive) {
                     appState.cancelRun()
@@ -337,7 +334,7 @@ struct DeduplicateView: View {
     private var emptyResultsView: some View {
         DeduplicateStatusView(
             style: .success,
-            title: "Nothing to deduplicate",
+            title: String(localized: "Nothing to deduplicate", bundle: .module),
             message: sessionStore.summary.map(Self.emptyResultsMessage),
             primary: {
                 Button("Scan Again") {
@@ -897,7 +894,7 @@ struct DeduplicateView: View {
         let copy = Self.completedStatusCopy(for: sessionStore.commitSummary, deferredFileCount: sessionStore.freeBatchDeferredFileCount)
         return DeduplicateStatusView(
             style: .success,
-            title: "Deduplicate complete",
+            title: String(localized: "Deduplicate complete", bundle: .module),
             message: copy.message,
             warning: copy.warning,
             primary: {
@@ -930,10 +927,8 @@ struct DeduplicateView: View {
     private var revertingView: some View {
         DeduplicateStatusView<EmptyView, EmptyView>(
             style: .progress,
-            title: "Restoring files from Trash…",
-            detail: sessionStore.phaseTotal > 0
-                ? "\(sessionStore.phaseCompleted) of \(sessionStore.phaseTotal)"
-                : nil
+            title: String(localized: "Restoring files from Trash…", bundle: .module),
+            detail: Self.progressDetail(completed: sessionStore.phaseCompleted, total: sessionStore.phaseTotal)
         )
     }
 
@@ -944,7 +939,7 @@ struct DeduplicateView: View {
         let copy = Self.revertedStatusCopy(for: sessionStore.commitSummary)
         return DeduplicateStatusView(
             style: .restored,
-            title: "Files restored from Trash",
+            title: String(localized: "Files restored from Trash", bundle: .module),
             message: copy.message,
             warning: copy.warning,
             primary: {
@@ -959,7 +954,7 @@ struct DeduplicateView: View {
     private func failureView(message: String) -> some View {
         DeduplicateStatusView(
             style: .warning,
-            title: "Deduplicate failed",
+            title: String(localized: "Deduplicate failed", bundle: .module),
             message: message,
             primary: {
                 Button("Try Again") {
@@ -1197,6 +1192,19 @@ extension DeduplicateView {
     /// Title for the in-flight commit progress surface. Falls back to a
     /// count-free phrase before the executor's `.started` event reports the
     /// total, then reads "Moving N files to Trash…" once it lands.
+    /// "12 of 480" progress line, or nil before the total is known. The
+    /// template is looked up first and filled in afterwards so German can
+    /// translate it ("12 von 480").
+    static func progressDetail(completed: Int, total: Int, bundle: Bundle = .module) -> String? {
+        guard total > 0 else { return nil }
+        return AppLocalization.format(
+            "%@ of %@",
+            completed.formatted(),
+            total.formatted(),
+            bundle: bundle
+        )
+    }
+
     static func committingTitle(fileCount: Int) -> String {
         if fileCount == 1 { return String(localized: "Moving 1 file to Trash…", bundle: .module) }
         return fileCount > 0
@@ -1535,11 +1543,11 @@ private struct PausedDeduplicateReviewCard: View {
         .fixedSize()
     }
 
-    private func metric(_ value: String, label: String) -> some View {
+    private func metric(_ value: String, label: LocalizedStringKey) -> some View {
         VStack(alignment: .trailing, spacing: 2) {
             Text(value)
                 .font(.subheadline.weight(.semibold).monospacedDigit())
-            Text(LocalizedStringKey(label), bundle: .module)
+            Text(label, bundle: .module)
                 .font(.caption2)
                 .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
         }
@@ -1622,7 +1630,7 @@ private struct DeduplicateRunHistoryRow: View {
 
     private var metrics: some View {
         HStack(spacing: 16) {
-            metric("\(record.lastDeletedCount)", label: "files removed")
+            metric("\(record.lastDeletedCount)", label: record.lastDeletedCount == 1 ? "file removed" : "files removed")
             metric(Self.bytesFormatter.string(fromByteCount: record.lastBytesReclaimed), label: "saved")
             if record.runCount > 1 {
                 metric("\(record.runCount)", label: "runs")
@@ -1645,11 +1653,11 @@ private struct DeduplicateRunHistoryRow: View {
         .accessibilityIdentifier(AccessibilityIdentifiers.dedupeUseHistoryFolderButton)
     }
 
-    private func metric(_ value: String, label: String) -> some View {
+    private func metric(_ value: String, label: LocalizedStringKey) -> some View {
         VStack(alignment: .trailing, spacing: 2) {
             Text(value)
                 .font(.subheadline.weight(.semibold).monospacedDigit())
-            Text(LocalizedStringKey(label), bundle: .module)
+            Text(label, bundle: .module)
                 .font(.caption2)
                 .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
         }

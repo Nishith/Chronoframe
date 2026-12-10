@@ -220,7 +220,7 @@ def prepare():
         if not p.exists():
             shutil.copy2(source/s['file'],p)
         entries.append(dict(file=s['file'],sha256=hashlib.sha256(p.read_bytes()).hexdigest(),
-                            recorded='2026-09-21',origin=str(source/s['file'])))
+                            recorded='2026-09-21',origin=(source/s['file']).relative_to(REPO).as_posix()))
         overlay(s)
     (ROOT/'edit.json').write_text(json.dumps(dict(fps=FPS,duration=DURATION,scenes=SCENES),indent=2)+'\n')
     (ROOT/'source-provenance.json').write_text(json.dumps(entries,indent=2)+'\n')

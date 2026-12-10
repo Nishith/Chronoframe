@@ -840,6 +840,233 @@ final class ChronoframeCoreReorganizeExecutorTests: XCTestCase {
         XCTAssertTrue(issues.values.first?.message.contains("Could not restore") == true)
     }
 
+    // MARK: - Exclusive move (INV-28)
+
+    // AGENTS-INVARIANT: 28
+    func testExecuteNeverReplacesAFileThatAppearsAfterTheExistenceCheck() throws {
+        let sourceURL = try writeFile(at: ["2024-04-08_001.HEIC"])
+        let plan = try ReorganizeExecutor().plan(destinationRoot: temporaryDirectoryURL, targetStructure: .yyyyMMDD)
+        let targetURL = try XCTUnwrap(plan.moves.first).destinationPath
+        // A concurrent writer creates the target after the executor's fileExists check, just before the rename.
+        let operations = InjectableReorganizeFileOperations { source, destination in
+            try? FileManager.default.createDirectory(
+                atPath: (destination as NSString).deletingLastPathComponent,
+                withIntermediateDirectories: true
+            )
+            try? Data("someone else".utf8).write(to: URL(fileURLWithPath: destination))
+            return nil
+        }
+        let issues = Recorder<RunIssue>()
+
+        let result = try ReorganizeExecutor(fileOperations: operations).execute(
+            plan: plan,
+            observer: ReorganizeExecutionObserver(onIssue: { issues.append($0) })
+        )
+        let receipt = try decodeReceipt(at: try XCTUnwrap(result.receiptPath))
+
+        XCTAssertEqual(result.movedCount, 0)
+        XCTAssertEqual(result.skippedCount, 1)
+        XCTAssertEqual(result.failedCount, 0)
+        XCTAssertEqual(try String(contentsOfFile: targetURL, encoding: .utf8), "someone else")
+        XCTAssertEqual(try String(contentsOf: sourceURL, encoding: .utf8), "test")
+        XCTAssertEqual(receipt.items.first?.completed, false)
+        XCTAssertEqual(receipt.items.first?.mutationState, .skipped)
+        XCTAssertTrue(issues.values.first?.message.contains("Destination exists") == true)
+        XCTAssertEqual(operations.moveItemCount, 0)
+    }
+
+    // AGENTS-INVARIANT: 28
+    func testExecuteOnRemoteDestinationAbortsWhenExclusiveRenameIsUnsupported() throws {
+        let firstURL = try writeFile(at: ["2024-04-08_001.HEIC"])
+        let secondURL = try writeFile(at: ["2024-04-09_001.HEIC"])
+        let plan = try ReorganizeExecutor().plan(destinationRoot: temporaryDirectoryURL, targetStructure: .yyyyMMDD)
+        XCTAssertEqual(plan.moves.count, 2)
+        let operations = InjectableReorganizeFileOperations { _, _ in ENOTSUP }
+        let issues = Recorder<RunIssue>()
+
+        let result = try ReorganizeExecutor(
+            fileOperations: operations,
+            remotePolicyProvider: { _ in Self.remotePolicy() }
+        ).execute(
+            plan: plan,
+            observer: ReorganizeExecutionObserver(onIssue: { issues.append($0) })
+        )
+        let receipt = try decodeReceipt(at: try XCTUnwrap(result.receiptPath))
+
+        XCTAssertEqual(result.movedCount, 0)
+        XCTAssertEqual(operations.exclusiveRenameCount, 1, "The run stops at the first unsupported rename")
+        XCTAssertEqual(operations.moveItemCount, 0, "Remote policy never falls back to moveItem")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: firstURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: secondURL.path))
+        XCTAssertEqual(receipt.status, "ABORTED")
+        XCTAssertNotNil(receipt.abortReason)
+        XCTAssertEqual(result.failedCount, 1, "The stopped move counts as a failure so the run cannot read as complete")
+        XCTAssertEqual(result.abortReason, receipt.abortReason)
+        XCTAssertTrue(receipt.items.allSatisfy { !$0.completed })
+        XCTAssertTrue(issues.values.contains { $0.severity == .error })
+    }
+
+    func testExecuteOnLocalDestinationFallsBackWhenExclusiveRenameIsUnsupported() throws {
+        let sourceURL = try writeFile(at: ["2024-04-08_001.HEIC"])
+        let plan = try ReorganizeExecutor().plan(destinationRoot: temporaryDirectoryURL, targetStructure: .yyyyMMDD)
+        let operations = InjectableReorganizeFileOperations { _, _ in ENOTSUP }
+
+        let result = try ReorganizeExecutor(fileOperations: operations).execute(plan: plan)
+
+        XCTAssertEqual(result.movedCount, 1)
+        XCTAssertEqual(operations.moveItemCount, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: sourceURL.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(plan.moves.first).destinationPath))
+    }
+
+    func testExecuteOnLocalFallbackStillSkipsAnExistingDestination() throws {
+        let sourceURL = try writeFile(at: ["2024-04-08_001.HEIC"])
+        let plan = try ReorganizeExecutor().plan(destinationRoot: temporaryDirectoryURL, targetStructure: .yyyyMMDD)
+        let operations = InjectableReorganizeFileOperations { _, destination in
+            try? FileManager.default.createDirectory(
+                atPath: (destination as NSString).deletingLastPathComponent,
+                withIntermediateDirectories: true
+            )
+            try? Data("someone else".utf8).write(to: URL(fileURLWithPath: destination))
+            return ENOTSUP
+        }
+
+        let result = try ReorganizeExecutor(fileOperations: operations).execute(plan: plan)
+
+        XCTAssertEqual(result.skippedCount, 1)
+        XCTAssertEqual(operations.moveItemCount, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: sourceURL.path))
+        XCTAssertEqual(try String(contentsOfFile: try XCTUnwrap(plan.moves.first).destinationPath, encoding: .utf8), "someone else")
+    }
+
+    // AGENTS-INVARIANT: 28
+    func testRevertNeverReplacesAFileThatAppearsAfterTheExistenceCheck() throws {
+        let originalURL = try writeFile(at: ["2024-04-08_001.HEIC"])
+        let plan = try ReorganizeExecutor().plan(destinationRoot: temporaryDirectoryURL, targetStructure: .yyyyMMDD)
+        let executeResult = try ReorganizeExecutor().execute(plan: plan)
+        let receiptURL = URL(fileURLWithPath: try XCTUnwrap(executeResult.receiptPath))
+        let movedPath = try XCTUnwrap(plan.moves.first).destinationPath
+        let operations = InjectableReorganizeFileOperations { _, destination in
+            try? Data("someone else".utf8).write(to: URL(fileURLWithPath: destination))
+            return nil
+        }
+        let issues = Recorder<RunIssue>()
+
+        let result = try ReorganizeExecutor(fileOperations: operations).revert(
+            receiptURL: receiptURL,
+            observer: ReorganizeExecutionObserver(onIssue: { issues.append($0) })
+        )
+
+        XCTAssertEqual(result.movedCount, 0)
+        XCTAssertEqual(result.skippedCount, 1)
+        XCTAssertEqual(try String(contentsOf: originalURL, encoding: .utf8), "someone else")
+        XCTAssertEqual(try String(contentsOfFile: movedPath, encoding: .utf8), "test")
+        XCTAssertTrue(issues.values.first?.message.contains("Original path already exists") == true)
+        XCTAssertEqual(operations.moveItemCount, 0)
+    }
+
+    // AGENTS-INVARIANT: 28
+    func testRevertOnRemoteDestinationStopsWhenExclusiveRenameIsUnsupported() throws {
+        let first = try writeFile(at: ["2024-04-08_001.HEIC"])
+        let second = try writeFile(at: ["2024-04-09_001.HEIC"])
+        let plan = try ReorganizeExecutor().plan(destinationRoot: temporaryDirectoryURL, targetStructure: .yyyyMMDD)
+        let executeResult = try ReorganizeExecutor().execute(plan: plan)
+        XCTAssertEqual(executeResult.movedCount, 2)
+        let receiptURL = URL(fileURLWithPath: try XCTUnwrap(executeResult.receiptPath))
+        let operations = InjectableReorganizeFileOperations { _, _ in ENOTSUP }
+        let issues = Recorder<RunIssue>()
+
+        let result = try ReorganizeExecutor(
+            fileOperations: operations,
+            remotePolicyProvider: { _ in Self.remotePolicy() }
+        ).revert(
+            receiptURL: receiptURL,
+            observer: ReorganizeExecutionObserver(onIssue: { issues.append($0) })
+        )
+
+        XCTAssertEqual(result.movedCount, 0)
+        XCTAssertEqual(result.failedCount, 1)
+        XCTAssertEqual(operations.exclusiveRenameCount, 1, "The restore stops at the first unsupported rename")
+        XCTAssertNotNil(result.abortReason)
+        XCTAssertEqual(operations.moveItemCount, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: first.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: second.path))
+        XCTAssertTrue(issues.values.contains { $0.severity == .error })
+    }
+
+    func testRevertOnLocalDestinationFallsBackWhenExclusiveRenameIsUnsupported() throws {
+        let originalURL = try writeFile(at: ["2024-04-08_001.HEIC"])
+        let plan = try ReorganizeExecutor().plan(destinationRoot: temporaryDirectoryURL, targetStructure: .yyyyMMDD)
+        let executeResult = try ReorganizeExecutor().execute(plan: plan)
+        let receiptURL = URL(fileURLWithPath: try XCTUnwrap(executeResult.receiptPath))
+        let operations = InjectableReorganizeFileOperations { _, _ in ENOTSUP }
+
+        let result = try ReorganizeExecutor(fileOperations: operations).revert(receiptURL: receiptURL)
+
+        XCTAssertEqual(result.movedCount, 1)
+        XCTAssertEqual(operations.moveItemCount, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: originalURL.path))
+    }
+
+    private static func remotePolicy() -> NASRemoteCopyPolicy {
+        NASRemoteCopyPolicy(
+            isRemote: true,
+            volume: NASVolumeObservation(
+                kind: .remote,
+                fileSystemType: "smbfs",
+                mountPoint: "/Volumes/Photos",
+                serverHost: "nas.local",
+                shareName: "Photos",
+                fileSystemID: 1,
+                observedPath: "/Volumes/Photos"
+            )
+        )
+    }
+
+    /// Real filesystem operations, except that `beforeExclusiveRename` runs first for each exclusive
+    /// rename: it may create a competing file, and returns an errno to report instead of renaming
+    /// (nil performs the real `RENAME_EXCL` rename).
+    private final class InjectableReorganizeFileOperations: ReorganizeFileOperations, @unchecked Sendable {
+        private let lock = NSLock()
+        private var _moveItemCount = 0
+        private var _exclusiveRenameCount = 0
+        private let beforeExclusiveRename: @Sendable (String, String) -> Int32?
+        var moveItemCount: Int { lock.withLock { _moveItemCount } }
+        var exclusiveRenameCount: Int { lock.withLock { _exclusiveRenameCount } }
+
+        init(beforeExclusiveRename: @escaping @Sendable (String, String) -> Int32?) {
+            self.beforeExclusiveRename = beforeExclusiveRename
+        }
+
+        func fileExists(atPath path: String) -> Bool { FileManager.default.fileExists(atPath: path) }
+        func fileExists(atPath path: String, isDirectory: UnsafeMutablePointer<ObjCBool>?) -> Bool {
+            FileManager.default.fileExists(atPath: path, isDirectory: isDirectory)
+        }
+        func createDirectory(at url: URL, withIntermediateDirectories createIntermediates: Bool) throws {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: createIntermediates)
+        }
+        func moveItem(at sourceURL: URL, to destinationURL: URL) throws {
+            lock.withLock { _moveItemCount += 1 }
+            try FileManager.default.moveItem(at: sourceURL, to: destinationURL)
+        }
+        func exclusiveRename(from sourcePath: String, to destinationPath: String) -> Int32 {
+            lock.withLock { _exclusiveRenameCount += 1 }
+            if let injected = beforeExclusiveRename(sourcePath, destinationPath) { return injected }
+            return TransferExecutor.systemExclusiveRename(from: sourcePath, to: destinationPath) == 0 ? 0 : errno
+        }
+        func contentsOfDirectory(atPath path: String) throws -> [String] {
+            try FileManager.default.contentsOfDirectory(atPath: path)
+        }
+        func removeItem(at url: URL) throws { try FileManager.default.removeItem(at: url) }
+        func enumerator(
+            at url: URL,
+            includingPropertiesForKeys keys: [URLResourceKey]?,
+            options mask: FileManager.DirectoryEnumerationOptions
+        ) -> FileManager.DirectoryEnumerator? {
+            FileManager.default.enumerator(at: url, includingPropertiesForKeys: keys, options: mask)
+        }
+    }
+
     // MARK: - Helpers
 
     @discardableResult

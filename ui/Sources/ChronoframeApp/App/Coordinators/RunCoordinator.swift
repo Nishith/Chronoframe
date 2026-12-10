@@ -33,6 +33,19 @@ final class RunCoordinator {
     /// belongs to. Display only: kept after the run so its summary can show
     /// them, and cleared whenever a run from any other source starts.
     private(set) var photosImportEditedVersionCounts: PhotosImportEditedVersionCounts?
+    /// Where the last finished transfer came from. The completion sink consumes
+    /// the import contexts when a transfer ends, so this is what lets a follow-up
+    /// ("preview what is left" after an unlock) go back to the same place instead
+    /// of previewing whatever Setup happens to point at. Cleared whenever a new
+    /// run starts.
+    enum LastTransferOrigin: Equatable {
+        case watched(WatchedImportContext)
+        /// The staging directory is deleted when the run ends, so it cannot be
+        /// previewed again; the person starts the next import from Photos.
+        case photos
+        case setup(sourcePath: String, destinationPath: String)
+    }
+    private(set) var lastTransferOrigin: LastTransferOrigin?
     private var completionCancellable: AnyCancellable?
 
     init(
@@ -77,6 +90,18 @@ final class RunCoordinator {
                     || record.status == .failed
                     || record.status == .cancelled
                 guard consume else { return }
+                if record.mode == .transfer {
+                    if let watched = self.activeWatchedImportContext {
+                        self.lastTransferOrigin = .watched(watched)
+                    } else if self.activePhotosImportContext != nil {
+                        self.lastTransferOrigin = .photos
+                    } else if let source = record.configuration?.sourcePath ?? record.resolvedSourcePath,
+                              let destination = record.configuration?.destinationPath ?? record.resolvedDestinationPath {
+                        self.lastTransferOrigin = .setup(sourcePath: source, destinationPath: destination)
+                    } else {
+                        self.lastTransferOrigin = nil
+                    }
+                }
                 if self.activeWatchedImportContext != nil {
                     self.activeWatchedImportContext = nil
                 }
@@ -90,6 +115,7 @@ final class RunCoordinator {
 
     func startPreview() async {
         guard canStartRun() else { return }
+        lastTransferOrigin = nil
         // A Setup-driven preview replaces any pending import (watched or Photos).
         activeWatchedImportContext = nil
         discardPhotosImportContext()
@@ -107,6 +133,7 @@ final class RunCoordinator {
     /// context carries its own validated source and destination.
     func startPreview(importContext: WatchedImportContext) async {
         guard !runSessionStore.isRunning else { return }
+        lastTransferOrigin = nil
         // Only one import may be pending at a time.
         discardPhotosImportContext()
         activeWatchedImportContext = importContext
@@ -127,6 +154,7 @@ final class RunCoordinator {
         editedVersionCounts: PhotosImportEditedVersionCounts? = nil
     ) async {
         guard !runSessionStore.isRunning else { return }
+        lastTransferOrigin = nil
         activeWatchedImportContext = nil
         activePhotosImportContext = photosImportContext
         photosImportEditedVersionCounts = editedVersionCounts
@@ -139,11 +167,37 @@ final class RunCoordinator {
         )
     }
 
+    /// Previews what is left at the place the last finished transfer came from.
+    /// A watched-source import goes back to its pinned source; an Apple Photos
+    /// import cannot (its staging was cleaned up), so the person is taken to
+    /// Photos to start the next one; a Setup run is previewed only while Setup
+    /// still points at the same folders. Anything else does nothing rather than
+    /// previewing a folder the person did not just copy from.
+    func startPreviewOfLastTransferSource() async {
+        switch lastTransferOrigin {
+        case let .watched(context):
+            await startPreview(importContext: context)
+        case .photos:
+            navigate(.photos)
+        case let .setup(sourcePath, destinationPath):
+            let current = setupStore.makeConfiguration(preferences: preferencesStore, mode: .preview)
+            let profile = setupStore.activeProfile
+            let currentSource = profile?.sourcePath ?? current.sourcePath
+            let currentDestination = profile?.destinationPath ?? current.destinationPath
+            guard Self.pathsMatch(currentSource, sourcePath),
+                  Self.pathsMatch(currentDestination, destinationPath) else { return }
+            await startPreview()
+        case nil:
+            return
+        }
+    }
+
     /// - Parameter batch: when present, copy only these confirmed files (T15).
     ///   Everything else about the run is identical, including which import
     ///   context it belongs to — a batch offered during a watched-source or
     ///   Photos import has to run against that same source, not the Setup one.
     func startTransfer(batch: FreeTestBatchSelection? = nil) async {
+        lastTransferOrigin = nil
         if let context = activeWatchedImportContext {
             await startWatchedTransfer(context: context, batch: batch)
             return

@@ -56,7 +56,7 @@ Before pointing a cleanup tool at your photo library, check:
 Chronoframe was built around that checklist. It scans a folder you choose
 and finds exact photo and video duplicates by content, then surfaces
 near-duplicates — bursts, RAW+JPEG pairs, Live Photos — for side-by-side
-review with three detection presets (Strict, Balanced, Loose). Nothing is
+review with three detection presets (Exact copies, Balanced, Similar shots). Nothing is
 removed until you approve the plan, everything you approve moves to the
 macOS Trash, and every commit writes a receipt that supports verified
 undo. There is no permanent-delete code path in the app, and it runs

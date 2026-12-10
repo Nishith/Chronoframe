@@ -3,7 +3,6 @@
     "allow": [
       "Edit",
       "Write",
-      "Bash(docs/plan/nas-v1/bin/nas_swift.sh *)",
       "Bash(script/check_*.sh*)",
       "Bash(script/run_swift_test_suites.sh*)",
       "Bash(script/swift_meaningful_coverage.sh*)",
@@ -21,9 +20,6 @@
       "Bash(git add AGENTS.md)",
       "Bash(git add CLAUDE.md)",
       "Bash(git commit -m *)",
-      "Bash(git switch feature/nas-v1)",
-      "Bash(git switch -c feature/nas-v1 codex/stable-invariant-ids)",
-      "Bash(chmod +x docs/plan/nas-v1/bin/nas_swift.sh)",
       "Bash(mkdir -p *)",
       "Bash(docs/plan/next-half/bin/cf_swift.sh *)",
       "Bash(git switch feature/dedupe-persistence)",

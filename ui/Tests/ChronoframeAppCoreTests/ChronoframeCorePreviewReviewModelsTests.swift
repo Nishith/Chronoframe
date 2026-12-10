@@ -3,6 +3,22 @@ import XCTest
 @testable import ChronoframeCore
 
 final class ChronoframeCorePreviewReviewModelsTests: XCTestCase {
+    // AGENTS-INVARIANT: 36
+    func testReviewDayUsesACorrectedDatesOffsetAndUTCOtherwise() throws {
+        let utc = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        XCTAssertEqual(
+            ReviewDateDay.bucketTimeZone(for: .userOverride, bucketTimeZoneOffsetSeconds: 19_800),
+            TimeZone(secondsFromGMT: 19_800),
+            "A camera-clock correction is filed under its offset's day"
+        )
+        XCTAssertEqual(ReviewDateDay.bucketTimeZone(for: .userOverride, bucketTimeZoneOffsetSeconds: nil), utc)
+        XCTAssertEqual(ReviewDateDay.bucketTimeZone(for: .filename, bucketTimeZoneOffsetSeconds: 19_800), utc)
+        XCTAssertEqual(
+            ReviewDateDay.bucketTimeZone(for: .photoMetadata, bucketTimeZoneOffsetSeconds: -28_800),
+            TimeZone(secondsFromGMT: -28_800)
+        )
+    }
+
     func testUserVisibleTitlesCoverAllReviewStates() {
         XCTAssertEqual(
             DateResolutionSource.allCases.map(\.title),

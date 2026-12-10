@@ -166,7 +166,7 @@ final class OrganizerEnginePrepareNetworkGateTests: XCTestCase {
 
     func testPreviewPrepareOnNetworkFolderWithVerificationOffIsNotRefused() async throws {
         let destination = try makeDestination("preview-remote-unverified")
-        let engine = makeEngine(classifier: Self.remoteClassifier) { _, _ in 0 }
+        let engine = makeEngine(classifier: Self.remoteClassifier) { from, to in TransferExecutor.systemExclusiveRename(from: from, to: to) == 0 ? 0 : errno }
 
         let prepared = try await engine.prepare(configuration(mode: .preview, destination: destination, verifyCopies: false))
         prepared.lease.release()

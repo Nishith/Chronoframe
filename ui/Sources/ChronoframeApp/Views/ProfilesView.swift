@@ -54,7 +54,7 @@ struct ProfilesView: View {
             Spacer(minLength: DesignTokens.Spacing.md)
 
             if displayMode == .main {
-                Button("Return to Setup") {
+                Button("Return to Choose Folders") {
                     appState.navigate(to: .organize(.setup))
                 }
                 .buttonStyle(.borderedProminent)
@@ -79,7 +79,7 @@ struct ProfilesView: View {
             VStack(alignment: .leading, spacing: DesignTokens.Layout.cardSpacing) {
                 SectionHeading(
                     title: "Save Current Paths",
-                    message: "Capture the source and destination configured in Setup."
+                    message: "Capture the source and destination set in Choose Folders."
                 )
 
                 ViewThatFits(in: .horizontal) {
@@ -141,7 +141,7 @@ struct ProfilesView: View {
                 title: "Saved Profiles",
                 message: setupStore.profiles.isEmpty
                     ? "No profiles yet — save one above to reuse it later."
-                    : "Use activates a profile in Setup. Overwrite refreshes it with the current paths."
+                    : "Use applies a profile to Choose Folders. Overwrite refreshes it with the current paths."
             )
 
             if setupStore.profiles.isEmpty {
@@ -258,7 +258,7 @@ private struct ProfileTile: View {
                 }
 
                 Button(action: onUse) {
-                    Text(LocalizedStringKey(isActive ? "Open in Setup" : "Use"), bundle: .module)
+                    Text(LocalizedStringKey(isActive ? "Open in Choose Folders" : "Use"), bundle: .module)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)

@@ -215,7 +215,7 @@ private struct RunOutcomeSummaryCard: View {
 
                 if showsUnlockRest {
                     Button("Unlock to Copy the Rest") {
-                        appState.requestUnlockForPlan(requested: accounting.remainder)
+                        appState.requestUnlockForPlan(requested: accounting.remainder, fromFinishedRun: true)
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)

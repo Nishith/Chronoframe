@@ -165,8 +165,11 @@ struct GuidedSetupModel: Equatable {
             return AppLocalization.format("%@ free here.", freeText)
         }
         if free < estimate.totalBytes {
+            // An incomplete estimate is a lower bound: say "at least", as measureLine does.
             return Self.format(
-                "%@ free here, and your folder holds about %@. It may not all fit. Pick a bigger drive, or continue: the copy pauses safely if space runs out.",
+                estimate.isComplete
+                    ? "%@ free here, and your folder holds about %@. It may not all fit. Pick a bigger drive, or continue: the copy pauses safely if space runs out."
+                    : "%@ free here, and your folder holds at least %@. It may not all fit. Pick a bigger drive, or continue: the copy pauses safely if space runs out.",
                 freeText,
                 Self.sizeText(estimate.totalBytes)
             )

@@ -107,6 +107,11 @@ enum PluralPhrases {
         )
     }
 
+    /// Scan progress: "Found 3 groups so far…".
+    static func groupsFoundSoFar(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(count, one: "Found 1 group so far…", other: "Found %@ groups so far…", bundle: bundle)
+    }
+
     static func groupsReviewedLabel(_ count: Int, bundle: Bundle = .module) -> String {
         phrase(count, one: "1 group reviewed.", other: "%@ groups reviewed.", bundle: bundle)
     }
