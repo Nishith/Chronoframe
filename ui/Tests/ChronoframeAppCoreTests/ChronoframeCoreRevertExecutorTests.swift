@@ -581,6 +581,7 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
     /// Structural guard for the receipt path-traversal fix: when a
     /// destinationBoundary is supplied, paths outside it must be refused even
     /// when the hash matches.
+    // AGENTS-INVARIANT: 8
     func testRevertRefusesPathsOutsideDestinationBoundary() throws {
         let destinationRoot = temporaryDirectoryURL.appendingPathComponent("dest", isDirectory: true)
         try FileManager.default.createDirectory(at: destinationRoot, withIntermediateDirectories: true)
@@ -639,6 +640,7 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: insideURL.path))
     }
 
+    // AGENTS-INVARIANT: 8
     func testRevertRefusesSymlinkEscapedPathInsideDestinationBoundary() throws {
         let destinationRoot = temporaryDirectoryURL.appendingPathComponent("dest", isDirectory: true)
         let outsideRoot = temporaryDirectoryURL.appendingPathComponent("outside", isDirectory: true)

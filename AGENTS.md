@@ -47,13 +47,13 @@ The macOS app sidebar consolidates the original Setup / Run / Run History flows 
 Do not weaken these unless the user explicitly asks for a product change.
 
 - **INV-01:** The source folder is read-only from Chronoframe's perspective. Never delete, move, rename, or modify source files.
-- **INV-02:** Copies are written to a temporary file, flushed, then atomically renamed into place.
+- **INV-02:** Copies are written to a temporary file, flushed with `F_FULLFSYNC`, then atomically renamed into place. A local disk has no fallback: if `F_FULLFSYNC` fails, the copy fails. Only a network share that reports it unsupported falls back to `fsync`.
 - **INV-03:** Copy verification defaults on for new runs and profiles. Skipping verification is an advanced opt-out.
 - **INV-04:** Existing destination files are not overwritten. Collisions get a distinct destination name.
 - **INV-05:** Deduplication is content-based, using BLAKE2b hashes, not filenames.
 - **INV-06:** Dedupe dHash-only similarity is never enough for automatic deletion; non-exact weak matches stay review-only with zero preselected deletions unless explicitly confirmed.
 - **INV-07:** Copy verification re-hashes written files and removes a bad copy if verification fails. The Swift CLI and app verify by default; use `--skip-verify` only for the explicit speed/integrity tradeoff.
-- **INV-08:** Revert deletes only destination files whose current hash still matches the audit receipt.
+- **INV-08:** Revert deletes only destination files whose current hash still matches the audit receipt, and refuses any receipt path that resolves outside the destination, symlinks included.
 - **INV-09:** Organize, dedupe, and reorganize receipts are written before mutation where possible, carry statuses (`PENDING`, `COMPLETED`, `ABORTED`, `FAILED` as applicable), and use collision-proof names.
 - **INV-10:** Aborted runs should make it clear that source files were left untouched.
 - **INV-11:** Failure thresholds intentionally stop bad runs: 5 consecutive failures or 20 total failures.
