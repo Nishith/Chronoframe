@@ -2,7 +2,7 @@
 
 Status: canonical shared rules for every plan under `docs/plan/` (nas-v1 points here; see its `NAS_AGENT_RULES.md` for NAS-specific differences). Plans 1 to 3a have shipped; plans 4 and 5 are still to run.
 
-Shared by the orchestrator and every subagent working on any plan under `docs/plan/` that names this file. The root `AGENTS.md` (safety invariants) and `CLAUDE.md` (commands, change discipline) still apply and win on conflict. Each plan folder (`PLAN_DIR`, for example `docs/plan/dedupe-persistence`) holds `CONTRACTS.md`, `DECISIONS.md`, `IMPLEMENTATION_PLAN.md`, `PROGRESS.md`, `ACCEPTANCE_MATRIX.md`, `BLOCKED.md` and `EVIDENCE_LEDGER.md`. The orchestrator's brief names `PLAN_DIR` and the work package (WP).
+Shared by the orchestrator and every subagent working on any plan under `docs/plan/` that names this file. The root `AGENTS.md` (safety invariants) and `CLAUDE.md` (commands, change discipline) still apply and win on conflict. Each plan folder (`PLAN_DIR`, for example `docs/plan/dedupe-persistence`) holds `CONTRACTS.md`, `DECISIONS.md`, `IMPLEMENTATION_PLAN.md`, `PROGRESS.md`, `ACCEPTANCE_MATRIX.md`, `BLOCKED.md` and `EVIDENCE_LEDGER.md`. The orchestrator's brief names `PLAN_DIR` and the work package (WP). `PROGRESS.md` is this run's working log only; whether work is pending or done for the release is tracked as issues in `Nishith/chronoframe-planning` (see **Work Tracking** in the root `AGENTS.md`; whether to retire `PROGRESS.md` is `chronoframe-planning#63`).
 
 ## Reading order
 1. This file. 2. `PLAN_DIR/CONTRACTS.md` sections your WP cites. 3. `PLAN_DIR/DECISIONS.md`. 4. Your WP in `PLAN_DIR/IMPLEMENTATION_PLAN.md`. 5. The reference files your WP names, only the line ranges it names.
