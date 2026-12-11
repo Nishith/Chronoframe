@@ -1967,6 +1967,81 @@ final class AppStateTests: XCTestCase {
         XCTAssertTrue(rig.appState.deduplicateFolderRules.problems.isEmpty)
     }
 
+    /// "Protect This Folder" validates the folder (exists, is a directory, is not a link) and writes
+    /// the list. In the sandbox the validation fails with "not a folder" unless the Deduplicate
+    /// folder's scope is open, because the scan's scope has closed by the time of the review.
+    /// The validation itself is a pure call on the rules value, so this pins the scope across the
+    /// whole operation: it is open at the first read and at the write, with the validation between.
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testAddingAProtectedFolderHoldsTheDeduplicateFolderScope() throws {
+        var observer: ScopeObservingRulesStore?
+        let rig = try ProtectedFoldersRig(wrapRulesStore: { store, folderAccess in
+            let wrapped = ScopeObservingRulesStore(base: store) { folderAccess.openScopedAccessKeys }
+            observer = wrapped
+            return wrapped
+        })
+        addTeardownBlock { @MainActor in rig.tearDown() }
+        rig.harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "deduplicate.destination", path: rig.root.path, data: Data([1]))
+        )
+
+        rig.appState.addProtectedFolder(rig.bestOf)
+
+        let wrapped = try XCTUnwrap(observer)
+        let firstLoad = try XCTUnwrap(wrapped.openScopesAtLoad.first)
+        XCTAssertTrue(
+            firstLoad.contains { $0.contains("deduplicate.destination") },
+            "The scope must already be open when the add starts validating; got \(wrapped.openScopesAtLoad)"
+        )
+        let atSave = try XCTUnwrap(wrapped.openScopesAtSave.first)
+        XCTAssertTrue(
+            atSave.contains { $0.contains("deduplicate.destination") },
+            "The scope must still be open when the list is written; got \(atSave)"
+        )
+        XCTAssertTrue(rig.harness.folderAccessService.openScopedAccessKeys.isEmpty, "The scope is closed afterwards")
+        XCTAssertEqual(rig.appState.deduplicateFolderRules.protectedFolders, [rig.absolutePath("Albums/Best Of")])
+    }
+
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testRemovingAndResettingProtectedFoldersHoldTheDeduplicateFolderScope() throws {
+        var observer: ScopeObservingRulesStore?
+        let rig = try ProtectedFoldersRig(wrapRulesStore: { store, folderAccess in
+            let wrapped = ScopeObservingRulesStore(base: store) { folderAccess.openScopedAccessKeys }
+            observer = wrapped
+            return wrapped
+        })
+        addTeardownBlock { @MainActor in rig.tearDown() }
+        rig.harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "deduplicate.destination", path: rig.root.path, data: Data([1]))
+        )
+        try rig.saveRules(["Albums/Best Of"])
+        let wrapped = try XCTUnwrap(observer)
+        func holdsScope(_ scopes: ArraySlice<[[String]]>) -> Bool {
+            !scopes.isEmpty && scopes.allSatisfy { $0.contains { $0.contains("deduplicate.destination") } }
+        }
+
+        let loadsBefore = wrapped.openScopesAtLoad.count
+        rig.appState.removeProtectedFolder(relativePath: "Albums/Best Of")
+        XCTAssertTrue(
+            holdsScope(wrapped.openScopesAtLoad[loadsBefore...]),
+            "Removing reads the list inside the scope (the identity of the folder needs it); got \(wrapped.openScopesAtLoad)"
+        )
+        XCTAssertTrue(
+            holdsScope(wrapped.openScopesAtSave[...]),
+            "Removing writes the list inside the scope; got \(wrapped.openScopesAtSave)"
+        )
+
+        try rig.writeUnreadableRulesFile()
+        rig.appState.resetProtectedFolders()
+        XCTAssertTrue(
+            holdsScope(wrapped.openScopesAtRemove[...]),
+            "Resetting deletes the list inside the scope; got \(wrapped.openScopesAtRemove)"
+        )
+        XCTAssertTrue(rig.harness.folderAccessService.openScopedAccessKeys.isEmpty)
+    }
+
     // AGENTS-INVARIANT: 35
     @MainActor
     func testScanConfigurationCarriesResolvedProtectedFolders() async throws {
@@ -2185,6 +2260,8 @@ private final class ScopeObservingRulesStore: DeduplicateFolderRulesStoring, @un
     private let base: DeduplicateFolderRulesFileStore
     private let openScopes: () -> [[String]]
     private(set) var openScopesAtLoad: [[[String]]] = []
+    private(set) var openScopesAtSave: [[[String]]] = []
+    private(set) var openScopesAtRemove: [[[String]]] = []
 
     init(base: DeduplicateFolderRulesFileStore, openScopes: @escaping () -> [[String]]) {
         self.base = base
@@ -2196,6 +2273,13 @@ private final class ScopeObservingRulesStore: DeduplicateFolderRulesStoring, @un
         return base.load(folderPath: folderPath)
     }
 
-    func save(_ rules: DeduplicateFolderRules) throws { try base.save(rules) }
-    func remove(folderPath: String) { base.remove(folderPath: folderPath) }
+    func save(_ rules: DeduplicateFolderRules) throws {
+        openScopesAtSave.append(openScopes())
+        try base.save(rules)
+    }
+
+    func remove(folderPath: String) {
+        openScopesAtRemove.append(openScopes())
+        base.remove(folderPath: folderPath)
+    }
 }

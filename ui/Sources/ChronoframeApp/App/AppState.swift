@@ -977,6 +977,10 @@ final class AppState: ObservableObject {
     func addProtectedFolder(_ url: URL) {
         let root = deduplicateDestinationPath.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !root.isEmpty else { return }
+        // The folder checks below and the list's identity key both read the filesystem. By the time
+        // of a review the scan's scope is closed, so without this the sandbox answers "not a folder".
+        let scope = deduplicateSecurityScope(destination: root)
+        defer { scope?.close() }
         var rules: DeduplicateFolderRules
         switch deduplicateFolderRulesStore.load(folderPath: root) {
         case .none:
@@ -1015,8 +1019,10 @@ final class AppState: ObservableObject {
     func removeProtectedFolder(relativePath: String) {
         guard deduplicateSessionStore.status == .idle else { return }
         let root = deduplicateDestinationPath.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !root.isEmpty,
-              case .loaded(var rules) = deduplicateFolderRulesStore.load(folderPath: root) else { return }
+        guard !root.isEmpty else { return }
+        let scope = deduplicateSecurityScope(destination: root)
+        defer { scope?.close() }
+        guard case .loaded(var rules) = deduplicateFolderRulesStore.load(folderPath: root) else { return }
         rules.removeProtectedFolder(relativePath: relativePath, now: Date())
         do {
             try deduplicateFolderRulesStore.save(rules)
@@ -1037,7 +1043,10 @@ final class AppState: ObservableObject {
     func resetProtectedFolders() {
         guard deduplicateSessionStore.status == .idle else { return }
         let root = deduplicateDestinationPath.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !root.isEmpty, case .unreadable = deduplicateFolderRulesStore.load(folderPath: root) else { return }
+        guard !root.isEmpty else { return }
+        let scope = deduplicateSecurityScope(destination: root)
+        defer { scope?.close() }
+        guard case .unreadable = deduplicateFolderRulesStore.load(folderPath: root) else { return }
         deduplicateFolderRulesStore.remove(folderPath: root)
         refreshDeduplicateFolderRules()
         if deduplicateFolderRules.problems.contains(.unreadable) {

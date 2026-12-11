@@ -82,9 +82,10 @@ final class ProtectedFoldersRig {
     /// Writes a file where the rules live that cannot be decoded.
     func writeUnreadableRulesFile() throws {
         try FileManager.default.createDirectory(at: rulesDirectory, withIntermediateDirectories: true)
-        let file = rulesDirectory
-            .appendingPathComponent(DeduplicateReviewKeys.folderKey(for: root.path))
-            .appendingPathExtension("json")
+        // Where the store reads the list: under the root's identity when it can be read.
+        let name = DeduplicateFolderRulesFileStore.folderIdentityKey(for: root.path).map { "id-\($0)" }
+            ?? DeduplicateReviewKeys.folderKey(for: root.path)
+        let file = rulesDirectory.appendingPathComponent(name).appendingPathExtension("json")
         try Data("{ not json".utf8).write(to: file)
     }
 
