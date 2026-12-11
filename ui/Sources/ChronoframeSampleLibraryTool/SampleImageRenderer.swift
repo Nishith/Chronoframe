@@ -120,8 +120,12 @@ enum SampleImageRenderer {
         CTLineDraw(line, context)
     }
 
-    /// The EXIF and TIFF properties for `picture`. The marker is always
-    /// written; dates, make and model only when the spec gives them.
+    /// The EXIF and TIFF properties for `picture`. The marker is requested
+    /// for every picture, but ImageIO writes no EXIF/TIFF block into a JPEG
+    /// that has no capture date or camera, so such a picture (`market.jpg`)
+    /// ends up without it. `damage` only needs the marker on the files it may
+    /// pick, and the ones with a date or camera carry it; adding a date to
+    /// `market.jpg` would defeat what that file is for.
     static func properties(for picture: SamplePicture) -> [CFString: Any] {
         var tiff: [CFString: Any] = [kCGImagePropertyTIFFImageDescription: SampleLibrarySpec.marker]
         var exif: [CFString: Any] = [:]

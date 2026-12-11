@@ -140,6 +140,15 @@ final class SampleLibraryToolTests: XCTestCase {
         }
     }
 
+    func testEveryPictureWithADateOrCameraCarriesTheSampleMarker() throws {
+        try generate()
+        for entry in SampleLibrarySpec.entries {
+            guard case let .picture(picture) = entry.content, picture.format == .jpeg,
+                  picture.captured != nil || picture.make != nil else { continue }
+            XCTAssertTrue(SampleLibraryDamager.isSamplePicture(url(entry.path)), entry.path)
+        }
+    }
+
     func testCaptionUsesAFixedNamedFontNotTheSystemFont() {
         XCTAssertEqual(CTFontCopyPostScriptName(SampleImageRenderer.captionFont()) as String, "Helvetica")
     }
