@@ -319,6 +319,31 @@ final class TakeoutPlannerDatesTests: XCTestCase {
         }
     }
 
+    // AGENTS-INVARIANT: 30
+    func testAnOversizedExactNameSidecarIsLeftOutAsUnreadable() async throws {
+        let builder = try makeBuilder()
+        let directory = try builder.folder(TakeoutFixtureBuilder.folder2019)
+        let photo = try builder.addMedia("Big.jpg", metadataDate: utc(2019, 5, 5, 12))
+        let sidecar = try builder.addSidecarFile(
+            named: "Big.jpg.json",
+            in: directory,
+            data: TakeoutFixtureBuilder.sidecarData(
+                title: "Big.jpg", takenAt: utc(2019, 5, 5, 12), paddingByteCount: 2 * 1_048_576
+            )
+        )
+        let destination = try destination(for: builder)
+
+        let runs = try await runBoth(builder, destination: destination)
+
+        for result in [runs.sync, runs.async] {
+            XCTAssertEqual(result.exclusions.listed, [RunExcludedItem(path: sidecar.path, reason: .attributesUnreadable)])
+            XCTAssertEqual(result.takeout.unreadable, 1)
+            XCTAssertEqual(result.takeout.unmatched, 0)
+            XCTAssertEqual(result.takeout.matchedSidecars, 0)
+            XCTAssertEqual(result.transfers.map(\.sourcePath), [photo.path], "the photo copies; the unread json does not")
+        }
+    }
+
     func testAmbiguousSidecarIsReportedOnceWhenTheVolumeIsCaseSensitive() async throws {
         let builder = try makeBuilder()
         let directory = try builder.folder(TakeoutFixtureBuilder.folder2019)
@@ -389,7 +414,7 @@ final class TakeoutPlannerDatesTests: XCTestCase {
         try builder.tf15NoDate()               // 1 match, offered
         try builder.tf16DayBoundary()          // 2 matches, one offered
         try builder.tf08AlbumAndNoise()        // 1 match, 4 unmatched
-        try builder.tf09HostileFiles()         // 3 matches (2 rejected dates), 3 unmatched
+        try builder.tf09HostileFiles()         // 3 matches (2 rejected dates), 2 unmatched, 1 unreadable (oversized)
         let taken = utc(2019, 10, 10, 12)
         // One usable and one rejected date: disagreeing, one rejected.
         let mixed = try builder.addMedia("Mixed_dates.jpg", metadataDate: taken)
@@ -419,7 +444,8 @@ final class TakeoutPlannerDatesTests: XCTestCase {
             rejectedDates: 5,
             disagreeing: 2,
             ambiguous: 0,
-            unmatched: 7
+            unmatched: 6,
+            unreadable: 1
         )
         XCTAssertEqual(runs.sync.takeout, expected)
         XCTAssertEqual(runs.async.takeout, expected)

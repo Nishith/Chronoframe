@@ -23,6 +23,10 @@ public struct TakeoutResolution: Equatable, Sendable {
     public var matches: [TakeoutSidecarMatch] = []             // sorted by jsonPath
     public var ambiguous: [UnresolvedCompanion] = []           // reason .multipleOwners, sorted
     public var unmatched: [String] = []                        // candidate .json paths with no photo, sorted
+    /// Exact-name sidecars of a photo that could not be read (permission, I/O,
+    /// larger than 1 MiB, not a regular file), sorted. Not a verdict on the
+    /// file: the pairing is unknown, so it is left out and said so.
+    public var unreadable: [String] = []
     /// Photo path to its Takeout date. Keyed by the photo's full path, so two
     /// photos with the same name in different folders stay apart.
     public var datesByMedia: [String: Date] = [:]
@@ -30,12 +34,15 @@ public struct TakeoutResolution: Equatable, Sendable {
     public var disagreeingMedia: Set<String> = []
     public var rejectedDateCount: Int = 0
 
-    /// The `.json` files the Copy Summary lists as left out of the copy. An
-    /// ambiguous sidecar is not here: it is reported once, as a companion that
-    /// was not copied (`CompanionResolver.merging`), so each file found has
-    /// one outcome (INV-30).
+    /// The `.json` files the Copy Summary lists as left out of the copy: those
+    /// that belong to no photo, and exact-name sidecars that could not be read
+    /// ("Could not read file"). An ambiguous sidecar is not here: it is
+    /// reported once, as a companion that was not copied
+    /// (`CompanionResolver.merging`), so each file found has one outcome
+    /// (INV-30).
     public var leftOutExclusions: [RunExcludedItem] {
         unmatched.map { RunExcludedItem(path: $0, reason: .unsupportedType) }
+            + unreadable.map { RunExcludedItem(path: $0, reason: .attributesUnreadable) }
     }
 }
 
@@ -52,6 +59,7 @@ public enum TakeoutSidecarResolver {
         case matched(TakeoutSidecarMatch, dateRejected: Bool)
         case ambiguous
         case unmatched
+        case unreadable
     }
 
     /// One folder's photos by normalized file name.
@@ -87,6 +95,8 @@ public enum TakeoutSidecarResolver {
                 resolution.ambiguous.append(UnresolvedCompanion(sourcePath: candidate, reason: .multipleOwners))
             case .unmatched:
                 resolution.unmatched.append(candidate)
+            case .unreadable:
+                resolution.unreadable.append(candidate)
             }
         }
         if isCancelled() {
@@ -113,8 +123,17 @@ public enum TakeoutSidecarResolver {
         guard !base.isEmpty, let photosByName = index[directory] else { return .unmatched }
 
         if let exact = exactMatch(base: base, photosByName: photosByName) {
-            guard case let .success(info) = reader.read(path: candidate, scanDate: scanDate) else {
-                return .unmatched
+            let info: TakeoutSidecarInfo
+            switch reader.read(path: candidate, scanDate: scanDate) {
+            case let .success(read):
+                info = read
+            case let .failure(rejection):
+                // The name pairs it with a photo, so a read failure is worth
+                // saying; a file that was read and is not Google-shaped is not.
+                switch rejection {
+                case .unreadable, .tooLarge, .notRegularFile: return .unreadable
+                case .notJSON, .notGoogleShaped: return .unmatched
+                }
             }
             // A recorded title that names a different file disqualifies the
             // pairing; an absent or empty title does not.

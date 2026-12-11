@@ -291,7 +291,43 @@ final class ChronoframeCoreTakeoutSidecarResolverTests: XCTestCase {
 
         XCTAssertEqual(resolution.matches, [])
         XCTAssertEqual(resolution.ambiguous, [])
-        XCTAssertEqual(resolution.unmatched.count, 4)
+        // Not Google-shaped and not JSON are verdicts on the file; too large and
+        // not a regular file are reported as unreadable (below).
+        XCTAssertEqual(resolution.unmatched, ["/a/IMG_1.jpg.json", "/a/IMG_2.jpg.json"])
+        XCTAssertEqual(resolution.unreadable, ["/a/IMG_3.jpg.json", "/a/IMG_4.jpg.json"])
+    }
+
+    // AGENTS-INVARIANT: 30
+    func testAnExactNameSidecarThatCannotBeReadIsUnreadableNotUnmatched() throws {
+        let resolution = try resolve(
+            candidates: [
+                "/a/IMG_1.jpg.json", "/a/IMG_2.jpg.supplemental-metadata.json", "/a/IMG_3.jpg.json",
+                "/a/notes.json", "/a/album.json",
+            ],
+            media: ["/a/IMG_1.jpg", "/a/IMG_2.jpg", "/a/IMG_3.jpg"],
+            results: [
+                "/a/IMG_1.jpg.json": .failure(.unreadable),
+                "/a/IMG_2.jpg.supplemental-metadata.json": .failure(.tooLarge),
+                "/a/IMG_3.jpg.json": .success(TakeoutSidecarInfo(title: "IMG_3.jpg", photoTaken: nil, dateRejected: false)),
+                // No photo has these names, so reading them is speculative: they stay unmatched.
+                "/a/notes.json": .failure(.unreadable),
+                "/a/album.json": .failure(.tooLarge),
+            ]
+        )
+
+        XCTAssertEqual(resolution.unreadable, ["/a/IMG_1.jpg.json", "/a/IMG_2.jpg.supplemental-metadata.json"])
+        XCTAssertEqual(resolution.unmatched, ["/a/album.json", "/a/notes.json"])
+        XCTAssertEqual(resolution.matches.map(\.jsonPath), ["/a/IMG_3.jpg.json"])
+        // Each is left out once, with a reason that matches what happened.
+        XCTAssertEqual(
+            resolution.leftOutExclusions,
+            [
+                RunExcludedItem(path: "/a/album.json", reason: .unsupportedType),
+                RunExcludedItem(path: "/a/notes.json", reason: .unsupportedType),
+                RunExcludedItem(path: "/a/IMG_1.jpg.json", reason: .attributesUnreadable),
+                RunExcludedItem(path: "/a/IMG_2.jpg.supplemental-metadata.json", reason: .attributesUnreadable),
+            ]
+        )
     }
 
     // AGENTS-INVARIANT: TKO-A
@@ -354,10 +390,15 @@ final class ChronoframeCoreTakeoutSidecarResolverTests: XCTestCase {
         XCTAssertEqual(resolution.rejectedDateCount, 2)
         XCTAssertEqual(resolution.datesByMedia, [:])
         XCTAssertEqual(resolution.disagreeingMedia, [])
-        // Symlink, oversized, cut off and array files are unmatched.
+        // Cut off and array files are unmatched; the symlink and the oversized
+        // file could not be read, which is said separately.
         XCTAssertEqual(
             Set(resolution.unmatched.map(name)),
-            ["IMG_5.jpg.json", "IMG_6.jpg.json", "IMG_7.jpg.json", "IMG_14.jpg.json"]
+            ["IMG_7.jpg.json", "IMG_14.jpg.json"]
+        )
+        XCTAssertEqual(
+            Set(resolution.unreadable.map(name)),
+            ["IMG_5.jpg.json", "IMG_6.jpg.json"]
         )
         XCTAssertEqual(files.media.count, 7)
 

@@ -620,7 +620,8 @@ public struct DryRunPlanner: Sendable {
                 rejectedDates: takeoutResolution.rejectedDateCount,
                 disagreeing: takeoutResolution.disagreeingMedia.count,
                 ambiguous: takeoutResolution.ambiguous.count,
-                unmatched: takeoutResolution.unmatched.count
+                unmatched: takeoutResolution.unmatched.count,
+                unreadable: takeoutResolution.unreadable.count
             )
         )
     }
@@ -1082,7 +1083,8 @@ public struct DryRunPlanner: Sendable {
                 rejectedDates: takeoutResolution.rejectedDateCount,
                 disagreeing: takeoutResolution.disagreeingMedia.count,
                 ambiguous: takeoutResolution.ambiguous.count,
-                unmatched: takeoutResolution.unmatched.count
+                unmatched: takeoutResolution.unmatched.count,
+                unreadable: takeoutResolution.unreadable.count
             )
         )
     }

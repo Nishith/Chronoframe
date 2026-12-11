@@ -15,6 +15,8 @@ public struct TakeoutPlanSummary: Equatable, Sendable {
     public var ambiguous: Int
     /// `.json` files that belong to no photo.
     public var unmatched: Int
+    /// Exact-name sidecars of a photo that could not be read.
+    public var unreadable: Int
 
     public init(
         matchedSidecars: Int = 0,
@@ -22,7 +24,8 @@ public struct TakeoutPlanSummary: Equatable, Sendable {
         rejectedDates: Int = 0,
         disagreeing: Int = 0,
         ambiguous: Int = 0,
-        unmatched: Int = 0
+        unmatched: Int = 0,
+        unreadable: Int = 0
     ) {
         self.matchedSidecars = matchedSidecars
         self.datesOffered = datesOffered
@@ -30,6 +33,7 @@ public struct TakeoutPlanSummary: Equatable, Sendable {
         self.disagreeing = disagreeing
         self.ambiguous = ambiguous
         self.unmatched = unmatched
+        self.unreadable = unreadable
     }
 }
 
