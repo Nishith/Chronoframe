@@ -33,6 +33,7 @@ important library, especially before a large first run or filesystem migration.
 | Deduplicate | Approved destination files move to Trash | Immutable plan, expected content identity, pair-unit rules, quarantine and descriptor verification, durable journal, Trash only |
 | Reorganize | Existing destination files move to a new layout | Previewed move plan, content recheck, collision protection, pending receipt, per-item mutation state |
 | Revert | Files created or moved by a recorded run | Receipt scope, current-content verification, path containment, no overwrite |
+| Verify | Nothing in the folder. Its records are kept in Application Support | Reads only, no destination lock, starts tracking only after a complete scan, a changed or missing file keeps its old record until you mark that file as expected, mirror and restore are not part of it |
 | Guardian scrub | Nothing (read-only integrity check) | No library lock, hashes against a trusted manifest kept outside the library, never advances trust automatically |
 | Guardian mirror | New/updated files on the mirror volume | Copies only from a currently-verified primary, verified copy + atomic no-overwrite rename, divergent mirror quarantined, deletions never propagated, library never written |
 | Guardian restore | A corrupt/missing library file is healed from the mirror | Mirror re-verified against the trusted digest at commit time, review-gated, same-directory quarantine before install, journaled crash recovery |
@@ -516,6 +517,47 @@ library, so it is the most defensive:
 
 Restore only ever touches the files you selected for review, and both the
 library and mirror are locked for the whole run.
+
+### Verify
+
+Guardian as a whole is not available yet, but Verify, its read-only check, is,
+in its own **Verify** workspace. It checks the photos and videos in a folder you
+choose and tells you which of them changed or went missing since Chronoframe
+last recorded them. Other files in the folder, including edit sidecars such as
+`.xmp`, aren't checked, so a change to one of them is not reported. It
+does not use the mirror or restore, and it never changes, moves, replaces or
+deletes a file. Verify's records belong to the folder itself, not its path: renaming or moving the folder keeps them, and a different folder created at the old path starts with none. A
+file that was never tracked and then disappears is not reported as missing,
+because there is no record of it to compare against.
+
+- **It reads only.** Verify writes nothing in the folder it checks. Its records
+  (the trusted-digest manifest, a small change log, `verify_changes.json`, and its
+  own schedule, `verify_schedule.json`) live under Application Support beside Guardian's manifest, keyed by
+  the folder's identity. A CSV you export is refused if you pick a location
+  inside the checked folder.
+- **Tracking starts from one action.** **Start Tracking This Folder as It Is
+  Today** records each photo and video that has no trusted record. A file whose current bytes
+  match a completed Organize receipt is recorded from that receipt. A file whose
+  bytes no longer match its receipt changed after Chronoframe copied it, so it is
+  recorded from the receipt too and every check lists it as changed until you
+  mark it as expected; it is never recorded as it is today. Every other
+  photo and video is recorded as it is today. It runs only after a complete scan: if some
+  folders couldn't be read, nothing is recorded (INV-33, which follows INV-23).
+  A partial scan never starts tracking, never advances trust and never reports a
+  file missing.
+- **Tracking can't see the past.** Recording a file as it is today says nothing
+  about whether it was already damaged before tracking started. Only a later
+  change can be noticed.
+- **Findings are not re-recorded for you.** A file whose bytes changed, or that
+  is missing, keeps its old record on every later check. **Mark as Expected…**
+  records the current bytes of the changed files you selected and stops expecting
+  the missing files you selected, after you confirm, for changes you made on
+  purpose. Verify records the bytes it saw in the check you reviewed; a file that changed again afterwards shows up as changed
+  at the next check.
+- **Restoring is up to you.** When a file changed or is missing, restore it from
+  your own backup. Verify offers no restore and no mirror.
+- **Scheduled checks** are optional, off by default, run only while Chronoframe
+  is open, and send a notification only when something changed or went missing.
 
 ## What Happens After An Interruption
 

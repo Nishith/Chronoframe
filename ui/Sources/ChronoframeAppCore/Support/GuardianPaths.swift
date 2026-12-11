@@ -30,6 +30,17 @@ public enum GuardianPaths {
         stateDirectory(for: identity).appendingPathComponent("schedule.json")
     }
 
+    /// Verify's own scheduling state, apart from `scheduleURL` (the hidden Guardian
+    /// workspace's), so the two never overwrite each other's dates.
+    public static func verifyScheduleURL(for identity: GuardianLibraryIdentity) -> URL {
+        stateDirectory(for: identity).appendingPathComponent("verify_schedule.json")
+    }
+
+    /// The Verify change log ("change found" dates), beside the manifest.
+    public static func verifyChangeLogURL(for identity: GuardianLibraryIdentity) -> URL {
+        stateDirectory(for: identity).appendingPathComponent("verify_changes.json")
+    }
+
     /// The lock-file location for a read-only library root. It lives in the
     /// library's Guardian state directory (Application Support), so acquiring the
     /// lock never writes into the library itself.
