@@ -14,8 +14,8 @@ DRAFT for Chronoframe 2.1 (B14). Not for publication until the owner approves.
 accounted for and unchanged.**
 
 Chronoframe is a Mac app that copies photos and videos into a dated archive,
-checks every copy, keeps a receipt of what it did, and finds duplicates for
-you to review. Your originals are only read. Everything runs on your Mac;
+checks every copy by default, keeps a receipt of what it did, and finds
+duplicates for you to review. Your originals are only read. Everything runs on your Mac;
 there is no Chronoframe account and nothing is uploaded.
 
 - **Developer:** Nishith Nand
@@ -156,10 +156,10 @@ full table.
 | Every copy checked | INV-03, INV-07 (on by default; local opt-out exists) | main |
 | Copied only when the receipt lists it; Unavailable never Missing | INV-30 | main |
 | Undo removes a copy only if still exactly what was written | INV-08 | main |
-| Verify only reads; trust from receipts or Start Tracking | INV-23, INV-33 (working id) | branch #316 |
-| Fix Camera Clock never writes photo files; undoable | INV-36 (working id) | branch #317 |
-| Takeout date never applied without choosing | INV-TKO-A (unnumbered) | branch #318 |
-| Protected folder never Trashed by Deduplicate | INV-35 (working id) | branch #320 |
+| Verify only reads; trust from receipts or Start Tracking | INV-23, INV-33 | branch #316 |
+| Fix Camera Clock never writes photo files; undoable | INV-36 | branch #317 |
+| Takeout date never applied without choosing | INV-38 | branch #318 |
+| Protected folder never Trashed by Deduplicate | INV-35 | branch #320 |
 | Edited version never chosen on its own | INV-31 | main |
 | Kept pair never split | INV-14 | main |
 | Nothing uploaded; no account | App Store privacy text (`docs/APP_STORE_METADATA.md`), not an invariant | main |
