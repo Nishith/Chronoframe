@@ -45,7 +45,7 @@ The owner confirmed there are no existing users (2026-10-16), so the earlier pai
 > IMPORT FROM APPLE PHOTOS
 > Import copies of selected original photos and videos into your organized destination. Chronoframe reads and exports from Photos; it never changes or deletes anything in your Photos library.
 >
-> WATCHED SOURCES
+> WATCHED FOLDERS
 > Register source folders and see an estimate of new items. Review each import before it runs. You stay in control of what is copied and where it goes.
 >
 > DEDUPLICATE
