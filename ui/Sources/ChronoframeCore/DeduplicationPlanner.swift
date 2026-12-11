@@ -6,6 +6,11 @@ import Foundation
 ///
 /// Resolution order:
 ///
+/// 0. Protected folders (INV-35). A cluster member inside a protected folder,
+///    or in a unit (pair or sidecar) with a protected file, is forced to Keep,
+///    and a high-confidence exact group with a protected copy removes only the
+///    unprotected copies. No later step may add a protected path to the plan,
+///    and a final sweep removes any protected path and its whole unit.
 /// 1. Compute each cluster member's effective decision (explicit user
 ///    decision, or fall back to the cluster's suggested keepers).
 /// 2. Pair-as-unit conflict resolution (Keep wins). For each paired pair
@@ -37,6 +42,17 @@ public enum DeduplicationPlanner {
         snapshot: DeduplicateScanSnapshot,
         fanoutProtectedPaths: Set<String> = []
     ) -> DeduplicationPlan {
+        let protection = configuration.protection
+        // 0. Forced Keep set (INV-35) and the protected-keeper deletes.
+        let forcedKeep = forcedKeepPaths(
+            in: clusters,
+            protection: protection,
+            configuration: configuration,
+            sidecarOwners: snapshot.sidecarOwners
+        )
+        let keeperDeletes = protectedKeeperDeletes(in: clusters, configuration: configuration)
+        var protectedKept: Set<String> = []
+
         // 1. Effective decision per cluster member.
         struct Effective {
             var decision: DedupeDecision
@@ -48,12 +64,14 @@ public enum DeduplicationPlanner {
             case explicit
             case automatic
             case defaultKeep
+            case protected
         }
         var effective: [String: Effective] = [:]
         var mutationUnitByPath: [String: UUID] = [:]
         for cluster in clusters {
             let suggestedKeepers = Set(cluster.suggestedKeeperIDs.prefix(1))
             let canAutoSelectDeletes = isAutomaticCommitEligible(cluster)
+            let clusterHasProtectedKeeper = hasProtectedKeeper(cluster, protection: protection)
             for member in cluster.members {
                 let explicitDecision = decisions.decision(for: member.path)
                 // INV-31: an edited variant is deleted only by an explicit
@@ -69,9 +87,30 @@ public enum DeduplicationPlanner {
                 } else {
                     .defaultKeep
                 }
+                // INV-35: a protected file or unit member is forced to Keep; in an
+                // exact group with a protected copy the others are removed.
+                let isForcedKeep = forcedKeep.contains(member.path)
+                if isForcedKeep && decision == .delete {
+                    protectedKept.insert(member.path)
+                }
+                let finalDecision: DedupeDecision
+                let finalSource: DecisionSource
+                if isForcedKeep {
+                    finalDecision = .keep
+                    finalSource = .protected
+                } else if clusterHasProtectedKeeper
+                    && explicitDecision == nil
+                    && !member.isProtectedEditedVariant
+                {
+                    finalDecision = keeperDeletes.contains(member.path) ? .delete : .keep
+                    finalSource = keeperDeletes.contains(member.path) ? .automatic : .defaultKeep
+                } else {
+                    finalDecision = decision
+                    finalSource = source
+                }
                 effective[member.path] = Effective(
-                    decision: decision,
-                    source: source,
+                    decision: finalDecision,
+                    source: finalSource,
                     cluster: cluster,
                     member: member
                 )
@@ -136,6 +175,7 @@ public enum DeduplicationPlanner {
             for member in cluster.members {
                 guard effective[member.path]?.decision == .delete else { continue }
                 if railProtectedPaths.contains(member.path) { continue }
+                guard !protection.contains(member.path) else { continue }
                 guard let expectedIdentity = snapshot.identitiesByPath[member.path] else {
                     continue
                 }
@@ -159,6 +199,10 @@ public enum DeduplicationPlanner {
                 guard let partner = member.pairedPath else { continue }
                 let kind = pairKind(for: member)
                 if !pairKindEnabled(kind, in: configuration) { continue }
+                if protection.contains(partner) {
+                    protectedKept.insert(partner)
+                    continue
+                }
                 // If the partner is a cluster member with effective Keep,
                 // step 2 already neutralised this conflict. Defensive
                 // belt-and-braces check that also closes the order-of-
@@ -245,6 +289,7 @@ public enum DeduplicationPlanner {
             }
         }
         for (sidecar, owners) in ownersBySidecar {
+            guard !protection.contains(sidecar) else { continue }
             guard planItems[sidecar] == nil else { continue }
             let everyOwnerDeleted = owners.allSatisfy { planItems[$0] != nil }
             guard everyOwnerDeleted else { continue }
@@ -270,6 +315,10 @@ public enum DeduplicationPlanner {
             )
         }
 
+        // INV-35 tripwire: nothing protected, and no unit with a protected
+        // member, may reach the executor, whatever route added it.
+        planItems = removingProtectedUnits(planItems, protection)
+
         // INV-31 footer count: protected variants that stay while an original
         // beside them (same folder, same stem) is being deleted.
         let deletedOriginalKeys = Set(planItems.values.compactMap { item in
@@ -290,7 +339,8 @@ public enum DeduplicationPlanner {
 
         return DeduplicationPlan(
             items: planItems.values.sorted { $0.path < $1.path },
-            editedVariantsKeptCount: keptVariantPaths.count
+            editedVariantsKeptCount: keptVariantPaths.count,
+            protectedKeptCount: protectedKept.count
         )
     }
 
@@ -300,9 +350,27 @@ public enum DeduplicationPlanner {
         hardDelete: Bool = false
     ) -> DedupeDecisions {
         var byPath: [String: DedupeDecision] = [:]
+        let protection = configuration.protection
+        let forcedKeep = forcedKeepPaths(
+            in: clusters,
+            protection: protection,
+            configuration: configuration,
+            sidecarOwners: [:]
+        )
+        let keeperDeletes = protectedKeeperDeletes(in: clusters, configuration: configuration)
         for cluster in clusters {
             let keepers = Set(cluster.suggestedKeeperIDs.prefix(1))
+            let clusterHasProtectedKeeper = hasProtectedKeeper(cluster, protection: protection)
             for member in cluster.members {
+                // INV-35: the preview applies the same forced Keep and protected-keeper rule as `plan`.
+                if forcedKeep.contains(member.path) {
+                    byPath[member.path] = .keep
+                    continue
+                }
+                if clusterHasProtectedKeeper && !member.isProtectedEditedVariant {
+                    byPath[member.path] = keeperDeletes.contains(member.path) ? .delete : .keep
+                    continue
+                }
                 // INV-31: a suggestion never marks an edited variant Delete.
                 byPath[member.path] = keepers.contains(member.id) || member.isProtectedEditedVariant ? .keep : .delete
             }
@@ -379,6 +447,127 @@ public enum DeduplicationPlanner {
             if ext == ".mov" || ext == ".m4v" { return .livePhoto }
         }
         return .rawJpeg
+    }
+
+    /// The members `plan` forces to Keep because of protected folders: a protected file, a member
+    /// whose enabled-kind partner is protected, or one that owns (or shares an owner with) a
+    /// protected sidecar. The review reads this set instead of re-deriving it, so what it shows as
+    /// kept is what the plan keeps.
+    public static func protectedKeepPaths(
+        in clusters: [DuplicateCluster],
+        configuration: DeduplicateConfiguration,
+        snapshot: DeduplicateScanSnapshot
+    ) -> Set<String> {
+        forcedKeepPaths(
+            in: clusters,
+            protection: configuration.protection,
+            configuration: configuration,
+            sidecarOwners: snapshot.sidecarOwners
+        )
+    }
+
+    /// Step 0 (INV-35): every cluster member that must stay. It is a protected file,
+    /// a member whose enabled-kind partner is protected, or a member that owns (or
+    /// shares an owner with) a protected sidecar.
+    private static func forcedKeepPaths(
+        in clusters: [DuplicateCluster],
+        protection: DeduplicationProtection,
+        configuration: DeduplicateConfiguration,
+        sidecarOwners: [String: Set<String>]
+    ) -> Set<String> {
+        guard !protection.isEmpty else { return [] }
+        var protectedSidecarOwners: Set<String> = []
+        for (sidecar, owners) in sidecarOwners where protection.contains(sidecar) {
+            protectedSidecarOwners.formUnion(owners)
+        }
+        var forced: Set<String> = []
+        for cluster in clusters {
+            for member in cluster.members {
+                let partnerIsProtected: Bool
+                if let partner = member.pairedPath,
+                   pairKindEnabled(pairKind(for: member), in: configuration)
+                {
+                    partnerIsProtected = protection.contains(partner)
+                } else {
+                    partnerIsProtected = false
+                }
+                if protection.contains(member.path)
+                    || partnerIsProtected
+                    || member.sidecarPaths.contains(where: { protection.contains($0) })
+                    || protectedSidecarOwners.contains(member.path)
+                {
+                    forced.insert(member.path)
+                }
+            }
+        }
+        return forced
+    }
+
+    /// An exact group, eligible for automatic selection, with at least one protected copy.
+    private static func hasProtectedKeeper(
+        _ cluster: DuplicateCluster,
+        protection: DeduplicationProtection
+    ) -> Bool {
+        !protection.isEmpty
+            && cluster.kind == .exactDuplicate
+            && isAutomaticCommitEligible(cluster)
+            && cluster.members.contains { protection.contains($0.path) }
+    }
+
+    /// The protected-keeper rule (INV-35, owner answer D-PRF-03): in such a group the
+    /// protected copies are the keepers and every unprotected copy is an automatic
+    /// Delete, except an edited variant (INV-31) and, when no protected copy has a
+    /// RAW or Live Photo partner of its own, a copy that owns one (INV-14).
+    /// Callers apply it only to members without an explicit decision and not forced to Keep.
+    private static func protectedKeeperDeletes(
+        in clusters: [DuplicateCluster],
+        configuration: DeduplicateConfiguration
+    ) -> Set<String> {
+        let protection = configuration.protection
+        var deletes: Set<String> = []
+        for cluster in clusters where hasProtectedKeeper(cluster, protection: protection) {
+            func ownsEnabledPartner(_ member: PhotoCandidate) -> Bool {
+                member.pairedPath != nil && pairKindEnabled(pairKind(for: member), in: configuration)
+            }
+            let protectedCopyHasPartner = cluster.members.contains {
+                protection.contains($0.path) && ownsEnabledPartner($0)
+            }
+            for member in cluster.members {
+                guard !protection.contains(member.path), !member.isProtectedEditedVariant else { continue }
+                if !protectedCopyHasPartner && ownsEnabledPartner(member) { continue }
+                deletes.insert(member.path)
+            }
+        }
+        return deletes
+    }
+
+    /// Final sweep (INV-35): drops every protected item, then every item that shares a
+    /// removed item's mutation unit and every sidecar owned by a removed path, until
+    /// nothing changes. It removes nothing today; it is the tripwire behind steps 0 to 6.
+    static func removingProtectedUnits(
+        _ items: [String: DeduplicationPlan.Item],
+        _ protection: DeduplicationProtection
+    ) -> [String: DeduplicationPlan.Item] {
+        guard !protection.isEmpty else { return items }
+        var remaining = items
+        var removing = Set(remaining.keys.filter { protection.contains($0) })
+        while !removing.isEmpty {
+            var removedUnits: Set<UUID> = []
+            for path in removing {
+                if let unit = remaining[path]?.mutationUnitID { removedUnits.insert(unit) }
+                remaining[path] = nil
+            }
+            var next: Set<String> = []
+            for item in remaining.values {
+                if let unit = item.mutationUnitID, removedUnits.contains(unit) {
+                    next.insert(item.path)
+                } else if !item.sidecarOwnerPaths.isDisjoint(with: removing) {
+                    next.insert(item.path)
+                }
+            }
+            removing = next
+        }
+        return remaining
     }
 
     static func pairKindEnabled(

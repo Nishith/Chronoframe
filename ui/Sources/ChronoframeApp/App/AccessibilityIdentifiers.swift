@@ -113,6 +113,15 @@ enum AccessibilityIdentifiers {
     static let dedupeFreeBatchCommit = "dedupe.freeBatchCommit"
     static let dedupeUnlockAll = "dedupe.unlockAll"
     static let dedupeMemberStrip = "dedupeMemberStrip"
+    static let dedupeProtectedFoldersCard = "dedupeProtectedFoldersCard"
+    static let dedupeAddProtectedFolderButton = "dedupeAddProtectedFolderButton"
+    static let dedupeProtectedFolderRow = "dedupeProtectedFolderRow"
+    static let dedupeRemoveProtectedFolderButton = "dedupeRemoveProtectedFolderButton"
+    static let dedupeStartNewProtectedListButton = "dedupeStartNewProtectedListButton"
+    static let dedupeProtectionBlockNote = "dedupeProtectionBlockNote"
+    static let dedupeProtectThisFolderButton = "dedupeProtectThisFolderButton"
+    static let dedupeProtectedBadge = "dedupeProtectedBadge"
+    static let dedupeProtectedKeptNote = "dedupeProtectedKeptNote"
     static let dedupeOpenRunHistoryButton = "dedupeOpenRunHistoryButton"
     static let dedupePausedScanSection = "dedupePausedScanSection"
     static let dedupeRapidTriageButton = "dedupeRapidTriageButton"
@@ -270,6 +279,9 @@ enum AccessibilityIdentifiers {
         dedupeReviewActionsMenu, dedupeReviewChangeFolderButton, dedupeReviewClusterList,
         dedupeReviewDetail, dedupeReviewSettingsButton, dedupeUseHistoryFolderButton,
         dedupeRestoredBanner, dedupeRestoredBannerDismiss, dedupeSavedReviewDiscard, dedupeSavedReviewResume,
+        dedupeProtectedFoldersCard, dedupeAddProtectedFolderButton, dedupeProtectedFolderRow,
+        dedupeRemoveProtectedFolderButton, dedupeStartNewProtectedListButton, dedupeProtectionBlockNote,
+        dedupeProtectThisFolderButton, dedupeProtectedBadge, dedupeProtectedKeptNote,
         dedupeLanes, dedupeLanesAcceptSafe, dedupeLanesQuickReview,
         dedupeLanesQuickReviewNearlyIdentical, quickReviewAcceptRest, dedupeFreeBatchCommit, dedupeUnlockAll,
         historyFilterControl, historyMode, historyFindRow, historyFindOpenReceipt, historyFindReveal, historyFindTruncated,
