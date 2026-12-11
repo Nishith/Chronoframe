@@ -400,6 +400,27 @@ final class SwiftGuardianVerifyEngineTests: XCTestCase {
         XCTAssertTrue(try loadManifest().values.allSatisfy { $0.trustState == .unprotected })
     }
 
+    func testHardLinkedFileIsTrackedUnderEveryNameAndNeverReportedMissing() async throws {
+        try standardLibrary()
+        let original = libraryURL.appendingPathComponent("a.jpg")
+        try FileManager.default.createDirectory(at: libraryURL.appendingPathComponent("album"), withIntermediateDirectories: true)
+        XCTAssertEqual(link(original.path, libraryURL.appendingPathComponent("album/a-link.jpg").path), 0)
+
+        let first = try await verify()
+        XCTAssertEqual(first.baseline.startTrackingPaths, ["a.jpg", "album/a-link.jpg", "b.jpg", "sub/c.jpg"])
+
+        clock.now = t1
+        let result = try await engine.startTracking(libraryURL: libraryURL, outcome: first, libraryIdentity: identity)
+        XCTAssertEqual(result.trackedAsToday, 4)
+
+        clock.now = t2
+        let after = try await verify()
+        XCTAssertEqual(after.summary.unchanged, 4)
+        XCTAssertEqual(after.summary.missing, 0)
+        XCTAssertEqual(after.summary.changed, 0)
+        XCTAssertTrue(after.rows.isEmpty)
+    }
+
     func testVerifyOfUnavailableFolderSaysSoAndReportsNothingMissing() async throws {
         try standardLibrary()
         let outcome = try await verify()
