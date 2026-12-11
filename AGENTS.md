@@ -47,7 +47,7 @@ The macOS app sidebar consolidates the original Setup / Run / Run History flows 
 Do not weaken these unless the user explicitly asks for a product change.
 
 - **INV-01:** The source folder is read-only from Chronoframe's perspective. Never delete, move, rename, or modify source files.
-- **INV-02:** Copies are written to a temporary file, flushed with `F_FULLFSYNC`, then atomically renamed into place. A local disk has no fallback: if `F_FULLFSYNC` fails, the copy fails. Only a network share that reports it unsupported falls back to `fsync`.
+- **INV-02:** Copies are written to a temporary file, flushed with `F_FULLFSYNC`, then atomically renamed into place. A local disk has no fallback: if the `F_FULLFSYNC` of the file's contents fails, the copy fails. The `F_FULLFSYNC` of the parent directory after the rename is best effort and its result is ignored. Only a network share that reports it unsupported falls back to `fsync`.
 - **INV-03:** Copy verification defaults on for new runs and profiles. Skipping verification is an advanced opt-out.
 - **INV-04:** Existing destination files are not overwritten. Collisions get a distinct destination name.
 - **INV-05:** Deduplication is content-based, using BLAKE2b hashes, not filenames.
