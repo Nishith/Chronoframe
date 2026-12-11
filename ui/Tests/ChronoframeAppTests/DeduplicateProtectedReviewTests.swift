@@ -124,6 +124,33 @@ final class DeduplicateProtectedReviewTests: XCTestCase {
         XCTAssertEqual(review.effectiveDecision(for: keeperA, in: groupA, decisions: staleDelete), .delete)
     }
 
+    /// A Live Photo still outside the protected folder whose movie is inside it: the planner keeps the
+    /// still, so the row must read Keep, show the lock and offer no Delete.
+    // AGENTS-INVARIANT: 35
+    func testMemberKeptBecauseItsPartnerIsProtectedShowsTheLockAndNoDelete() async throws {
+        let still = PhotoCandidate(
+            path: "/dest/x/IMG_1.HEIC", size: 10, modificationTime: 0,
+            isLivePhotoStill: true, pairedPath: "/dest/Albums/IMG_1.MOV"
+        )
+        let group = cluster(members: [keeperB, still])
+        let store = try await scannedStore([group, groupA])
+        XCTAssertEqual(store.decisions.byPath[still.path], .delete, "Unprotected, the copy is a suggested Delete")
+
+        store.applyFolderRules(rules(protecting: [albums]))
+        let review = DeduplicateProtectedReview(cluster: group, store: store)
+
+        XCTAssertTrue(review.isProtected(still), "The review follows the planner, which keeps this still")
+        XCTAssertEqual(review.glyph(for: still, decision: .keep), .protected)
+        XCTAssertFalse(review.offersDelete(for: still))
+        XCTAssertEqual(review.decisionChoices(for: still), [.keep])
+        XCTAssertEqual(review.effectiveDecision(for: still, in: group, decisions: store.decisions), .keep)
+        XCTAssertFalse(store.isProtected(path: still.path), "It is not itself in a protected folder")
+        XCTAssertFalse(review.isProtected(keeperB))
+        store.setDecision(.delete, forPath: still.path)
+        XCTAssertEqual(store.decisions.byPath[still.path], .keep)
+        XCTAssertFalse(store.currentDeletionPlan().items.contains { $0.path == still.path })
+    }
+
     func testContextMenuHasNoDeleteForAProtectedMember() async throws {
         let store = try await scannedStore([groupA, groupB])
         store.applyFolderRules(rules(protecting: [albums]))
@@ -213,11 +240,11 @@ final class DeduplicateProtectedReviewTests: XCTestCase {
         )
         XCTAssertEqual(DeduplicateView.protectedKeptLine(count: 3), ProtectedFoldersCopy.keptNote(count: 3))
 
-        // A real flow where the count is above zero: scan with no protection (the scan seeds Delete
-        // for the extra copy of a Live Photo still), then protect the folder that holds the movie
-        // the still is paired with. The still stays because its partner is protected, and the plan
-        // counts it. (A protected file that is itself a member and already seeded Delete is
-        // reconciled to Keep when the folder is protected, so it is not counted: D-PRF-108 a.)
+        // A unit whose partner is protected: scan with no protection (the scan seeds Delete for the
+        // extra copy of a Live Photo still), then protect the folder that holds the movie the still
+        // is paired with. The review now reads that still as Keep (D-PRF-140), exactly like a member
+        // inside the folder, so the plan has nothing left to count as "kept because of" protection.
+        // The count is still what the planner reports when a Delete reaches it unreconciled.
         let keptStill = PhotoCandidate(path: "/dest/keep/IMG_1.HEIC", size: 10, modificationTime: 0)
         let pairedStill = PhotoCandidate(
             path: "/dest/other/IMG_1.HEIC",
@@ -236,15 +263,12 @@ final class DeduplicateProtectedReviewTests: XCTestCase {
         )
         store.applyFolderRules(rules(protecting: [albums]))
         let plan = store.reviewedDeletionPlan()
-        XCTAssertEqual(plan.protectedKeptCount, 1)
         XCTAssertTrue(plan.items.isEmpty)
-        XCTAssertEqual(
-            DeduplicateView.protectedKeptLine(count: plan.protectedKeptCount),
-            "1 file was kept because of your protected folders."
-        )
+        XCTAssertEqual(store.decisions.byPath[pairedStill.path], .keep, "Reconciled, like a member inside the folder")
+        XCTAssertEqual(plan.protectedKeptCount, 0)
 
-        // The common flow: protecting a member's own folder after the scan reconciles the seeded
-        // Delete to Keep, so nothing was "kept because of" protection and the line stays hidden.
+        // Protecting a member's own folder after the scan reconciles the seeded Delete to Keep, so
+        // nothing was "kept because of" protection and the line stays hidden.
         let seeded = try await scannedStore([groupA, groupB])
         seeded.approveCluster(groupA.id)
         seeded.applyFolderRules(rules(protecting: [albums]))

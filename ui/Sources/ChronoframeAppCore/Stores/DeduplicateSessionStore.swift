@@ -213,9 +213,51 @@ public final class DeduplicateSessionStore: ObservableObject {
     /// Counts matcher builds; lets tests see the cache hold and follow a rules change.
     private(set) var protectionBuildCount = 0
 
+    /// True for a file inside a protected folder.
     public func isProtected(path: String) -> Bool {
         protection.contains(path)
     }
+
+    /// True for a file the plan will keep because of protection: one inside a protected folder, and
+    /// a group member whose paired file (RAW and JPEG, Live Photo) or sidecar is protected, or that
+    /// shares a protected sidecar's owner. The extra members come from the planner itself
+    /// (`DeduplicationPlanner.protectedKeepPaths`), so the review and the plan cannot disagree. Such
+    /// a member reads Keep and its Delete choice is disabled.
+    public func isKeptByProtection(path: String) -> Bool {
+        protection.contains(path) || protectedKeepPaths.contains(path)
+    }
+
+    /// The planner's forced-Keep set for the groups in hand. Rebuilt only when the groups, the scan's
+    /// snapshot, the protected folders or the pair toggles change; the review asks per member.
+    private var protectedKeepPaths: Set<String> {
+        guard !protection.isEmpty, let configuration = protectedScanConfiguration else { return [] }
+        let key = ProtectedKeepKey(
+            clusterCount: clusters.count,
+            lastClusterID: clusters.last?.id,
+            snapshotID: summary?.scanSnapshot.generationID,
+            folders: protection.folders,
+            rawJpegAsUnit: configuration.treatRawJpegPairsAsUnit,
+            livePhotoAsUnit: configuration.treatLivePhotoPairsAsUnit
+        )
+        if let cached = cachedProtectedKeep, cached.key == key { return cached.paths }
+        let paths = DeduplicationPlanner.protectedKeepPaths(
+            in: clusters,
+            configuration: configuration,
+            snapshot: summary?.scanSnapshot ?? DeduplicateScanSnapshot()
+        )
+        cachedProtectedKeep = (key, paths)
+        return paths
+    }
+
+    private struct ProtectedKeepKey: Equatable {
+        let clusterCount: Int
+        let lastClusterID: DuplicateCluster.ID?
+        let snapshotID: UUID?
+        let folders: [String]
+        let rawJpegAsUnit: Bool
+        let livePhotoAsUnit: Bool
+    }
+    private var cachedProtectedKeep: (key: ProtectedKeepKey, paths: Set<String>)?
 
     /// The star in the review: the protected copies of an exact, automatically eligible
     /// group that has one, otherwise the clusterer's pick.
@@ -263,8 +305,7 @@ public final class DeduplicateSessionStore: ObservableObject {
     /// follow the rule, so this registers no undo step: undoing it would put Delete back on files
     /// the folder rule still protects (D-PRF-139).
     private func reconcileProtectedDecisions() {
-        let protection = self.protection
-        let protectedDeletes = decisions.byPath.filter { $0.value == .delete && protection.contains($0.key) }
+        let protectedDeletes = decisions.byPath.filter { $0.value == .delete && isKeptByProtection(path: $0.key) }
         guard !protectedDeletes.isEmpty else { return }
         var byPath = decisions.byPath
         for path in protectedDeletes.keys {
@@ -615,7 +656,7 @@ public final class DeduplicateSessionStore: ObservableObject {
     }
 
     public func setDecision(_ decision: DedupeDecision, forPath path: String) {
-        if decision == .delete && isProtected(path: path) { return }
+        if decision == .delete && isKeptByProtection(path: path) { return }
         let oldDecisions = decisions
         let oldApproved = approvedClusterIDs
         var byPath = decisions.byPath
@@ -688,7 +729,7 @@ public final class DeduplicateSessionStore: ObservableObject {
         for member in cluster.members {
             // INV-31: a bulk Delete never marks a protected edited variant.
             // INV-35: nor a file in a protected folder.
-            byPath[member.path] = member.isProtectedEditedVariant || isProtected(path: member.path) ? .keep : .delete
+            byPath[member.path] = member.isProtectedEditedVariant || isKeptByProtection(path: member.path) ? .keep : .delete
         }
         // Pair keep-overrides are deliberately not carried here pending a product decision.
         decisions = DedupeDecisions(byPath: byPath)
@@ -946,9 +987,10 @@ public final class DeduplicateSessionStore: ObservableObject {
                 // Only a restore that brought something back counts as work to save; an
                 // empty one must not let a reset or pause overwrite the saved review.
                 reviewHasUserChanges = restoration.restoredDecisionCount > 0 || !restoration.approvedClusterIDs.isEmpty
-                // A saved Delete on a path that is protected now is reconciled; no plan is built.
-                reconcileProtectedDecisions()
             }
+            // A saved or seeded Delete on a file kept because of protection is reconciled; no plan is
+            // built. The planner's set needs the scan's snapshot, which only arrives with `.complete`.
+            reconcileProtectedDecisions()
         }
     }
 
@@ -1052,7 +1094,7 @@ public final class DeduplicateSessionStore: ObservableObject {
                 for member in cluster.members {
                     // INV-31: a suggestion never marks an edited variant Delete.
                     // INV-35: nor a file in a protected folder.
-                    byPath[member.path] = keepers.contains(member.id) || member.isProtectedEditedVariant || isProtected(path: member.path) ? .keep : .delete
+                    byPath[member.path] = keepers.contains(member.id) || member.isProtectedEditedVariant || isKeptByProtection(path: member.path) ? .keep : .delete
                 }
             }
             return DedupeDecisions(byPath: byPath)

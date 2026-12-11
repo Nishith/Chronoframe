@@ -1161,7 +1161,7 @@ struct DeduplicateProtectedReview {
     init(cluster: DuplicateCluster, store: DeduplicateSessionStore) {
         self.init(
             cluster: cluster,
-            isProtected: { store.isProtected(path: $0) },
+            isProtected: { store.isKeptByProtection(path: $0) },
             isSuggestedKeeper: { store.isSuggestedKeeper($0, in: cluster) }
         )
     }

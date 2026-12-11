@@ -432,8 +432,8 @@ final class DeduplicateSessionStoreProtectionTests: XCTestCase {
     // AGENTS-INVARIANT: 35
     @MainActor
     func testApplyingFolderRulesAfterAScanChangesThePlanWithoutARescan() async throws {
-        // A unit whose partner is protected: the partner has no decision of its own, so only a
-        // plan built from the new protection (not the reconcile) can keep it.
+        // A unit whose partner is protected: the partner has no decision of its own, so the plan
+        // built from the new protection keeps it, and the review now reads the still as Keep too.
         let still = PhotoCandidate(
             path: "/dest/x/IMG.HEIC", size: 100, modificationTime: 0,
             isLivePhotoStill: true, pairedPath: "/dest/Albums/IMG.MOV"
@@ -464,7 +464,12 @@ final class DeduplicateSessionStoreProtectionTests: XCTestCase {
         XCTAssertTrue(store.isProtected(path: "/dest/Albums/IMG.MOV"))
         XCTAssertFalse(store.isProtected(path: still.path))
 
+        // Like any reconciled choice, the Keep stays when protection is removed (nothing brings a
+        // Delete back on its own); choosing Delete again does.
         store.applyFolderRules(rules())
+        XCTAssertEqual(store.decisions.byPath[still.path], .keep)
+        XCTAssertTrue(store.currentDeletionPlan().items.isEmpty)
+        store.setDecision(.delete, forPath: still.path)
         XCTAssertEqual(paths(store.currentDeletionPlan()), [still.path, "/dest/Albums/IMG.MOV"])
     }
 
@@ -826,6 +831,119 @@ final class DeduplicateSessionStoreProtectionTests: XCTestCase {
         XCTAssertTrue(store.isProtected(path: protectedA.path))
         XCTAssertEqual(engine.commitCount, 1)
         XCTAssertTrue(store.reviewedDeletionPlan().items.isEmpty)
+    }
+
+    // MARK: - Members kept because a partner or sidecar is protected
+
+    /// Group P: a Live Photo still whose movie sits in the protected folder. Group S: a copy whose
+    /// sidecar sits there. Group H: a copy that shares its (unprotected) sidecar with a protected
+    /// owner: the planner keeps that sidecar but not the copy, so the copy stays deletable. None of
+    /// the copies is itself in a protected folder.
+    private struct PartnerFixture {
+        let keeperP = PhotoCandidate(path: "/dest/x/p-keep.heic", size: 10, modificationTime: 0)
+        let copyP = PhotoCandidate(
+            path: "/dest/x/p-copy.heic", size: 10, modificationTime: 0,
+            isLivePhotoStill: true, pairedPath: "/dest/Albums/p-copy.mov"
+        )
+        let keeperS = PhotoCandidate(path: "/dest/x/s-keep.jpg", size: 10, modificationTime: 0)
+        let copyS = PhotoCandidate(
+            path: "/dest/x/s-copy.jpg", size: 10, modificationTime: 0, sidecarPaths: ["/dest/Albums/s-copy.xmp"]
+        )
+        let keeperH = PhotoCandidate(path: "/dest/x/h-keep.jpg", size: 10, modificationTime: 0)
+        let copyH = PhotoCandidate(
+            path: "/dest/x/h-copy.jpg", size: 10, modificationTime: 0, sidecarPaths: ["/dest/x/h.xmp"]
+        )
+        let ownerH = PhotoCandidate(
+            path: "/dest/Albums/h-owner.jpg", size: 10, modificationTime: 0, sidecarPaths: ["/dest/x/h.xmp"]
+        )
+        var forcedKeeps: [PhotoCandidate] { [copyP, copyS] }
+    }
+
+    @MainActor
+    private func partnerStore(
+        protecting folders: [String]
+    ) -> (store: DeduplicateSessionStore, fixture: PartnerFixture, clusters: [DuplicateCluster]) {
+        let f = PartnerFixture()
+        let clusters = [
+            cluster(kind: .exactDuplicate, members: [f.keeperP, f.copyP]),
+            cluster(kind: .exactDuplicate, members: [f.keeperS, f.copyS]),
+            cluster(kind: .exactDuplicate, members: [f.keeperH, f.copyH, f.ownerH]),
+        ]
+        var identities: [String: FileIdentity] = [:]
+        for cluster in clusters {
+            for member in cluster.members {
+                identities[member.path] = FileIdentity(size: member.size, digest: "exact-\(cluster.id.uuidString)")
+            }
+        }
+        let scanSnapshot = DeduplicateScanSnapshot(
+            identitiesByPath: identities,
+            sidecarOwners: ["/dest/x/h.xmp": [f.copyH.path, f.ownerH.path]]
+        )
+        let engine = ProtectionTestEngine(clusters: clusters, summary: DeduplicateSummary(scanSnapshot: scanSnapshot))
+        let store = makeStore(engine: engine)
+        store.startScan(configuration: configuration(protecting: folders))
+        XCTAssertTrue(pump { store.status == .readyToReview })
+        return (store, f, clusters)
+    }
+
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testMembersKeptBecauseAPartnerOrSidecarIsProtectedReadAsProtected() {
+        let (store, f, clusters) = partnerStore(protecting: [albums])
+
+        for member in f.forcedKeeps {
+            XCTAssertTrue(store.isKeptByProtection(path: member.path), member.path)
+            XCTAssertFalse(store.isProtected(path: member.path), "Not itself inside a protected folder: \(member.path)")
+            XCTAssertEqual(store.decisions.byPath[member.path], .keep, member.path)
+        }
+        XCTAssertTrue(store.isKeptByProtection(path: f.ownerH.path), "The protected owner itself")
+        XCTAssertFalse(store.isKeptByProtection(path: f.copyH.path), "Only its shared sidecar survives, the copy does not")
+        XCTAssertFalse(store.isKeptByProtection(path: f.keeperP.path))
+        XCTAssertFalse(store.isKeptByProtection(path: f.keeperS.path))
+
+        // The set is the planner's own: nothing the review calls kept is in the plan.
+        let snapshot = store.summary?.scanSnapshot ?? DeduplicateScanSnapshot()
+        let planned = DeduplicationPlanner.protectedKeepPaths(
+            in: clusters, configuration: configuration(protecting: [albums]), snapshot: snapshot
+        )
+        XCTAssertEqual(planned, Set(f.forcedKeeps.map(\.path) + [f.ownerH.path]))
+    }
+
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testDeleteIsRefusedOnAMemberKeptBecauseAPartnerOrSidecarIsProtected() {
+        let (store, f, clusters) = partnerStore(protecting: [albums])
+
+        for member in f.forcedKeeps {
+            store.setDecision(.delete, forPath: member.path)
+            XCTAssertEqual(store.decisions.byPath[member.path], .keep, "Delete is refused: \(member.path)")
+        }
+        for cluster in clusters {
+            store.deleteAllInCluster(cluster)
+        }
+        for member in f.forcedKeeps {
+            XCTAssertEqual(store.decisions.byPath[member.path], .keep, "Delete All keeps it: \(member.path)")
+        }
+        XCTAssertEqual(store.decisions.byPath[f.keeperP.path], .delete, "An ordinary member is still deletable")
+        store.setDecision(.delete, forPath: f.copyH.path)
+        XCTAssertEqual(store.decisions.byPath[f.copyH.path], .delete, "A copy that only shares a sidecar is deletable")
+        XCTAssertTrue(paths(store.reviewedDeletionPlan()).isDisjoint(with: f.forcedKeeps.map(\.path)))
+    }
+
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testApplyingRulesReconcilesDeletesOnMembersKeptBecauseAPartnerIsProtected() {
+        let (store, f, _) = partnerStore(protecting: [])
+        for member in f.forcedKeeps {
+            XCTAssertEqual(store.decisions.byPath[member.path], .delete, "Unprotected, the copy is a suggested Delete")
+        }
+
+        store.applyFolderRules(rules(protecting: [albums]))
+
+        for member in f.forcedKeeps {
+            XCTAssertEqual(store.decisions.byPath[member.path], .keep, "Reads Keep once its partner is protected: \(member.path)")
+        }
+        XCTAssertEqual(store.decisions.byPath[f.copyH.path], .delete, "A copy that only shares a sidecar is unaffected")
     }
 
     // MARK: - Keeper star

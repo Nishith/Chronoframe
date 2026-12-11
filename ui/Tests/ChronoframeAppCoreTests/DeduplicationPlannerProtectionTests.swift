@@ -498,6 +498,46 @@ final class DeduplicationPlannerProtectionTests: XCTestCase {
         XCTAssertEqual(sweptWithNoProtection, items)
     }
 
+    /// The review reads `protectedKeepPaths` to show what is kept; it must be the set `plan` keeps.
+    // AGENTS-INVARIANT: 35
+    func testProtectedKeepPathsAreExactlyTheMembersThePlanForcesToKeep() {
+        let keep = candidate("/lib/keep/1.jpg")
+        let inFolder = candidate("/lib/Protected/1.jpg")
+        let partnerProtected = candidate("/lib/other/IMG_1.HEIC", pairedPath: "/lib/Protected/IMG_1.MOV", isLivePhotoStill: true)
+        let ownsProtectedSidecar = candidate("/lib/a/X.jpg", sidecarPaths: ["/lib/Protected/X.xmp"])
+        let sharedOwnerCopy = candidate("/lib/a/Y.jpg", sidecarPaths: ["/lib/a/Y.xmp"])
+        let sharedOwnerProtected = candidate("/lib/Protected/Y.heic", sidecarPaths: ["/lib/a/Y.xmp"])
+        let plain = candidate("/lib/b/plain.jpg")
+        let groups = [
+            cluster([keep, inFolder, partnerProtected]),
+            cluster([candidate("/lib/keep/2.jpg"), ownsProtectedSidecar, plain]),
+            cluster([candidate("/lib/keep/3.jpg"), sharedOwnerCopy, sharedOwnerProtected]),
+        ]
+        let owners = ["/lib/a/Y.xmp": Set([sharedOwnerCopy.path, sharedOwnerProtected.path])]
+        let config = configuration(protected: [protectedRoot])
+        let snapshot = testScanSnapshot(for: groups, sidecarOwners: owners)
+
+        let kept = DeduplicationPlanner.protectedKeepPaths(in: groups, configuration: config, snapshot: snapshot)
+
+        XCTAssertEqual(
+            kept,
+            [inFolder.path, partnerProtected.path, ownsProtectedSidecar.path, sharedOwnerProtected.path],
+            "A copy that only shares an unprotected sidecar with a protected owner is not forced: its sidecar survives, it does not"
+        )
+        XCTAssertTrue(
+            DeduplicationPlanner.protectedKeepPaths(
+                in: groups, configuration: configuration(protected: []), snapshot: snapshot
+            ).isEmpty
+        )
+        // Everyone marked Delete: none of the kept set reaches the plan.
+        var all: [String: DedupeDecision] = [:]
+        for member in groups.flatMap(\.members) { all[member.path] = .delete }
+        let plan = DeduplicationPlanner.plan(
+            decisions: DedupeDecisions(byPath: all), clusters: groups, configuration: config, snapshot: snapshot
+        )
+        XCTAssertTrue(Set(plan.items.map(\.path)).isDisjoint(with: kept))
+    }
+
     func testEmptyProtectionLeavesEveryPlanUnchanged() {
         for (name, fixture) in baselineFixtures() {
             let withNone = makePlan(

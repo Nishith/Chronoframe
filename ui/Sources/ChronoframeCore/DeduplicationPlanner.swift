@@ -449,6 +449,23 @@ public enum DeduplicationPlanner {
         return .rawJpeg
     }
 
+    /// The members `plan` forces to Keep because of protected folders: a protected file, a member
+    /// whose enabled-kind partner is protected, or one that owns (or shares an owner with) a
+    /// protected sidecar. The review reads this set instead of re-deriving it, so what it shows as
+    /// kept is what the plan keeps.
+    public static func protectedKeepPaths(
+        in clusters: [DuplicateCluster],
+        configuration: DeduplicateConfiguration,
+        snapshot: DeduplicateScanSnapshot
+    ) -> Set<String> {
+        forcedKeepPaths(
+            in: clusters,
+            protection: configuration.protection,
+            configuration: configuration,
+            sidecarOwners: snapshot.sidecarOwners
+        )
+    }
+
     /// Step 0 (INV-35): every cluster member that must stay. It is a protected file,
     /// a member whose enabled-kind partner is protected, or a member that owns (or
     /// shares an owner with) a protected sidecar.

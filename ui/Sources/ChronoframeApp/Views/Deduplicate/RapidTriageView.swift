@@ -218,7 +218,7 @@ struct RapidTriageView: View {
             HStack(spacing: 6) {
                 ForEach(cluster.members) { member in
                     let isKeeper = sessionStore.isSuggestedKeeper(member, in: cluster)
-                    let isProtected = sessionStore.isProtected(path: member.path)
+                    let isProtected = sessionStore.isKeptByProtection(path: member.path)
                     // What Accept will store (a protected edited variant is kept).
                     let isKept = sessionStore.suggestedDecision(for: member, in: cluster) == .keep
                     let glyph: DedupeDecisionGlyph = isProtected ? .protected : (isKept ? .keep : .delete)
