@@ -31,6 +31,13 @@ final class SampleLibraryToolTests: XCTestCase {
         try SampleLibraryGenerator.generate(into: root)
     }
 
+    /// What Organize leaves behind, so `damage` sees an organized folder.
+    private func markOrganized() throws {
+        try FileManager.default.createDirectory(
+            at: url(".organize_logs"), withIntermediateDirectories: true
+        )
+    }
+
     private func url(_ relative: String) -> URL {
         root.appendingPathComponent(relative)
     }
@@ -336,6 +343,7 @@ final class SampleLibraryToolTests: XCTestCase {
 
     func testDamageChangesOneByteKeepsDatesAndASecondRunPutsItBack() throws {
         try generate()
+        try markOrganized()
         let target = try XCTUnwrap(SampleLibraryDamager.firstSampleJPEG(in: root))
         let before = try Data(contentsOf: target)
         let datesBefore = try FileManager.default.attributesOfItem(atPath: target.path)
@@ -358,6 +366,7 @@ final class SampleLibraryToolTests: XCTestCase {
 
     func testDamageRefusesAFolderWithoutSamplePhotos() throws {
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try markOrganized()
         let realPhoto = root.appendingPathComponent("IMG_0001.JPG")
         try writePlainJPEG(to: realPhoto)
         let hiddenSample = root.appendingPathComponent(".organize_logs/sample.jpg")
@@ -371,6 +380,32 @@ final class SampleLibraryToolTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: realPhoto), before)
     }
 
+    func testDamageRefusesAFolderOrganizeNeverWroteTo() throws {
+        try generate()
+        let target = try XCTUnwrap(SampleLibraryDamager.firstSampleJPEG(in: root))
+        let before = try Data(contentsOf: target)
+
+        XCTAssertThrowsError(try SampleLibraryDamager.damage(in: root)) { error in
+            XCTAssertEqual(error as? SampleLibraryError, .notAnOrganizedLibrary(root.path))
+        }
+        XCTAssertEqual(try Data(contentsOf: target), before)
+    }
+
+    func testDamageGivesUpOnAHugeFolderOfOtherPhotosWithoutOpeningThemAll() throws {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try markOrganized()
+        for index in 0..<(SampleLibraryDamager.maxPicturesToOpen + 20) {
+            try writePlainJPEG(to: url(String(format: "IMG_%04d.JPG", index)))
+        }
+        // Sorts after every plain photo, so it is past the cap.
+        try SampleImageRenderer.write(SamplePicture(seed: 1, caption: "late"), to: url("zzz.jpg"))
+
+        XCTAssertNil(SampleLibraryDamager.firstSampleJPEG(in: root))
+        XCTAssertThrowsError(try SampleLibraryDamager.damage(in: root)) { error in
+            XCTAssertEqual(error as? SampleLibraryError, .noSampleFiles(root.path))
+        }
+    }
+
     // MARK: - Command line
 
     func testCommandLineRejectsUnknownOrMissingArguments() {
@@ -382,6 +417,7 @@ final class SampleLibraryToolTests: XCTestCase {
     func testCommandLineGenerateThenDamage() throws {
         let generated = try SampleLibraryTool.run(["generate", root.path])
         XCTAssertTrue(generated.contains("\(SampleLibrarySpec.entries.count) files."))
+        try markOrganized()
         let damaged = try SampleLibraryTool.run(["damage", root.path])
         let target = try XCTUnwrap(SampleLibraryDamager.firstSampleJPEG(in: root))
         XCTAssertTrue(damaged.hasPrefix("Changed one byte in \(relativePath(target.path))\n"), damaged)

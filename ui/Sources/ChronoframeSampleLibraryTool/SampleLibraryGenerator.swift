@@ -4,6 +4,7 @@ import ImageIO
 enum SampleLibraryError: Error, CustomStringConvertible, Equatable {
     case folderNotEmpty(String)
     case notAFolder(String)
+    case notAnOrganizedLibrary(String)
     case noSampleFiles(String)
     case writeFailed(String)
 
@@ -13,6 +14,8 @@ enum SampleLibraryError: Error, CustomStringConvertible, Equatable {
             return "\(path) already has files in it. Name a new or empty folder."
         case let .notAFolder(path):
             return "\(path) is not a folder."
+        case let .notAnOrganizedLibrary(path):
+            return "\(path) has no .organize_logs folder, so it is not a folder Chronoframe organized into, and nothing was changed. Name the folder you organized the sample library into."
         case let .noSampleFiles(path):
             return "\(path) holds no sample-library photo, so nothing was changed. Name the folder you organized the sample library into."
         case let .writeFailed(path):
@@ -134,6 +137,14 @@ enum SampleLibraryDamager {
         guard fileManager.fileExists(atPath: root.path, isDirectory: &isDirectory), isDirectory.boolValue else {
             throw SampleLibraryError.notAFolder(root.path)
         }
+        // Cheap check first: Organize always writes `.organize_logs`, so a
+        // folder without one is refused before any photo is opened.
+        var logsIsDirectory: ObjCBool = false
+        guard fileManager.fileExists(atPath: root.appendingPathComponent(".organize_logs").path, isDirectory: &logsIsDirectory),
+              logsIsDirectory.boolValue
+        else {
+            throw SampleLibraryError.notAnOrganizedLibrary(root.path)
+        }
         guard let target = firstSampleJPEG(in: root) else {
             throw SampleLibraryError.noSampleFiles(root.path)
         }
@@ -162,8 +173,17 @@ enum SampleLibraryDamager {
         return Result(file: target, offset: offset, oldByte: old, newByte: new)
     }
 
+    /// How many JPEG headers `firstSampleJPEG` opens, and how many directory
+    /// entries it lists, before giving up. A sample library holds about 30
+    /// files, so a folder that goes past these is not one.
+    static let maxPicturesToOpen = 200
+    static let maxEntriesToList = 5_000
+
     /// The first JPEG under `root`, in path order, whose TIFF description is
-    /// the sample marker. Hidden folders (`.organize_logs`) are skipped.
+    /// the sample marker. Hidden folders (`.organize_logs`) are skipped. Looks
+    /// at no more than `maxEntriesToList` entries and opens no more than
+    /// `maxPicturesToOpen` headers, so a large folder of real photos is
+    /// refused quickly.
     static func firstSampleJPEG(in root: URL) -> URL? {
         guard let enumerator = FileManager.default.enumerator(
             at: root, includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey],
@@ -171,13 +191,16 @@ enum SampleLibraryDamager {
         ) else {
             return nil
         }
-        let candidates = enumerator.compactMap { $0 as? URL }.filter { url in
+        var candidates: [URL] = []
+        var listed = 0
+        while let url = enumerator.nextObject() as? URL, listed < maxEntriesToList {
+            listed += 1
             let ext = url.pathExtension.lowercased()
-            guard ext == "jpg" || ext == "jpeg" else { return false }
+            guard ext == "jpg" || ext == "jpeg" else { continue }
             let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-            return values?.isRegularFile == true && values?.isSymbolicLink != true
-        }.sorted { $0.path < $1.path }
-        return candidates.first(where: isSamplePicture)
+            if values?.isRegularFile == true && values?.isSymbolicLink != true { candidates.append(url) }
+        }
+        return candidates.sorted { $0.path < $1.path }.prefix(maxPicturesToOpen).first(where: isSamplePicture)
     }
 
     static func isSamplePicture(_ url: URL) -> Bool {
