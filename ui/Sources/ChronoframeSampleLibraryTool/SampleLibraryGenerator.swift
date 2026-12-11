@@ -24,18 +24,49 @@ enum SampleLibraryError: Error, CustomStringConvertible, Equatable {
 enum SampleLibraryGenerator {
     /// Writes every entry of `SampleLibrarySpec` under `root`. `root` must be
     /// missing or empty: the generator never overwrites or deletes anything.
+    ///
+    /// Everything is written into a hidden sibling folder first and moved
+    /// into place only when every file is done, so a failed run leaves
+    /// `root` exactly as it was (missing, or empty) and a retry is not
+    /// refused for the leftovers of the last attempt.
     @discardableResult
     static func generate(into root: URL, entries: [SampleEntry] = SampleLibrarySpec.entries) throws -> [URL] {
         let fileManager = FileManager.default
         var isDirectory: ObjCBool = false
-        if fileManager.fileExists(atPath: root.path, isDirectory: &isDirectory) {
+        let rootExists = fileManager.fileExists(atPath: root.path, isDirectory: &isDirectory)
+        if rootExists {
             guard isDirectory.boolValue else { throw SampleLibraryError.notAFolder(root.path) }
             let existing = try fileManager.contentsOfDirectory(atPath: root.path).filter { $0 != ".DS_Store" }
             guard existing.isEmpty else { throw SampleLibraryError.folderNotEmpty(root.path) }
         }
-        try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
 
-        var written: [URL] = []
+        let parent = root.deletingLastPathComponent()
+        try fileManager.createDirectory(at: parent, withIntermediateDirectories: true)
+        let staging = parent.appendingPathComponent(".\(root.lastPathComponent).partial-\(UUID().uuidString)", isDirectory: true)
+        var movedIntoRoot: [URL] = []
+        do {
+            try fileManager.createDirectory(at: staging, withIntermediateDirectories: false)
+            try write(entries, into: staging)
+            if rootExists {
+                for name in try fileManager.contentsOfDirectory(atPath: staging.path) {
+                    let destination = root.appendingPathComponent(name)
+                    try fileManager.moveItem(at: staging.appendingPathComponent(name), to: destination)
+                    movedIntoRoot.append(destination)
+                }
+                try fileManager.removeItem(at: staging)
+            } else {
+                try fileManager.moveItem(at: staging, to: root)
+            }
+        } catch {
+            for moved in movedIntoRoot { try? fileManager.removeItem(at: moved) }
+            try? fileManager.removeItem(at: staging)
+            throw error
+        }
+        return entries.map { root.appendingPathComponent($0.path) }
+    }
+
+    private static func write(_ entries: [SampleEntry], into root: URL) throws {
+        let fileManager = FileManager.default
         var dateByPath: [String: Date] = [:]
         for entry in entries {
             let url = root.appendingPathComponent(entry.path)
@@ -56,9 +87,7 @@ enum SampleLibraryGenerator {
                 try fileManager.setAttributes([.creationDate: fileDate, .modificationDate: fileDate], ofItemAtPath: url.path)
                 dateByPath[entry.path] = fileDate
             }
-            written.append(url)
         }
-        return written
     }
 
     /// A companion gets its photo's date, as a camera or Photos would write it.

@@ -65,6 +65,37 @@ final class SampleLibraryToolTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: keep), Data("keep".utf8))
     }
 
+    func testAFailedGenerateLeavesNothingBehindAndARetrySucceeds() throws {
+        let fileManager = FileManager.default
+        let broken = SampleLibrarySpec.entries + [
+            SampleEntry(path: "Zzz/copy.jpg", content: .copy(of: "no/such/original.jpg"), features: [])
+        ]
+
+        // The target does not exist yet: it still does not, and nothing else is left in its parent.
+        XCTAssertThrowsError(try SampleLibraryGenerator.generate(into: root, entries: broken))
+        XCTAssertFalse(fileManager.fileExists(atPath: root.path))
+        XCTAssertEqual(try fileManager.contentsOfDirectory(atPath: container.path), [])
+        try generate()
+        XCTAssertTrue(fileManager.fileExists(atPath: url("iPhone/IMG_0101.JPG").path))
+
+        // The target is an empty folder: it stays empty, and the retry is not refused.
+        let empty = container.appendingPathComponent("Empty", isDirectory: true)
+        try fileManager.createDirectory(at: empty, withIntermediateDirectories: false)
+        XCTAssertThrowsError(try SampleLibraryGenerator.generate(into: empty, entries: broken))
+        XCTAssertEqual(try fileManager.contentsOfDirectory(atPath: empty.path), [])
+        XCTAssertEqual(
+            try fileManager.contentsOfDirectory(atPath: container.path).sorted(), ["Empty", "Sample Library"]
+        )
+        try SampleLibraryGenerator.generate(into: empty)
+        for entry in SampleLibrarySpec.entries {
+            XCTAssertTrue(fileManager.fileExists(atPath: empty.appendingPathComponent(entry.path).path), entry.path)
+        }
+        XCTAssertEqual(
+            try fileManager.contentsOfDirectory(atPath: container.path).sorted(), ["Empty", "Sample Library"],
+            "no staging folder is left after a good run either"
+        )
+    }
+
     func testGenerateIsRepeatable() throws {
         try generate()
         let second = container.appendingPathComponent("Second", isDirectory: true)
