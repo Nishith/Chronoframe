@@ -210,5 +210,13 @@
   {
     "key": "Verify checks photos and videos. Other files in the folder, including edit sidecars such as .xmp, aren't checked.",
     "de": "Die Überprüfung umfasst Fotos und Videos. Andere Dateien im Ordner, auch Bearbeitungs-Begleitdateien wie .xmp, werden nicht geprüft."
+  },
+  {
+    "key": "%@ no longer match Chronoframe's copy receipts, so they are recorded from the receipts, not as they are today. The next check lists them as changed.",
+    "de": "%@ stimmen nicht mehr mit den Kopierbelegen von Chronoframe überein. Sie werden daher anhand der Belege erfasst, nicht im heutigen Zustand. Die nächste Prüfung führt sie als verändert auf."
+  },
+  {
+    "key": "%@ no longer matches Chronoframe's copy receipts, so it is recorded from its receipt, not as it is today. The next check lists it as changed.",
+    "de": "%@ stimmt nicht mehr mit den Kopierbelegen von Chronoframe überein. Sie wird daher anhand ihres Belegs erfasst, nicht im heutigen Zustand. Die nächste Prüfung führt sie als verändert auf."
   }
 ]

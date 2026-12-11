@@ -753,6 +753,23 @@
         }
       }
     },
+    "Chronoframe can't open this folder right now. If it's on an external drive, connect the drive and try again. Nothing was changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe kann diesen Ordner gerade nicht öffnen. Liegt er auf einem externen Laufwerk, schließe das Laufwerk an und versuche es erneut. Es wurde nichts verändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe can't open this folder right now. If it's on an external drive, connect the drive and try again. Nothing was changed."
+          }
+        }
+      }
+    },
     "Chronoframe can't use this folder. Choose a regular folder on a network share, not a link. Nothing was changed.": {
       "extractionState": "manual",
       "localizations": {
@@ -3183,6 +3200,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Diese Datei hat sich während der Prüfung durch Chronoframe geändert. Deshalb wurde sie nicht verglichen."
+          }
+        }
+      }
+    },
+    "This folder holds Chronoframe's own records, so it can't be checked. Choose the folder that holds your photos and videos. Nothing was changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Ordner enthält Chronoframes eigene Einträge und kann daher nicht geprüft werden. Wähle den Ordner mit deinen Fotos und Videos. Es wurde nichts verändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This folder holds Chronoframe's own records, so it can't be checked. Choose the folder that holds your photos and videos. Nothing was changed."
           }
         }
       }

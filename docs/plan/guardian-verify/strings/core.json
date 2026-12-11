@@ -34,5 +34,13 @@
   {
     "key": "Choose Folder to Check",
     "de": "Ordner zur Prüfung wählen"
+  },
+  {
+    "key": "Chronoframe can't open this folder right now. If it's on an external drive, connect the drive and try again. Nothing was changed.",
+    "de": "Chronoframe kann diesen Ordner gerade nicht öffnen. Liegt er auf einem externen Laufwerk, schließe das Laufwerk an und versuche es erneut. Es wurde nichts verändert."
+  },
+  {
+    "key": "This folder holds Chronoframe's own records, so it can't be checked. Choose the folder that holds your photos and videos. Nothing was changed.",
+    "de": "Dieser Ordner enthält Chronoframes eigene Einträge und kann daher nicht geprüft werden. Wähle den Ordner mit deinen Fotos und Videos. Es wurde nichts verändert."
   }
 ]

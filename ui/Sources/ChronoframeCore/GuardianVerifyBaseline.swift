@@ -72,6 +72,62 @@ public enum GuardianVerifyBaseline {
         )
     }
 
+    /// The eligible paths whose bytes today differ from the identity a completed
+    /// Organize receipt recorded for them. Such a file changed after Chronoframe
+    /// copied and verified it, so tracking must not record it as it is today
+    /// (INV-33: never re-bless a change).
+    public static func receiptMismatchPaths(
+        eligible: Set<String>,
+        provenance: [String: FileIdentity],
+        report: GuardianIntegrityReport
+    ) -> Set<String> {
+        var mismatched = Set<String>()
+        for finding in report.findings where eligible.contains(finding.relativePath) {
+            guard let observed = finding.observedIdentity,
+                  let recorded = provenance[finding.relativePath],
+                  recorded != observed
+            else { continue }
+            mismatched.insert(finding.relativePath)
+        }
+        return mismatched
+    }
+
+    /// Manifest entries for `receiptMismatchPaths`: the receipt's identity becomes
+    /// the baseline and the entry starts as `changedPendingReview`, so every check
+    /// reports the file as changed until the user marks it as expected. The observed
+    /// modification time is kept, so a same-size change reads as possible damage
+    /// (`.corrupt`) and a size change as an edit (`.modified`).
+    public static func receiptMismatchEntries(
+        paths: Set<String>,
+        provenance: [String: FileIdentity],
+        report: GuardianIntegrityReport,
+        manifest: [String: GuardianManifestEntry],
+        now: Date
+    ) -> [GuardianManifestEntry] {
+        var entries: [GuardianManifestEntry] = []
+        var seen = Set<String>()
+        for finding in report.findings where paths.contains(finding.relativePath) {
+            guard seen.insert(finding.relativePath).inserted,
+                  let recorded = provenance[finding.relativePath]
+            else { continue }
+            let existing = manifest[finding.relativePath]
+                ?? manifest[GuardianPathNormalization.canonicalKey(finding.relativePath)]
+            entries.append(
+                GuardianManifestEntry(
+                    relativePath: finding.relativePath,
+                    size: recorded.size,
+                    modificationTime: finding.observedModificationTime ?? existing?.modificationTime ?? 0,
+                    digest: recorded.digest,
+                    trustState: .changedPendingReview,
+                    provenance: .verifiedTransfer,
+                    firstObservedAt: existing?.firstObservedAt ?? now,
+                    lastVerifiedAt: nil
+                )
+            )
+        }
+        return entries.sorted { $0.relativePath < $1.relativePath }
+    }
+
     /// Path → identity from completed Organize receipts, keyed like the manifest.
     /// A `dest` outside the root, a `hash` that does not parse as `FileIdentity`, or a
     /// path that two receipts map to different identities is dropped (fail closed).

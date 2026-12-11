@@ -13,7 +13,10 @@ import UniformTypeIdentifiers
 final class AppState: ObservableObject {
     private static let deduplicateDestinationBookmarkKey = "deduplicate.destination"
     private static let guardianMirrorBookmarkKey = "guardian.mirror"
-    private static let verifyBookmarkKey = "verify.library"
+    static let verifyBookmarkKey = "verify.library"
+    /// The Verify folder's library UUID, kept apart from its path so a rename or
+    /// move keeps the folder's record.
+    static let verifyLibraryUUIDKey = "verify.libraryUUID"
 
     @Published var selection: SidebarDestination
     @Published var organizeSubSelection: OrganizeSubSection
@@ -57,7 +60,7 @@ final class AppState: ObservableObject {
     let entitlementStore: EntitlementStore
     private let trialEntitlementResolver: @MainActor () async -> TrialEntitlementSnapshot
 
-    private let folderAccessService: any FolderAccessServicing
+    let folderAccessService: any FolderAccessServicing
     private let finderService: any FinderServicing
     private let profilesRepository: any ProfilesRepositorying
     private let watchedSourcesRepository: any WatchedSourcesRepositorying
@@ -72,8 +75,8 @@ final class AppState: ObservableObject {
     /// Writes a pending Deduplicate review save before the app quits.
     private var terminationObserver: NSObjectProtocol?
     /// Verify's scheduled-check triggers: the app becoming active and an hourly tick.
-    private var verifyActiveObserver: NSObjectProtocol?
-    private var verifyTickTask: Task<Void, Never>?
+    var verifyActiveObserver: NSObjectProtocol?
+    var verifyTickTask: Task<Void, Never>?
     private var lastObservedEntitlement: EntitlementState?
     private lazy var bookmarkPathResolver = BookmarkPathResolver(
         preferencesStore: preferencesStore,
@@ -1252,7 +1255,7 @@ final class AppState: ObservableObject {
         return keys
     }
 
-    private func scopedAccess(forKeys keys: [String]) -> SecurityScopedFolderAccess? {
+    func scopedAccess(forKeys keys: [String]) -> SecurityScopedFolderAccess? {
         let bookmarks = keys.compactMap { preferencesStore.bookmark(for: $0) }
         guard !bookmarks.isEmpty else { return nil }
         for bookmark in bookmarks where bookmark.key.hasSuffix(".destination") {
@@ -1314,146 +1317,6 @@ final class AppState: ObservableObject {
     func revealWatchedSource(id: UUID) {
         guard let state = watchedSourcesStore.state(for: id) else { return }
         finderService.revealInFinder(state.source.path)
-    }
-
-    // MARK: - Verify
-
-    /// The folder Verify checks, or empty when none has been chosen. Verify has its own
-    /// picker (D-GVF-06); the choice is remembered as the `verify.library` bookmark.
-    var verifyLibraryPath: String {
-        preferencesStore.bookmark(for: Self.verifyBookmarkKey)?.path ?? ""
-    }
-
-    /// Whether a scheduled check may run at all: Verify is available and the user
-    /// turned the schedule on.
-    var verifyScheduledChecksAllowed: Bool {
-        GuardianVerifyCapability.isEnabled && preferencesStore.verifyAutoCheckEnabled
-    }
-
-    /// The chosen cadence: a week or a month.
-    var verifyCheckInterval: TimeInterval {
-        TimeInterval(preferencesStore.verifyCheckIntervalSeconds)
-    }
-
-    /// `Chronoframe Verify 2026-12-02.csv`
-    static func verifyExportDefaultName(for date: Date = Date(), timeZone: TimeZone = .current) -> String {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.timeZone = timeZone
-        formatter.dateFormat = "yyyy-MM-dd"
-        return "Chronoframe Verify \(formatter.string(from: date)).csv"
-    }
-
-    /// Point the Verify store at the folder saved by an earlier launch. Does not read
-    /// the folder; an unreachable volume only matters when a check runs.
-    func restoreVerifyFolder() {
-        guard let bookmark = preferencesStore.bookmark(for: Self.verifyBookmarkKey),
-              let resolved = folderAccessService.resolveBookmark(bookmark)
-        else { return }
-        if let refreshed = resolved.refreshedBookmark {
-            preferencesStore.storeBookmark(refreshed)
-        }
-        configureVerifyStore(for: resolved.url)
-    }
-
-    private func configureVerifyStore(for url: URL) {
-        verifyStore.configure(
-            libraryIdentity: guardianLibraryIdentity(for: url.path),
-            libraryURL: URL(fileURLWithPath: url.path, isDirectory: true)
-        )
-    }
-
-    /// Choose the folder Verify checks, starting at the saved folder, else the Organize
-    /// destination. Verify only reads the folder, so it must be readable, not writable.
-    func chooseVerifyFolder() async {
-        let start = verifyLibraryPath.isEmpty ? guardianLibraryPath : verifyLibraryPath
-        guard let url = folderAccessService.chooseFolder(
-            startingAt: start,
-            prompt: "Choose Folder to Check"
-        ) else {
-            return
-        }
-        do {
-            try folderAccessService.validateFolder(url, role: .source)
-            let bookmark = try folderAccessService.makeBookmark(for: url, key: Self.verifyBookmarkKey)
-            preferencesStore.storeBookmark(bookmark)
-        } catch {
-            transientErrorMessage = UserFacingErrorMessage.message(for: error, context: .setup)
-            return
-        }
-        configureVerifyStore(for: url)
-    }
-
-    /// Check the folder against its record. The folder's scope is held for the whole check.
-    func runVerify() async {
-        guard verifyStore.libraryURL != nil else { return }
-        let scope = scopedAccess(forKeys: [Self.verifyBookmarkKey])
-        defer { scope?.close() }
-        await verifyStore.verify()
-    }
-
-    func startVerifyTracking() async {
-        guard verifyStore.libraryURL != nil else { return }
-        let scope = scopedAccess(forKeys: [Self.verifyBookmarkKey])
-        defer { scope?.close() }
-        await verifyStore.startTracking()
-    }
-
-    func markVerifyExpected() async {
-        guard verifyStore.libraryURL != nil else { return }
-        let scope = scopedAccess(forKeys: [Self.verifyBookmarkKey])
-        defer { scope?.close() }
-        await verifyStore.markSelectedExpected()
-    }
-
-    /// Save the findings as CSV. No library scope is held: the file goes wherever the
-    /// user chooses, and the store refuses anywhere inside the checked folder.
-    func exportVerifyReport() {
-        guard verifyStore.outcome != nil else { return }
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.commaSeparatedText]
-        panel.nameFieldStringValue = Self.verifyExportDefaultName()
-        panel.directoryURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
-        panel.canCreateDirectories = true
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        verifyStore.exportCSV(to: url)
-    }
-
-    /// One scheduled check when it is due. Does nothing unless Verify is available and
-    /// the schedule is on; holds the folder's scope for the whole check. Returns
-    /// whether a check ran.
-    @discardableResult
-    func runScheduledVerifyTick(now: Date = Date()) async -> Bool {
-        guard verifyScheduledChecksAllowed, verifyStore.libraryURL != nil else { return false }
-        let scope = scopedAccess(forKeys: [Self.verifyBookmarkKey])
-        defer { scope?.close() }
-        return await verifyStore.runDueCheckIfNeeded(interval: verifyCheckInterval, enabled: true, now: now)
-    }
-
-    /// Starts the scheduled checks: one now (catching up a check missed while the app
-    /// was closed), one each time the app becomes active, and one every hour while it
-    /// runs. Called from the post-launch async hook, never from init.
-    func startVerifySchedule() async {
-        guard ProcessInfo.processInfo.environment["CHRONOFRAME_UI_TEST_SCENARIO"] == nil else { return }
-        guard verifyTickTask == nil else { return }
-        verifyActiveObserver = NotificationCenter.default.addObserver(
-            forName: NSApplication.didBecomeActiveNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in
-                await self?.runScheduledVerifyTick()
-            }
-        }
-        verifyTickTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(3600))
-                guard !Task.isCancelled else { return }
-                await self?.runScheduledVerifyTick()
-            }
-        }
-        await runScheduledVerifyTick()
     }
 
     // MARK: - Library Guardian

@@ -299,6 +299,89 @@ final class ChronoframeCoreGuardianVerifyBaselineTests: XCTestCase {
         XCTAssertEqual(plan.startTrackingPaths, ["fine.jpg"])
     }
 
+    // MARK: - Receipt mismatches (INV-33)
+
+    // AGENTS-INVARIANT: 33
+    func testReceiptMismatchPathsAreEligibleFilesThatDifferFromTheirReceipt() {
+        let findings = [
+            newFinding("match.jpg", digest: "same"),
+            newFinding("decayed.jpg", digest: "now"),
+            newFinding("noreceipt.jpg", digest: "x"),
+            newFinding("ineligible.jpg", digest: "now"),
+            GuardianIntegrityFinding(relativePath: "unread.jpg", status: .new, trustState: .unprotected),
+        ]
+        let provenance: [String: FileIdentity] = [
+            "match.jpg": FileIdentity(size: 10, digest: "same"),
+            "decayed.jpg": FileIdentity(size: 10, digest: "then"),
+            "ineligible.jpg": FileIdentity(size: 10, digest: "then"),
+            "unread.jpg": FileIdentity(size: 10, digest: "then"),
+        ]
+        let eligible: Set<String> = ["match.jpg", "decayed.jpg", "noreceipt.jpg", "unread.jpg"]
+
+        let mismatched = GuardianVerifyBaseline.receiptMismatchPaths(
+            eligible: eligible,
+            provenance: provenance,
+            report: report(findings)
+        )
+
+        XCTAssertEqual(mismatched, ["decayed.jpg"])
+    }
+
+    // AGENTS-INVARIANT: 33
+    func testReceiptMismatchEntriesKeepTheReceiptAsBaselineAndHoldForReview() {
+        let now = referenceDate.addingTimeInterval(1_000)
+        let findings = [
+            newFinding("decayed.jpg", digest: "now", size: 10),
+            newFinding("decayed.jpg", digest: "now", size: 10),
+            newFinding("edited.jpg", digest: "now", size: 12),
+            newFinding("noreceipt.jpg", digest: "x"),
+        ]
+        let provenance: [String: FileIdentity] = [
+            "decayed.jpg": FileIdentity(size: 10, digest: "then"),
+            "edited.jpg": FileIdentity(size: 10, digest: "then"),
+        ]
+        let earlier = entry("edited.jpg", trustState: .unprotected, digest: "now", size: 12)
+
+        let entries = GuardianVerifyBaseline.receiptMismatchEntries(
+            paths: ["decayed.jpg", "edited.jpg", "noreceipt.jpg"],
+            provenance: provenance,
+            report: report(findings),
+            manifest: ["edited.jpg": earlier],
+            now: now
+        )
+
+        XCTAssertEqual(entries.map(\.relativePath), ["decayed.jpg", "edited.jpg"], "one entry per path, none without a receipt")
+        for entry in entries {
+            XCTAssertEqual(entry.digest, "then", "the receipt's digest is the baseline, never today's bytes")
+            XCTAssertEqual(entry.size, 10)
+            XCTAssertEqual(entry.trustState, .changedPendingReview)
+            XCTAssertEqual(entry.provenance, .verifiedTransfer)
+            XCTAssertNil(entry.lastVerifiedAt)
+            XCTAssertEqual(entry.modificationTime, 100)
+        }
+        XCTAssertEqual(entries[0].firstObservedAt, now)
+        XCTAssertEqual(entries[1].firstObservedAt, referenceDate, "an existing entry keeps its first-observed date")
+
+        // The classifier then reports them as changed: possible damage for the same size,
+        // an edit for a different size.
+        let manifest = Dictionary(uniqueKeysWithValues: entries.map { ($0.relativePath, $0) })
+        let classified = GuardianIntegrityClassifier().classify(
+            libraryRoot: libraryRoot.path,
+            manifest: manifest,
+            observations: [
+                GuardianFileObservation(relativePath: "decayed.jpg", size: 10, modificationTime: 100, digest: "now", outcome: .hashed),
+                GuardianFileObservation(relativePath: "edited.jpg", size: 12, modificationTime: 100, digest: "now", outcome: .hashed),
+            ],
+            partialScan: false,
+            now: now
+        )
+        let byPath = Dictionary(uniqueKeysWithValues: classified.findings.map { ($0.relativePath, $0) })
+        XCTAssertEqual(byPath["decayed.jpg"]?.status, .corrupt)
+        XCTAssertEqual(byPath["edited.jpg"]?.status, .modified)
+        XCTAssertEqual(byPath["decayed.jpg"]?.trustState, .changedPendingReview)
+        XCTAssertFalse(GuardianVerifyBaseline.plan(report: classified, manifest: manifest).startTrackingPaths.contains("decayed.jpg"))
+    }
+
     // MARK: - Receipt provenance
 
     func testReceiptProvenanceUsesCompletedReceiptsOnly() {

@@ -118,6 +118,37 @@ final class VerifyViewTests: XCTestCase {
         XCTAssertEqual(VerifyView.Filter.allCases.map(\.title), ["All", "Changed", "Missing", "Couldn't check", "Not tracked"])
     }
 
+    func testTrackingConfirmCountsOnlyFilesRecordedAsToday() {
+        let base = outcome(findings: [
+            finding("n1.jpg", .new, trust: .unprotected),
+            finding("n2.jpg", .new, trust: .unprotected),
+            finding("n3.jpg", .new, trust: .unprotected),
+        ])
+        XCTAssertEqual(VerifyView.recordedAsTodayCount(base), 3)
+        let withMismatch = GuardianVerifyOutcome(
+            report: base.report,
+            summary: base.summary,
+            rows: base.rows,
+            baseline: base.baseline,
+            receiptMatchCount: 0,
+            receiptMismatchCount: 1
+        )
+        XCTAssertEqual(VerifyView.recordedAsTodayCount(withMismatch), 2, "a file that differs from its receipt is not recorded as it is today")
+        XCTAssertEqual(VerifyView.recordedAsTodayCount(nil), 0)
+    }
+
+    func testTrackedLineCountsEveryTrackedFile() {
+        let result = GuardianVerifyTrackingResult(
+            trackedFromReceipts: 1,
+            trackedAsToday: 2,
+            heldForReview: 4,
+            trackedAt: Date(timeIntervalSince1970: 1_800_000_000),
+            alreadyTracked: 10_000,
+            receiptMismatches: 1
+        )
+        XCTAssertEqual(result.totalTracked, 10_008, "files tracked before this action still count")
+    }
+
     func testOnlyChangedAndMissingRowsAreSelectable() {
         let rows = mixedOutcome.rows
         XCTAssertEqual(VerifyView.selectablePaths(in: rows), ["a.jpg", "b.jpg", "c.jpg"])

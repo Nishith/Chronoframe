@@ -202,32 +202,135 @@ final class SwiftGuardianVerifyEngineTests: XCTestCase {
         try standardLibrary()
         try writeReceipt(transfers: [
             (libraryURL.appendingPathComponent("a.jpg"), try identityRawValue(of: "a.jpg")),
-            // A receipt that disagrees with the bytes on disk seeds nothing.
+            // A receipt that disagrees with the bytes on disk is never trusted as today:
+            // the file is recorded from its receipt and held for review (INV-33).
             (libraryURL.appendingPathComponent("b.jpg"), "999_deadbeef"),
         ])
 
         let outcome = try await verify()
         XCTAssertEqual(outcome.receiptMatchCount, 1)
+        XCTAssertEqual(outcome.receiptMismatchCount, 1)
 
         clock.now = t1
         let result = try await engine.startTracking(libraryURL: libraryURL, outcome: outcome, libraryIdentity: identity)
 
         XCTAssertEqual(result.trackedFromReceipts, 1)
-        XCTAssertEqual(result.trackedAsToday, 2)
+        XCTAssertEqual(result.trackedAsToday, 1)
+        XCTAssertEqual(result.receiptMismatches, 1)
         XCTAssertEqual(result.heldForReview, 0)
+        XCTAssertEqual(result.alreadyTracked, 0)
+        XCTAssertEqual(result.totalTracked, 3)
         XCTAssertEqual(result.trackedAt, t1)
         let manifest = try loadManifest()
         XCTAssertEqual(manifest["a.jpg"]?.trustState, .trusted)
         XCTAssertEqual(manifest["a.jpg"]?.provenance, .verifiedTransfer)
-        XCTAssertEqual(manifest["b.jpg"]?.trustState, .trusted)
-        XCTAssertEqual(manifest["b.jpg"]?.provenance, .userAccepted)
+        XCTAssertEqual(manifest["b.jpg"]?.trustState, .changedPendingReview)
+        XCTAssertEqual(manifest["b.jpg"]?.digest, "deadbeef")
+        XCTAssertEqual(manifest["b.jpg"]?.size, 999)
         XCTAssertEqual(manifest["sub/c.jpg"]?.trustState, .trusted)
         XCTAssertEqual(manifest["sub/c.jpg"]?.provenance, .userAccepted)
 
         clock.now = t2
         let after = try await verify()
-        XCTAssertEqual(after.summary.unchanged, 3)
-        XCTAssertTrue(after.rows.isEmpty)
+        XCTAssertEqual(after.summary.unchanged, 2)
+        XCTAssertEqual(after.rows.map(\.relativePath), ["b.jpg"])
+        XCTAssertEqual(after.rows.first?.kind, .changed)
+        XCTAssertEqual(after.rows.first?.status, .modified, "a different size reads as an edit")
+    }
+
+    // AGENTS-INVARIANT: 33
+    func testStartTrackingNeverTrustsAFileThatNoLongerMatchesItsReceipt() async throws {
+        try standardLibrary()
+        // Organize copied a.jpg and recorded its verified hash; it then silently decayed
+        // (same size, same modification date, different bytes) before Verify ever saw it.
+        try writeReceipt(transfers: [
+            (libraryURL.appendingPathComponent("a.jpg"), try identityRawValue(of: "a.jpg")),
+        ])
+        let receiptDigest = try XCTUnwrap(FileIdentity(rawValue: try identityRawValue(of: "a.jpg"))).digest
+        try flipByte("a.jpg", to: "ALPHA-bytes")
+
+        let outcome = try await verify()
+        XCTAssertEqual(outcome.receiptMatchCount, 0)
+        XCTAssertEqual(outcome.receiptMismatchCount, 1)
+        XCTAssertTrue(outcome.baseline.startTrackingPaths.contains("a.jpg"))
+
+        clock.now = t1
+        let result = try await engine.startTracking(libraryURL: libraryURL, outcome: outcome, libraryIdentity: identity)
+        XCTAssertEqual(result.receiptMismatches, 1)
+        XCTAssertEqual(result.trackedFromReceipts, 0)
+        XCTAssertEqual(result.trackedAsToday, 2)
+
+        // The decayed bytes are never recorded as good: the receipt stays the baseline.
+        let entry = try XCTUnwrap(try loadManifest()["a.jpg"])
+        XCTAssertEqual(entry.digest, receiptDigest)
+        XCTAssertEqual(entry.trustState, .changedPendingReview)
+        XCTAssertNotEqual(entry.provenance, .userAccepted)
+
+        // Every later check reports it as changed, as possible damage, until the user acts.
+        for moment in [t2, t3] {
+            clock.now = moment
+            let check = try await verify()
+            XCTAssertEqual(check.rows.map(\.relativePath), ["a.jpg"])
+            XCTAssertEqual(check.rows.first?.kind, .changed)
+            XCTAssertEqual(check.rows.first?.status, .corrupt)
+            XCTAssertEqual(check.rows.first?.foundAt, t2, "found on the first check after tracking")
+            XCTAssertEqual(check.summary.unchanged, 2)
+        }
+
+        // A second Start Tracking can't sweep it in either: it is no longer eligible.
+        let again = try await verify()
+        XCTAssertFalse(again.baseline.startTrackingPaths.contains("a.jpg"))
+    }
+
+    func testVerifyOfUnavailableFolderSaysSoAndReportsNothingMissing() async throws {
+        try standardLibrary()
+        let outcome = try await verify()
+        _ = try await engine.startTracking(libraryURL: libraryURL, outcome: outcome, libraryIdentity: identity)
+        let manifestBefore = try loadManifest()
+
+        // The drive holding the folder is disconnected.
+        let parked = rootURL.appendingPathComponent("parked", isDirectory: true)
+        try FileManager.default.moveItem(at: libraryURL, to: parked)
+        clock.now = t1
+        do {
+            _ = try await verify()
+            XCTFail("an unavailable folder must not be checked")
+        } catch let error as GuardianVerifyEngineError {
+            XCTAssertEqual(error, .folderUnavailable)
+            XCTAssertEqual(
+                error.errorDescription,
+                "Chronoframe can't open this folder right now. If it's on an external drive, connect the drive and try again. Nothing was changed."
+            )
+        }
+        XCTAssertEqual(try loadManifest(), manifestBefore, "nothing is marked missing or changed")
+
+        // A path that is a file, not a folder, is unavailable too.
+        try Data("x".utf8).write(to: libraryURL)
+        do {
+            _ = try await verify()
+            XCTFail("a file in place of the folder must not be checked")
+        } catch let error as GuardianVerifyEngineError {
+            XCTAssertEqual(error, .folderUnavailable)
+        }
+        try FileManager.default.removeItem(at: libraryURL)
+
+        try FileManager.default.moveItem(at: parked, to: libraryURL)
+        clock.now = t2
+        let back = try await verify()
+        XCTAssertEqual(back.summary.unchanged, 3)
+        XCTAssertEqual(back.summary.missing, 0)
+    }
+
+    func testFolderOverlappingAppRecordsIsDetected() {
+        let guardianRoot = RuntimePaths.applicationSupportDirectory()
+            .appendingPathComponent("guardian", isDirectory: true)
+        XCTAssertTrue(SwiftGuardianVerifyEngine.folderOverlapsAppRecords(guardianRoot))
+        XCTAssertTrue(SwiftGuardianVerifyEngine.folderOverlapsAppRecords(guardianRoot.deletingLastPathComponent()))
+        XCTAssertFalse(SwiftGuardianVerifyEngine.folderOverlapsAppRecords(libraryURL))
+        XCTAssertEqual(
+            GuardianVerifyEngineError.folderContainsAppRecords.errorDescription,
+            "This folder holds Chronoframe's own records, so it can't be checked. Choose the folder that holds your photos and videos. Nothing was changed."
+        )
     }
 
     func testCompanionReceiptEntriesAreNeverCountedAsReceiptMatches() async throws {
@@ -543,7 +646,7 @@ final class SwiftGuardianVerifyEngineTests: XCTestCase {
             _ = try await nested.verify(libraryURL: libraryURL, libraryIdentity: identity, isCancelled: { false })
             XCTFail("a state directory inside the library must be refused")
         } catch let error as GuardianVerifyEngineError {
-            XCTAssertEqual(error, .failed)
+            XCTAssertEqual(error, .folderContainsAppRecords)
         }
         // A state directory equal to the library is refused.
         let same = makeEngine(stateDirectory: libraryURL)
@@ -551,7 +654,7 @@ final class SwiftGuardianVerifyEngineTests: XCTestCase {
             _ = try await same.verify(libraryURL: libraryURL, libraryIdentity: identity, isCancelled: { false })
             XCTFail("a state directory equal to the library must be refused")
         } catch let error as GuardianVerifyEngineError {
-            XCTAssertEqual(error, .failed)
+            XCTAssertEqual(error, .folderContainsAppRecords)
         }
         // A symlink that leads into the library does not hide the overlap.
         let link = rootURL.appendingPathComponent("state-link")
@@ -561,7 +664,7 @@ final class SwiftGuardianVerifyEngineTests: XCTestCase {
             _ = try await viaLink.verify(libraryURL: libraryURL, libraryIdentity: identity, isCancelled: { false })
             XCTFail("a state directory reached through a symlink into the library must be refused")
         } catch let error as GuardianVerifyEngineError {
-            XCTAssertEqual(error, .failed)
+            XCTAssertEqual(error, .folderContainsAppRecords)
         }
         XCTAssertEqual(try snapshot(of: libraryURL), untouched, "a refused run creates nothing in the library")
 
@@ -571,7 +674,7 @@ final class SwiftGuardianVerifyEngineTests: XCTestCase {
             _ = try await nested.startTracking(libraryURL: libraryURL, outcome: outcome, libraryIdentity: identity)
             XCTFail("startTracking must refuse an overlapping state directory")
         } catch let error as GuardianVerifyEngineError {
-            XCTAssertEqual(error, .failed)
+            XCTAssertEqual(error, .folderContainsAppRecords)
         }
         _ = try await engine.startTracking(libraryURL: libraryURL, outcome: outcome, libraryIdentity: identity)
         clock.now = t1
@@ -583,7 +686,7 @@ final class SwiftGuardianVerifyEngineTests: XCTestCase {
             try await nested.markExpected(relativePaths: ["a.jpg"], outcome: changed, libraryIdentity: identity)
             XCTFail("markExpected must refuse an overlapping state directory")
         } catch let error as GuardianVerifyEngineError {
-            XCTAssertEqual(error, .failed)
+            XCTAssertEqual(error, .folderContainsAppRecords)
         }
         XCTAssertEqual(try snapshot(of: libraryURL), afterEdit)
         XCTAssertEqual(try loadManifest()["a.jpg"]?.trustState, .changedPendingReview)

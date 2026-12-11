@@ -76,6 +76,10 @@ enum VerifyCopy {
     static let receiptMatchesTemplate = "%@ match Chronoframe's copy receipts and will be tracked from them."
     /// "1 file match" would read wrongly, so one file gets its own sentence.
     static let receiptMatchesTemplateOne = "%@ matches Chronoframe's copy receipts and will be tracked from it."
+    /// Files whose bytes differ from their copy receipt: recorded from the receipt and
+    /// listed as changed, never recorded as they are today (INV-33).
+    static let receiptMismatchesTemplate = "%@ no longer match Chronoframe's copy receipts, so they are recorded from the receipts, not as they are today. The next check lists them as changed."
+    static let receiptMismatchesTemplateOne = "%@ no longer matches Chronoframe's copy receipts, so it is recorded from its receipt, not as it is today. The next check lists it as changed."
     static let trackingConfirmTemplate = "Chronoframe will record %@ as they are today. Nothing in the folder is changed."
     static let trackingConfirmTemplateOne = "Chronoframe will record %@ as it is today. Nothing in the folder is changed."
     static let trackedTemplate = "Tracking %1$@ as of %2$@. The next check compares every tracked photo and video against this record."
@@ -113,7 +117,8 @@ enum VerifyCopy {
         filterAll, filterChanged, filterMissing, filterCouldNotCheck, filterNotTracked, never,
         markExpectedButton, markExpectedConfirmTitle, markExpectedConfirmButton, exportButton,
         scheduleToggle, everyWeek, everyMonth,
-        receiptMatchesTemplate, receiptMatchesTemplateOne, trackingConfirmTemplate, trackingConfirmTemplateOne,
+        receiptMatchesTemplate, receiptMatchesTemplateOne, receiptMismatchesTemplate, receiptMismatchesTemplateOne,
+        trackingConfirmTemplate, trackingConfirmTemplateOne,
         trackedTemplate, lastCheckedTemplate, nextCheckTemplate,
         unchangedTemplate, changedTemplate, missingOne, missingOther, couldNotCheckTemplate, notTrackedTemplate,
         markExpectedConfirmTemplate,
@@ -146,6 +151,10 @@ enum VerifyCopy {
 
     static func receiptMatches(_ count: Int) -> String {
         AppLocalization.format(count == 1 ? receiptMatchesTemplateOne : receiptMatchesTemplate, PluralPhrases.files(count))
+    }
+
+    static func receiptMismatches(_ count: Int) -> String {
+        AppLocalization.format(count == 1 ? receiptMismatchesTemplateOne : receiptMismatchesTemplate, PluralPhrases.files(count))
     }
 
     static func trackingConfirmMessage(count: Int) -> String {

@@ -164,7 +164,7 @@ struct VerifyView: View {
                 Text(LocalizedStringKey(VerifyCopy.cancelButton), bundle: .module)
             }
         } message: {
-            Text(verbatim: VerifyCopy.trackingConfirmMessage(count: store.outcome?.baseline.startTrackingPaths.count ?? 0))
+            Text(verbatim: VerifyCopy.trackingConfirmMessage(count: Self.recordedAsTodayCount(store.outcome)))
         }
         .confirmationDialog(
             Text(LocalizedStringKey(VerifyCopy.markExpectedConfirmTitle), bundle: .module),
@@ -226,6 +226,13 @@ struct VerifyView: View {
         return !outcome.rows.isEmpty
     }
 
+    /// The files "Start Tracking" records as they are today: the eligible ones, less
+    /// those that differ from their copy receipt (recorded from the receipt instead).
+    static func recordedAsTodayCount(_ outcome: GuardianVerifyOutcome?) -> Int {
+        guard let outcome else { return 0 }
+        return max(outcome.baseline.startTrackingPaths.count - outcome.receiptMismatchCount, 0)
+    }
+
     @ViewBuilder
     private var stateView: some View {
         switch currentStateBlock {
@@ -246,13 +253,21 @@ struct VerifyView: View {
         case .working:
             ProgressView().controlSize(.small)
         case let .tracked(result):
-            Text(verbatim: VerifyCopy.trackedLine(
-                count: result.trackedFromReceipts + result.trackedAsToday,
-                date: VerifyCopy.dateText(result.trackedAt)
-            ))
-            .scaledFont(.body)
-            .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
-            .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(verbatim: VerifyCopy.trackedLine(
+                    count: result.totalTracked,
+                    date: VerifyCopy.dateText(result.trackedAt)
+                ))
+                .scaledFont(.body)
+                .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                if result.receiptMismatches > 0 {
+                    Text(verbatim: VerifyCopy.receiptMismatches(result.receiptMismatches))
+                        .scaledFont(.body)
+                        .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
         case .notTrackedYet:
             notTrackedBlock
         case .summary:
@@ -274,6 +289,12 @@ struct VerifyView: View {
                 Text(verbatim: VerifyCopy.receiptMatches(matches))
                     .scaledFont(.body)
                     .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
+            }
+            if let mismatches = store.outcome?.receiptMismatchCount, mismatches > 0 {
+                Text(verbatim: VerifyCopy.receiptMismatches(mismatches))
+                    .scaledFont(.body)
+                    .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Text(LocalizedStringKey(VerifyCopy.trackingNote), bundle: .module)
                 .scaledFont(.label)

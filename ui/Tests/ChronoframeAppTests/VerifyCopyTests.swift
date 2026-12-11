@@ -48,6 +48,14 @@ final class VerifyCopyTests: XCTestCase {
             "7 files match Chronoframe's copy receipts and will be tracked from them."
         )
         XCTAssertEqual(
+            VerifyCopy.receiptMismatches(1),
+            "1 file no longer matches Chronoframe's copy receipts, so it is recorded from its receipt, not as it is today. The next check lists it as changed."
+        )
+        XCTAssertEqual(
+            VerifyCopy.receiptMismatches(4),
+            "4 files no longer match Chronoframe's copy receipts, so they are recorded from the receipts, not as they are today. The next check lists them as changed."
+        )
+        XCTAssertEqual(
             VerifyCopy.trackingConfirmMessage(count: 1),
             "Chronoframe will record 1 file as it is today. Nothing in the folder is changed."
         )
@@ -99,6 +107,7 @@ final class VerifyCopyTests: XCTestCase {
             VerifyCopy.unchanged(1), VerifyCopy.changed(2), VerifyCopy.missing(3),
             VerifyCopy.couldNotCheck(4), VerifyCopy.notTracked(5),
             VerifyCopy.receiptMatches(1), VerifyCopy.receiptMatches(2),
+            VerifyCopy.receiptMismatches(1), VerifyCopy.receiptMismatches(2),
             VerifyCopy.trackingConfirmMessage(count: 1), VerifyCopy.trackingConfirmMessage(count: 2),
             VerifyCopy.markExpectedConfirmMessage(count: 2),
             VerifyCopy.trackedLine(count: 2, date: "Dec 2, 2026"),

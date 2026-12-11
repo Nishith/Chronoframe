@@ -985,6 +985,104 @@ final class GuardianVerifyStoreTests: XCTestCase {
         XCTAssertEqual(notifier.calls.first?.missing, 2)
     }
 
+    func testUnfinishedDueCheckRetriesAfterADayNotAFullPeriod() async {
+        let clean = outcome(alreadyTrusted: 3, unchanged: 3)
+        let engine = MockGuardianVerifyEngine(verifyResult: .success(clean))
+        let store = await primedStore(engine, primedWith: clean)
+
+        // The folder is offline when the weekly check comes due.
+        engine.verifyResult = .failure(GuardianVerifyEngineError.folderUnavailable)
+        let ran = await store.runDueCheckIfNeeded(interval: 604_800, enabled: true, now: now)
+        XCTAssertTrue(ran)
+        let retryAt = now.addingTimeInterval(GuardianVerifyStore.retryAfterUnfinishedCheck)
+        XCTAssertEqual(store.scheduleState.nextRunAt, retryAt)
+        XCTAssertEqual(store.scheduleState.lastAttemptedAt, now)
+        XCTAssertNil(store.scheduleState.lastSucceededAt)
+        XCTAssertEqual(persistence.state(for: identityA), store.scheduleState)
+
+        // Not retried at once (no hourly hammering), but well before a week has passed.
+        let tooSoon = await store.runDueCheckIfNeeded(interval: 604_800, enabled: true, now: now.addingTimeInterval(3_600))
+        XCTAssertFalse(tooSoon)
+        engine.verifyResult = .success(clean)
+        let retried = await store.runDueCheckIfNeeded(interval: 604_800, enabled: true, now: retryAt)
+        XCTAssertTrue(retried)
+        XCTAssertEqual(store.scheduleState.lastSucceededAt, retryAt)
+        XCTAssertEqual(store.scheduleState.nextRunAt, retryAt.addingTimeInterval(604_800))
+
+        // A check the user stops is retried the same way.
+        let gate = VerifyGate()
+        engine.verifyGate = gate
+        let stopAt = retryAt.addingTimeInterval(604_800)
+        let inFlight = Task { await store.runDueCheckIfNeeded(interval: 604_800, enabled: true, now: stopAt) }
+        while !gate.isWaiting { await Task.yield() }
+        engine.verifyResult = .failure(CancellationError())
+        store.cancel()
+        gate.open()
+        _ = await inFlight.value
+        XCTAssertEqual(store.scheduleState.nextRunAt, stopAt.addingTimeInterval(GuardianVerifyStore.retryAfterUnfinishedCheck))
+    }
+
+    func testDueCheckDoesNotRepeatKnownFindings() async {
+        let clean = outcome(alreadyTrusted: 3, unchanged: 3)
+        let engine = MockGuardianVerifyEngine(verifyResult: .success(clean))
+        let store = await primedStore(engine, primedWith: clean)
+
+        // c.jpg and m.jpg were first found by an earlier check; n2.jpg is new this time.
+        let earlier = now.addingTimeInterval(-604_800)
+        func found(_ path: String, _ kind: GuardianVerifyRowKind, at date: Date) -> GuardianVerifyRow {
+            GuardianVerifyRow(relativePath: path, kind: kind, status: kind == .missing ? .missing : .corrupt, lastVerifiedAt: earlier, foundAt: date)
+        }
+        let known = outcome(rows: [found("c.jpg", .changed, at: earlier), found("m.jpg", .missing, at: earlier)], alreadyTrusted: 3)
+        engine.verifyResult = .success(known)
+        _ = await store.runDueCheckIfNeeded(interval: 604_800, enabled: true, now: now)
+        XCTAssertTrue(notifier.calls.isEmpty, "findings the user has already seen are not announced again")
+
+        let oneNew = outcome(
+            rows: [found("c.jpg", .changed, at: earlier), found("m.jpg", .missing, at: earlier), found("n2.jpg", .changed, at: now)],
+            alreadyTrusted: 3
+        )
+        engine.verifyResult = .success(oneNew)
+        _ = await store.runDueCheckIfNeeded(interval: 604_800, enabled: true, now: now.addingTimeInterval(700_000))
+        XCTAssertEqual(notifier.calls.count, 1)
+        XCTAssertEqual(notifier.calls.first?.changed, 1)
+        XCTAssertEqual(notifier.calls.first?.missing, 0)
+    }
+
+    func testManualCheckOfTrackedFolderAdvancesSchedule() async {
+        let clean = outcome(alreadyTrusted: 3, unchanged: 3)
+        let engine = MockGuardianVerifyEngine(verifyResult: .success(clean))
+        let store = makeStore(engine)
+        store.configure(libraryIdentity: identityA, libraryURL: library)
+
+        await store.verify(scheduleInterval: 604_800, now: now)
+
+        let expected = GuardianScheduleState(nextRunAt: now.addingTimeInterval(604_800), lastAttemptedAt: now, lastSucceededAt: now)
+        XCTAssertEqual(store.scheduleState, expected)
+        XCTAssertEqual(persistence.state(for: identityA), expected)
+        // So the scheduled tick that follows (the app becoming active) doesn't hash again.
+        let ran = await store.runDueCheckIfNeeded(interval: 604_800, enabled: true, now: now.addingTimeInterval(60))
+        XCTAssertFalse(ran)
+        XCTAssertEqual(engine.verifyCount, 1)
+    }
+
+    func testManualCheckLeavesScheduleAloneWhenUntrackedIncompleteOrFailed() async {
+        let engine = MockGuardianVerifyEngine(verifyResult: .success(outcome(rows: [row("n.jpg", .notTracked)], trackable: ["n.jpg"])))
+        let store = makeStore(engine)
+        store.configure(libraryIdentity: identityA, libraryURL: library)
+
+        await store.verify(scheduleInterval: 604_800, now: now)
+        engine.verifyResult = .success(outcome(complete: false, alreadyTrusted: 3))
+        await store.verify(scheduleInterval: 604_800, now: now)
+        engine.verifyResult = .failure(GuardianVerifyEngineError.failed)
+        await store.verify(scheduleInterval: 604_800, now: now)
+        // Without a cadence the schedule is never touched.
+        engine.verifyResult = .success(outcome(alreadyTrusted: 3, unchanged: 3))
+        await store.verify()
+
+        XCTAssertEqual(persistence.saveCount, 0)
+        XCTAssertEqual(store.scheduleState, GuardianScheduleState())
+    }
+
     // AGENTS-INVARIANT: 33
     func testDueCheckNeverTracksOrMarks() async {
         let findings = outcome(

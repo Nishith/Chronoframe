@@ -18,19 +18,24 @@ public struct GuardianVerifyOutcome: Equatable, Sendable {
     public let baseline: GuardianVerifyBaselinePlan
     /// `startTrackingPaths` whose identity equals receipt provenance.
     public let receiptMatchCount: Int
+    /// `startTrackingPaths` whose identity differs from their receipt. Tracking
+    /// records them from the receipt and holds them for review (INV-33).
+    public let receiptMismatchCount: Int
 
     public init(
         report: GuardianIntegrityReport,
         summary: GuardianVerifySummary,
         rows: [GuardianVerifyRow],
         baseline: GuardianVerifyBaselinePlan,
-        receiptMatchCount: Int
+        receiptMatchCount: Int,
+        receiptMismatchCount: Int = 0
     ) {
         self.report = report
         self.summary = summary
         self.rows = rows
         self.baseline = baseline
         self.receiptMatchCount = receiptMatchCount
+        self.receiptMismatchCount = receiptMismatchCount
     }
 }
 
@@ -39,12 +44,33 @@ public struct GuardianVerifyTrackingResult: Equatable, Sendable {
     public let trackedAsToday: Int
     public let heldForReview: Int
     public let trackedAt: Date
+    /// Files that were already tracked before this action (still matching).
+    public let alreadyTracked: Int
+    /// Files whose bytes no longer match their Organize receipt. They were recorded
+    /// against the receipt, not as they are today, and the next check lists them as
+    /// changed (INV-33).
+    public let receiptMismatches: Int
 
-    public init(trackedFromReceipts: Int, trackedAsToday: Int, heldForReview: Int, trackedAt: Date) {
+    public init(
+        trackedFromReceipts: Int,
+        trackedAsToday: Int,
+        heldForReview: Int,
+        trackedAt: Date,
+        alreadyTracked: Int = 0,
+        receiptMismatches: Int = 0
+    ) {
         self.trackedFromReceipts = trackedFromReceipts
         self.trackedAsToday = trackedAsToday
         self.heldForReview = heldForReview
         self.trackedAt = trackedAt
+        self.alreadyTracked = alreadyTracked
+        self.receiptMismatches = receiptMismatches
+    }
+
+    /// Every file the next check compares against a record: those already tracked,
+    /// those waiting for review, and those recorded by this action.
+    public var totalTracked: Int {
+        alreadyTracked + heldForReview + trackedFromReceipts + trackedAsToday + receiptMismatches
     }
 }
 
@@ -52,6 +78,12 @@ public enum GuardianVerifyEngineError: LocalizedError, Equatable {
     /// Tracking refused after a partial scan.
     case incompleteScan
     case nothingToTrack
+    /// The folder isn't there or isn't a folder right now (for example an external
+    /// drive that is not connected). Nothing is reported missing.
+    case folderUnavailable
+    /// The folder contains Chronoframe's own records, so checking it would read
+    /// (and write beside) the very records it is checked against.
+    case folderContainsAppRecords
     /// Any I/O or store failure; never raw text.
     case failed
 
@@ -61,6 +93,10 @@ public enum GuardianVerifyEngineError: LocalizedError, Equatable {
             return CoreL10n.text("Some folders couldn't be read, so Chronoframe didn't start tracking. Check that Chronoframe can open the whole folder and try again. Nothing was changed.")
         case .nothingToTrack:
             return CoreL10n.text("Every file in this folder is already tracked or waiting for your review. Nothing was changed.")
+        case .folderUnavailable:
+            return CoreL10n.text("Chronoframe can't open this folder right now. If it's on an external drive, connect the drive and try again. Nothing was changed.")
+        case .folderContainsAppRecords:
+            return CoreL10n.text("This folder holds Chronoframe's own records, so it can't be checked. Choose the folder that holds your photos and videos. Nothing was changed.")
         case .failed:
             return CoreL10n.text("Chronoframe couldn't finish checking this folder. Your files were not changed.")
         }

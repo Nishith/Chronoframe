@@ -98,9 +98,28 @@ public final class GuardianVerifyStore: ObservableObject {
 
     /// Check the configured folder against its record. Reads the folder; writes only
     /// Application Support state (inside the engine).
-    public func verify() async {
+    ///
+    /// With `scheduleInterval` (the app passes the chosen cadence), a complete check
+    /// of a tracked folder counts as this period's check: the schedule is re-anchored
+    /// from now, so a scheduled check doesn't hash the whole folder again right after
+    /// the user's own check. A folder with no baseline, an incomplete check and a
+    /// check that didn't finish leave the schedule as it was.
+    public func verify(scheduleInterval: TimeInterval? = nil, now: Date? = nil) async {
         guard phase == .idle, let libraryIdentity, let libraryURL else { return }
-        _ = await runVerify(libraryIdentity: libraryIdentity, libraryURL: libraryURL)
+        let generation = folderGeneration
+        guard let result = await runVerify(libraryIdentity: libraryIdentity, libraryURL: libraryURL),
+              let scheduleInterval,
+              generation == folderGeneration,
+              result.summary.isComplete,
+              result.baseline.hasBaseline
+        else { return }
+        scheduleState = scheduler.advance(
+            state: scheduleState,
+            interval: scheduleInterval,
+            attemptedAt: now ?? Date(),
+            succeeded: true
+        )
+        schedulePersistence.save(scheduleState, for: libraryIdentity)
     }
 
     /// Cancel an in-flight check.
@@ -299,22 +318,50 @@ public final class GuardianVerifyStore: ObservableObject {
         let result = await runVerify(libraryIdentity: libraryIdentity, libraryURL: libraryURL)
         guard generation == folderGeneration else { return false }
 
-        scheduleState = scheduler.advance(
-            state: scheduleState,
-            interval: interval,
-            attemptedAt: now,
-            succeeded: result?.summary.isComplete == true
-        )
+        if let result {
+            scheduleState = scheduler.advance(
+                state: scheduleState,
+                interval: interval,
+                attemptedAt: now,
+                succeeded: result.summary.isComplete
+            )
+        } else {
+            // The check didn't finish (folder offline, Stop pressed, engine failure).
+            // Try again after a short wait instead of skipping a whole period.
+            scheduleState.lastAttemptedAt = now
+            scheduleState.nextRunAt = now.addingTimeInterval(min(Self.retryAfterUnfinishedCheck, max(interval, 0)))
+        }
         schedulePersistence.save(scheduleState, for: libraryIdentity)
 
-        if let summary = result?.summary, summary.changed + summary.missing > 0 {
-            notifier?.notifyVerifyFindings(
-                folderName: libraryURL.lastPathComponent,
-                changed: summary.changed,
-                missing: summary.missing
-            )
+        if let result {
+            let fresh = Self.newFindingCounts(in: result)
+            if fresh.changed + fresh.missing > 0 {
+                notifier?.notifyVerifyFindings(
+                    folderName: libraryURL.lastPathComponent,
+                    changed: fresh.changed,
+                    missing: fresh.missing
+                )
+            }
         }
         return true
+    }
+
+    /// How long a scheduled check that didn't finish waits before it is tried again.
+    public static let retryAfterUnfinishedCheck: TimeInterval = 24 * 60 * 60
+
+    /// Changed and missing rows first found by this check. A finding the user has
+    /// already seen keeps its earlier "found" date, so it is not announced again.
+    static func newFindingCounts(in outcome: GuardianVerifyOutcome) -> (changed: Int, missing: Int) {
+        var changed = 0
+        var missing = 0
+        for row in outcome.rows where row.foundAt == outcome.summary.checkedAt {
+            switch row.kind {
+            case .changed: changed += 1
+            case .missing: missing += 1
+            case .couldNotCheck, .notTracked: break
+            }
+        }
+        return (changed, missing)
     }
 
     // MARK: - Helpers

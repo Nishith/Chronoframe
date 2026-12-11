@@ -57,6 +57,9 @@ public struct SwiftGuardianVerifyEngine: GuardianVerifyEngine {
     ) async throws -> GuardianVerifyOutcome {
         try mapErrors {
             let paths = try resolvePaths(libraryURL: libraryURL, identity: libraryIdentity)
+            // A folder that isn't there right now (an unplugged drive) is reported as
+            // unavailable; it is never read as "every file went missing".
+            guard Self.isDirectory(libraryURL) else { throw GuardianVerifyEngineError.folderUnavailable }
 
             // The probe is read-only and runs before any state is created, so a
             // cancelled check leaves nothing behind.
@@ -98,6 +101,11 @@ public struct SwiftGuardianVerifyEngine: GuardianVerifyEngine {
                     receiptMatchCount += 1
                 }
             }
+            let receiptMismatchCount = GuardianVerifyBaseline.receiptMismatchPaths(
+                eligible: baseline.startTrackingPaths,
+                provenance: provenance,
+                report: report
+            ).count
 
             let built = GuardianVerifyReportBuilder.build(report: report, manifest: reloaded, changeLog: changeLog)
             return GuardianVerifyOutcome(
@@ -105,7 +113,8 @@ public struct SwiftGuardianVerifyEngine: GuardianVerifyEngine {
                 summary: built.summary,
                 rows: built.rows,
                 baseline: baseline,
-                receiptMatchCount: receiptMatchCount
+                receiptMatchCount: receiptMatchCount,
+                receiptMismatchCount: receiptMismatchCount
             )
         }
     }
@@ -148,13 +157,30 @@ public struct SwiftGuardianVerifyEngine: GuardianVerifyEngine {
                 manifest: manifest,
                 now: now
             )
-            let accepted = updater.accept(
-                relativePaths: eligible.subtracting(seeded.map(\.relativePath)),
+            // A file whose bytes differ from its own receipt changed after Chronoframe
+            // copied it. It is recorded against the receipt and held for review, never
+            // accepted as it is today (INV-33).
+            let mismatched = GuardianVerifyBaseline.receiptMismatchPaths(
+                eligible: eligible,
+                provenance: provenance,
+                report: outcome.report
+            )
+            let held = GuardianVerifyBaseline.receiptMismatchEntries(
+                paths: mismatched,
+                provenance: provenance,
                 report: outcome.report,
                 manifest: manifest,
                 now: now
             )
-            let upserts = seeded + accepted
+            let accepted = updater.accept(
+                relativePaths: eligible
+                    .subtracting(seeded.map(\.relativePath))
+                    .subtracting(mismatched),
+                report: outcome.report,
+                manifest: manifest,
+                now: now
+            )
+            let upserts = seeded + held + accepted
             guard !upserts.isEmpty else { throw GuardianVerifyEngineError.nothingToTrack }
             try store.upsert(upserts)
 
@@ -162,7 +188,9 @@ public struct SwiftGuardianVerifyEngine: GuardianVerifyEngine {
                 trackedFromReceipts: seeded.count,
                 trackedAsToday: accepted.count,
                 heldForReview: plan.heldForReviewCount,
-                trackedAt: now
+                trackedAt: now,
+                alreadyTracked: plan.alreadyTrustedCount,
+                receiptMismatches: held.count
             )
         }
     }
@@ -224,14 +252,22 @@ public struct SwiftGuardianVerifyEngine: GuardianVerifyEngine {
         let changeLogURL: URL
     }
 
-    /// Resolves the state locations and refuses (`.failed`) when they overlap the
-    /// checked folder, before anything is created.
+    /// Whether a folder would overlap Chronoframe's own Guardian records in
+    /// Application Support, so the picker can refuse it before any check runs.
+    public static func folderOverlapsAppRecords(_ folder: URL) -> Bool {
+        let guardianRoot = RuntimePaths.applicationSupportDirectory()
+            .appendingPathComponent("guardian", isDirectory: true)
+        return GuardianMultiRootLock.pathsOverlap(canonicalPath(folder), canonicalPath(guardianRoot))
+    }
+
+    /// Resolves the state locations and refuses (`.folderContainsAppRecords`) when
+    /// they overlap the checked folder, before anything is created.
     private func resolvePaths(libraryURL: URL, identity: GuardianLibraryIdentity) throws -> StatePaths {
         let directory = stateDirectory(identity)
         let libraryPath = Self.canonicalPath(libraryURL)
         let statePath = Self.canonicalPath(directory)
         guard !GuardianMultiRootLock.pathsOverlap(libraryPath, statePath) else {
-            throw GuardianVerifyEngineError.failed
+            throw GuardianVerifyEngineError.folderContainsAppRecords
         }
         return StatePaths(
             stateDirectory: directory,
@@ -255,6 +291,12 @@ public struct SwiftGuardianVerifyEngine: GuardianVerifyEngine {
             resolved.appendPathComponent(component)
         }
         return resolved.path
+    }
+
+    /// `stat` follows a link to the folder itself, as the probe does.
+    private static func isDirectory(_ url: URL) -> Bool {
+        var info = stat()
+        return stat(url.path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFDIR
     }
 
     private func ensureDirectory(_ url: URL) throws {

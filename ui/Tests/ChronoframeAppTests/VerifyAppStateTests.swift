@@ -17,6 +17,8 @@ final class VerifyAppStateTests: XCTestCase {
         tempRoot = FileManager.default.temporaryDirectory
             .appendingPathComponent("verify-appstate-tests-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+        UserDefaults.standard.removeObject(forKey: AppState.verifyLibraryUUIDKey)
+        touchedDefaultsKeys.append(AppState.verifyLibraryUUIDKey)
     }
 
     override func tearDown() async throws {
@@ -91,6 +93,88 @@ final class VerifyAppStateTests: XCTestCase {
 
         XCTAssertEqual(appState.verifyStore.libraryURL?.path, saved.path)
         XCTAssertEqual(appState.verifyStore.phase, .idle)
+    }
+
+    func testRenamedVerifyFolderKeepsItsRecord() async {
+        let harness = AppStateHarness()
+        let original = makeFolder("Photos")
+        let renamed = makeFolder("Photos-2024")
+        harness.folderAccessService.nextChosenFolder = original
+        let first = harness.makeAppState(performInitialBootstrap: false)
+        await first.chooseVerifyFolder()
+        let identity = first.verifyStore.libraryIdentity
+        XCTAssertNotNil(identity)
+
+        // The user renames the folder; on relaunch the bookmark follows it.
+        harness.folderAccessService.resolvedBookmarks["verify.library"] = ResolvedFolderBookmark(
+            url: renamed,
+            refreshedBookmark: FolderBookmark(key: "verify.library", path: renamed.path, data: Data(renamed.path.utf8))
+        )
+        let relaunched = harness.makeAppState(performInitialBootstrap: false)
+        relaunched.restoreVerifyFolder()
+
+        XCTAssertEqual(relaunched.verifyStore.libraryURL?.path, renamed.path)
+        XCTAssertEqual(relaunched.verifyStore.libraryIdentity?.libraryUUID, identity?.libraryUUID, "a rename keeps the folder's record")
+        XCTAssertNotEqual(relaunched.guardianLibraryIdentity(for: renamed.path).libraryUUID, identity?.libraryUUID)
+        XCTAssertEqual(relaunched.verifyLibraryPath, renamed.path, "the refreshed bookmark is saved")
+    }
+
+    func testFolderSavedBeforeUpgradeAdoptsItsOriginalPathIdentity() {
+        let harness = AppStateHarness()
+        let original = makeFolder("Archive")
+        let moved = makeFolder("Archive-moved")
+        harness.preferencesStore.storeBookmark(FolderBookmark(key: "verify.library", path: original.path, data: Data()))
+        harness.folderAccessService.resolvedBookmarks["verify.library"] = ResolvedFolderBookmark(url: moved)
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        let originalUUID = appState.guardianLibraryIdentity(for: original.path).libraryUUID
+
+        appState.restoreVerifyFolder()
+
+        XCTAssertEqual(appState.verifyStore.libraryURL?.path, moved.path)
+        XCTAssertEqual(appState.verifyStore.libraryIdentity?.libraryUUID, originalUUID)
+        XCTAssertEqual(UserDefaults.standard.string(forKey: AppState.verifyLibraryUUIDKey), originalUUID)
+    }
+
+    func testFolderOnDisconnectedDriveIsKeptAndPickedUpLater() async {
+        let harness = AppStateHarness()
+        let saved = makeFolder("external")
+        harness.preferencesStore.storeBookmark(FolderBookmark(key: "verify.library", path: saved.path, data: Data()))
+        harness.folderAccessService.bookmarkResolutionFailures = ["verify.library"]
+        harness.preferencesStore.verifyAutoCheckEnabled = true
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+
+        appState.restoreVerifyFolder()
+
+        XCTAssertEqual(appState.verifyStore.libraryURL?.path, saved.path, "the folder isn't forgotten while its drive is away")
+        XCTAssertEqual(appState.verifyStore.phase, .idle)
+        XCTAssertEqual(appState.verifyLibraryPath, saved.path)
+
+        // The drive is connected (and the folder was renamed meanwhile): the next tick
+        // resolves the bookmark again before deciding anything.
+        let remounted = makeFolder("external-renamed")
+        harness.folderAccessService.bookmarkResolutionFailures = []
+        harness.folderAccessService.resolvedBookmarks["verify.library"] = ResolvedFolderBookmark(url: remounted)
+        #if DEBUG
+        GuardianVerifyCapability.isEnabledOverride = true
+        #endif
+        _ = await appState.runScheduledVerifyTick()
+        XCTAssertEqual(appState.verifyStore.libraryURL?.path, remounted.path)
+    }
+
+    func testPickerRefusesFolderHoldingChronoframeRecords() async {
+        let harness = AppStateHarness()
+        harness.folderAccessService.nextChosenFolder = RuntimePaths.applicationSupportDirectory()
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+
+        await appState.chooseVerifyFolder()
+
+        XCTAssertEqual(
+            appState.transientErrorMessage,
+            GuardianVerifyEngineError.folderContainsAppRecords.errorDescription
+        )
+        XCTAssertNil(harness.preferencesStore.bookmark(for: "verify.library"))
+        XCTAssertEqual(appState.verifyStore.phase, .noFolder)
+        XCTAssertNil(UserDefaults.standard.string(forKey: AppState.verifyLibraryUUIDKey))
     }
 
     func testScheduledTickDoesNothingWhenCapabilityOverriddenOff() async {

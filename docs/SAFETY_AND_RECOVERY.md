@@ -537,7 +537,10 @@ because there is no record of it to compare against.
   inside the checked folder.
 - **Tracking starts from one action.** **Start Tracking This Folder as It Is
   Today** records each photo and video that has no trusted record. A file whose current bytes
-  match a completed Organize receipt is recorded from that receipt. Every other
+  match a completed Organize receipt is recorded from that receipt. A file whose
+  bytes no longer match its receipt changed after Chronoframe copied it, so it is
+  recorded from the receipt too and every check lists it as changed until you
+  mark it as expected; it is never recorded as it is today. Every other
   photo and video is recorded as it is today. It runs only after a complete scan: if some
   folders couldn't be read, nothing is recorded (INV-33, which follows INV-23).
   A partial scan never starts tracking, never advances trust and never reports a
