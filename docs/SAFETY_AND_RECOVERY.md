@@ -531,8 +531,8 @@ file that was never tracked and then disappears is not reported as missing,
 because there is no record of it to compare against.
 
 - **It reads only.** Verify writes nothing in the folder it checks. Its records
-  (the trusted-digest manifest, a small change log, `verify_changes.json`, and the
-  schedule) live under Application Support beside Guardian's manifest, keyed by
+  (the trusted-digest manifest, a small change log, `verify_changes.json`, and its
+  own schedule, `verify_schedule.json`) live under Application Support beside Guardian's manifest, keyed by
   the folder's identity. A CSV you export is refused if you pick a location
   inside the checked folder.
 - **Tracking starts from one action.** **Start Tracking This Folder as It Is

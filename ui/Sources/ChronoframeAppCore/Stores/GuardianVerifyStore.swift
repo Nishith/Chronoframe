@@ -66,7 +66,7 @@ public final class GuardianVerifyStore: ObservableObject {
     public init(
         engine: any GuardianVerifyEngine,
         scheduler: GuardianScheduler = GuardianScheduler(),
-        schedulePersistence: any GuardianSchedulePersisting = GuardianFileSchedulePersistence(),
+        schedulePersistence: any GuardianSchedulePersisting = GuardianVerifyFileSchedulePersistence(),
         notifier: (any GuardianVerifyNotifying)? = nil,
         writeExport: @escaping @Sendable (Data, URL) throws -> Void = { try $0.write(to: $1, options: .atomic) }
     ) {
