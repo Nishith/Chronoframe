@@ -201,7 +201,7 @@ For bug fixes generally: write a test that reproduces the failure first, then fi
 
 ## Work tracking
 
-Pending work lives as issues in the private `Nishith/chronoframe-planning` repository, not in files here (see **Work Tracking** in `AGENTS.md`). Run `script/backlog_snapshot.sh` at the start of a session and after compaction; it writes the active issue and the open backlog to `.tmp/BACKLOG.md`. In a cloud session, attach `Nishith/chronoframe-planning` first, otherwise the script reports that it could not read the tracker. Keep the issue body's checklist and `State` section current instead of writing a `PROGRESS.md`.
+Pending work lives as issues in the private `Nishith/chronoframe-planning` repository, not in files here (see **Work Tracking** in `AGENTS.md`). Run `script/backlog_snapshot.sh` at the start of a session and after compaction; it writes the active issue and the open backlog to `.tmp/BACKLOG.md`. In a cloud session, attach `Nishith/chronoframe-planning` first, otherwise the script reports that it could not read the tracker. Keep the issue body's checklist and `State` section current; do not add status tables or remaining-work lists. The one exception is a plan run under `docs/plan/next-half/ORCHESTRATOR_KICKOFF.md`, which keeps its `<PLAN_DIR>/PROGRESS.md` as a working log until `chronoframe-planning#63` is decided.
 
 ## Ignore these paths
 
