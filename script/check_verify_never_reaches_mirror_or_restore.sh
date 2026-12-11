@@ -25,6 +25,7 @@ files=(
     ui/Sources/ChronoframeAppCore/Services/GuardianVerify*.swift
     ui/Sources/ChronoframeAppCore/Services/SwiftGuardianVerifyEngine.swift
     ui/Sources/ChronoframeAppCore/Stores/GuardianVerify*.swift
+    ui/Sources/ChronoframeAppCore/Support/GuardianVerify*.swift
     ui/Sources/ChronoframeApp/Views/Verify/*.swift
     ui/Sources/ChronoframeApp/App/AppState+Verify.swift
     ui/Sources/ChronoframeApp/App/GuardianAppSupport.swift
