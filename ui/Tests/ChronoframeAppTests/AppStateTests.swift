@@ -690,6 +690,71 @@ final class AppStateTests: XCTestCase {
 
     // AGENTS-INVARIANT: 36
     @MainActor
+    func testReviewLoadTakesTheSourceAndStructureFromTheFinishedRunNotSetup() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AppStateReviewLoad-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let item = PreviewReviewItem(
+            sourcePath: "/watched/trip/IMG_0001.JPG",
+            identityRawValue: "1001_digest1",
+            resolvedDate: Date(timeIntervalSince1970: 1_718_452_800),
+            dateSource: .photoMetadata,
+            dateConfidence: .high,
+            plannedDestinationPath: nil,
+            status: .ready,
+            issues: [],
+            bucketTimeZoneOffsetSeconds: 0
+        )
+        let artifact = directory.appendingPathComponent("preview_review_test.jsonl")
+        try String(data: JSONEncoder().encode(item), encoding: .utf8)?
+            .write(to: artifact, atomically: true, encoding: .utf8)
+
+        let harness = AppStateHarness()
+        // A watched-source or Photos import plans from its own folder; Setup points elsewhere.
+        harness.setupStore.sourcePath = "/setup-source"
+        harness.setupStore.destinationPath = directory.path
+        harness.preferencesStore.folderStructure = .yyyyMM
+        harness.engine.preflightResult = .success(
+            RunPreflight(
+                configuration: RunConfiguration(
+                    mode: .preview,
+                    sourcePath: "/watched",
+                    destinationPath: directory.path,
+                    folderStructure: .yyyyMonEvent
+                ),
+                resolvedSourcePath: "/watched",
+                resolvedDestinationPath: directory.path,
+                pendingJobCount: 0
+            )
+        )
+        harness.engine.startMode = .events([
+            .complete(
+                RunSummary(
+                    status: .dryRunFinished,
+                    title: "Preview complete",
+                    metrics: RunMetrics(plannedCount: 1),
+                    artifacts: RunArtifactPaths(
+                        destinationRoot: directory.path,
+                        previewReviewPath: artifact.path
+                    )
+                )
+            )
+        ])
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+
+        await appState.startPreview()
+        let finished = await waitForCondition { appState.runSessionStore.summary != nil }
+        XCTAssertTrue(finished)
+        await appState.loadPreviewReviewForCurrentRun()
+
+        let context = try XCTUnwrap(appState.batchClockContext)
+        XCTAssertEqual(context.sourceRoot, "/watched", "the run's source, not Setup's")
+        XCTAssertEqual(context.folderStructure, .yyyyMonEvent, "the run's structure, not Settings'")
+    }
+
+    // AGENTS-INVARIANT: 36
+    @MainActor
     func testStartTransferIsRefusedAfterABatchUntilThePreviewIsRebuilt() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("AppStateBatchTests-\(UUID().uuidString)", isDirectory: true)

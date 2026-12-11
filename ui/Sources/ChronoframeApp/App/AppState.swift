@@ -398,6 +398,20 @@ final class AppState: ObservableObject {
         )
     }
 
+    /// Loads the Review tab from the finished run. The source and folder structure
+    /// come from that run's preflight, never from Setup, so a watched-source or
+    /// Photos import (which plans from its own folder) previews the same
+    /// destination folders the real plan will use (INV-36).
+    func loadPreviewReviewForCurrentRun() async {
+        let preflight = runSessionStore.lastPreflight
+        await previewReviewStore.load(
+            artifactPath: runSessionStore.summary?.artifacts.previewReviewPath,
+            destinationRoot: runSessionStore.summary?.artifacts.destinationRoot,
+            sourceRoot: preflight?.resolvedSourcePath,
+            folderStructure: preflight?.configuration.folderStructure
+        )
+    }
+
     /// Opens read access to the source the loaded preview was planned from, so
     /// the sheet can read the metadata that pairs RAW+JPEG and Live Photos. A
     /// Photos import's staging folder is in the app's container and needs none.
