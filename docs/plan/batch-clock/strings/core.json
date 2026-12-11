@@ -1,0 +1,34 @@
+[
+  {
+    "key": "Chronoframe needs a destination folder before it can fix the camera clock. Nothing was changed.",
+    "de": "Chronoframe braucht einen Zielordner, bevor die Kamerauhr korrigiert werden kann. Es wurde nichts geändert."
+  },
+  {
+    "key": "That is not a valid date change, so nothing was changed.",
+    "de": "Das ist keine gültige Datumsänderung, daher wurde nichts geändert."
+  },
+  {
+    "key": "No photos in this selection need a new date, so nothing was changed.",
+    "de": "Kein Foto in dieser Auswahl braucht ein neues Datum, daher wurde nichts geändert."
+  },
+  {
+    "key": "That is more photos than one correction can change at once, so nothing was changed. Try a smaller selection.",
+    "de": "Das sind mehr Fotos, als eine Korrektur auf einmal ändern kann, daher wurde nichts geändert. Wähle weniger Fotos aus."
+  },
+  {
+    "key": "Chronoframe could not save the correction, so nothing was changed. Your original photos were not touched.",
+    "de": "Chronoframe konnte die Korrektur nicht speichern, daher wurde nichts geändert. Deine Originalfotos blieben unangetastet."
+  },
+  {
+    "key": "There is no camera clock correction to undo.",
+    "de": "Es gibt keine Korrektur der Kamerauhr, die rückgängig gemacht werden kann."
+  },
+  {
+    "key": "Chronoframe could not undo that correction. Your original photos were not touched.",
+    "de": "Chronoframe konnte diese Korrektur nicht rückgängig machen. Deine Originalfotos blieben unangetastet."
+  },
+  {
+    "key": "Fix Camera Clock",
+    "de": "Kamerauhr korrigieren"
+  }
+]

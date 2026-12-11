@@ -15,9 +15,11 @@ enum PreviewReviewDateText {
         for date: Date,
         source: DateResolutionSource,
         bucketTimeZoneOffsetSeconds: Int? = nil,
+        includesTime: Bool = false,
         locale: Locale = .current
     ) -> String {
+        let time: Date.FormatStyle.TimeStyle = includesTime ? .shortened : .omitted
         let timeZone = ReviewDateDay.bucketTimeZone(for: source, bucketTimeZoneOffsetSeconds: bucketTimeZoneOffsetSeconds)
-        return date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted, locale: locale, timeZone: timeZone))
+        return date.formatted(Date.FormatStyle(date: .abbreviated, time: time, locale: locale, timeZone: timeZone))
     }
 }

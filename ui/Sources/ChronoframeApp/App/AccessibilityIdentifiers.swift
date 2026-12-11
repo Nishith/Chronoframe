@@ -63,6 +63,12 @@ enum AccessibilityIdentifiers {
     static let runNextStepCard = "run.nextStep.card"
     static let runNextStepFindDuplicates = "run.nextStep.findDuplicates"
     static let previewReviewFilter = "previewReviewFilter"
+    static let previewReviewFixClock = "previewReviewFixClock"
+    static let previewReviewUndoBatch = "previewReviewUndoBatch"
+    static let batchClockSheet = "batchClockSheet"
+    static let batchClockMode = "batchClockMode"
+    static let batchClockApply = "batchClockApply"
+    static let batchClockRow = "batchClockRow"
 
     // MARK: - Organize
 
@@ -252,6 +258,8 @@ enum AccessibilityIdentifiers {
         runOutcomeSeeEveryFile, runOutcomeDetailClose, runOutcomeDetailFilter, runOutcomeDetailSearch,
         runOutcomeDetailRebuildPreview, runOutcomeDetailList,
         runPreviewSummary, previewReviewFilter,
+        previewReviewFixClock, previewReviewUndoBatch,
+        batchClockSheet, batchClockMode, batchClockApply, batchClockRow,
         runDetailsDisclosure, layoutPictureYearMonth, layoutPictureYearMonthDay, layoutPictureYear,
         refreshLibraryHealthButton, reorganizeDestinationButton,
         dedupeAcceptAllSuggestionsButton, dedupeAcceptClusterSuggestionButton,

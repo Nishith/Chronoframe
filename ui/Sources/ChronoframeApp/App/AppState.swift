@@ -149,7 +149,7 @@ final class AppState: ObservableObject {
                 self.transientErrorMessage = String(localized: "Finish the duplicate cleanup before organizing.", bundle: .module)
                 return
             }
-            self.previewReviewStore.reset()
+            await self.previewReviewStore.resetAfterPendingWrites()
             await self.runCoordinator.startPreview(importContext: context)
         }
         let invalidateImportContext: @MainActor () -> Void = { [weak self] in
@@ -395,6 +395,73 @@ final class AppState: ObservableObject {
             || (!setupStore.sourcePath.isEmpty && !setupStore.destinationPath.isEmpty)
     }
 
+    /// What the Fix Camera Clock sheet needs to preview the folders a correction
+    /// would use. nil until a destination is known. Destination, source and
+    /// folder structure are the ones the loaded preview was planned with (a
+    /// watched-source or Photos import plans from its own source, and Setup may
+    /// have changed since); Setup and Settings are only the fallback.
+    var batchClockContext: BatchClockContext? {
+        let destination = (previewReviewStore.destinationRoot ?? setupStore.destinationPath)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !destination.isEmpty else { return nil }
+        return BatchClockContext(
+            sourceRoot: (previewReviewStore.sourceRoot ?? setupStore.sourcePath)
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+            destinationRoot: destination,
+            folderStructure: previewReviewStore.folderStructure ?? preferencesStore.folderStructure,
+            namingRules: .chronoframeDefault
+        )
+    }
+
+    /// Loads the Review tab from the finished run. The source and folder structure
+    /// come from that run's preflight, never from Setup, so a watched-source or
+    /// Photos import (which plans from its own folder) previews the same
+    /// destination folders the real plan will use (INV-36).
+    func loadPreviewReviewForCurrentRun() async {
+        let preflight = runSessionStore.lastPreflight
+        await previewReviewStore.load(
+            artifactPath: runSessionStore.summary?.artifacts.previewReviewPath,
+            destinationRoot: runSessionStore.summary?.artifacts.destinationRoot,
+            sourceRoot: preflight?.resolvedSourcePath,
+            folderStructure: preflight?.configuration.folderStructure
+        )
+    }
+
+    /// Opens read access to the source the loaded preview was planned from, so
+    /// the sheet can read the metadata that pairs RAW+JPEG and Live Photos. Only
+    /// a bookmark that covers that folder will do: Setup may have been pointed
+    /// somewhere else since the preview, and its bookmark opens nothing useful.
+    /// A Photos import's staging folder is in the app's container and needs
+    /// none, and neither does a folder the app can already read. When no access
+    /// can be had the sheet is blocked rather than computing without pairs.
+    func batchClockSourceAccess() -> BatchClockSheetModel.SourceAccess {
+        if let context = runCoordinator.activeWatchedImportContext {
+            return watchedImportSecurityScope(for: context).map { .opened($0) } ?? .unavailable
+        }
+        if runCoordinator.activePhotosImportContext != nil {
+            return .notNeeded
+        }
+        let root = (previewReviewStore.sourceRoot ?? setupStore.sourcePath)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !root.isEmpty else { return .notNeeded }
+        let covering = activeSourceBookmarkKeys()
+            .compactMap { preferencesStore.bookmark(for: $0) }
+            .filter { Self.path(root, isInsideOrEqualTo: $0.path) }
+        if !covering.isEmpty {
+            return .opened(folderAccessService.scopedAccess(for: covering))
+        }
+        return FileManager.default.isReadableFile(atPath: root) ? .notNeeded : .unavailable
+    }
+
+    private static func path(_ path: String, isInsideOrEqualTo folder: String) -> Bool {
+        func normalized(_ value: String) -> String {
+            URL(fileURLWithPath: value).standardizedFileURL.resolvingSymlinksInPath().path
+        }
+        let child = normalized(path)
+        let parent = normalized(folder)
+        return child == parent || child.hasPrefix(parent == "/" ? "/" : parent + "/")
+    }
+
     /// True while a watched-source Review & Import flow is in flight;
     /// the toolbar Transfer button stays enabled from the import context
     /// even when Setup paths are empty.
@@ -508,7 +575,7 @@ final class AppState: ObservableObject {
             transientErrorMessage = String(localized: "Finish the duplicate cleanup before organizing.", bundle: .module)
             return
         }
-        previewReviewStore.reset()
+        await previewReviewStore.resetAfterPendingWrites()
         await runCoordinator.startPreview()
     }
 
@@ -711,7 +778,7 @@ final class AppState: ObservableObject {
                 transientErrorMessage = String(localized: "Finish the duplicate cleanup before organizing.", bundle: .module)
                 return
             }
-            previewReviewStore.reset()
+            await previewReviewStore.resetAfterPendingWrites()
             await runCoordinator.startPreviewOfLastTransferSource()
             return
         }
@@ -1564,7 +1631,7 @@ final class AppState: ObservableObject {
             }
             return
         }
-        previewReviewStore.reset()
+        await previewReviewStore.resetAfterPendingWrites()
         await runCoordinator.startPreview(
             photosImportContext: context,
             editedVersionCounts: photosImportStore.editedVersionCounts
@@ -1594,7 +1661,7 @@ final class AppState: ObservableObject {
             }
             return
         }
-        previewReviewStore.reset()
+        await previewReviewStore.resetAfterPendingWrites()
         await runCoordinator.startPreview(
             photosImportContext: context,
             editedVersionCounts: photosImportStore.editedVersionCounts
