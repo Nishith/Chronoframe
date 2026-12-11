@@ -89,6 +89,8 @@ public final class DeduplicateSessionStore: ObservableObject {
             MainActor.assumeIsolated {
                 target.decisions = oldDecisions
                 target.approvedClusterIDs = oldApproved
+                // A snapshot from before a folder was protected may still say Delete.
+                target.reconcileProtectedDecisions()
                 target.registerUndo(oldDecisions: currentDecisions, oldApproved: currentApproved, actionName: actionName)
                 target.scheduleSave()
             }
@@ -233,16 +235,16 @@ public final class DeduplicateSessionStore: ObservableObject {
             queuedFolderRules = resolved
             return
         }
-        installFolderRules(resolved, registersUndo: true)
+        installFolderRules(resolved)
     }
 
     private func applyQueuedFolderRules() {
         guard let queued = queuedFolderRules else { return }
         queuedFolderRules = nil
-        installFolderRules(queued, registersUndo: false)
+        installFolderRules(queued)
     }
 
-    private func installFolderRules(_ resolved: ResolvedDeduplicateFolderRules, registersUndo shouldRegisterUndo: Bool) {
+    private func installFolderRules(_ resolved: ResolvedDeduplicateFolderRules) {
         queuedFolderRules = nil
         appliedProtectedFolders = resolved.protectedFolders
         lastScanConfiguration?.protectedFolders = resolved.protectedFolders
@@ -252,30 +254,23 @@ public final class DeduplicateSessionStore: ObservableObject {
             discardPreparedCommitPlan()
             confirmedPlanWasInvalidated = true
         }
-        reconcileProtectedDecisions(registersUndo: shouldRegisterUndo)
+        reconcileProtectedDecisions()
         freeBatchOfferCache = nil
         recomputeLaneSummaries()
     }
 
-    /// Every Delete on a protected path becomes Keep. One undo step; approvals are left as they are.
-    private func reconcileProtectedDecisions(registersUndo shouldRegisterUndo: Bool) {
+    /// Every Delete on a protected path becomes Keep; approvals are left as they are. Decisions
+    /// follow the rule, so this registers no undo step: undoing it would put Delete back on files
+    /// the folder rule still protects (D-PRF-139).
+    private func reconcileProtectedDecisions() {
         let protection = self.protection
         let protectedDeletes = decisions.byPath.filter { $0.value == .delete && protection.contains($0.key) }
         guard !protectedDeletes.isEmpty else { return }
-        let oldDecisions = decisions
-        let oldApproved = approvedClusterIDs
         var byPath = decisions.byPath
         for path in protectedDeletes.keys {
             byPath[path] = .keep
         }
         decisions = DedupeDecisions(byPath: byPath, pairKeepOverrides: decisions.pairKeepOverrides)
-        if shouldRegisterUndo {
-            registerUndo(
-                oldDecisions: oldDecisions,
-                oldApproved: oldApproved,
-                actionName: String(localized: "Protect Folder", bundle: Bundle.module)
-            )
-        }
         scheduleSave()
     }
 
@@ -952,7 +947,7 @@ public final class DeduplicateSessionStore: ObservableObject {
                 // empty one must not let a reset or pause overwrite the saved review.
                 reviewHasUserChanges = restoration.restoredDecisionCount > 0 || !restoration.approvedClusterIDs.isEmpty
                 // A saved Delete on a path that is protected now is reconciled; no plan is built.
-                reconcileProtectedDecisions(registersUndo: false)
+                reconcileProtectedDecisions()
             }
         }
     }

@@ -528,7 +528,8 @@ final class DeduplicateSessionStoreProtectionTests: XCTestCase {
     }
 
     @MainActor
-    func testReconcileIsOneUndoStep() {
+    // AGENTS-INVARIANT: 35
+    func testProtectingAFolderRegistersNoUndoThatCouldBringBackDeletes() {
         // Synchronous on purpose: UndoManager inside an async XCTest method crashes the task allocator.
         let engine = makeEngine(allGroups)
         let store = makeStore(engine: engine)
@@ -537,9 +538,8 @@ final class DeduplicateSessionStoreProtectionTests: XCTestCase {
         let undoManager = UndoManager()
         undoManager.groupsByEvent = false
         store.undoManager = undoManager
-        let before = store.decisions
-        XCTAssertEqual(before.byPath[protectedA.path], .delete)
-        XCTAssertEqual(before.byPath[protectedN.path], .delete)
+        XCTAssertEqual(store.decisions.byPath[protectedA.path], .delete)
+        XCTAssertEqual(store.decisions.byPath[protectedN.path], .delete)
 
         undoManager.beginUndoGrouping()
         store.applyFolderRules(rules(protecting: [albums]))
@@ -547,15 +547,42 @@ final class DeduplicateSessionStoreProtectionTests: XCTestCase {
 
         XCTAssertEqual(store.decisions.byPath[protectedA.path], .keep)
         XCTAssertEqual(store.decisions.byPath[protectedN.path], .keep)
-        XCTAssertEqual(undoManager.undoActionName, "Protect Folder")
+        // The folder stays protected, so there is no step that could put Delete back on its files
+        // (decisions follow the rule, D-PRF-139).
+        XCTAssertEqual(undoManager.levelsOfUndo, 0, "Protecting a folder is not an undo step")
+    }
+
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testUndoNeverBringsBackADeleteOnAProtectedFile() {
+        let engine = makeEngine(allGroups)
+        let store = makeStore(engine: engine)
+        store.startScan(configuration: configuration())
+        XCTAssertTrue(pump { store.status == .readyToReview })
+        let undoManager = UndoManager()
+        undoManager.groupsByEvent = false
+        store.undoManager = undoManager
+        XCTAssertEqual(store.decisions.byPath[protectedA.path], .delete)
+
+        // An ordinary choice made before the folder is protected: its undo step holds a snapshot
+        // in which the (soon protected) file is still marked Delete.
+        undoManager.beginUndoGrouping()
+        store.setDecision(.keep, forPath: dupB.path)
+        undoManager.endUndoGrouping()
+        XCTAssertTrue(undoManager.canUndo)
+
+        store.applyFolderRules(rules(protecting: [albums]))
+        XCTAssertEqual(store.decisions.byPath[protectedA.path], .keep)
 
         undoManager.undo()
-        XCTAssertEqual(store.decisions, before, "One undo puts back every reconciled choice")
-        XCTAssertFalse(undoManager.canUndo, "There was exactly one step")
+        XCTAssertEqual(store.decisions.byPath[dupB.path], .delete, "The ordinary choice is undone")
+        XCTAssertEqual(store.decisions.byPath[protectedA.path], .keep, "A protected file is never put back to Delete")
+        XCTAssertEqual(store.decisions.byPath[protectedN.path], .keep)
+        XCTAssertTrue(paths(store.reviewedDeletionPlan()).isDisjoint(with: protectedPaths))
 
         undoManager.redo()
+        XCTAssertEqual(store.decisions.byPath[dupB.path], .keep)
         XCTAssertEqual(store.decisions.byPath[protectedA.path], .keep)
-        XCTAssertEqual(store.decisions.byPath[protectedN.path], .keep)
     }
 
     @MainActor
