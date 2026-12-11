@@ -495,7 +495,7 @@ public struct ChronoframeCLI {
     @MainActor
     private static func runRevert(options: CLIOptions, receiptPath: String, output: Output) async throws -> RunStatus? {
         let receiptURL = URL(fileURLWithPath: receiptPath)
-        let destinationRoot = options.destinationPath ?? destinationBoundary(for: receiptURL)
+        let destinationRoot = try revertDestinationRoot(options: options, receiptPath: receiptPath)
         let rootURL = URL(fileURLWithPath: destinationRoot, isDirectory: true)
         let lease = try DestinationOperationLock.acquire(
             destinationRoot: rootURL,
@@ -554,7 +554,7 @@ public struct ChronoframeCLI {
         profilesRepository: ProfilesRepository
     ) throws -> CLIError? {
         if let receiptPath = options.revertReceiptPath {
-            let destination = options.destinationPath ?? destinationBoundary(for: URL(fileURLWithPath: receiptPath))
+            let destination = try revertDestinationRoot(options: options, receiptPath: receiptPath)
             return remoteDestinationRefusal(destinationPath: destination, classifier: volumeClassifier)
         }
 
@@ -608,11 +608,24 @@ public struct ChronoframeCLI {
         )
     }
 
-    private static func destinationBoundary(for receiptURL: URL) -> String {
-        let directory = receiptURL.deletingLastPathComponent()
-        if directory.lastPathComponent == EngineArtifactLayout.chronoframeDefault.logsDirectoryName {
-            return directory.deletingLastPathComponent().path
+    /// The destination a revert is confined to: `--dest` when given, otherwise
+    /// the folder that holds the receipt's `.organize_logs`. An organize
+    /// receipt does not record its destination root, so a receipt that is not
+    /// inside a `.organize_logs` folder gives no trustworthy boundary; using
+    /// the receipt's own folder would let a receipt kept in, say, the home
+    /// folder authorise deletions anywhere under it.
+    private static func revertDestinationRoot(options: CLIOptions, receiptPath: String) throws -> String {
+        if let destination = options.destinationPath {
+            return destination
         }
-        return directory.path
+        let directory = URL(fileURLWithPath: receiptPath).deletingLastPathComponent()
+        guard directory.lastPathComponent == EngineArtifactLayout.chronoframeDefault.logsDirectoryName else {
+            throw CLIError.usage(
+                "This receipt is not inside a \(EngineArtifactLayout.chronoframeDefault.logsDirectoryName) folder, "
+                    + "so Chronoframe can't tell which library it belongs to. "
+                    + "Pass --dest with the destination folder to revert it. Nothing was changed."
+            )
+        }
+        return directory.deletingLastPathComponent().path
     }
 }

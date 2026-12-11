@@ -2072,26 +2072,37 @@ final class ChronoframeUITests: XCTestCase {
         let containing = app.scrollViews.containing(.any, identifier: element.identifier).firstMatch
         let scrollView = containing.exists ? containing : largestScrollView(in: app)
         func isFullyVisible() -> Bool { window.frame.contains(element.frame) }
+        // An element that has just appeared (a button that slides in, a list
+        // that reflows after a filter) reports a transient frame; scrolling
+        // against it picks the wrong direction. Let it settle first.
+        _ = waitUntilFrameSettles(element, timeout: 2)
         if isFullyVisible() { return true }
         guard scrollView.exists else { return false }
 
-        // Scroll toward the element first: a negative delta reveals content
-        // below the fold, a positive delta reveals content above it. Keep
-        // scrolling that direction as long as it keeps moving the element
-        // (so a correct guess that simply needs more iterations isn't cut
-        // off), and only fall back to the other direction once the scroll
-        // view stops responding (its frame stops changing), which signals
-        // the guess was wrong rather than merely slow.
-        let towardDeltaY: CGFloat = element.frame.maxY > window.frame.maxY ? -120 : 120
-        for deltaY in [towardDeltaY, -towardDeltaY] {
-            var previousFrame = element.frame
-            for _ in 0..<20 {
-                if isFullyVisible() { return true }
-                scrollView.scroll(byDeltaX: 0, deltaY: deltaY)
-                let currentFrame = element.frame
-                if currentFrame == previousFrame { break }
-                previousFrame = currentFrame
+        // Re-derive the direction from the element's current frame on every
+        // pass instead of committing to one guess: a negative delta reveals
+        // content below the fold, a positive delta reveals content above it.
+        // Scroll and layout updates land asynchronously, so a single
+        // unchanged frame does not mean the scroll view is at its limit;
+        // give up only after several consecutive passes that move nothing.
+        var previousFrame = element.frame
+        var stalledPasses = 0
+        for _ in 0..<40 {
+            if isFullyVisible() { return true }
+            let frame = element.frame
+            let windowFrame = window.frame
+            if frame.minY < windowFrame.minY {
+                scrollView.scroll(byDeltaX: 0, deltaY: 120)
+            } else if frame.maxY > windowFrame.maxY {
+                scrollView.scroll(byDeltaX: 0, deltaY: -120)
             }
+            // Otherwise the element is outside the window horizontally (still
+            // animating in); scrolling cannot help, so just let it settle.
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+            let currentFrame = element.frame
+            stalledPasses = currentFrame == previousFrame ? stalledPasses + 1 : 0
+            if stalledPasses >= 3 { break }
+            previousFrame = currentFrame
         }
         return isFullyVisible()
     }

@@ -125,6 +125,41 @@ final class PreferencesStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testVerifyAutoCheckDefaultsOff() {
+        let store = PreferencesStore(defaults: defaults)
+        XCTAssertFalse(store.verifyAutoCheckEnabled)
+        XCTAssertEqual(store.verifyCheckIntervalSeconds, 604_800)
+
+        store.verifyAutoCheckEnabled = true
+        let reloaded = PreferencesStore(defaults: defaults)
+        XCTAssertTrue(reloaded.verifyAutoCheckEnabled)
+        // The hidden Guardian preference is a separate key.
+        XCTAssertFalse(reloaded.guardianAutoScrubEnabled)
+    }
+
+    @MainActor
+    func testVerifyIntervalAcceptsWeekOrMonthOnly() {
+        let store = PreferencesStore(defaults: defaults)
+
+        store.verifyCheckIntervalSeconds = 2_592_000
+        XCTAssertEqual(store.verifyCheckIntervalSeconds, 2_592_000)
+        XCTAssertEqual(PreferencesStore(defaults: defaults).verifyCheckIntervalSeconds, 2_592_000)
+
+        store.verifyCheckIntervalSeconds = 86_400
+        XCTAssertEqual(store.verifyCheckIntervalSeconds, 604_800)
+        XCTAssertEqual(PreferencesStore(defaults: defaults).verifyCheckIntervalSeconds, 604_800)
+
+        store.verifyCheckIntervalSeconds = 604_800
+        XCTAssertEqual(store.verifyCheckIntervalSeconds, 604_800)
+
+        // Any other stored value reads as a week.
+        for stored in [0, -1, 1, 3_600, 1_000_000, 2_592_001] {
+            defaults.set(stored, forKey: "verifyCheckIntervalSeconds")
+            XCTAssertEqual(PreferencesStore(defaults: defaults).verifyCheckIntervalSeconds, 604_800, "\(stored)")
+        }
+    }
+
+    @MainActor
     func testGuardianPreferencesPersistAcrossReinit() {
         let store = PreferencesStore(defaults: defaults)
         store.guardianAutoScrubEnabled = true
@@ -179,16 +214,16 @@ final class PreferencesStoreTests: XCTestCase {
     func testPerceptualVideoIsOffByDefaultAndExactPresetSuppressesIt() {
         let store = PreferencesStore(defaults: defaults)
         XCTAssertFalse(store.dedupePerceptualVideoMatchingEnabled)
-        XCTAssertFalse(store.makeDeduplicateConfiguration(destinationPath: "/tmp/dest").perceptualVideoMatchingEnabled)
+        XCTAssertFalse(store.makeDeduplicateConfiguration(destinationPath: "/tmp/dest", folderRules: Self.noFolderRules).perceptualVideoMatchingEnabled)
 
         store.dedupePerceptualVideoMatchingEnabled = true
         store.dedupeSimilarityPreset = .balanced
-        let balanced = store.makeDeduplicateConfiguration(destinationPath: "/tmp/dest")
+        let balanced = store.makeDeduplicateConfiguration(destinationPath: "/tmp/dest", folderRules: Self.noFolderRules)
         XCTAssertTrue(balanced.perceptualVideoMatchingEnabled)
         XCTAssertEqual(balanced.videoPerceptualMatchConfiguration, VideoPerceptualMatchConfiguration())
 
         store.dedupeSimilarityPreset = .strict
-        XCTAssertFalse(store.makeDeduplicateConfiguration(destinationPath: "/tmp/dest").perceptualVideoMatchingEnabled)
+        XCTAssertFalse(store.makeDeduplicateConfiguration(destinationPath: "/tmp/dest", folderRules: Self.noFolderRules).perceptualVideoMatchingEnabled)
     }
 
     @MainActor
@@ -197,17 +232,40 @@ final class PreferencesStoreTests: XCTestCase {
         // Off by default so a fresh install never decodes video unasked.
         XCTAssertFalse(store.dedupePerceptualVideoMatchingEnabled)
         XCTAssertFalse(
-            store.makeDeduplicateConfiguration(destinationPath: "/tmp/dest").perceptualVideoMatchingEnabled
+            store.makeDeduplicateConfiguration(destinationPath: "/tmp/dest", folderRules: Self.noFolderRules).perceptualVideoMatchingEnabled
         )
 
         store.dedupePerceptualVideoMatchingEnabled = true
         XCTAssertTrue(
-            store.makeDeduplicateConfiguration(destinationPath: "/tmp/dest").perceptualVideoMatchingEnabled
+            store.makeDeduplicateConfiguration(destinationPath: "/tmp/dest", folderRules: Self.noFolderRules).perceptualVideoMatchingEnabled
         )
 
         // Survives a reload from the same defaults.
         let reloaded = PreferencesStore(defaults: defaults)
         XCTAssertTrue(reloaded.dedupePerceptualVideoMatchingEnabled)
+    }
+
+    private static let noFolderRules = ResolvedDeduplicateFolderRules(
+        protectedFolders: [],
+        preferredFolders: [],
+        problems: []
+    )
+
+    @MainActor
+    func testMakeDeduplicateConfigurationCarriesTheResolvedFolders() {
+        let store = PreferencesStore(defaults: defaults)
+        let rules = ResolvedDeduplicateFolderRules(
+            protectedFolders: ["/tmp/dest/Albums/Best Of", "/tmp/dest/Family"],
+            preferredFolders: ["/tmp/dest/Originals"],
+            problems: [.protectedFolderMissing(relativePath: "Family")]
+        )
+
+        let configuration = store.makeDeduplicateConfiguration(destinationPath: "/tmp/dest", folderRules: rules)
+        XCTAssertEqual(configuration.protectedFolders, ["/tmp/dest/Albums/Best Of", "/tmp/dest/Family"])
+        XCTAssertEqual(configuration.destinationPath, "/tmp/dest")
+
+        let plain = store.makeDeduplicateConfiguration(destinationPath: "/tmp/dest", folderRules: Self.noFolderRules)
+        XCTAssertEqual(plain.protectedFolders, [])
     }
 
     @MainActor

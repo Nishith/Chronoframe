@@ -28,9 +28,11 @@ final class NASSidebarTests: XCTestCase {
         NASCapability.isEnabledOverride = true
         let cases = SidebarDestination.primaryNavigationCases
         let dedupe = try XCTUnwrap(cases.firstIndex(of: .deduplicate))
+        let verify = try XCTUnwrap(cases.firstIndex(of: .verify))
         let nas = try XCTUnwrap(cases.firstIndex(of: .nasLibrary))
-        XCTAssertEqual(nas, dedupe + 1)
-        XCTAssertEqual(Array(cases.prefix(3)), [.organize, .photos, .deduplicate])
+        XCTAssertEqual(verify, dedupe + 1)
+        XCTAssertEqual(nas, verify + 1)
+        XCTAssertEqual(Array(cases.prefix(4)), [.organize, .photos, .deduplicate, .verify])
         #else
         throw XCTSkip("The override exists only in DEBUG builds")
         #endif

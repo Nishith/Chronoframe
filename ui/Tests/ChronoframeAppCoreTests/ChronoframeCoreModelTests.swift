@@ -26,7 +26,7 @@ final class ChronoframeCoreModelTests: XCTestCase {
 
     func testSidebarAndHistoryMetadataRemainStable() {
         XCTAssertEqual(Profile(name: "travel", sourcePath: "/src", destinationPath: "/dst").id, "travel")
-        XCTAssertEqual(SidebarDestination.primaryNavigationCases, [.organize, .photos, .deduplicate])
+        XCTAssertEqual(SidebarDestination.primaryNavigationCases, [.organize, .photos, .deduplicate, .verify])
         XCTAssertTrue(SidebarDestination.allCases.contains(.profiles))
         XCTAssertFalse(SidebarDestination.primaryNavigationCases.contains(.profiles))
         // Library Guardian exists as a destination but stays out of the primary

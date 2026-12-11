@@ -76,16 +76,21 @@ MEANINGFUL_BASENAMES=(
     RunAccounting
     RunOutcomeRecord
     MediaLookupIndex
+    BatchClock
     FreeMonthBatchPlanner
     DeduplicateReviewLane
     FreeDedupeBatchPlanner
     FolderSizeEstimator
     CopyPlanBuilder
+    PairedSequenceAllocator
     DryRunPlanner
     EditedVariantDestinations
     MediaDiscovery
     PlanningPathBuilder
     DeduplicationPlanner
+    DeduplicationProtection
+    DeduplicateFolderRules
+    DeduplicateFolderRulesStore
     PerceptualHash
     UserFacingErrorMessage
     RunHistoryIndexer
@@ -128,6 +133,8 @@ MEANINGFUL_BASENAMES=(
     GuardianMirrorPlanner
     GuardianRestorePlanner
     GuardianScheduler
+    GuardianVerifyBaseline
+    GuardianVerifyReport
     Entitlement
     TrialAllowance
     UnlockPresentation
@@ -148,6 +155,9 @@ MEANINGFUL_BASENAMES=(
     NASCopyDestinationQualifier
     NASCopyDestinationRefusal
     SourceItemList
+    TakeoutSidecarResolver
+    TakeoutSidecarReader
+    TakeoutDateReview
 )
 
 missing_basenames=()

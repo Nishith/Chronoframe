@@ -304,6 +304,34 @@ final class ChronoframeCoreGuardianScanTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: libraryURL.appendingPathComponent(".organize_cache.db").path))
     }
 
+    func testProbeReportsEveryPathOfAHardLinkedFile() throws {
+        let libraryURL = temporaryDirectoryURL.appendingPathComponent("library", isDirectory: true)
+        try FileManager.default.createDirectory(at: libraryURL.appendingPathComponent("album", isDirectory: true), withIntermediateDirectories: true)
+        let original = libraryURL.appendingPathComponent("a.jpg")
+        try Data("one physical file".utf8).write(to: original)
+        XCTAssertEqual(link(original.path, libraryURL.appendingPathComponent("album/a-copy.jpg").path), 0)
+        XCTAssertEqual(link(original.path, libraryURL.appendingPathComponent("b.jpg").path), 0)
+        try Data("another".utf8).write(to: libraryURL.appendingPathComponent("c.jpg"))
+
+        let result = try GuardianLibraryProbe().probe(libraryRoot: libraryURL)
+
+        // Every name is an observation: a tracked path must never read as missing
+        // because another name for the same bytes was seen first.
+        let byPath = Dictionary(uniqueKeysWithValues: result.observations.map { ($0.relativePath, $0) })
+        XCTAssertEqual(Set(byPath.keys), ["a.jpg", "album/a-copy.jpg", "b.jpg", "c.jpg"])
+        let first = try XCTUnwrap(byPath["a.jpg"])
+        XCTAssertEqual(first.outcome, .hashed)
+        for path in ["album/a-copy.jpg", "b.jpg"] {
+            let linked = try XCTUnwrap(byPath[path])
+            XCTAssertEqual(linked.outcome, .hashed, path)
+            XCTAssertEqual(linked.digest, first.digest, path)
+            XCTAssertEqual(linked.size, first.size, path)
+            XCTAssertEqual(linked.modificationTime, first.modificationTime, path)
+        }
+        XCTAssertNotEqual(byPath["c.jpg"]?.digest, first.digest)
+        XCTAssertFalse(result.partialScan)
+    }
+
     // MARK: - Raw SQLite tamper helper
 
     private func overwriteMetaDigestAlgorithm(at url: URL, to value: String) throws {
