@@ -71,6 +71,7 @@ final class ChronoframeCoreDatabaseTests: XCTestCase {
                 SchemaColumn(name: "event_name", type: "TEXT", primaryKeyPosition: 0),
                 SchemaColumn(name: "updated_at", type: "REAL", primaryKeyPosition: 0),
                 SchemaColumn(name: "date_conflict_accepted", type: "INTEGER", primaryKeyPosition: 0),
+                SchemaColumn(name: "date_conflict_accepted_source", type: "TEXT", primaryKeyPosition: 0),
             ]
         )
         XCTAssertEqual(
@@ -245,6 +246,61 @@ final class ChronoframeCoreDatabaseTests: XCTestCase {
         let loaded = try XCTUnwrap(database.loadReviewOverride(identity: identity, sourcePath: "/src/old.jpg"))
         XCTAssertEqual(loaded.eventName, "Old Trip")
         XCTAssertFalse(loaded.dateConflictAccepted)
+    }
+
+    func testReviewOverrideRemembersWhichAlternativeTheKeptDateAnswered() throws {
+        let database = try OrganizerDatabase(url: temporaryDirectoryURL.appendingPathComponent(".organize_cache.db"))
+        defer { database.close() }
+        let identity = FileIdentity(size: 12, digest: "review-source")
+
+        try database.saveReviewOverride(
+            ReviewOverride(
+                identity: identity,
+                sourcePath: "/src/IMG_0003.jpg",
+                dateConflictAccepted: true,
+                dateConflictAcceptedSource: .takeoutMetadata
+            )
+        )
+
+        let loaded = try XCTUnwrap(database.loadReviewOverride(identity: identity, sourcePath: "/src/IMG_0003.jpg"))
+        XCTAssertEqual(loaded.dateConflictAcceptedSource, .takeoutMetadata)
+        XCTAssertEqual(try database.loadReviewOverrides().map(\.dateConflictAcceptedSource), [.takeoutMetadata])
+
+        // Saving again without a source (an older kind of decision) clears it.
+        try database.saveReviewOverride(
+            ReviewOverride(identity: identity, sourcePath: "/src/IMG_0003.jpg", dateConflictAccepted: true)
+        )
+        XCTAssertNil(try database.loadReviewOverride(identity: identity, sourcePath: "/src/IMG_0003.jpg")?.dateConflictAcceptedSource)
+    }
+
+    func testKeptDatesSavedBeforeTheSourceColumnLoadWithoutOne() throws {
+        let dbURL = temporaryDirectoryURL.appendingPathComponent(".organize_cache.db")
+        var rawDatabase: OpaquePointer?
+        XCTAssertEqual(
+            sqlite3_open_v2(dbURL.path, &rawDatabase, SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE, nil),
+            SQLITE_OK
+        )
+        let identity = FileIdentity(size: 12, digest: "review-v4")
+        let schemaFour = """
+            CREATE TABLE ReviewOverrides (
+                identity TEXT, source_path TEXT, capture_date REAL, event_name TEXT, updated_at REAL,
+                date_conflict_accepted INTEGER,
+                PRIMARY KEY (identity, source_path)
+            );
+            INSERT INTO ReviewOverrides VALUES ('\(identity.rawValue)', '/src/kept.jpg', NULL, NULL, 1.0, 1);
+            CREATE TABLE Meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            INSERT INTO Meta VALUES ('schema_version', '4');
+        """
+        XCTAssertEqual(sqlite3_exec(rawDatabase, schemaFour, nil, nil, nil), SQLITE_OK)
+        sqlite3_close(rawDatabase)
+
+        let database = try OrganizerDatabase(url: dbURL)
+        defer { database.close() }
+
+        XCTAssertEqual(try database.schemaVersion(), OrganizerDatabase.currentSchemaVersion)
+        let loaded = try XCTUnwrap(database.loadReviewOverride(identity: identity, sourcePath: "/src/kept.jpg"))
+        XCTAssertTrue(loaded.dateConflictAccepted)
+        XCTAssertNil(loaded.dateConflictAcceptedSource)
     }
 
     func testRawQueueAndCacheRowsRoundTripWithoutParsingIdentity() throws {

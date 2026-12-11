@@ -111,7 +111,8 @@ final class TakeoutPlannerDatesTests: XCTestCase {
         for item: PreviewReviewItem,
         destination: URL,
         captureDate: Date? = nil,
-        dateConflictAccepted: Bool = false
+        dateConflictAccepted: Bool = false,
+        dateConflictAcceptedSource: DateResolutionSource? = nil
     ) throws {
         let identity = try XCTUnwrap(item.identityRawValue.flatMap { FileIdentity(rawValue: $0) })
         let database = try OrganizerDatabase(
@@ -123,7 +124,8 @@ final class TakeoutPlannerDatesTests: XCTestCase {
                 identity: identity,
                 sourcePath: item.sourcePath,
                 captureDate: captureDate,
-                dateConflictAccepted: dateConflictAccepted
+                dateConflictAccepted: dateConflictAccepted,
+                dateConflictAcceptedSource: dateConflictAcceptedSource
             )
         )
     }
@@ -439,11 +441,17 @@ final class TakeoutPlannerDatesTests: XCTestCase {
         XCTAssertEqual(flagged.alternativeDate?.source, .takeoutMetadata)
 
         // Keeping the chosen date clears the offer and leaves the date alone.
-        try saveOverride(for: flagged, destination: destination, dateConflictAccepted: true)
+        try saveOverride(
+            for: flagged, destination: destination,
+            dateConflictAccepted: true, dateConflictAcceptedSource: .takeoutMetadata
+        )
         let kept = try await runBoth(builder, destination: destination)
         for result in [kept.sync, kept.async] {
             let row = try item(named: "DSC_0042.jpg", in: result)
             XCTAssertNil(row.alternativeDate)
+            XCTAssertEqual(row.dateConflictAccepted, true)
+            XCTAssertEqual(row.dateConflictAcceptedSource, .takeoutMetadata)
+            XCTAssertEqual(result.takeout.datesOffered, 0, "an answered offer is not counted as offered")
             XCTAssertFalse(row.issues.contains(.conflictingDates))
             XCTAssertEqual(row.resolvedDate, flagged.resolvedDate)
             XCTAssertEqual(row.dateSource, flagged.dateSource)
@@ -460,6 +468,28 @@ final class TakeoutPlannerDatesTests: XCTestCase {
             XCTAssertEqual(row.resolvedDate, typed)
             XCTAssertNil(row.alternativeDate)
             XCTAssertTrue(try XCTUnwrap(row.plannedDestinationPath).contains("/2015/05/05/"))
+        }
+    }
+
+    func testAnOldKeepOnAFilenameConflictDoesNotHideATakeoutOffer() async throws {
+        let builder = try makeBuilder()
+        try builder.tf14ExistingConflict()
+        let destination = try destination(for: builder)
+        let first = try await runBoth(builder, destination: destination)
+        let flagged = try item(named: "IMG_20190603_160000.jpg", in: first.sync)
+        XCTAssertEqual(flagged.alternativeDate?.source, .takeoutMetadata)
+
+        // A Keep saved before Takeout dates existed: no source recorded.
+        try saveOverride(for: flagged, destination: destination, dateConflictAccepted: true)
+
+        let after = try await runBoth(builder, destination: destination)
+        for result in [after.sync, after.async] {
+            let row = try item(named: "IMG_20190603_160000.jpg", in: result)
+            XCTAssertEqual(row.alternativeDate, DateReviewAlternative(date: utc(2019, 6, 3, 16), source: .takeoutMetadata))
+            XCTAssertTrue(row.issues.contains(.conflictingDates))
+            XCTAssertNil(row.dateConflictAccepted)
+            XCTAssertEqual(row.resolvedDate, flagged.resolvedDate, "the chosen date is untouched")
+            XCTAssertEqual(result.takeout.datesOffered, 1)
         }
     }
 

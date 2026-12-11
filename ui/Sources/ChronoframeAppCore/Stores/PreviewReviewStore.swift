@@ -198,7 +198,8 @@ public final class PreviewReviewStore: ObservableObject {
             captureDate: captureDate,
             eventName: eventName,
             // A kept date survives an event-name edit (nil captureDate); an entered date replaces it.
-            dateConflictAccepted: captureDate == nil && previous?.dateConflictAccepted == true
+            dateConflictAccepted: captureDate == nil && previous?.dateConflictAccepted == true,
+            dateConflictAcceptedSource: previous?.dateConflictAcceptedSource
         )
 
         if let error = await enqueuePersist(override, destinationRoot: destinationRoot).value {
@@ -215,6 +216,7 @@ public final class PreviewReviewStore: ObservableObject {
                 }
                 current.alternativeDate = nil
                 current.dateConflictAccepted = nil
+                current.dateConflictAcceptedSource = nil
                 current.bucketTimeZoneOffsetSeconds = nil
             }
             current.acceptedEventName = ReviewOverride.normalizedEventName(eventName)
@@ -246,7 +248,9 @@ public final class PreviewReviewStore: ObservableObject {
             sourcePath: previous.sourcePath,
             captureDate: previous.dateSource == .userOverride ? previous.resolvedDate : nil,
             eventName: previous.acceptedEventName,
-            dateConflictAccepted: true
+            dateConflictAccepted: true,
+            // The alternative being kept against, so a later offer from another source still shows.
+            dateConflictAcceptedSource: previous.alternativeDate?.source
         )
         if let error = await enqueuePersist(override, destinationRoot: destinationRoot).value {
             errorMessage = UserFacingErrorMessage.message(for: error, context: .run)
@@ -256,6 +260,7 @@ public final class PreviewReviewStore: ObservableObject {
             current.issues.removeAll { $0 == .conflictingDates }
             current.alternativeDate = nil
             current.dateConflictAccepted = true
+            current.dateConflictAcceptedSource = previous.alternativeDate?.source
         }
         isStale = true
         errorMessage = nil
@@ -324,7 +329,8 @@ public final class PreviewReviewStore: ObservableObject {
             sourcePath: item.sourcePath,
             captureDate: item.dateSource == .userOverride ? item.resolvedDate : nil,
             eventName: item.acceptedEventName,
-            dateConflictAccepted: item.dateConflictAccepted == true
+            dateConflictAccepted: item.dateConflictAccepted == true,
+            dateConflictAcceptedSource: item.dateConflictAcceptedSource
         )
         let task = enqueuePersist(override, destinationRoot: destinationRoot)
         Task {

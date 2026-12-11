@@ -180,4 +180,68 @@ final class ChronoframeCoreTakeoutDateReviewTests: XCTestCase {
         )
         XCTAssertEqual(decodedResolved, resolved)
     }
+
+    // MARK: - A kept date applies to the alternative it was kept against
+
+    private let identity = FileIdentity(size: 9, digest: "keep")
+
+    private func override(accepted source: DateResolutionSource?) -> ReviewOverride {
+        ReviewOverride(
+            identity: identity,
+            sourcePath: "/src/a.jpg",
+            dateConflictAccepted: true,
+            dateConflictAcceptedSource: source
+        )
+    }
+
+    private func conflict(offering source: DateResolutionSource) -> ResolvedMediaDate {
+        photoMetadata(
+            utc(2000, 1, 1),
+            issue: .conflictingDates,
+            alternative: DateReviewAlternative(date: utc(2019, 6, 3), source: source)
+        )
+    }
+
+    func testAnOldKeepDoesNotHideATakeoutOffer() {
+        // A Keep saved before Takeout dates recorded no source: it was made
+        // against a filename date and must not answer a later Takeout offer.
+        let offered = conflict(offering: .takeoutMetadata)
+
+        XCTAssertEqual(offered.applying(override(accepted: nil)), offered)
+        // It still answers the filename conflict it was made for.
+        let kept = conflict(offering: .filename).applying(override(accepted: nil))
+        XCTAssertNil(kept.alternativeDate)
+        XCTAssertNil(kept.dateReviewIssue)
+    }
+
+    func testAKeepAppliesOnlyToTheSourceItWasMadeAgainst() {
+        let takeoutKeep = override(accepted: .takeoutMetadata)
+        let filenameKeep = override(accepted: .filename)
+
+        let keptTakeout = conflict(offering: .takeoutMetadata).applying(takeoutKeep)
+        XCTAssertNil(keptTakeout.alternativeDate)
+        XCTAssertNil(keptTakeout.dateReviewIssue)
+        XCTAssertEqual(keptTakeout.date, utc(2000, 1, 1), "the chosen date is never changed")
+
+        XCTAssertEqual(conflict(offering: .filename).applying(takeoutKeep), conflict(offering: .filename))
+        XCTAssertEqual(conflict(offering: .takeoutMetadata).applying(filenameKeep), conflict(offering: .takeoutMetadata))
+        XCTAssertNil(conflict(offering: .filename).applying(filenameKeep).alternativeDate)
+    }
+
+    func testReviewOverrideKeepSourceRoundTripsAndOldJSONHasNone() throws {
+        let kept = override(accepted: .takeoutMetadata)
+        let decoded = try JSONDecoder().decode(ReviewOverride.self, from: JSONEncoder().encode(kept))
+        XCTAssertEqual(decoded.dateConflictAcceptedSource, .takeoutMetadata)
+
+        // A record written before the source existed has no such key.
+        let old = try JSONEncoder().encode(override(accepted: nil))
+        XCTAssertFalse(try XCTUnwrap(String(data: old, encoding: .utf8)).contains("dateConflictAcceptedSource"))
+        XCTAssertNil(try JSONDecoder().decode(ReviewOverride.self, from: old).dateConflictAcceptedSource)
+
+        // A source on a decision that is not a kept date is dropped.
+        XCTAssertNil(
+            ReviewOverride(identity: identity, sourcePath: "/src/a.jpg", dateConflictAcceptedSource: .filename)
+                .dateConflictAcceptedSource
+        )
+    }
 }

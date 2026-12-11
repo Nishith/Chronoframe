@@ -187,4 +187,32 @@ final class PreviewReviewStoreTakeoutTests: XCTestCase {
             XCTAssertEqual(try savedOverride(for: row)?.captureDate, takeoutInstant)
         }
     }
+
+    func testKeepingTheDateRecordsWhichOfferItAnswered() throws {
+        let row = makeConflictRow()
+        let store = try makeLoadedStore(row)
+
+        runAsync { await store.keepCurrentDate(for: store.items[0]) }
+        runAsync { await store.drainPendingPersists() }
+
+        XCTAssertEqual(store.items[0].dateConflictAccepted, true)
+        XCTAssertEqual(store.items[0].dateConflictAcceptedSource, .takeoutMetadata)
+        XCTAssertNil(store.items[0].alternativeDate)
+        let saved = try XCTUnwrap(savedOverride(for: row))
+        XCTAssertTrue(saved.dateConflictAccepted)
+        XCTAssertEqual(saved.dateConflictAcceptedSource, .takeoutMetadata)
+
+        // Naming an event afterwards keeps the decision and what it answered.
+        runAsync { await store.saveOverride(for: store.items[0], captureDate: nil, eventName: "Trip") }
+        runAsync { await store.drainPendingPersists() }
+        XCTAssertEqual(try savedOverride(for: row)?.dateConflictAcceptedSource, .takeoutMetadata)
+        XCTAssertEqual(store.items[0].dateConflictAcceptedSource, .takeoutMetadata)
+
+        // Choosing a date replaces the decision.
+        let instant = takeoutInstant
+        runAsync { await store.saveOverride(for: store.items[0], captureDate: instant, eventName: nil) }
+        runAsync { await store.drainPendingPersists() }
+        XCTAssertNil(store.items[0].dateConflictAcceptedSource)
+        XCTAssertNil(try savedOverride(for: row)?.dateConflictAcceptedSource)
+    }
 }

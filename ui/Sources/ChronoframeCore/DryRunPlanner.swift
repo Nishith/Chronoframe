@@ -276,12 +276,12 @@ public struct DryRunPlanner: Sendable {
                 takeoutDate: takeoutResolution.datesByMedia[path],
                 isCancelled: isCancelled
             )
-            if resolvedWithoutOverride.alternativeDate?.source == .takeoutMetadata {
-                takeoutDatesOffered += 1
-            }
 
             guard let identity = result.identity else {
                 counts.hashErrorCount += 1
+                if resolvedWithoutOverride.alternativeDate?.source == .takeoutMetadata {
+                    takeoutDatesOffered += 1
+                }
                 reviewItemsBySourcePath[path] = PreviewReviewItem(
                     sourcePath: path,
                     identityRawValue: nil,
@@ -303,6 +303,12 @@ public struct DryRunPlanner: Sendable {
             let override = reviewOverridesByKey[Self.reviewOverrideKey(identity: identity, sourcePath: path)]
                 ?? Self.identityOnlyOverride(identity: identity, overridesByIdentity: reviewOverridesByIdentity)
             let resolvedDate = resolvedWithoutOverride.applying(override)
+            // Counted once the review state is final: a Keep or a chosen date
+            // on this row has already answered the offer.
+            if resolvedDate.alternativeDate?.source == .takeoutMetadata {
+                takeoutDatesOffered += 1
+            }
+            let keptConflict = Self.keptDateConflict(override, offering: resolvedWithoutOverride.alternativeDate)
             let dateBucket = DateClassification.bucket(
                 for: resolvedDate.date,
                 timeZoneOffsetSeconds: resolvedDate.bucketTimeZoneOffsetSeconds,
@@ -340,7 +346,8 @@ public struct DryRunPlanner: Sendable {
                     ),
                     acceptedEventName: acceptedEventName,
                     alternativeDate: resolvedDate.alternativeDate,
-                    dateConflictAccepted: Self.dateConflictAccepted(override),
+                    dateConflictAccepted: keptConflict.accepted,
+                    dateConflictAcceptedSource: keptConflict.source,
                     bucketTimeZoneOffsetSeconds: resolvedDate.bucketTimeZoneOffsetSeconds
                 )
                 continue
@@ -369,7 +376,8 @@ public struct DryRunPlanner: Sendable {
                         ),
                         acceptedEventName: acceptedEventName,
                         alternativeDate: resolvedDate.alternativeDate,
-                        dateConflictAccepted: Self.dateConflictAccepted(override),
+                        dateConflictAccepted: keptConflict.accepted,
+                        dateConflictAcceptedSource: keptConflict.source,
                         bucketTimeZoneOffsetSeconds: resolvedDate.bucketTimeZoneOffsetSeconds
                     )
                 } catch {
@@ -400,7 +408,8 @@ public struct DryRunPlanner: Sendable {
                     ),
                     acceptedEventName: acceptedEventName,
                     alternativeDate: resolvedDate.alternativeDate,
-                    dateConflictAccepted: Self.dateConflictAccepted(override),
+                    dateConflictAccepted: keptConflict.accepted,
+                    dateConflictAcceptedSource: keptConflict.source,
                     bucketTimeZoneOffsetSeconds: resolvedDate.bucketTimeZoneOffsetSeconds
                 )
             } catch {
@@ -729,12 +738,12 @@ public struct DryRunPlanner: Sendable {
                 takeoutDate: takeoutResolution.datesByMedia[path],
                 isCancelled: isCancelled
             )
-            if resolvedWithoutOverride.alternativeDate?.source == .takeoutMetadata {
-                takeoutDatesOffered += 1
-            }
 
             guard let identity = result.identity else {
                 counts.hashErrorCount += 1
+                if resolvedWithoutOverride.alternativeDate?.source == .takeoutMetadata {
+                    takeoutDatesOffered += 1
+                }
                 reviewItemsBySourcePath[path] = PreviewReviewItem(
                     sourcePath: path,
                     identityRawValue: nil,
@@ -756,6 +765,12 @@ public struct DryRunPlanner: Sendable {
             let override = reviewOverridesByKey[Self.reviewOverrideKey(identity: identity, sourcePath: path)]
                 ?? Self.identityOnlyOverride(identity: identity, overridesByIdentity: reviewOverridesByIdentity)
             let resolvedDate = resolvedWithoutOverride.applying(override)
+            // Counted once the review state is final: a Keep or a chosen date
+            // on this row has already answered the offer.
+            if resolvedDate.alternativeDate?.source == .takeoutMetadata {
+                takeoutDatesOffered += 1
+            }
+            let keptConflict = Self.keptDateConflict(override, offering: resolvedWithoutOverride.alternativeDate)
             let dateBucket = DateClassification.bucket(
                 for: resolvedDate.date,
                 timeZoneOffsetSeconds: resolvedDate.bucketTimeZoneOffsetSeconds,
@@ -793,7 +808,8 @@ public struct DryRunPlanner: Sendable {
                     ),
                     acceptedEventName: acceptedEventName,
                     alternativeDate: resolvedDate.alternativeDate,
-                    dateConflictAccepted: Self.dateConflictAccepted(override),
+                    dateConflictAccepted: keptConflict.accepted,
+                    dateConflictAcceptedSource: keptConflict.source,
                     bucketTimeZoneOffsetSeconds: resolvedDate.bucketTimeZoneOffsetSeconds
                 )
                 continue
@@ -822,7 +838,8 @@ public struct DryRunPlanner: Sendable {
                         ),
                         acceptedEventName: acceptedEventName,
                         alternativeDate: resolvedDate.alternativeDate,
-                        dateConflictAccepted: Self.dateConflictAccepted(override),
+                        dateConflictAccepted: keptConflict.accepted,
+                        dateConflictAcceptedSource: keptConflict.source,
                         bucketTimeZoneOffsetSeconds: resolvedDate.bucketTimeZoneOffsetSeconds
                     )
                 } catch {
@@ -853,7 +870,8 @@ public struct DryRunPlanner: Sendable {
                     ),
                     acceptedEventName: acceptedEventName,
                     alternativeDate: resolvedDate.alternativeDate,
-                    dateConflictAccepted: Self.dateConflictAccepted(override),
+                    dateConflictAccepted: keptConflict.accepted,
+                    dateConflictAcceptedSource: keptConflict.source,
                     bucketTimeZoneOffsetSeconds: resolvedDate.bucketTimeZoneOffsetSeconds
                 )
             } catch {
@@ -1137,11 +1155,14 @@ public struct DryRunPlanner: Sendable {
 
     /// `true` only while the kept decision is what cleared the warning; a
     /// user-entered date supersedes it.
-    private static func dateConflictAccepted(_ override: ReviewOverride?) -> Bool? {
-        guard let override, override.dateConflictAccepted, override.captureDate == nil else {
-            return nil
+    private static func keptDateConflict(
+        _ override: ReviewOverride?,
+        offering alternative: DateReviewAlternative?
+    ) -> (accepted: Bool?, source: DateResolutionSource?) {
+        guard let override, override.captureDate == nil, override.keepsChosenDate(against: alternative) else {
+            return (nil, nil)
         }
-        return true
+        return (true, override.dateConflictAcceptedSource)
     }
 
     private static func reviewIssues(
