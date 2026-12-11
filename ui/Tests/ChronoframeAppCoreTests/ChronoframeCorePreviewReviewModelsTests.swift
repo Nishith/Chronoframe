@@ -22,7 +22,7 @@ final class ChronoframeCorePreviewReviewModelsTests: XCTestCase {
     func testUserVisibleTitlesCoverAllReviewStates() {
         XCTAssertEqual(
             DateResolutionSource.allCases.map(\.title),
-            ["Photo Metadata", "Video Metadata", "Photos Capture Date", "Filename", "Created Date", "Modified Date", "Edited", "Unknown"]
+            ["Photo Metadata", "Video Metadata", "Photos Capture Date", "Filename", "Created Date", "Modified Date", "Edited", "Unknown", "Google Takeout"]
         )
         XCTAssertEqual(
             DateResolutionConfidence.allCases.map(\.title),
@@ -36,6 +36,28 @@ final class ChronoframeCorePreviewReviewModelsTests: XCTestCase {
             PreviewReviewIssueKind.allCases.map(\.title),
             ["Unknown date", "Low confidence date", "Conflicting dates", "Exact Copy", "Already There", "Could not read file"]
         )
+    }
+
+    func testTakeoutMetadataSourceRoundTripsThroughAReviewRow() throws {
+        XCTAssertEqual(DateResolutionSource.takeoutMetadata.rawValue, "takeoutMetadata")
+        let row = PreviewReviewItem(
+            sourcePath: "/source/IMG_1.jpg",
+            identityRawValue: nil,
+            resolvedDate: nil,
+            dateSource: .unknown,
+            dateConfidence: .unknown,
+            plannedDestinationPath: nil,
+            status: .ready,
+            issues: [.unknownDate],
+            alternativeDate: DateReviewAlternative(date: Date(timeIntervalSince1970: 1_500_000_000), source: .takeoutMetadata)
+        )
+
+        let encoded = try JSONEncoder().encode(row)
+        XCTAssertTrue(String(decoding: encoded, as: UTF8.self).contains(#""takeoutMetadata""#))
+        let decoded = try JSONDecoder().decode(PreviewReviewItem.self, from: encoded)
+
+        XCTAssertEqual(decoded, row)
+        XCTAssertEqual(decoded.alternativeDate?.source, .takeoutMetadata)
     }
 
     func testLegacyPreviewReviewRowDecodesWithoutAlternativeDate() throws {

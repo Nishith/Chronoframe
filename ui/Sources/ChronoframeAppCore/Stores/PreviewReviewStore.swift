@@ -289,6 +289,7 @@ public final class PreviewReviewStore: ObservableObject {
             eventName: eventName,
             // A kept date survives an event-name edit (nil captureDate); an entered date replaces it.
             dateConflictAccepted: captureDate == nil && previous?.dateConflictAccepted == true,
+            dateConflictAcceptedSource: previous?.dateConflictAcceptedSource,
             bucketTimeZoneOffsetSeconds: keptOffset
         )
 
@@ -306,6 +307,7 @@ public final class PreviewReviewStore: ObservableObject {
                 }
                 current.alternativeDate = nil
                 current.dateConflictAccepted = nil
+                current.dateConflictAcceptedSource = nil
                 current.bucketTimeZoneOffsetSeconds = keptOffset
             }
             current.acceptedEventName = ReviewOverride.normalizedEventName(eventName)
@@ -338,6 +340,8 @@ public final class PreviewReviewStore: ObservableObject {
             captureDate: previous.dateSource == .userOverride ? previous.resolvedDate : nil,
             eventName: previous.acceptedEventName,
             dateConflictAccepted: true,
+            // The alternative being kept against, so a later offer from another source still shows.
+            dateConflictAcceptedSource: previous.alternativeDate?.source,
             bucketTimeZoneOffsetSeconds: previous.dateSource == .userOverride ? previous.bucketTimeZoneOffsetSeconds : nil
         )
         if let error = await enqueuePersist(override, destinationRoot: destinationRoot).value {
@@ -348,6 +352,7 @@ public final class PreviewReviewStore: ObservableObject {
             current.issues.removeAll { $0 == .conflictingDates }
             current.alternativeDate = nil
             current.dateConflictAccepted = true
+            current.dateConflictAcceptedSource = previous.alternativeDate?.source
         }
         isStale = true
         errorMessage = nil
@@ -417,6 +422,7 @@ public final class PreviewReviewStore: ObservableObject {
             captureDate: item.dateSource == .userOverride ? item.resolvedDate : nil,
             eventName: item.acceptedEventName,
             dateConflictAccepted: item.dateConflictAccepted == true,
+            dateConflictAcceptedSource: item.dateConflictAcceptedSource,
             bucketTimeZoneOffsetSeconds: item.dateSource == .userOverride ? item.bucketTimeZoneOffsetSeconds : nil
         )
         let task = enqueuePersist(override, destinationRoot: destinationRoot)
