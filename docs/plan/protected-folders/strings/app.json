@@ -94,5 +94,9 @@
   {
     "key": "Protect Folder",
     "de": "Ordner schützen"
+  },
+  {
+    "key": "Your protected folders changed, so nothing was moved to the Trash. Check what will be removed and confirm again.",
+    "de": "Deine geschützten Ordner haben sich geändert, deshalb wurde nichts in den Papierkorb gelegt. Prüfe, was entfernt wird, und bestätige noch einmal."
   }
 ]

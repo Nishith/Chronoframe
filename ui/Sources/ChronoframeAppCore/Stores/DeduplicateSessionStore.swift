@@ -124,6 +124,10 @@ public final class DeduplicateSessionStore: ObservableObject {
     private var queuedFolderRules: ResolvedDeduplicateFolderRules?
     /// True while the prepared commit plan is a free removal batch.
     private var preparedPlanIsFreeBatch = false
+    /// A plan the person was shown for confirmation was discarded because the protected folders
+    /// changed. A commit must not quietly build a different plan in its place: the person confirmed
+    /// the old one. Cleared when a plan is prepared again, discarded on purpose, or the review ends.
+    public private(set) var confirmedPlanWasInvalidated = false
     private var freeBatchOfferCache: (
         decisions: DedupeDecisions,
         approvedClusterIDs: Set<DuplicateCluster.ID>,
@@ -244,7 +248,10 @@ public final class DeduplicateSessionStore: ObservableObject {
         lastScanConfiguration?.protectedFolders = resolved.protectedFolders
         protectionBlock = resolved.problems.isEmpty ? nil : DeduplicateProtectionBlock(problems: resolved.problems)
         // A plan frozen under the old protection is never committed.
-        if preparedCommitPlan != nil { discardPreparedCommitPlan() }
+        if preparedCommitPlan != nil {
+            discardPreparedCommitPlan()
+            confirmedPlanWasInvalidated = true
+        }
         reconcileProtectedDecisions(registersUndo: shouldRegisterUndo)
         freeBatchOfferCache = nil
         recomputeLaneSummaries()
@@ -340,6 +347,7 @@ public final class DeduplicateSessionStore: ObservableObject {
 
     private func freezeReviewedCommitPlan() -> DeduplicationPlan {
         let plan = reviewedDeletionPlan()
+        confirmedPlanWasInvalidated = false
         preparedCommitPlan = plan
         preparedPlanIsFreeBatch = false
         freeBatchDeferredFileCount = nil
@@ -347,6 +355,7 @@ public final class DeduplicateSessionStore: ObservableObject {
     }
 
     public func discardPreparedCommitPlan() {
+        confirmedPlanWasInvalidated = false
         preparedCommitPlan = nil
         preparedPlanIsFreeBatch = false
         freeBatchDeferredFileCount = nil
@@ -386,6 +395,7 @@ public final class DeduplicateSessionStore: ObservableObject {
     public func prepareFreeBatchCommitPlan(remaining: Int) -> DeduplicationPlan? {
         guard status != .committing,
               let offer = freeBatchOffer(remaining: remaining) else { return nil }
+        confirmedPlanWasInvalidated = false
         preparedCommitPlan = offer.plan
         preparedPlanIsFreeBatch = true
         freeBatchDeferredFileCount = offer.deferredFileCount
@@ -394,11 +404,16 @@ public final class DeduplicateSessionStore: ObservableObject {
 
     /// Commits delete decisions for reviewed clusters only; unreviewed clusters
     /// remain in the session untouched.
+    ///
+    /// Returns false, having changed nothing, when no commit started: the protected folders are
+    /// blocked, or they changed after the person was shown a plan to confirm (the review stays
+    /// as it is and the person confirms again).
+    @discardableResult
     public func commitReviewed(
         configuration: DeduplicateConfiguration,
         securityScope: SecurityScopedFolderAccess? = nil
-    ) {
-        guard protectionBlock == nil else { return }
+    ) -> Bool {
+        guard protectionBlock == nil, !confirmedPlanWasInvalidated else { return false }
         // Save while the review is still open: once the status changes, a
         // pending save is refused, and a failed commit would lose it.
         flushPendingReviewSave()
@@ -441,6 +456,7 @@ public final class DeduplicateSessionStore: ObservableObject {
         } catch {
             applyStreamError(error)
         }
+        return true
     }
 
     /// Phase 1 finding: `.failed` was assigned for ANY thrown error,
@@ -511,6 +527,7 @@ public final class DeduplicateSessionStore: ObservableObject {
         clusters = []
         summary = nil
         preparedCommitPlan = nil
+        confirmedPlanWasInvalidated = false
         freeBatchDeferredFileCount = nil
         commitSummary = nil
         issues = []
@@ -788,6 +805,7 @@ public final class DeduplicateSessionStore: ObservableObject {
         clusters = []
         summary = nil
         preparedCommitPlan = nil
+        confirmedPlanWasInvalidated = false
         freeBatchDeferredFileCount = nil
         commitSummary = nil
         issues = []

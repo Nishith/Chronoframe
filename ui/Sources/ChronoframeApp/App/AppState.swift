@@ -911,10 +911,15 @@ final class AppState: ObservableObject {
         // low/medium-confidence clusters (incl. dHash-only weak matches),
         // violating the review-only invariant and deleting more files than
         // the confirmation dialog (which shows the reviewed count) states.
-        deduplicateSessionStore.commitReviewed(
+        let started = deduplicateSessionStore.commitReviewed(
             configuration: configuration,
             securityScope: deduplicateSecurityScope(destination: destination)
         )
+        // The list changed after the person confirmed a plan. Nothing was removed and the review is
+        // as they left it; they look at what will be removed now and confirm again.
+        if !started, deduplicateSessionStore.protectionBlock == nil {
+            transientErrorMessage = ProtectedFoldersCopy.changedBeforeCleanUp
+        }
     }
 
     func resetDeduplicate() {

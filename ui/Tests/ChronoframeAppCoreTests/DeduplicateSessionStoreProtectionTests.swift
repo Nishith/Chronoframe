@@ -690,6 +690,70 @@ final class DeduplicateSessionStoreProtectionTests: XCTestCase {
 
     // AGENTS-INVARIANT: 35
     @MainActor
+    func testChangedFolderRulesAfterConfirmationAbortTheCommitAndKeepTheReview() async throws {
+        let (store, engine) = await scannedStore()
+        store.acceptSuggestions(in: .identical)
+        let confirmed = store.prepareReviewedCommitPlan()
+        XCTAssertTrue(paths(confirmed).contains(protectedA.path))
+        let reviewedBefore = store.reviewedClusters.map(\.id)
+
+        // The person confirmed `confirmed`; then the list changes (the app came back to the front).
+        store.applyFolderRules(rules(protecting: [albums]))
+        XCTAssertTrue(store.confirmedPlanWasInvalidated)
+
+        let started = store.commitReviewed(configuration: configuration())
+        try await Task.sleep(nanoseconds: 100_000_000)
+
+        XCTAssertFalse(started)
+        XCTAssertEqual(engine.commitCount, 0, "The executor is never called with a plan nobody confirmed")
+        XCTAssertEqual(store.status, .readyToReview, "The review stays open")
+        XCTAssertEqual(store.reviewedClusters.map(\.id), reviewedBefore, "Approvals are kept")
+        XCTAssertNil(store.preparedCommitPlan, "The confirmed plan is not silently replaced by a new one")
+        XCTAssertNil(store.commitSummary)
+
+        // Confirming again, against the new plan, commits exactly that plan.
+        let reconfirmed = store.prepareReviewedCommitPlan()
+        XCTAssertFalse(store.confirmedPlanWasInvalidated)
+        XCTAssertTrue(paths(reconfirmed).isDisjoint(with: protectedPaths))
+        XCTAssertTrue(store.commitReviewed(configuration: configuration()))
+        XCTAssertEqual(engine.commitCount, 1)
+        XCTAssertEqual(engine.commitPlans.first, reconfirmed)
+    }
+
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testConfirmedFreeBatchIsNeverQuietlyReplacedWhenTheListChanges() async throws {
+        let (store, engine) = await scannedStore()
+        store.acceptSuggestions(in: .identical)
+        let batch = try XCTUnwrap(store.prepareFreeBatchCommitPlan(remaining: 2))
+        XCTAssertEqual(batch.count, 2)
+
+        store.applyFolderRules(rules(protecting: [albums]))
+        XCTAssertFalse(store.commitReviewed(configuration: configuration()))
+
+        XCTAssertEqual(engine.commitCount, 0)
+        XCTAssertEqual(store.status, .readyToReview)
+        XCTAssertNil(store.preparedCommitPlan)
+        XCTAssertNil(store.freeBatchDeferredFileCount, "A discarded free batch leaves no deferred count behind")
+    }
+
+    @MainActor
+    func testCancellingTheConfirmationClearsTheInvalidation() async throws {
+        let (store, engine) = await scannedStore()
+        store.acceptSuggestions(in: .identical)
+        store.prepareReviewedCommitPlan()
+        store.applyFolderRules(rules(protecting: [albums]))
+        XCTAssertTrue(store.confirmedPlanWasInvalidated)
+
+        store.discardPreparedCommitPlan()
+
+        XCTAssertFalse(store.confirmedPlanWasInvalidated, "Nothing is pending confirmation any more")
+        XCTAssertTrue(store.commitReviewed(configuration: configuration()))
+        XCTAssertEqual(engine.commitCount, 1)
+    }
+
+    // AGENTS-INVARIANT: 35
+    @MainActor
     func testCommitReviewedWithABlockStartsNoCommit() async throws {
         let (store, engine) = await scannedStore()
         store.acceptSuggestions(in: .identical)

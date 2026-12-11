@@ -52,6 +52,15 @@ enum ProtectedFoldersCopy {
         String(localized: "We couldn't save your list of protected folders. Nothing was changed.", bundle: .module)
     }
 
+    /// Shown when the list changed after the person confirmed what to remove: nothing was removed,
+    /// the review is kept, and the confirmation has to be given again for the new plan.
+    static var changedBeforeCleanUp: String {
+        String(
+            localized: "Your protected folders changed, so nothing was moved to the Trash. Check what will be removed and confirm again.",
+            bundle: .module
+        )
+    }
+
     /// VoiceOver label for a row's Remove button: it names the folder.
     static func removeLabel(relativePath: String) -> String {
         AppLocalization.format("Remove %@ from protected folders", relativePath, bundle: .module)
@@ -100,7 +109,7 @@ enum ProtectedFoldersCopy {
     static var allStrings: [String] {
         [
             title, subtitle, addFolder, remove, startNewList, startNewListTitle, startNewListMessage,
-            cantFindFolder, cantCheckFolder, blockedFolders, blockedUnreadable, saveFailed,
+            cantFindFolder, cantCheckFolder, blockedFolders, blockedUnreadable, saveFailed, changedBeforeCleanUp,
             refusal(for: .outsideRoot), refusal(for: .isTheRoot), refusal(for: .alreadyProtected),
             refusal(for: .isALink), refusal(for: .notAFolder),
             removeLabel(relativePath: "Albums"),

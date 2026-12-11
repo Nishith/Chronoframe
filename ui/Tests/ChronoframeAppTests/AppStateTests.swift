@@ -2089,6 +2089,40 @@ final class AppStateTests: XCTestCase {
         )
     }
 
+    /// The person confirmed a plan; the list changed before Clean Up reached the engine (for example
+    /// the app came to the front after an edit elsewhere). Nothing is removed, the review is kept,
+    /// and the message says to confirm again.
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testCommitAfterTheListChangedSinceConfirmationIsRefusedWithAMessage() async throws {
+        let rig = try protectedFoldersRig()
+        let group = protectedFolderGroup(rig)
+        rig.harness.deduplicateEngine.clustersToEmit = [group]
+        try rig.saveRules(["Albums/Best Of"])
+        rig.appState.startDeduplicateScan()
+        let ready = await waitForCondition { rig.harness.deduplicateSessionStore.status == .readyToReview }
+        XCTAssertTrue(ready)
+        rig.harness.deduplicateSessionStore.acceptSuggestionsForCluster(group)
+        rig.harness.deduplicateSessionStore.prepareReviewedCommitPlan()
+
+        try rig.saveRules(["Albums/Best Of", "Albums/Other"])
+        rig.appState.commitDeduplicateDecisions()
+        try await Task.sleep(nanoseconds: 100_000_000)
+
+        XCTAssertEqual(rig.harness.deduplicateEngine.commitCallCount, 0, "No plan nobody confirmed reaches the engine")
+        XCTAssertEqual(rig.harness.deduplicateSessionStore.status, .readyToReview)
+        XCTAssertFalse(rig.harness.deduplicateSessionStore.reviewedClusters.isEmpty, "The review is kept")
+        XCTAssertEqual(rig.appState.transientErrorMessage, ProtectedFoldersCopy.changedBeforeCleanUp)
+
+        // Confirm again: this time the plan matches what was shown.
+        rig.appState.transientErrorMessage = nil
+        rig.harness.deduplicateSessionStore.prepareReviewedCommitPlan()
+        rig.appState.commitDeduplicateDecisions()
+        let committed = await waitForCondition { rig.harness.deduplicateEngine.commitCallCount == 1 }
+        XCTAssertTrue(committed)
+        XCTAssertNil(rig.appState.transientErrorMessage)
+    }
+
     // AGENTS-INVARIANT: 35
     @MainActor
     func testCommitIsRefusedWhileTheProtectionBlockIsSet() async throws {
