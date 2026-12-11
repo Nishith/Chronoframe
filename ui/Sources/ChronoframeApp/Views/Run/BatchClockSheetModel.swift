@@ -324,11 +324,13 @@ final class BatchClockSheetModel: ObservableObject {
                 newFolder: newFolderText(for: row)
             )
         }
-        if let partner = partnerLabel(for: row) {
-            label += ", \(partner)"
+        if let partner = row.pairedWith {
+            label = BatchClockCopy.partnerAccessibilityLabel(
+                label, partnerFileName: URL(fileURLWithPath: partner).lastPathComponent
+            )
         }
         if row.movesToAnotherFolder {
-            label += ", \(BatchClockCopy.rowMoves)"
+            label = BatchClockCopy.movesAccessibilityLabel(label)
         }
         return label
     }

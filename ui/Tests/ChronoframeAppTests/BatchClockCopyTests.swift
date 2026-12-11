@@ -128,6 +128,36 @@ final class BatchClockCopyTests: XCTestCase {
         }
     }
 
+    func testAccessibilityLabelPartsComeFromLocalizedTemplates() throws {
+        XCTAssertEqual(
+            BatchClockCopy.skippedRowAccessibilityLabel(file: "IMG_1.JPG", reason: "No date to shift"),
+            "IMG_1.JPG, not changed. No date to shift"
+        )
+        XCTAssertEqual(
+            BatchClockCopy.partnerAccessibilityLabel("IMG_1.JPG", partnerFileName: "IMG_1.CR2"),
+            "IMG_1.JPG, belongs with IMG_1.CR2"
+        )
+        XCTAssertEqual(BatchClockCopy.movesAccessibilityLabel("IMG_1.JPG"), "IMG_1.JPG, moves to another folder")
+
+        // Each template is a catalog key with its own German entry.
+        let german = try XCTUnwrap(
+            AppLocalization.resourceBundle.path(forResource: "de", ofType: "lproj")
+                .flatMap(Bundle.init(path:))
+        )
+        XCTAssertEqual(
+            AppLocalization.format("%1$@, not changed. %2$@", "IMG_1.JPG", "Kein Datum", bundle: german),
+            "IMG_1.JPG, nicht geändert. Kein Datum"
+        )
+        XCTAssertEqual(
+            AppLocalization.format("%1$@, belongs with %2$@", "IMG_1.JPG", "IMG_1.CR2", bundle: german),
+            "IMG_1.JPG, gehört zu IMG_1.CR2"
+        )
+        XCTAssertEqual(
+            AppLocalization.format("%@, moves to another folder", "IMG_1.JPG", bundle: german),
+            "IMG_1.JPG, wird in einen anderen Ordner verschoben"
+        )
+    }
+
     func testRowAccessibilityLabelReadsAsOneSentence() {
         XCTAssertEqual(
             BatchClockCopy.rowAccessibilityLabel(

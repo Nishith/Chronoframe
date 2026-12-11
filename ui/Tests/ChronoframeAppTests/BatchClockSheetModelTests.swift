@@ -339,6 +339,25 @@ final class BatchClockSheetModelTests: XCTestCase {
         await model.waitUntilIdle()
     }
 
+    func testRowAccessibilityLabelNamesThePartnerAndTheMove() async throws {
+        let jpeg = makeItem(1, camera: "Canon EOS R5", fileExtension: "JPG")
+        var raw = makeItem(2, camera: nil, fileExtension: "CR3")
+        raw.sourcePath = "/src/trip/IMG_0001.CR3"
+        let partnerMap = [jpeg.sourcePath: [raw.sourcePath], raw.sourcePath: [jpeg.sourcePath]]
+        let model = makeModel([jpeg, raw], loadPartners: { _ in partnerMap })
+        await model.prepare()
+        model.selectedCameras = ["Canon EOS R5"]
+        model.direction = .later
+        model.days = 1
+        await model.waitUntilIdle()
+
+        let rawRow = try XCTUnwrap(model.preview?.rows.first { $0.sourcePath == raw.sourcePath })
+        let label = model.accessibilityLabel(for: rawRow, locale: Locale(identifier: "en_US"))
+
+        XCTAssertTrue(label.hasPrefix("IMG_0001.CR3, now "), label)
+        XCTAssertTrue(label.hasSuffix(", belongs with IMG_0001.JPG, moves to another folder"), label)
+    }
+
     func testPartnerLookupRunsInsideTheSourceScope() async {
         // Sandboxed builds can only read the source's pair metadata while its scope is open.
         let log = ScopeLog()

@@ -114,6 +114,17 @@ enum BatchClockCopy {
 
     /// A skipped row has no new values; its reason takes their place.
     static func skippedRowAccessibilityLabel(file: String, reason: String) -> String {
-        "\(file), \(reason)"
+        AppLocalization.format("%1$@, not changed. %2$@", file, reason)
+    }
+
+    /// "<label>, belongs with <file>" for a row that joined the batch because of
+    /// another one.
+    static func partnerAccessibilityLabel(_ label: String, partnerFileName: String) -> String {
+        AppLocalization.format("%1$@, belongs with %2$@", label, partnerFileName)
+    }
+
+    /// "<label>, moves to another folder".
+    static func movesAccessibilityLabel(_ label: String) -> String {
+        AppLocalization.format("%@, moves to another folder", label)
     }
 }
