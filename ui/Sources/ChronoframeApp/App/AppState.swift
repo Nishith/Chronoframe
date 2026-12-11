@@ -741,7 +741,7 @@ final class AppState: ObservableObject {
                 transientErrorMessage = String(localized: "Finish the duplicate cleanup before organizing.", bundle: .module)
                 return
             }
-            previewReviewStore.reset()
+            await previewReviewStore.resetAfterPendingWrites()
             await runCoordinator.startPreviewOfLastTransferSource()
             return
         }

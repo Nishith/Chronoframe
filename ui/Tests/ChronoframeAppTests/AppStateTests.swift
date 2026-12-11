@@ -1695,6 +1695,92 @@ final class AppStateTests: XCTestCase {
         )
     }
 
+    /// BCL review: the fresh preview after an unlock plans from the destination's
+    /// override table, so it must wait for a camera-clock write still in the queue (INV-36).
+    // AGENTS-INVARIANT: 36
+    @MainActor
+    func testUnlockFromFinishedRunWaitsForQueuedBatchWritesBeforePlanning() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AppStateUnlockBatch-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let item = PreviewReviewItem(
+            sourcePath: "/tmp/source/trip/IMG_0001.JPG",
+            identityRawValue: "1001_digest1",
+            resolvedDate: Date(timeIntervalSince1970: 1_718_452_800),
+            dateSource: .photoMetadata,
+            dateConfidence: .high,
+            plannedDestinationPath: nil,
+            status: .ready,
+            issues: [],
+            bucketTimeZoneOffsetSeconds: 0
+        )
+        let artifact = directory.appendingPathComponent("preview_review_test.jsonl")
+        try String(data: JSONEncoder().encode(item), encoding: .utf8)?
+            .write(to: artifact, atomically: true, encoding: .utf8)
+
+        let harness = AppStateHarness()
+        let state = makeMeteredState(harness: harness, organizeUsed: 500)
+        harness.engine.preflightResult = .success(RunPreflight(
+            configuration: RunConfiguration(mode: .transfer, sourcePath: "/tmp/source", destinationPath: "/tmp/destination"),
+            resolvedSourcePath: "/tmp/source",
+            resolvedDestinationPath: "/tmp/destination"
+        ))
+        harness.engine.startMode = .events([
+            .complete(RunSummary(
+                status: .finished,
+                title: "Transfer complete",
+                metrics: RunMetrics(copiedCount: 1),
+                artifacts: RunArtifactPaths(destinationRoot: "/tmp/destination")
+            ))
+        ])
+        await state.startTransfer()
+        state.confirmRunPrompt()
+        let transferred = await waitForCondition { harness.runSessionStore.summary?.status == .finished }
+        XCTAssertTrue(transferred)
+
+        let store = state.previewReviewStore
+        await store.load(artifactPath: artifact.path, destinationRoot: directory.path)
+        let correction = BatchClockCorrection.shift(seconds: 3_600)
+        let batchPreview = BatchClockPlanner.preview(
+            items: store.items,
+            selection: BatchClockSelection(),
+            correction: correction,
+            partners: [:],
+            context: BatchClockContext(sourceRoot: "/tmp/source", destinationRoot: directory.path, folderStructure: .yyyyMMDD)
+        )
+        // The batch write is queued but has not finished when the unlock completes.
+        let applying = Task { await store.applyBatch(batchPreview, correction: correction) }
+        await Task.yield()
+        XCTAssertTrue(store.isBatchWorkPending)
+
+        // The preview is cleared (destination root goes nil) only once no write is queued.
+        var pendingWhenCleared: [Bool] = []
+        let cancellable = store.$destinationRoot.dropFirst().sink { root in
+            if root == nil { pendingWhenCleared.append(store.isBatchWorkPending) }
+        }
+        defer { cancellable.cancel() }
+        harness.engine.preflightResult = .success(RunPreflight(
+            configuration: RunConfiguration(mode: .preview, sourcePath: "/tmp/source", destinationPath: "/tmp/destination"),
+            resolvedSourcePath: "/tmp/source",
+            resolvedDestinationPath: "/tmp/destination"
+        ))
+        harness.engine.startMode = .events([
+            .complete(RunSummary(
+                status: .dryRunFinished,
+                title: "Preview complete",
+                metrics: RunMetrics(plannedCount: 1),
+                artifacts: RunArtifactPaths(destinationRoot: "/tmp/destination")
+            ))
+        ])
+
+        state.requestUnlockForPlan(requested: 1, fromFinishedRun: true)
+        await state.retryAfterUnlock()
+        _ = await applying.value
+
+        XCTAssertEqual(pendingWhenCleared, [false], "a new preview must not be planned before the queued write landed")
+    }
+
     /// PR #321: the preview after an unlock follows the finished copy, never whatever
     /// Setup has since been pointed at.
     @MainActor
