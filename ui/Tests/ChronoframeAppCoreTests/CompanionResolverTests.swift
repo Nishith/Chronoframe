@@ -544,7 +544,10 @@ final class CompanionResolverTests: XCTestCase {
             fileExists: { $0 == "/dst/2019/06/03/2019-06-03_001.jpg.json" }
         )
         XCTAssertEqual(taken.transfers, [])
-        XCTAssertEqual(taken.unresolved, [UnresolvedCompanion(sourcePath: "/src/a/IMG_1.jpg.json", reason: .nameTaken)])
+        XCTAssertEqual(taken.unresolved, [
+            UnresolvedCompanion(sourcePath: "/src/a/IMG_1.jpg.json", reason: .nameTaken),
+            UnresolvedCompanion(sourcePath: "/src/a/Skipped.jpg.json", reason: .ownerNotCopied),
+        ])
 
         let clash = CompanionResolver.plan(
             ownerTransfers: [owner, ownerTransfer("/src/z/Other.jpg", "/dst/2019/06/03/2019-06-03_001.JPG.JSON")],
@@ -552,9 +555,13 @@ final class CompanionResolverTests: XCTestCase {
             identity: { _ in FileIdentity(size: 9, digest: "json") },
             fileExists: { _ in false }
         )
-        XCTAssertEqual(clash.unresolved, [UnresolvedCompanion(sourcePath: "/src/a/IMG_1.jpg.json", reason: .nameTaken)])
+        XCTAssertEqual(clash.unresolved, [
+            UnresolvedCompanion(sourcePath: "/src/a/IMG_1.jpg.json", reason: .nameTaken),
+            UnresolvedCompanion(sourcePath: "/src/a/Skipped.jpg.json", reason: .ownerNotCopied),
+        ])
 
-        // Unreadable, and the owner of the second sidecar is not planned at all.
+        // Unreadable. The second sidecar's photo is not planned at all in any
+        // of these: it is listed as not copied, never dropped (INV-30).
         let unreadable = CompanionResolver.plan(
             ownerTransfers: [owner],
             resolution: merged,
@@ -562,7 +569,10 @@ final class CompanionResolverTests: XCTestCase {
             fileExists: { _ in false }
         )
         XCTAssertEqual(unreadable.transfers, [])
-        XCTAssertEqual(unreadable.unresolved, [UnresolvedCompanion(sourcePath: "/src/a/IMG_1.jpg.json", reason: .unreadable)])
+        XCTAssertEqual(unreadable.unresolved, [
+            UnresolvedCompanion(sourcePath: "/src/a/IMG_1.jpg.json", reason: .unreadable),
+            UnresolvedCompanion(sourcePath: "/src/a/Skipped.jpg.json", reason: .ownerNotCopied),
+        ])
         XCTAssertEqual(unreadable.companionOwners, [:])
     }
 }

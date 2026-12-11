@@ -281,8 +281,57 @@ final class TakeoutCompanionPlanningTests: XCTestCase {
         XCTAssertEqual(result.counts.alreadyInDestinationCount, 1)
         XCTAssertEqual(Set(result.transfers.map(\.sourcePath)), [control.path, controlSidecar.path])
         XCTAssertFalse(result.transfers.contains { $0.sourcePath == sidecar.path })
-        XCTAssertEqual(result.copyPlan.unresolvedCompanions, [])
+        XCTAssertEqual(
+            result.copyPlan.unresolvedCompanions,
+            [UnresolvedCompanion(sourcePath: sidecar.path, reason: .ownerNotCopied)]
+        )
         XCTAssertEqual(result.companionOwners, [controlSidecar.path: control.path])
+    }
+
+    // AGENTS-INVARIANT: 30
+    func testSidecarOfAnUncopiedPhotoIsReportedInTheCopySummary() async throws {
+        let builder = try makeBuilder()
+        let destinationRoot = try destination(for: builder)
+        let files = try builder.tf01Plain()
+        let photo = try XCTUnwrap(files.media.first)
+        let sidecar = try XCTUnwrap(files.sidecars.first)
+        // The photo's exact bytes are already in the destination, so it is not copied.
+        let present = destinationRoot.appendingPathComponent("2019/06/03/2019-06-03_001.jpg")
+        try FileManager.default.createDirectory(at: present.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(contentsOf: photo).write(to: present)
+        let control = try builder.addMedia("IMG_20190604_090000.jpg", metadataDate: TakeoutFixtureBuilder.utc(2019, 6, 4, 9, 0, 0))
+        let controlSidecar = try builder.sidecar(for: control, takenAt: TakeoutFixtureBuilder.utc(2019, 6, 4, 9, 0, 0))
+
+        let result = try await planBoth(builder, destination: destinationRoot)
+
+        let record = RunOutcomeRecordBuilder.build(RunOutcomeRecordBuilder.Input(
+            runID: UUID(),
+            scope: .full,
+            sourceRoot: builder.takeoutURL.path,
+            destinationRoot: destinationRoot.path,
+            startedAt: Date(timeIntervalSince1970: 0),
+            finishedAt: Date(timeIntervalSince1970: 1),
+            runStatus: "dryRunFinished",
+            previewItems: result.previewReviewItems,
+            companionOwners: result.companionOwners,
+            unresolvedCompanions: result.copyPlan.unresolvedCompanions,
+            exclusions: result.exclusions
+        ))
+
+        // Every sidecar found has exactly one outcome; none is left out of the record.
+        for found in [sidecar, controlSidecar] {
+            let outcomes = record.items.filter { $0.sourcePath == found.path }
+            XCTAssertEqual(outcomes.count, 1, "\(found.lastPathComponent) must have exactly one outcome")
+            XCTAssertFalse(record.exclusions.listed.contains { $0.path == found.path })
+        }
+        let uncopied = try XCTUnwrap(record.items.first { $0.sourcePath == sidecar.path })
+        XCTAssertEqual(uncopied.outcome, .companionNotCopied)
+        XCTAssertEqual(uncopied.role, .companion)
+        XCTAssertEqual(uncopied.detail, UnresolvedCompanion.Reason.ownerNotCopied.rawValue)
+        // The photo's own outcome is unchanged.
+        XCTAssertEqual(record.items.first { $0.sourcePath == photo.path }?.outcome, .alreadyPresent)
+        // The preview does not warn about it: it is not a sidecar the user could have had copied.
+        XCTAssertEqual(result.copyPlan.warnedCompanions, [])
     }
 
     func testEditedCopyNeverGainsASidecar() async throws {

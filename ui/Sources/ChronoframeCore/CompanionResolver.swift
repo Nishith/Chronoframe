@@ -12,6 +12,10 @@ public struct UnresolvedCompanion: Equatable, Codable, Sendable {
         case nameTaken
         /// The companion could not be read to identify it.
         case unreadable
+        /// A Google Takeout sidecar whose photo is not part of this copy (it is
+        /// already in the destination or could not be read). Listed in the
+        /// Copy Summary only; the preview does not warn about it.
+        case ownerNotCopied
     }
 
     public var sourcePath: String
@@ -168,7 +172,8 @@ public enum CompanionResolver {
     /// Plans destinations for companions whose owner is among `ownerTransfers`
     /// (the final owner plan, including collision names and the duplicate
     /// directory). A companion whose owner is not planned is skipped silently
-    /// with it. A companion is listed as not copied when its destination
+    /// with it, except a Takeout sidecar, which is listed as `.ownerNotCopied`.
+    /// A companion is listed as not copied when its destination
     /// exists, equals any other planned destination (case-insensitively), or
     /// it cannot be identified.
     public static func plan(
@@ -189,9 +194,15 @@ public enum CompanionResolver {
         }
 
         var candidates: [Candidate] = []
+        var ownerNotCopied: [UnresolvedCompanion] = []
         for companion in resolution.ownersByCompanion.keys.sorted() {
             guard let ownerSource = resolution.ownersByCompanion[companion],
                   let owner = ownerBySource[ownerSource] else {
+                // An .xmp or .aae is skipped quietly with its photo. A Takeout
+                // sidecar is a file found, so the Copy Summary lists it (INV-30).
+                if resolution.takeoutSuffixByCompanion[companion] != nil {
+                    ownerNotCopied.append(UnresolvedCompanion(sourcePath: companion, reason: .ownerNotCopied))
+                }
                 continue
             }
             let destination: String
@@ -214,7 +225,7 @@ public enum CompanionResolver {
         }
 
         var transfers: [PlannedTransfer] = []
-        var unresolved = resolution.unresolved
+        var unresolved = resolution.unresolved + ownerNotCopied
         var companionOwners: [String: String] = [:]
 
         for candidate in candidates {
