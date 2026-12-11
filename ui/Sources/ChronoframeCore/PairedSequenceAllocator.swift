@@ -39,7 +39,11 @@ struct PairedSequenceAllocator {
         let key = Self.pairKey(for: sourcePath)
         guard rawPairKeys.contains(key) else { return takeNext() }
 
-        if var shared = sharedByKey[key], !shared.extensions.contains(fileExtension) {
+        if var shared = sharedByKey[key] {
+            guard !shared.extensions.contains(fileExtension) else {
+                // Same extension as a file already sharing: own number, and the shared entry stays.
+                return takeNext()
+            }
             shared.extensions.insert(fileExtension)
             sharedByKey[key] = shared
             return shared.sequence

@@ -6,6 +6,7 @@
 - Fix (agent's call): `PairedSequenceAllocator`, used by `CopyPlanBuilder` and both `DryRunPlanner` paths, gives partners one number per day (INV-37). New copies only; existing libraries, receipts and revert are unchanged. The day's sequence width is still sized for one number per file (can be one digit wider than needed; harmless).
 - Out of scope, noted: Live Photos pair by content identifier in a folder, not by name, so they survive Organize when both halves land on the same day. Edited variants (`<stem>-edited.<ext>`, INV-31) already follow their original through `EditedVariantDestinations.relink`, which runs after numbering, so a variant of a paired JPEG becomes `<shared stem>-edited.<ext>`. Duplicates in `Duplicate/` and partners filed on different days are numbered on their own.
 - INV-37, not 34: #318's Takeout invariant is numbered at merge and may take 34; #316, #320 and #317 use 33, 35 and 36.
+- Review fix (agent's call, owner: fix all findings): a second file with an extension the shared entry already holds (`IMG_1.jpg` after `IMG_1.JPG` on a case-sensitive volume) takes its own number but no longer replaces the shared entry, so a later `IMG_1.HEIC` still joins the RAW's number.
 
 ## Release 2.1 scope and press lens (2026-11-30)
 

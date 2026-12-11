@@ -113,6 +113,28 @@ final class ChronoframeCorePairedSequenceTests: XCTestCase {
         )
     }
 
+    // AGENTS-INVARIANT: 37
+    // AGENTS-INVARIANT: 1
+    func testASameExtensionPartnerDoesNotMakeALaterPartnerJoinIt() {
+        // IMG_1.jpg (case-sensitive volume) must not steal the shared entry: the HEIC pairs with the RAW.
+        let result = CopyPlanBuilder.build(
+            sourceFiles: [
+                candidate("/source/a/IMG_1.CR3", identity: "5_a"),
+                candidate("/source/a/IMG_1.JPG", identity: "5_b"),
+                candidate("/source/a/IMG_1.jpg", identity: "5_c"),
+                candidate("/source/a/IMG_1.HEIC", identity: "5_d"),
+            ],
+            destinationSnapshot: emptySnapshot(),
+            destinationRoot: "/dest"
+        )
+
+        XCTAssertEqual(
+            result.copyJobs.map { URL(fileURLWithPath: $0.destinationPath).lastPathComponent },
+            ["2024-06-15_001.CR3", "2024-06-15_001.JPG", "2024-06-15_002.jpg", "2024-06-15_001.HEIC"]
+        )
+        XCTAssertEqual(result.sequenceState.primaryByDate["2024-06-15"], 2)
+    }
+
     // MARK: - DryRunPlanner (both paths), then Deduplicate's pair detector
 
     // AGENTS-INVARIANT: 37
