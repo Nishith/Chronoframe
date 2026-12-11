@@ -12,7 +12,7 @@ You need the Xcode Command Line Tools and a checkout of this repository. From th
 swift run --package-path ui ChronoframeSampleLibraryTool generate ~/Desktop/Sample\ Library
 ```
 
-The folder must be new or empty: the tool never overwrites anything. It prints what it wrote, grouped by what each file shows. The output is the same on every run, so one zip of it can go on the press page.
+The folder must be new or empty: the tool never overwrites anything. It prints what it wrote, grouped by what each file shows. Each seed picks the same shapes and colours every time, and the files repeat byte for byte on one Mac and toolchain. Another macOS version can encode the same pictures to different bytes, so build the zip for the press page once and publish that one.
 
 | Folder | What is in it | What it shows |
 |---|---|---|

@@ -1,4 +1,5 @@
 import CoreGraphics
+import CoreText
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -107,6 +108,33 @@ final class SampleLibraryToolTests: XCTestCase {
                 entry.path
             )
         }
+    }
+
+    // MARK: - Drawing
+
+    func testSeededGeneratorDrawsFixedValuesFromItsOwnArithmetic() {
+        // SplitMix64 reference outputs for seed 0 (Vigna's published sequence).
+        var rng = SeededGenerator(seed: 0)
+        XCTAssertEqual(rng.next(), 0xE220_A839_7B1D_CDAF)
+        XCTAssertEqual(rng.next(), 0x6E78_9E6A_A1B9_65F4)
+
+        // Ranges and flips come from next() by explicit arithmetic: the
+        // values below are what that arithmetic gives, not what a given
+        // standard library happens to do with Int.random(in:using:).
+        var ranged = SeededGenerator(seed: 42)
+        let drawn = (0..<5).map { _ in ranged.nextInt(in: 10..<20) }
+        var again = SeededGenerator(seed: 42)
+        XCTAssertEqual(drawn, (0..<5).map { _ in 10 + Int(again.next() % 10) })
+        XCTAssertEqual(drawn, [13, 11, 18, 14, 10])
+        var flips = SeededGenerator(seed: 7)
+        var reference = SeededGenerator(seed: 7)
+        for _ in 0..<20 {
+            XCTAssertEqual(flips.nextBool(), reference.next() >> 63 == 1)
+        }
+    }
+
+    func testCaptionUsesAFixedNamedFontNotTheSystemFont() {
+        XCTAssertEqual(CTFontCopyPostScriptName(SampleImageRenderer.captionFont()) as String, "Helvetica")
     }
 
     // MARK: - Duplicates

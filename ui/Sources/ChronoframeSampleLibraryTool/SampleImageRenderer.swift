@@ -4,8 +4,12 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// SplitMix64: a small, stable, seedable generator, so a seed draws the same
-/// picture on every Mac and every run.
+/// SplitMix64: a small, seedable generator whose sequence is fixed by its
+/// arithmetic. Ranges and coin flips below are drawn from `next()` with
+/// explicit arithmetic too, because the standard library does not promise
+/// which algorithm `Int.random(in:using:)` uses. A seed therefore picks the
+/// same shapes and colours everywhere; the encoded bytes are only promised
+/// to repeat on one Mac and toolchain (see `SampleImageRenderer`).
 struct SeededGenerator: RandomNumberGenerator {
     private var state: UInt64
 
@@ -19,6 +23,16 @@ struct SeededGenerator: RandomNumberGenerator {
         z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
         z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
         return z ^ (z >> 31)
+    }
+
+    /// A value in `range`, by plain modulo (the bias is far below anything a
+    /// 480-pixel picture can show).
+    mutating func nextInt(in range: Range<Int>) -> Int {
+        range.lowerBound + Int(next() % UInt64(range.count))
+    }
+
+    mutating func nextBool() -> Bool {
+        next() >> 63 == 1
     }
 }
 
@@ -36,7 +50,19 @@ enum SampleImageError: Error, CustomStringConvertible {
 
 /// Draws a sample picture (coloured shapes and a caption) and writes it as a
 /// JPEG or a TIFF-bodied DNG with the EXIF and TIFF tags the spec names.
+///
+/// The shapes and colours are fixed by the seed. The files are byte-identical
+/// from run to run on one Mac and toolchain; another macOS version may encode
+/// the same pixels differently (ImageIO's encoder is not versioned), so
+/// compare files only on the machine that wrote them.
 enum SampleImageRenderer {
+    /// A named font, not the system UI font, whose glyphs change with macOS.
+    static let captionFontName = "Helvetica"
+
+    static func captionFont() -> CTFont {
+        CTFontCreateWithName(captionFontName as CFString, 17, nil)
+    }
+
     static let width = 480
     static let height = 360
 
@@ -51,22 +77,22 @@ enum SampleImageRenderer {
         }
 
         func channel(_ low: Int, _ high: Int) -> CGFloat {
-            let value = Int.random(in: low..<high, using: &rng) + picture.brightness
+            let value = rng.nextInt(in: low..<high) + picture.brightness
             return CGFloat(min(255, max(0, value))) / 255
         }
 
         context.setFillColor(red: channel(40, 220), green: channel(40, 220), blue: channel(40, 220), alpha: 1)
         context.fill(CGRect(x: 0, y: 0, width: width, height: height))
 
-        let shapeCount = Int.random(in: 6..<11, using: &rng)
+        let shapeCount = rng.nextInt(in: 6..<11)
         for _ in 0..<shapeCount {
-            let x = CGFloat(Int.random(in: 0..<width, using: &rng) + picture.jitter)
-            let y = CGFloat(Int.random(in: 0..<height, using: &rng))
-            let w = CGFloat(Int.random(in: 30..<(width / 2), using: &rng))
-            let h = CGFloat(Int.random(in: 30..<(height / 2), using: &rng))
+            let x = CGFloat(rng.nextInt(in: 0..<width) + picture.jitter)
+            let y = CGFloat(rng.nextInt(in: 0..<height))
+            let w = CGFloat(rng.nextInt(in: 30..<(width / 2)))
+            let h = CGFloat(rng.nextInt(in: 30..<(height / 2)))
             context.setFillColor(red: channel(0, 256), green: channel(0, 256), blue: channel(0, 256), alpha: 1)
             let rect = CGRect(x: x, y: y, width: w, height: h)
-            if Bool.random(using: &rng) {
+            if rng.nextBool() {
                 context.fillEllipse(in: rect)
             } else {
                 context.fill(rect)
@@ -84,8 +110,7 @@ enum SampleImageRenderer {
     private static func drawCaption(_ text: String, in context: CGContext) {
         context.setFillColor(red: 0, green: 0, blue: 0, alpha: 0.55)
         context.fill(CGRect(x: 0, y: 0, width: width, height: 34))
-        let font = CTFontCreateUIFontForLanguage(.system, 17, nil)
-            ?? CTFontCreateWithName("Helvetica" as CFString, 17, nil)
+        let font = captionFont()
         let attributes: [NSAttributedString.Key: Any] = [
             NSAttributedString.Key(kCTFontAttributeName as String): font,
             NSAttributedString.Key(kCTForegroundColorAttributeName as String): CGColor(gray: 1, alpha: 1),
