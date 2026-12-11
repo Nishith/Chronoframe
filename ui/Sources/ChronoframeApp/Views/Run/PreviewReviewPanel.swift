@@ -12,6 +12,9 @@ struct PreviewReviewPanel: View {
 
     @State private var selectedItemPath: String? = nil
     @State private var quickLookURL: URL? = nil
+    @State private var isShowingFixClock = false
+    /// What the last camera-clock apply or undo did, until the preview is rebuilt.
+    @State private var batchNotice: String? = nil
 
     private var reviewFilterPicker: some View {
         Picker("Review Filter", selection: $store.filter) {
@@ -25,30 +28,23 @@ struct PreviewReviewPanel: View {
         VStack(alignment: .leading, spacing: 16) {
             MeridianSurfaceCard(style: .inner, tint: model.context.previewReviewIsStale ? DesignTokens.Color.warning : DesignTokens.Color.sky) {
                 VStack(alignment: .leading, spacing: 12) {
-                    HStack(alignment: .center, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Review Before Copying")
-                                .scaledFont(.cardTitle)
-                            Text(headerMessage)
-                                .scaledFont(.subtitle)
-                                .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .center, spacing: 12) {
+                            headerText
+                            Spacer()
+                            headerButtons
                         }
-
-                        Spacer()
-
-                        Button {
-                            Task { await appState.startPreview() }
-                        } label: {
-                            Label("Rebuild Preview", systemImage: "arrow.triangle.2.circlepath")
+                        VStack(alignment: .leading, spacing: 10) {
+                            headerText
+                            HStack(spacing: 12) { headerButtons }
                         }
-                        .disabled(!model.context.canStartRun)
+                    }
 
-                        Button {
-                            Task { await store.acceptVisibleSuggestions() }
-                        } label: {
-                            Label("Accept Visible Events", systemImage: "text.badge.checkmark")
-                        }
-                        .disabled(!store.filteredItems.contains { $0.eventSuggestion?.suggestedName != nil })
+                    if let message = store.batchMessage ?? batchNotice {
+                        Text(verbatim: message)
+                            .scaledFont(.label)
+                            .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
 
                     HStack(spacing: 10) {
@@ -125,6 +121,76 @@ struct PreviewReviewPanel: View {
                 .quickLookPreview($quickLookURL)
             }
         }
+        .sheet(isPresented: $isShowingFixClock) {
+            if let context = appState.batchClockContext {
+                BatchClockSheet(
+                    items: store.items,
+                    context: context,
+                    store: store,
+                    openSourceScope: { appState.batchClockSourceAccess() }
+                ) { result in
+                    batchNotice = BatchClockCopy.appliedMessage(count: result.applied)
+                }
+            }
+        }
+        .onChange(of: store.isStale) { _, isStale in
+            if !isStale { batchNotice = nil }
+        }
+    }
+
+    private var headerText: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Review Before Copying")
+                .scaledFont(.cardTitle)
+            Text(headerMessage)
+                .scaledFont(.subtitle)
+                .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
+        }
+    }
+
+    @ViewBuilder
+    private var headerButtons: some View {
+        Button {
+            Task { await appState.startPreview() }
+        } label: {
+            Label("Rebuild Preview", systemImage: "arrow.triangle.2.circlepath")
+        }
+        .disabled(!model.context.canStartRun)
+
+        Button {
+            isShowingFixClock = true
+        } label: {
+            Label("Fix Camera Clock…", systemImage: "clock.arrow.2.circlepath")
+        }
+        .disabled(store.items.isEmpty || store.isLoading || appState.batchClockContext == nil)
+        .accessibilityIdentifier(AccessibilityIdentifiers.previewReviewFixClock)
+
+        if store.lastBatch != nil {
+            Button {
+                Task { await undoLastBatch() }
+            } label: {
+                Text("Undo Last Batch")
+            }
+            .disabled(store.isBatchWorkPending)
+            .accessibilityIdentifier(AccessibilityIdentifiers.previewReviewUndoBatch)
+        }
+
+        Button {
+            Task { await store.acceptVisibleSuggestions() }
+        } label: {
+            Label("Accept Visible Events", systemImage: "text.badge.checkmark")
+        }
+        .disabled(!store.filteredItems.contains { $0.eventSuggestion?.suggestedName != nil })
+    }
+
+    private func undoLastBatch() async {
+        batchNotice = nil
+        guard let result = await store.undoLastBatch() else { return }
+        batchNotice = BatchClockCopy.undoMessage(
+            restored: result.restored,
+            removed: result.removed,
+            kept: result.keptBecauseChanged
+        )
     }
 
     private var headerMessage: String {

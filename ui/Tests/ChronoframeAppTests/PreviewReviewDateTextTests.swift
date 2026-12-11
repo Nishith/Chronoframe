@@ -191,4 +191,53 @@ final class PreviewReviewDateTextTests: XCTestCase {
             "Jul 15, 2019"
         )
     }
+
+    // MARK: - Batch camera-clock corrections carry an offset (BCL C-05)
+
+    func testUserOverrideWithAnOffsetFormatsInThatOffset() throws {
+        // 2025-12-31 21:00 UTC is 2026-01-01 02:00 at +05:00, and 13:00 in Los Angeles.
+        let instant = try XCTUnwrap(ISO8601DateFormatter().date(from: "2025-12-31T21:00:00Z"))
+
+        XCTAssertEqual(
+            PreviewReviewDateText.string(
+                for: instant,
+                source: .userOverride,
+                bucketTimeZoneOffsetSeconds: 5 * 3600,
+                locale: enUS
+            ),
+            "Jan 1, 2026"
+        )
+    }
+
+    func testUserOverrideWithoutAnOffsetStillFormatsInTheViewersZone() throws {
+        let instant = try XCTUnwrap(ISO8601DateFormatter().date(from: "2025-12-31T21:00:00Z"))
+
+        XCTAssertEqual(
+            PreviewReviewDateText.string(for: instant, source: .userOverride, locale: enUS),
+            "Dec 31, 2025"
+        )
+        XCTAssertEqual(
+            PreviewReviewDateText.string(
+                for: instant,
+                source: .userOverride,
+                bucketTimeZoneOffsetSeconds: nil,
+                locale: enUS
+            ),
+            "Dec 31, 2025"
+        )
+    }
+
+    func testTheDateCanShowItsTimeInTheSameZone() throws {
+        let instant = try XCTUnwrap(ISO8601DateFormatter().date(from: "2025-12-31T21:00:00Z"))
+
+        let text = PreviewReviewDateText.string(
+            for: instant,
+            source: .photoMetadata,
+            bucketTimeZoneOffsetSeconds: 5 * 3600,
+            includesTime: true,
+            locale: enUS
+        )
+        XCTAssertTrue(text.hasPrefix("Jan 1, 2026"), text)
+        XCTAssertTrue(text.contains("2:00"), text)
+    }
 }

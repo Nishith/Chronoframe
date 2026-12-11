@@ -44,10 +44,10 @@ Chronoframe writes shared artifacts inside the destination:
 
 | Path | Purpose |
 | :--- | :--- |
-| `.organize_cache.db` | SQLite cache, copy queue, dedupe feature cache, and review overrides |
+| `.organize_cache.db` | SQLite cache, copy queue, dedupe feature cache, review overrides, and the ledger of camera-clock correction batches |
 | `.organize_log.txt` | Plain-text run log |
 | `.organize_logs/dry_run_report_*.csv` | Dry-run plan export |
-| `.organize_logs/preview_review_*.jsonl` | Review data for the app's Review tab |
+| `.organize_logs/preview_review_*.jsonl` | Review data for the app's Review tab, one item per line, including the optional `cameraModel` (the camera make and model read from a photo; absent for videos, for photos with no Make or Model, for dates taken from a file name or the file system, and in files written by older versions) |
 | `.organize_logs/audit_receipt_*.json` | Transfer receipt used by revert |
 | `.organize_logs/run_outcome_*.json` | Outcome record (v1): one item per file found, with its outcome, and what discovery left out. Written by the engine after a transfer, best effort; History lists it as **Copy Summary**. Revert does not read it |
 | `.organize_logs/dedupe_audit_receipt_*.json` | Deduplicate receipt used by dedupe revert |
@@ -65,6 +65,10 @@ Important SQLite tables:
 | `DedupeVideoFeatures` | Versioned sampled-frame hashes, decode outcomes, dimensions, and keeper metadata for perceptual video matching |
 | `DedupeMutationIdentities` | Path, size, mtime, and content identity recorded for dedupe mutation targets |
 | `ReviewOverrides` | User date and event corrections (including `date_conflict_accepted` for conflicting-date review) for future preview and transfer planning |
+| `ReviewOverrideBatches` | One row per camera-clock correction batch: `batch_id`, `created_at`, `kind` (`shift` or `assignDay`), `detail` (machine JSON of the correction), `item_count`, `undone_at` |
+| `ReviewOverrideBatchItems` | For each batch and each row it wrote, what the batch wrote (`written_capture_date`, `written_bucket_tz_offset`) and what the row held before (`prior_capture_date`, `prior_bucket_tz_offset`, `prior_conflict_accepted`, `prior_batch_id`); this is what undo restores from |
+
+`ReviewOverrides` also carries two nullable columns added in schema version 5: `batch_id` (the batch that wrote the row; NULL for every row saved by hand) and `bucket_tz_offset` (the UTC offset in seconds that decides the row's day folder; NULL means the UTC day, as before). The schema version is stored in `Meta` under `schema_version` and is now 5. Opening an older cache adds the two columns and creates the two tables in one transaction; existing override rows keep both columns NULL and plan exactly as before.
 
 Verify (the read-only folder check) keeps its records outside the folder it checks, under Application Support (`Chronoframe/guardian/<libraryUUID>/`), beside Guardian's `manifest.db`:
 
@@ -225,6 +229,17 @@ The Review tab is built from `.organize_logs/preview_review_*.jsonl` and include
 - Event suggestions when Smart Events are enabled.
 
 Inline edits save durable overrides by content identity plus source path. If the user edits a date or event name, the preview becomes stale and must be rebuilt before transfer.
+
+### Batch camera-clock correction
+
+**Fix Camera Clock…** in the Review panel shifts every selected capture time by one amount, or sets one date, for many items at once. Selection is by folder, camera or day range inside the current preview. The sheet lists the old date, new date, old folder and new folder of every affected item. It does not show the new file names: the number in a file name is assigned per day folder when the preview is rebuilt, so the sheet points to **Rebuild Preview** for final names.
+
+- **What a batch writes.** Review overrides in `.organize_cache.db`, in one transaction (all rows or none), plus a ledger entry. It never writes to a source file or its metadata (it only reads files, to find RAW and JPEG and Live Photo pairs), and never touches a receipt. After a batch the preview is marked out of date, so a copy cannot start until the preview is rebuilt.
+- **Which folder an item lands in.** A batch row stores its own `bucket_tz_offset`. For a photo whose date carried an EXIF UTC offset the batch keeps that offset, so a shifted `02:00 +05:00` shot still files under its local day. The planner buckets an override row by that offset when it has one and by the UTC day when it does not. A batch always writes an explicit offset, `0` for a photo that had none: it files under the same UTC day, and the Review list then shows the date on that day instead of in the viewer's zone.
+- **Who joins a batch.** RAW and JPEG pairs and Live Photo pairs (found in the same folder, the same way Deduplicate finds them) move together with the item you selected. Every other exact copy of a selected item also joins, so an exact copy never changes folder without being listed. If an identity group cannot be changed as a whole (one member has no date, is outside the valid years, is already in the library, could not be read or would not change), the whole group is skipped and listed with the reason, so identical files never end up in different folders. In the same way, a pair member whose partner is listed but skipped is skipped too ("The file it belongs with cannot be corrected"), and the two rules are applied until neither changes anything. The day filters compare the day each file is filed under, and their defaults are the first and last of those days. The sheet previews folders with the source folder and folder structure the loaded preview was planned with, and reads pair metadata inside that source's security scope.
+- **Limits.** A result outside the years 1900 to 2100 is skipped. A shift is limited to 3652 days and 12 hours. One batch can write at most 200,000 rows.
+- **Undo.** **Undo Last Batch** undoes the newest batch that has not been undone; there is no way to choose an older one. Each row that the batch still owns goes back to its prior date, offset and kept-decision, or is deleted if it held nothing else. A row the batch created for an exact copy that only inherited its identity's single row (`prior_inherited` in `ReviewOverrideBatchItems`) is deleted while its event name is still the inherited one, so the planner's single-row fallback reaches every copy again. A row whose date was changed by hand since, a row that a later batch wrote, and a missing row are left alone and counted. An event name added after the batch is kept. Chronoframe keeps the ledger of the last 20 batches (`pruneReviewOverrideBatches(keepNewest: 20)` runs after each apply). A preview rebuild waits for every queued override and batch write before planning.
+- **Camera model.** `cameraModel` is read from the photo's TIFF `Make` and `Model` while the date is read, with the make put in front of the model unless the model already starts with it (make "Canon" and model "EOS R5" give "Canon EOS R5"; make "Canon" and model "Canon EOS R5" also give "Canon EOS R5"). It is used only to choose which items to select.
 
 ### Sidecar companions
 

@@ -76,6 +76,7 @@ MEANINGFUL_BASENAMES=(
     RunAccounting
     RunOutcomeRecord
     MediaLookupIndex
+    BatchClock
     FreeMonthBatchPlanner
     DeduplicateReviewLane
     FreeDedupeBatchPlanner

@@ -72,6 +72,9 @@ public struct ResolvedMediaDate: Equatable, Codable, Sendable {
     /// Optional for rows and hints persisted by older app versions.
     public var dateReviewIssue: PreviewReviewIssueKind?
     public var alternativeDate: DateReviewAlternative?
+    /// The camera make and model behind a photo-metadata date; `nil` for every
+    /// other source and for values persisted by older versions.
+    public var cameraModel: String?
 
     public init(
         date: Date?,
@@ -79,7 +82,8 @@ public struct ResolvedMediaDate: Equatable, Codable, Sendable {
         confidence: DateResolutionConfidence,
         bucketTimeZoneOffsetSeconds: Int? = nil,
         dateReviewIssue: PreviewReviewIssueKind? = nil,
-        alternativeDate: DateReviewAlternative? = nil
+        alternativeDate: DateReviewAlternative? = nil,
+        cameraModel: String? = nil
     ) {
         self.date = date
         self.source = source
@@ -87,6 +91,7 @@ public struct ResolvedMediaDate: Equatable, Codable, Sendable {
         self.bucketTimeZoneOffsetSeconds = bucketTimeZoneOffsetSeconds
         self.dateReviewIssue = dateReviewIssue
         self.alternativeDate = alternativeDate
+        self.cameraModel = cameraModel
     }
 
     public static let unknown = ResolvedMediaDate(
@@ -110,11 +115,14 @@ public struct ResolvedMediaDate: Equatable, Codable, Sendable {
             kept.alternativeDate = nil
             return kept
         }
-        // A user-entered date carries no timezone, so it buckets by its UTC day.
+        // A user-entered date carries no timezone, so it buckets by its UTC day,
+        // unless a batch correction stored the offset the item should bucket under.
         return ResolvedMediaDate(
             date: captureDate,
             source: .userOverride,
-            confidence: .high
+            confidence: .high,
+            bucketTimeZoneOffsetSeconds: override.bucketTimeZoneOffsetSeconds,
+            cameraModel: cameraModel
         )
     }
 }
@@ -131,10 +139,10 @@ public struct DateReviewAlternative: Equatable, Codable, Sendable {
 
 /// The calendar day a review row is filed under, independent of the Mac's time zone.
 ///
-/// The planner buckets every date by its UTC day unless an EXIF offset is known, and a
-/// user-entered date (`.userOverride`) never has an offset. So a review date is stored,
-/// shown and picked as "midnight UTC of the day on the row": all three then agree on
-/// the same day in any zone.
+/// The planner buckets every date by its UTC day unless an offset is known. A date the
+/// user entered has none (a camera-clock correction keeps the photo's offset), so it is
+/// stored, shown and picked as "midnight UTC of the day on the row": all three then
+/// agree on the same day in any zone.
 public enum ReviewDateDay {
     /// The zone whose calendar day the planner uses for a date from `source`.
     public static func bucketTimeZone(
@@ -142,7 +150,9 @@ public enum ReviewDateDay {
         bucketTimeZoneOffsetSeconds: Int?
     ) -> TimeZone {
         let utc = TimeZone(secondsFromGMT: 0)!
-        if source == .userOverride || source == .filename {
+        // Filename dates are midnight UTC. Any other date, a camera-clock correction
+        // included, is filed under its offset when it has one.
+        if source == .filename {
             return utc
         }
         if let offset = bucketTimeZoneOffsetSeconds, let zone = TimeZone(secondsFromGMT: offset) {
@@ -294,6 +304,9 @@ public struct PreviewReviewItem: Identifiable, Equatable, Codable, Sendable {
     /// into rather than the viewer's local day. `nil` when unknown or for rows
     /// persisted by older versions.
     public var bucketTimeZoneOffsetSeconds: Int?
+    /// The camera make and model read from the photo's metadata at planning;
+    /// `nil` for videos, undated-by-metadata files and rows from older versions.
+    public var cameraModel: String?
 
     public var id: String { sourcePath }
 
@@ -311,7 +324,8 @@ public struct PreviewReviewItem: Identifiable, Equatable, Codable, Sendable {
         alternativeDate: DateReviewAlternative? = nil,
         dateConflictAccepted: Bool? = nil,
         dateConflictAcceptedSource: DateResolutionSource? = nil,
-        bucketTimeZoneOffsetSeconds: Int? = nil
+        bucketTimeZoneOffsetSeconds: Int? = nil,
+        cameraModel: String? = nil
     ) {
         self.sourcePath = sourcePath
         self.identityRawValue = identityRawValue
@@ -327,6 +341,7 @@ public struct PreviewReviewItem: Identifiable, Equatable, Codable, Sendable {
         self.dateConflictAccepted = dateConflictAccepted
         self.dateConflictAcceptedSource = dateConflictAcceptedSource
         self.bucketTimeZoneOffsetSeconds = bucketTimeZoneOffsetSeconds
+        self.cameraModel = cameraModel
     }
 
     public var needsAttention: Bool {
@@ -394,6 +409,10 @@ public struct ReviewOverride: Equatable, Codable, Sendable {
     /// every alternative except a Takeout one.
     public var dateConflictAcceptedSource: DateResolutionSource?
     public var updatedAt: Date
+    /// UTC offset (seconds) the capture date buckets under; nil buckets by the UTC day.
+    public var bucketTimeZoneOffsetSeconds: Int?
+    /// The camera-clock batch that wrote this row; nil for every hand-made row.
+    public var batchID: UUID?
 
     public init(
         identity: FileIdentity,
@@ -402,7 +421,9 @@ public struct ReviewOverride: Equatable, Codable, Sendable {
         eventName: String? = nil,
         dateConflictAccepted: Bool = false,
         dateConflictAcceptedSource: DateResolutionSource? = nil,
-        updatedAt: Date = Date()
+        updatedAt: Date = Date(),
+        bucketTimeZoneOffsetSeconds: Int? = nil,
+        batchID: UUID? = nil
     ) {
         self.identity = identity
         self.sourcePath = sourcePath
@@ -411,6 +432,8 @@ public struct ReviewOverride: Equatable, Codable, Sendable {
         self.dateConflictAccepted = dateConflictAccepted
         self.dateConflictAcceptedSource = dateConflictAccepted ? dateConflictAcceptedSource : nil
         self.updatedAt = updatedAt
+        self.bucketTimeZoneOffsetSeconds = bucketTimeZoneOffsetSeconds
+        self.batchID = batchID
     }
 
     public init(from decoder: Decoder) throws {
@@ -422,6 +445,8 @@ public struct ReviewOverride: Equatable, Codable, Sendable {
         dateConflictAccepted = try container.decodeIfPresent(Bool.self, forKey: .dateConflictAccepted) ?? false
         dateConflictAcceptedSource = try container.decodeIfPresent(DateResolutionSource.self, forKey: .dateConflictAcceptedSource)
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+        bucketTimeZoneOffsetSeconds = try container.decodeIfPresent(Int.self, forKey: .bucketTimeZoneOffsetSeconds)
+        batchID = try container.decodeIfPresent(UUID.self, forKey: .batchID)
     }
 
     /// Whether a kept-date decision applies to `alternative`: the one it was

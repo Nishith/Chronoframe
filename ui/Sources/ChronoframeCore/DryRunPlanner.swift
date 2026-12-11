@@ -295,7 +295,8 @@ public struct DryRunPlanner: Sendable {
                         status: .hashError
                     ),
                     alternativeDate: resolvedWithoutOverride.alternativeDate,
-                    bucketTimeZoneOffsetSeconds: resolvedWithoutOverride.bucketTimeZoneOffsetSeconds
+                    bucketTimeZoneOffsetSeconds: resolvedWithoutOverride.bucketTimeZoneOffsetSeconds,
+                    cameraModel: resolvedWithoutOverride.cameraModel
                 )
                 continue
             }
@@ -348,7 +349,8 @@ public struct DryRunPlanner: Sendable {
                     alternativeDate: resolvedDate.alternativeDate,
                     dateConflictAccepted: keptConflict.accepted,
                     dateConflictAcceptedSource: keptConflict.source,
-                    bucketTimeZoneOffsetSeconds: resolvedDate.bucketTimeZoneOffsetSeconds
+                    bucketTimeZoneOffsetSeconds: resolvedDate.bucketTimeZoneOffsetSeconds,
+                    cameraModel: resolvedDate.cameraModel
                 )
                 continue
             }
@@ -378,7 +380,8 @@ public struct DryRunPlanner: Sendable {
                         alternativeDate: resolvedDate.alternativeDate,
                         dateConflictAccepted: keptConflict.accepted,
                         dateConflictAcceptedSource: keptConflict.source,
-                        bucketTimeZoneOffsetSeconds: resolvedDate.bucketTimeZoneOffsetSeconds
+                        bucketTimeZoneOffsetSeconds: resolvedDate.bucketTimeZoneOffsetSeconds,
+                        cameraModel: resolvedDate.cameraModel
                     )
                 } catch {
                     planningErrors.append("Failed to plan duplicate file: \(path) (\(error.localizedDescription))")
@@ -410,7 +413,8 @@ public struct DryRunPlanner: Sendable {
                     alternativeDate: resolvedDate.alternativeDate,
                     dateConflictAccepted: keptConflict.accepted,
                     dateConflictAcceptedSource: keptConflict.source,
-                    bucketTimeZoneOffsetSeconds: resolvedDate.bucketTimeZoneOffsetSeconds
+                    bucketTimeZoneOffsetSeconds: resolvedDate.bucketTimeZoneOffsetSeconds,
+                    cameraModel: resolvedDate.cameraModel
                 )
             } catch {
                 planningErrors.append("Failed to plan file: \(path) (\(error.localizedDescription))")
@@ -758,7 +762,8 @@ public struct DryRunPlanner: Sendable {
                         status: .hashError
                     ),
                     alternativeDate: resolvedWithoutOverride.alternativeDate,
-                    bucketTimeZoneOffsetSeconds: resolvedWithoutOverride.bucketTimeZoneOffsetSeconds
+                    bucketTimeZoneOffsetSeconds: resolvedWithoutOverride.bucketTimeZoneOffsetSeconds,
+                    cameraModel: resolvedWithoutOverride.cameraModel
                 )
                 continue
             }
@@ -811,7 +816,8 @@ public struct DryRunPlanner: Sendable {
                     alternativeDate: resolvedDate.alternativeDate,
                     dateConflictAccepted: keptConflict.accepted,
                     dateConflictAcceptedSource: keptConflict.source,
-                    bucketTimeZoneOffsetSeconds: resolvedDate.bucketTimeZoneOffsetSeconds
+                    bucketTimeZoneOffsetSeconds: resolvedDate.bucketTimeZoneOffsetSeconds,
+                    cameraModel: resolvedDate.cameraModel
                 )
                 continue
             }
@@ -841,7 +847,8 @@ public struct DryRunPlanner: Sendable {
                         alternativeDate: resolvedDate.alternativeDate,
                         dateConflictAccepted: keptConflict.accepted,
                         dateConflictAcceptedSource: keptConflict.source,
-                        bucketTimeZoneOffsetSeconds: resolvedDate.bucketTimeZoneOffsetSeconds
+                        bucketTimeZoneOffsetSeconds: resolvedDate.bucketTimeZoneOffsetSeconds,
+                        cameraModel: resolvedDate.cameraModel
                     )
                 } catch {
                     planningErrors.append("Failed to plan duplicate file: \(path) (\(error.localizedDescription))")
@@ -873,7 +880,8 @@ public struct DryRunPlanner: Sendable {
                     alternativeDate: resolvedDate.alternativeDate,
                     dateConflictAccepted: keptConflict.accepted,
                     dateConflictAcceptedSource: keptConflict.source,
-                    bucketTimeZoneOffsetSeconds: resolvedDate.bucketTimeZoneOffsetSeconds
+                    bucketTimeZoneOffsetSeconds: resolvedDate.bucketTimeZoneOffsetSeconds,
+                    cameraModel: resolvedDate.cameraModel
                 )
             } catch {
                 planningErrors.append("Failed to plan file: \(path) (\(error.localizedDescription))")
