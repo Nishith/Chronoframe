@@ -53,6 +53,12 @@ public struct CopyPlanResult: Equatable, Codable, Sendable {
     public var dateHistogram: [DateHistogramBucket]
     public var unresolvedCompanions: [UnresolvedCompanion]
 
+    /// The unresolved companions the preview warns about. A sidecar left with
+    /// its uncopied photo (`.ownerNotCopied`) is in the Copy Summary only.
+    public var warnedCompanions: [UnresolvedCompanion] {
+        unresolvedCompanions.filter { $0.reason != .ownerNotCopied }
+    }
+
     public init(
         transfers: [PlannedTransfer],
         counts: CopyPlanCounts,

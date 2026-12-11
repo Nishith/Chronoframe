@@ -693,6 +693,41 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
         )
     }
 
+    func testTakeoutOfferIsIdenticalInPlanAndPlanAsync() async throws {
+        let builder = try TakeoutFixtureBuilder()
+        defer { builder.remove() }
+        try builder.tf01Plain()
+        try builder.tf02Supplemental()
+        try builder.tf08AlbumAndNoise()
+        try builder.tf10BothForms()
+        try builder.tf14ExistingConflict()
+        try builder.tf15NoDate()
+        try builder.tf16DayBoundary()
+        let destinationRoot = builder.containerURL.appendingPathComponent("Destination", isDirectory: true)
+        try FileManager.default.createDirectory(at: destinationRoot, withIntermediateDirectories: true)
+        let planner = DryRunPlanner(
+            dateResolver: FileDateResolver(
+                metadataReader: builder.metadataReader,
+                scanDateProvider: { TakeoutFixtureBuilder.scanDate }
+            )
+        )
+
+        let sync = try planner.plan(sourceRoot: builder.takeoutURL, destinationRoot: destinationRoot)
+        let async = try await planner.planAsync(sourceRoot: builder.takeoutURL, destinationRoot: destinationRoot)
+
+        XCTAssertEqual(sync.takeout, async.takeout)
+        XCTAssertGreaterThan(sync.takeout.datesOffered, 0)
+        XCTAssertGreaterThan(sync.takeout.unmatched, 0)
+        XCTAssertEqual(sync.previewReviewItems, async.previewReviewItems)
+        XCTAssertEqual(sync.copyJobs.map(\.destinationPath), async.copyJobs.map(\.destinationPath))
+        XCTAssertEqual(
+            sync.exclusions.listed.sorted { $0.path < $1.path },
+            async.exclusions.listed.sorted { $0.path < $1.path }
+        )
+        XCTAssertEqual(sync.exclusions.counts, async.exclusions.counts)
+        XCTAssertEqual(sync.copyPlan.unresolvedCompanions, async.copyPlan.unresolvedCompanions)
+    }
+
     func testPlannerSpoolEvictionWithManyDateBuckets() throws {
         let sourceRoot = temporaryDirectoryURL.appendingPathComponent("eviction-source", isDirectory: true)
         let destinationRoot = temporaryDirectoryURL.appendingPathComponent("eviction-dest", isDirectory: true)

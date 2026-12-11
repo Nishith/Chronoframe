@@ -68,7 +68,7 @@ Important SQLite tables:
 | `ReviewOverrideBatches` | One row per camera-clock correction batch: `batch_id`, `created_at`, `kind` (`shift` or `assignDay`), `detail` (machine JSON of the correction), `item_count`, `undone_at` |
 | `ReviewOverrideBatchItems` | For each batch and each row it wrote, what the batch wrote (`written_capture_date`, `written_bucket_tz_offset`) and what the row held before (`prior_capture_date`, `prior_bucket_tz_offset`, `prior_conflict_accepted`, `prior_batch_id`); this is what undo restores from |
 
-`ReviewOverrides` also carries two nullable columns added in schema version 5: `batch_id` (the batch that wrote the row; NULL for every row saved by hand) and `bucket_tz_offset` (the UTC offset in seconds that decides the row's day folder; NULL means the UTC day, as before). The schema version is stored in `Meta` under `schema_version` and is now 5. Opening an older cache adds the two columns and creates the two tables in one transaction; existing override rows keep both columns NULL and plan exactly as before.
+`ReviewOverrides` also carries two nullable columns added in schema version 5: `batch_id` (the batch that wrote the row; NULL for every row saved by hand) and `bucket_tz_offset` (the UTC offset in seconds that decides the row's day folder; NULL means the UTC day, as before). The schema version is stored in `Meta` under `schema_version` and is now 6. Opening an older cache adds the two columns and creates the two tables in one transaction; existing override rows keep both columns NULL and plan exactly as before. Schema version 6 adds a third nullable column, `date_conflict_accepted_source` (the source of the alternative date a kept decision was made against, so an old Keep never hides a Google Takeout offer); rows saved earlier keep it NULL.
 
 Verify (the read-only folder check) keeps its records outside the folder it checks, under Application Support (`Chronoframe/guardian/<libraryUUID>/`), beside Guardian's `manifest.db`:
 
@@ -257,6 +257,28 @@ Organize copies `.xmp` and `.aae` files (edit metadata written by Lightroom, dar
 - A free test batch keeps each companion with its owner: `DryRunPlanningResult.reduced(to:)` drops a companion whose owner is not in the batch. Companions count as files toward the trial allowance.
 - In drag-and-drop manifest mode only companions that were themselves dropped are candidates; siblings of a dropped photo are not probed.
 - The source is read-only and nothing is written beside sources.
+
+<!-- takeout:begin -->
+### Takeout dates
+
+A Google Takeout export holds a `.json` file beside each photo. Chronoframe reads it for two things only, `title` (the original file name) and `photoTakenTime.timestamp` (Unix seconds, UTC), and offers the date as an alternative in the existing date review. It is always on for folder sources (Organize, the command line, Watched Folders) and has no setting. When a Photos import supplies date hints, Takeout files are not used. Discovery hands each `.json` it would otherwise list as an unsupported type to the planner, which lists the ones it does not use as unsupported types; `.json` is not added to the companion extensions, so Reorganize, Deduplicate, Guardian and Library Health still see only `.xmp` and `.aae`. The code is `TakeoutSidecarResolver`, `TakeoutSidecarReader` and `TakeoutDateReview` in `ChronoframeCore`.
+
+**Matching.** Names are compared in the same folder only, ignoring case and Unicode form. A `.json` pairs with a photo or video in three forms:
+
+- `name.ext.json`
+- `name.ext.supplemental-metadata.json`
+- a shortened name, such as a photo name or a `.supplemental-metadata` suffix cut short. These forms are observed in real exports, not documented by Google, and no fixed length is assumed. A shortened name matches only when the file name recorded in the `.json` (`title`) names exactly one photo in the same folder and the `.json` name is a shorter beginning of that photo's name plus `.supplemental-metadata`.
+
+On an exact name, a recorded `title` that names a different file rules the pairing out; a missing `title` does not. A `.json` must look like a Google file (a `title` text or a `photoTakenTime` object) to be used. A `.json` that names two photos (possible only on a case-sensitive volume), or no photo, is left out as an unsupported file and never guessed. A photo may have both an exact and a supplemental `.json`, and both are used. Photos with numbered duplicate names (`Photo(1).jpg`, whose `.json` is `Photo.jpg(1).json`) and edited copies (`-edited`) get no sidecar and no Takeout date in this version. A `.json` in another folder than its photo is not used, so every Takeout zip must be extracted into one folder.
+
+**Reading.** The reader opens the `.json` read-only without following links, checks on the open descriptor that it is a regular file, reads it only if it is at most 1 MiB (1,048,576 bytes), and never writes to it. A date of `0`, before 1900, or more than a day after the scan is ignored; the `.json` is still matched and copied. Two `.json` files for one photo that disagree to the second give no date, and both still copy.
+
+**Offering the date.** When Chronoframe found no usable date, the Takeout date is offered and the row stays under **Unknown date**. Otherwise, when the days differ by more than one, the row is flagged **Conflicting dates** and the Takeout date replaces any file-name alternative; within a day, nothing changes. The offer never changes the chosen date, its source, its confidence or any destination path. Pressing **Use Google Takeout Date** saves an ordinary review override, which files the photo by the UTC day of the recorded time (the offered date is shown as that UTC day), so the offered day can differ from the day your clock showed.
+
+**Copying the `.json`.** A matched `.json` is an ordinary companion copy job, and its bytes are copied unchanged. Its destination is the photo's final destination file name plus `.supplemental-metadata.json` (for the supplemental form, or a shortened form cut inside the suffix) or `.json` (every other form), beside the photo and following its collision name, so `2019/06/2019-06-03_001.jpg` has `2019/06/2019-06-03_001.jpg.json`. It is verified, recorded in the receipt, never overwrites a file (a taken name is listed as not copied), and undo takes it away with its photo only when its content still matches the receipt. Copied `.json` files count as sidecar files, and Find a Photo and the Copy Summary list them as companions.
+
+**Later tools.** Reorganize moves the copied `.json` with its photo (`ReorganizeExecutor.parseFileBucket` reads `<managed name>.<media ext>.json` and the `.supplemental-metadata.json` form), and Deduplicate detects it as a sidecar of that photo (`DeduplicatePairDetector.detectSidecars`, appended form only), so it goes to the Trash only with the photo it names and stays when the photo is kept (INV-14). **Limit.** Deduplicate does not look for the `.json` of a standalone video, which has no sidecar handling at all.
+<!-- takeout:end -->
 
 ### Outcome record (v1)
 

@@ -15,6 +15,8 @@ public struct DryRunPlanningResult: Equatable, Sendable {
     public var companionOwners: [String: String]
     /// What discovery left out and the folders it could not read (FAA C-02).
     public var exclusions: RunDiscoveryExclusions
+    /// Google Takeout sidecar counts for this pass. In memory only.
+    public var takeout: TakeoutPlanSummary
 
     public init(
         discoveredSourceCount: Int,
@@ -25,10 +27,12 @@ public struct DryRunPlanningResult: Equatable, Sendable {
         phaseSequence: [String] = Self.defaultPhaseSequence,
         completeStatus: String = Self.dryRunFinishedStatus,
         companionOwners: [String: String] = [:],
-        exclusions: RunDiscoveryExclusions = RunDiscoveryExclusions()
+        exclusions: RunDiscoveryExclusions = RunDiscoveryExclusions(),
+        takeout: TakeoutPlanSummary = TakeoutPlanSummary()
     ) {
         self.companionOwners = companionOwners
         self.exclusions = exclusions
+        self.takeout = takeout
         self.discoveredSourceCount = discoveredSourceCount
         self.destinationIndexedCount = destinationIndexedCount
         self.sourceHashedCount = sourceHashedCount
@@ -135,8 +139,14 @@ public struct DryRunPlanner: Sendable {
         }
     }
 
-    private func resolveSourceDate(for path: String, result: ProcessedFileIdentity, hints: [String: SourceDateHint], isCancelled: @escaping @Sendable () -> Bool) throws -> ResolvedMediaDate {
-        guard !hints.isEmpty else { return dateResolver.resolveResolvedDate(for: path, isCancelled: isCancelled) }
+    private func resolveSourceDate(for path: String, result: ProcessedFileIdentity, hints: [String: SourceDateHint], takeoutDate: Date?, isCancelled: @escaping @Sendable () -> Bool) throws -> ResolvedMediaDate {
+        guard !hints.isEmpty else {
+            return TakeoutDateReview.applying(
+                takeoutDate: takeoutDate,
+                to: dateResolver.resolveResolvedDate(for: path, isCancelled: isCancelled),
+                scanDate: dateResolver.scanDateProvider()
+            )
+        }
         // A Photos import is a closed snapshot. New or changed staging files
         // must be prepared again; cached size/mtime cannot authorize a hint.
         guard let hint = hints[SourceDateHint.pathKey(for: path)], result.identity == hint.identity else {
@@ -173,21 +183,54 @@ public struct DryRunPlanner: Sendable {
         try Self.throwIfCancelled(isCancelled)
         onEvent?(.phaseStarted(phase: .discovery, total: nil))
         let exclusionCollector = DiscoveryExclusionCollector()
-        let sourceDiscovery = try MediaDiscovery.discoverMediaAndCompanions(
-            at: sourceRoot,
-            isCancelled: isCancelled,
-            onDirectoryIssue: { issue in
-                exclusionCollector.recordUnassessed(issue.path)
-                onEvent?(.issue(RunIssue(severity: .warning, message: issue.message)))
-            },
-            onExcluded: { exclusionCollector.record($0) }
-        )
+        // A Photos import (hints) never uses Takeout sidecars: it keeps today's discovery.
+        let sourceDiscovery: (media: [String], companions: [String], takeoutCandidates: [String])
+        if sourceDateHints.isEmpty {
+            sourceDiscovery = try MediaDiscovery.discoverMediaCompanionsAndTakeoutCandidates(
+                at: sourceRoot,
+                isCancelled: isCancelled,
+                onDirectoryIssue: { issue in
+                    exclusionCollector.recordUnassessed(issue.path)
+                    onEvent?(.issue(RunIssue(severity: .warning, message: issue.message)))
+                },
+                onExcluded: { exclusionCollector.record($0) }
+            )
+        } else {
+            let hinted = try MediaDiscovery.discoverMediaAndCompanions(
+                at: sourceRoot,
+                isCancelled: isCancelled,
+                onDirectoryIssue: { issue in
+                    exclusionCollector.recordUnassessed(issue.path)
+                    onEvent?(.issue(RunIssue(severity: .warning, message: issue.message)))
+                },
+                onExcluded: { exclusionCollector.record($0) }
+            )
+            sourceDiscovery = (hinted.media, hinted.companions, [])
+        }
         let sourcePaths = sourceDiscovery.media
         let companionSourcePaths = sourceDiscovery.companions
         try Self.requireEveryHintedFile(in: sourcePaths, hints: sourceDateHints)
         let discoveredSourceCount = sourcePaths.count
         onEvent?(.phaseCompleted(phase: .discovery, result: RunPhaseResult(found: discoveredSourceCount)))
         try Self.throwIfCancelled(isCancelled)
+
+        // Pair Takeout sidecars with their photos once, before any date is resolved.
+        let takeoutResolution: TakeoutResolution
+        if sourceDiscovery.takeoutCandidates.isEmpty {
+            takeoutResolution = TakeoutResolution()
+        } else {
+            takeoutResolution = try TakeoutSidecarResolver.resolve(
+                candidatePaths: sourceDiscovery.takeoutCandidates,
+                mediaPaths: sourcePaths,
+                reader: FileTakeoutSidecarReader(),
+                scanDate: dateResolver.scanDateProvider(),
+                isCancelled: isCancelled
+            )
+        }
+        for item in takeoutResolution.leftOutExclusions {
+            exclusionCollector.record(item)
+        }
+        var takeoutDatesOffered = 0
 
         let destinationIndex = try buildDestinationIndexSync(
             destinationRoot: destinationRoot,
@@ -226,10 +269,19 @@ public struct DryRunPlanner: Sendable {
         for (index, path) in sourcePaths.enumerated() {
             try Self.throwIfCancelled(isCancelled)
             let result = sourceResults[index]
-            let resolvedWithoutOverride = try resolveSourceDate(for: path, result: result, hints: sourceDateHints, isCancelled: isCancelled)
+            let resolvedWithoutOverride = try resolveSourceDate(
+                for: path,
+                result: result,
+                hints: sourceDateHints,
+                takeoutDate: takeoutResolution.datesByMedia[path],
+                isCancelled: isCancelled
+            )
 
             guard let identity = result.identity else {
                 counts.hashErrorCount += 1
+                if resolvedWithoutOverride.alternativeDate?.source == .takeoutMetadata {
+                    takeoutDatesOffered += 1
+                }
                 reviewItemsBySourcePath[path] = PreviewReviewItem(
                     sourcePath: path,
                     identityRawValue: nil,
@@ -252,6 +304,12 @@ public struct DryRunPlanner: Sendable {
             let override = reviewOverridesByKey[Self.reviewOverrideKey(identity: identity, sourcePath: path)]
                 ?? Self.identityOnlyOverride(identity: identity, overridesByIdentity: reviewOverridesByIdentity)
             let resolvedDate = resolvedWithoutOverride.applying(override)
+            // Counted once the review state is final: a Keep or a chosen date
+            // on this row has already answered the offer.
+            if resolvedDate.alternativeDate?.source == .takeoutMetadata {
+                takeoutDatesOffered += 1
+            }
+            let keptConflict = Self.keptDateConflict(override, offering: resolvedWithoutOverride.alternativeDate)
             let dateBucket = DateClassification.bucket(
                 for: resolvedDate.date,
                 timeZoneOffsetSeconds: resolvedDate.bucketTimeZoneOffsetSeconds,
@@ -289,7 +347,8 @@ public struct DryRunPlanner: Sendable {
                     ),
                     acceptedEventName: acceptedEventName,
                     alternativeDate: resolvedDate.alternativeDate,
-                    dateConflictAccepted: Self.dateConflictAccepted(override),
+                    dateConflictAccepted: keptConflict.accepted,
+                    dateConflictAcceptedSource: keptConflict.source,
                     bucketTimeZoneOffsetSeconds: resolvedDate.bucketTimeZoneOffsetSeconds,
                     cameraModel: resolvedDate.cameraModel
                 )
@@ -319,7 +378,8 @@ public struct DryRunPlanner: Sendable {
                         ),
                         acceptedEventName: acceptedEventName,
                         alternativeDate: resolvedDate.alternativeDate,
-                        dateConflictAccepted: Self.dateConflictAccepted(override),
+                        dateConflictAccepted: keptConflict.accepted,
+                        dateConflictAcceptedSource: keptConflict.source,
                         bucketTimeZoneOffsetSeconds: resolvedDate.bucketTimeZoneOffsetSeconds,
                         cameraModel: resolvedDate.cameraModel
                     )
@@ -351,7 +411,8 @@ public struct DryRunPlanner: Sendable {
                     ),
                     acceptedEventName: acceptedEventName,
                     alternativeDate: resolvedDate.alternativeDate,
-                    dateConflictAccepted: Self.dateConflictAccepted(override),
+                    dateConflictAccepted: keptConflict.accepted,
+                    dateConflictAcceptedSource: keptConflict.source,
                     bucketTimeZoneOffsetSeconds: resolvedDate.bucketTimeZoneOffsetSeconds,
                     cameraModel: resolvedDate.cameraModel
                 )
@@ -518,9 +579,12 @@ public struct DryRunPlanner: Sendable {
 
         // Histogram describes owners only; companions are appended afterwards.
         let dateHistogram = CopyPlanBuilder.dateHistogram(from: transfers, namingRules: namingRules)
-        let companionResolution = CompanionResolver.resolve(
-            companionPaths: companionSourcePaths,
-            mediaPaths: sourcePaths
+        let companionResolution = CompanionResolver.merging(
+            CompanionResolver.resolve(
+                companionPaths: companionSourcePaths,
+                mediaPaths: sourcePaths
+            ),
+            takeout: takeoutResolution
         )
         let companionCandidates = Self.companionCandidatePaths(resolution: companionResolution, ownerTransfers: transfers)
         try Self.throwIfCancelled(isCancelled)
@@ -560,7 +624,16 @@ public struct DryRunPlanner: Sendable {
             ),
             previewReviewItems: reviewItems,
             companionOwners: plannedCompanions.companionOwners,
-            exclusions: exclusionCollector.snapshot
+            exclusions: exclusionCollector.snapshot,
+            takeout: TakeoutPlanSummary(
+                matchedSidecars: takeoutResolution.matches.count,
+                datesOffered: takeoutDatesOffered,
+                rejectedDates: takeoutResolution.rejectedDateCount,
+                disagreeing: takeoutResolution.disagreeingMedia.count,
+                ambiguous: takeoutResolution.ambiguous.count,
+                unmatched: takeoutResolution.unmatched.count,
+                unreadable: takeoutResolution.unreadable.count
+            )
         )
     }
 
@@ -584,21 +657,54 @@ public struct DryRunPlanner: Sendable {
         try Self.throwIfCancelled(isCancelled)
         onEvent?(.phaseStarted(phase: .discovery, total: nil))
         let exclusionCollector = DiscoveryExclusionCollector()
-        let sourceDiscovery = try MediaDiscovery.discoverMediaAndCompanions(
-            at: sourceRoot,
-            isCancelled: isCancelled,
-            onDirectoryIssue: { issue in
-                exclusionCollector.recordUnassessed(issue.path)
-                onEvent?(.issue(RunIssue(severity: .warning, message: issue.message)))
-            },
-            onExcluded: { exclusionCollector.record($0) }
-        )
+        // A Photos import (hints) never uses Takeout sidecars: it keeps today's discovery.
+        let sourceDiscovery: (media: [String], companions: [String], takeoutCandidates: [String])
+        if sourceDateHints.isEmpty {
+            sourceDiscovery = try MediaDiscovery.discoverMediaCompanionsAndTakeoutCandidates(
+                at: sourceRoot,
+                isCancelled: isCancelled,
+                onDirectoryIssue: { issue in
+                    exclusionCollector.recordUnassessed(issue.path)
+                    onEvent?(.issue(RunIssue(severity: .warning, message: issue.message)))
+                },
+                onExcluded: { exclusionCollector.record($0) }
+            )
+        } else {
+            let hinted = try MediaDiscovery.discoverMediaAndCompanions(
+                at: sourceRoot,
+                isCancelled: isCancelled,
+                onDirectoryIssue: { issue in
+                    exclusionCollector.recordUnassessed(issue.path)
+                    onEvent?(.issue(RunIssue(severity: .warning, message: issue.message)))
+                },
+                onExcluded: { exclusionCollector.record($0) }
+            )
+            sourceDiscovery = (hinted.media, hinted.companions, [])
+        }
         let sourcePaths = sourceDiscovery.media
         let companionSourcePaths = sourceDiscovery.companions
         try Self.requireEveryHintedFile(in: sourcePaths, hints: sourceDateHints)
         let discoveredSourceCount = sourcePaths.count
         onEvent?(.phaseCompleted(phase: .discovery, result: RunPhaseResult(found: discoveredSourceCount)))
         try Self.throwIfCancelled(isCancelled)
+
+        // Pair Takeout sidecars with their photos once, before any date is resolved.
+        let takeoutResolution: TakeoutResolution
+        if sourceDiscovery.takeoutCandidates.isEmpty {
+            takeoutResolution = TakeoutResolution()
+        } else {
+            takeoutResolution = try TakeoutSidecarResolver.resolve(
+                candidatePaths: sourceDiscovery.takeoutCandidates,
+                mediaPaths: sourcePaths,
+                reader: FileTakeoutSidecarReader(),
+                scanDate: dateResolver.scanDateProvider(),
+                isCancelled: isCancelled
+            )
+        }
+        for item in takeoutResolution.leftOutExclusions {
+            exclusionCollector.record(item)
+        }
+        var takeoutDatesOffered = 0
 
         let destinationIndex = try await buildDestinationIndex(
             destinationRoot: destinationRoot,
@@ -637,10 +743,19 @@ public struct DryRunPlanner: Sendable {
         for (index, path) in sourcePaths.enumerated() {
             try Self.throwIfCancelled(isCancelled)
             let result = sourceResults[index]
-            let resolvedWithoutOverride = try resolveSourceDate(for: path, result: result, hints: sourceDateHints, isCancelled: isCancelled)
+            let resolvedWithoutOverride = try resolveSourceDate(
+                for: path,
+                result: result,
+                hints: sourceDateHints,
+                takeoutDate: takeoutResolution.datesByMedia[path],
+                isCancelled: isCancelled
+            )
 
             guard let identity = result.identity else {
                 counts.hashErrorCount += 1
+                if resolvedWithoutOverride.alternativeDate?.source == .takeoutMetadata {
+                    takeoutDatesOffered += 1
+                }
                 reviewItemsBySourcePath[path] = PreviewReviewItem(
                     sourcePath: path,
                     identityRawValue: nil,
@@ -663,6 +778,12 @@ public struct DryRunPlanner: Sendable {
             let override = reviewOverridesByKey[Self.reviewOverrideKey(identity: identity, sourcePath: path)]
                 ?? Self.identityOnlyOverride(identity: identity, overridesByIdentity: reviewOverridesByIdentity)
             let resolvedDate = resolvedWithoutOverride.applying(override)
+            // Counted once the review state is final: a Keep or a chosen date
+            // on this row has already answered the offer.
+            if resolvedDate.alternativeDate?.source == .takeoutMetadata {
+                takeoutDatesOffered += 1
+            }
+            let keptConflict = Self.keptDateConflict(override, offering: resolvedWithoutOverride.alternativeDate)
             let dateBucket = DateClassification.bucket(
                 for: resolvedDate.date,
                 timeZoneOffsetSeconds: resolvedDate.bucketTimeZoneOffsetSeconds,
@@ -700,7 +821,8 @@ public struct DryRunPlanner: Sendable {
                     ),
                     acceptedEventName: acceptedEventName,
                     alternativeDate: resolvedDate.alternativeDate,
-                    dateConflictAccepted: Self.dateConflictAccepted(override),
+                    dateConflictAccepted: keptConflict.accepted,
+                    dateConflictAcceptedSource: keptConflict.source,
                     bucketTimeZoneOffsetSeconds: resolvedDate.bucketTimeZoneOffsetSeconds,
                     cameraModel: resolvedDate.cameraModel
                 )
@@ -730,7 +852,8 @@ public struct DryRunPlanner: Sendable {
                         ),
                         acceptedEventName: acceptedEventName,
                         alternativeDate: resolvedDate.alternativeDate,
-                        dateConflictAccepted: Self.dateConflictAccepted(override),
+                        dateConflictAccepted: keptConflict.accepted,
+                        dateConflictAcceptedSource: keptConflict.source,
                         bucketTimeZoneOffsetSeconds: resolvedDate.bucketTimeZoneOffsetSeconds,
                         cameraModel: resolvedDate.cameraModel
                     )
@@ -762,7 +885,8 @@ public struct DryRunPlanner: Sendable {
                     ),
                     acceptedEventName: acceptedEventName,
                     alternativeDate: resolvedDate.alternativeDate,
-                    dateConflictAccepted: Self.dateConflictAccepted(override),
+                    dateConflictAccepted: keptConflict.accepted,
+                    dateConflictAcceptedSource: keptConflict.source,
                     bucketTimeZoneOffsetSeconds: resolvedDate.bucketTimeZoneOffsetSeconds,
                     cameraModel: resolvedDate.cameraModel
                 )
@@ -929,9 +1053,12 @@ public struct DryRunPlanner: Sendable {
 
         // Histogram describes owners only; companions are appended afterwards.
         let dateHistogram = CopyPlanBuilder.dateHistogram(from: transfers, namingRules: namingRules)
-        let companionResolution = CompanionResolver.resolve(
-            companionPaths: companionSourcePaths,
-            mediaPaths: sourcePaths
+        let companionResolution = CompanionResolver.merging(
+            CompanionResolver.resolve(
+                companionPaths: companionSourcePaths,
+                mediaPaths: sourcePaths
+            ),
+            takeout: takeoutResolution
         )
         let companionCandidates = Self.companionCandidatePaths(resolution: companionResolution, ownerTransfers: transfers)
         try Self.throwIfCancelled(isCancelled)
@@ -971,7 +1098,16 @@ public struct DryRunPlanner: Sendable {
             ),
             previewReviewItems: reviewItems,
             companionOwners: plannedCompanions.companionOwners,
-            exclusions: exclusionCollector.snapshot
+            exclusions: exclusionCollector.snapshot,
+            takeout: TakeoutPlanSummary(
+                matchedSidecars: takeoutResolution.matches.count,
+                datesOffered: takeoutDatesOffered,
+                rejectedDates: takeoutResolution.rejectedDateCount,
+                disagreeing: takeoutResolution.disagreeingMedia.count,
+                ambiguous: takeoutResolution.ambiguous.count,
+                unmatched: takeoutResolution.unmatched.count,
+                unreadable: takeoutResolution.unreadable.count
+            )
         )
     }
 
@@ -1043,11 +1179,14 @@ public struct DryRunPlanner: Sendable {
 
     /// `true` only while the kept decision is what cleared the warning; a
     /// user-entered date supersedes it.
-    private static func dateConflictAccepted(_ override: ReviewOverride?) -> Bool? {
-        guard let override, override.dateConflictAccepted, override.captureDate == nil else {
-            return nil
+    private static func keptDateConflict(
+        _ override: ReviewOverride?,
+        offering alternative: DateReviewAlternative?
+    ) -> (accepted: Bool?, source: DateResolutionSource?) {
+        guard let override, override.captureDate == nil, override.keepsChosenDate(against: alternative) else {
+            return (nil, nil)
         }
-        return true
+        return (true, override.dateConflictAcceptedSource)
     }
 
     private static func reviewIssues(

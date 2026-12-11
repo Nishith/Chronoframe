@@ -2722,6 +2722,23 @@
         }
       }
     },
+    "Not copied: %@ (its photo is not being copied)": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nicht kopiert: %@ (das zugehörige Foto wird nicht kopiert)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not copied: %@ (its photo is not being copied)"
+          }
+        }
+      }
+    },
     "Not copied: %@ (matches more than one photo)": {
       "extractionState": "manual",
       "localizations": {

@@ -549,7 +549,7 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
                         hashErrorCount: result.counts.hashErrorCount,
                         dateHistogram: result.dateHistogram,
                         plannedCompanionCount: result.companionOwners.count,
-                        unresolvedCompanionCount: result.copyPlan.unresolvedCompanions.count,
+                        unresolvedCompanionCount: result.copyPlan.warnedCompanions.count,
                         newFilesByMonth: FreeMonthBatchPlanner.newFilesByMonth(for: result)
                     )
 
@@ -1127,7 +1127,7 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
                             plannedTransferCount: result.transferCount,
                             runID: runID
                         ),
-                        unresolvedCompanionCount: result.copyPlan.unresolvedCompanions.count
+                        unresolvedCompanionCount: result.copyPlan.warnedCompanions.count
                     ),
                     artifacts: summaryArtifacts,
                     failureMessage: completedStatus == .failed
@@ -1459,7 +1459,7 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
         for warning in result.warningMessages {
             continuation.yield(.issue(RunIssue(severity: .warning, message: warning)))
         }
-        for companion in result.copyPlan.unresolvedCompanions {
+        for companion in result.copyPlan.warnedCompanions {
             continuation.yield(.issue(RunIssue(severity: .warning, message: unresolvedCompanionMessage(companion))))
         }
         continuation.yield(.copyPlanReady(count: result.transferCount))
@@ -1479,6 +1479,8 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
             template = CoreL10n.text(String.LocalizationValue("Not copied: %@ (that name is already taken in the destination)"))
         case .unreadable:
             template = CoreL10n.text(String.LocalizationValue("Not copied: %@ (could not be read)"))
+        case .ownerNotCopied:
+            template = CoreL10n.text(String.LocalizationValue("Not copied: %@ (its photo is not being copied)"))
         }
         let fileName = URL(fileURLWithPath: companion.sourcePath).lastPathComponent
         return String(format: template, fileName)
@@ -1502,7 +1504,7 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
             logsDirectoryPath: executionResult.artifacts.logsDirectoryPath
         ),
            let receipt = try? RevertExecutor().loadReceipt(at: url) {
-            return receipt.transfers.filter { MediaLibraryRules.isCompanionFile(path: $0.dest) }.count
+            return receipt.transfers.filter { MediaLibraryRules.isCopiedCompanionFile(path: $0.dest) }.count
         }
 
         return executionResult.failedCount == 0

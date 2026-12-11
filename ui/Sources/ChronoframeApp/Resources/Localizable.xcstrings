@@ -4750,6 +4750,23 @@
         }
       }
     },
+    "Google Takeout" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google Takeout"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Google Takeout"
+          }
+        }
+      }
+    },
     "Hidden file" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5136,6 +5153,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "No date to shift"
+          }
+        }
+      }
+    },
+    "No date found. Alternative date %@, %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein Datum gefunden. Alternatives Datum %@, %@."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No date found. Alternative date %@, %@."
           }
         }
       }
