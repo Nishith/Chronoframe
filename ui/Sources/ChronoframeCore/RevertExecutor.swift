@@ -326,16 +326,15 @@ public struct RevertExecutor: Sendable {
     /// its current BLAKE2b identity still matches the value recorded at copy time.
     /// Modified or replaced files are left in place.
     ///
-    /// When `destinationBoundary` is supplied, any transfer whose `dest` path
-    /// resolves outside that directory is refused even if the hash matches.
-    /// Production callers should always pass the run's destination root so a
-    /// crafted or accidentally edited receipt cannot reach files outside the
-    /// organized library.
+    /// Any transfer whose `dest` path resolves outside `destinationBoundary` is
+    /// refused even if the hash matches. The boundary is required, so a crafted
+    /// or accidentally edited receipt cannot reach files outside the organized
+    /// library; callers pass the run's destination root.
     @discardableResult
     public func revert(
         receipt: RevertReceipt,
         observer: RevertExecutionObserver = RevertExecutionObserver(),
-        destinationBoundary: URL?,
+        destinationBoundary: URL,
         isCancelled: @escaping @Sendable () -> Bool = { false }
     ) -> RevertExecutionResult {
         let activity = ProcessInfo.processInfo.beginActivity(
@@ -356,13 +355,9 @@ public struct RevertExecutor: Sendable {
 
         // When the destination itself cannot be reached (drive not mounted),
         // every path under it reads as missing; none of them is known to be gone.
-        let destinationUnreachable = destinationBoundary.map {
-            presenceChecker.presence(at: $0.path) != .exists
-        } ?? false
+        let destinationUnreachable = presenceChecker.presence(at: destinationBoundary.path) != .exists
 
-        let boundaryPath: String? = destinationBoundary.map {
-            SafePathContainment.resolvedPath(for: $0, treatAsDirectory: true)
-        }
+        let boundaryPath = SafePathContainment.resolvedPath(for: destinationBoundary, treatAsDirectory: true)
 
         for transfer in transfers {
             if isCancelled() {
@@ -372,21 +367,19 @@ public struct RevertExecutor: Sendable {
             let destinationPath = transfer.dest
             let destinationURL = URL(fileURLWithPath: destinationPath)
 
-            if let boundaryPath {
-                let resolvedPath = resolveDestPath(destinationURL)
-                let isInside = resolvedPath == boundaryPath
-                    || resolvedPath.hasPrefix(boundaryPath + "/")
-                if !isInside {
-                    skippedCount += 1
-                    observer.onIssue(
-                        RunIssue(
-                            severity: .warning,
-                            message: "Refusing to revert path outside destination: \(destinationPath)"
-                        )
+            let resolvedPath = resolveDestPath(destinationURL)
+            let isInside = resolvedPath == boundaryPath
+                || resolvedPath.hasPrefix(boundaryPath + "/")
+            if !isInside {
+                skippedCount += 1
+                observer.onIssue(
+                    RunIssue(
+                        severity: .warning,
+                        message: "Refusing to revert path outside destination: \(destinationPath)"
                     )
-                    observer.onTaskProgress(revertedPaths.count + skippedCount, transfers.count)
-                    continue
-                }
+                )
+                observer.onTaskProgress(revertedPaths.count + skippedCount, transfers.count)
+                continue
             }
 
             switch presenceChecker.presence(at: destinationPath) {
@@ -458,7 +451,7 @@ public struct RevertExecutor: Sendable {
     func safeRevert(
         destinationPath: String,
         expectedHash: String,
-        boundaryPath: String?,
+        boundaryPath: String,
         destinationURL: URL
     ) -> SafeRevertOutcome {
         // 1. Open the entry with O_NOFOLLOW so a symlink in place of the
@@ -521,18 +514,16 @@ public struct RevertExecutor: Sendable {
             ))
         }
 
-        // 4. Optional second boundary check on the path (defence in depth).
+        // 4. Second boundary check on the path (defence in depth).
         // The inode-match check below is the real safety net.
-        if let boundaryPath {
-            let recheckPath = resolveDestPath(destinationURL)
-            let isStillInside = recheckPath == boundaryPath
-                || recheckPath.hasPrefix(boundaryPath + "/")
-            if !isStillInside {
-                return .skipped(RunIssue(
-                    severity: .warning,
-                    message: "Refusing to revert path outside destination (post-hash re-check): \(destinationPath)"
-                ))
-            }
+        let recheckPath = resolveDestPath(destinationURL)
+        let isStillInside = recheckPath == boundaryPath
+            || recheckPath.hasPrefix(boundaryPath + "/")
+        if !isStillInside {
+            return .skipped(RunIssue(
+                severity: .warning,
+                message: "Refusing to revert path outside destination (post-hash re-check): \(destinationPath)"
+            ))
         }
 
         // 5. Open the parent directory and `fstatat` the basename with
