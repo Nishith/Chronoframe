@@ -201,7 +201,7 @@ if proof_path.is_file():
         check(bool(film.get('publication_date')) and str(video_schema.get('uploadDate', '')).startswith(film['publication_date']), 'Published footage needs its recorded publication date in structured data')
 for name in ('index.html', 'faq.html', 'support.html'):
     source = (ROOT/name).read_text()
-    for required in ('500', '100', 'Apple Account per Mac', 'Family Sharing', 'History', 'Revert'):
+    for required in ('500', '100', 'Apple Account per Mac', 'Family Sharing', 'History', 'Undo', 'Restore'):
         check(required in source, f'{name}: missing settled offer term: {required}')
     for retired in ('Customers who bought the paid app keep full access', 'paid app or lifetime unlock', 'introductory price'):
         check(retired not in source, f'{name}: retired offer/purchase claim: {retired}')
