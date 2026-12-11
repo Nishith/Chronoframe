@@ -2388,6 +2388,337 @@ final class AppStateTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: fixture.photo.path))
         XCTAssertEqual(appState.organizeSubSelection, .run)
     }
+
+    // MARK: - Protected folders (PRF C-08)
+
+    @MainActor
+    private func protectedFoldersRig() throws -> ProtectedFoldersRig {
+        let rig = try ProtectedFoldersRig()
+        addTeardownBlock { @MainActor in rig.tearDown() }
+        return rig
+    }
+
+    /// One exact group: a keeper outside the folder and a copy inside "Albums/Best Of".
+    @MainActor
+    private func protectedFolderGroup(_ rig: ProtectedFoldersRig) -> DuplicateCluster {
+        let keeper = PhotoCandidate(path: rig.absolutePath("Other/keep.jpg"), size: 100, modificationTime: 0)
+        let copy = PhotoCandidate(path: rig.absolutePath("Albums/Best Of/copy.jpg"), size: 100, modificationTime: 0)
+        return DuplicateCluster(
+            kind: .exactDuplicate,
+            members: [keeper, copy],
+            suggestedKeeperIDs: [keeper.id],
+            bytesIfPruned: 100,
+            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .exactDuplicate))
+        )
+    }
+
+    // AGENTS-INVARIANT: 35
+    /// In the sandboxed app the resolver's `lstat` of each protected folder fails unless the
+    /// Deduplicate folder's bookmark scope is held, and a failed check reads as "unavailable",
+    /// which blocks every removal. The rules must be resolved inside that scope, and the scope
+    /// closed again afterwards.
+    @MainActor
+    func testProtectedFoldersAreResolvedWhileTheDeduplicateFolderScopeIsHeld() throws {
+        var observer: ScopeObservingRulesStore?
+        let rig = try ProtectedFoldersRig(wrapRulesStore: { store, folderAccess in
+            let wrapped = ScopeObservingRulesStore(base: store) { folderAccess.openScopedAccessKeys }
+            observer = wrapped
+            return wrapped
+        })
+        addTeardownBlock { @MainActor in rig.tearDown() }
+        try rig.saveRules(["Albums/Best Of"])
+        rig.harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "deduplicate.destination", path: rig.root.path, data: Data([1]))
+        )
+
+        rig.appState.refreshDeduplicateFolderRules()
+
+        let openScopesDuringLoad = try XCTUnwrap(observer).openScopesAtLoad
+        XCTAssertEqual(openScopesDuringLoad.count, 1)
+        XCTAssertTrue(
+            openScopesDuringLoad.first?.contains { $0.contains("deduplicate.destination") } ?? false,
+            "The Deduplicate folder's scope must be open while its protected folders are checked; got \(openScopesDuringLoad)"
+        )
+        XCTAssertTrue(rig.harness.folderAccessService.openScopedAccessKeys.isEmpty, "The scope is closed afterwards")
+        XCTAssertEqual(rig.appState.deduplicateFolderRules.protectedFolders, [rig.absolutePath("Albums/Best Of")])
+        XCTAssertTrue(rig.appState.deduplicateFolderRules.problems.isEmpty)
+    }
+
+    /// "Protect This Folder" validates the folder (exists, is a directory, is not a link) and writes
+    /// the list. In the sandbox the validation fails with "not a folder" unless the Deduplicate
+    /// folder's scope is open, because the scan's scope has closed by the time of the review.
+    /// The validation itself is a pure call on the rules value, so this pins the scope across the
+    /// whole operation: it is open at the first read and at the write, with the validation between.
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testAddingAProtectedFolderHoldsTheDeduplicateFolderScope() throws {
+        var observer: ScopeObservingRulesStore?
+        let rig = try ProtectedFoldersRig(wrapRulesStore: { store, folderAccess in
+            let wrapped = ScopeObservingRulesStore(base: store) { folderAccess.openScopedAccessKeys }
+            observer = wrapped
+            return wrapped
+        })
+        addTeardownBlock { @MainActor in rig.tearDown() }
+        rig.harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "deduplicate.destination", path: rig.root.path, data: Data([1]))
+        )
+
+        rig.appState.addProtectedFolder(rig.bestOf)
+
+        let wrapped = try XCTUnwrap(observer)
+        let firstLoad = try XCTUnwrap(wrapped.openScopesAtLoad.first)
+        XCTAssertTrue(
+            firstLoad.contains { $0.contains("deduplicate.destination") },
+            "The scope must already be open when the add starts validating; got \(wrapped.openScopesAtLoad)"
+        )
+        let atSave = try XCTUnwrap(wrapped.openScopesAtSave.first)
+        XCTAssertTrue(
+            atSave.contains { $0.contains("deduplicate.destination") },
+            "The scope must still be open when the list is written; got \(atSave)"
+        )
+        XCTAssertTrue(rig.harness.folderAccessService.openScopedAccessKeys.isEmpty, "The scope is closed afterwards")
+        XCTAssertEqual(rig.appState.deduplicateFolderRules.protectedFolders, [rig.absolutePath("Albums/Best Of")])
+    }
+
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testRemovingAndResettingProtectedFoldersHoldTheDeduplicateFolderScope() throws {
+        var observer: ScopeObservingRulesStore?
+        let rig = try ProtectedFoldersRig(wrapRulesStore: { store, folderAccess in
+            let wrapped = ScopeObservingRulesStore(base: store) { folderAccess.openScopedAccessKeys }
+            observer = wrapped
+            return wrapped
+        })
+        addTeardownBlock { @MainActor in rig.tearDown() }
+        rig.harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "deduplicate.destination", path: rig.root.path, data: Data([1]))
+        )
+        try rig.saveRules(["Albums/Best Of"])
+        let wrapped = try XCTUnwrap(observer)
+        func holdsScope(_ scopes: ArraySlice<[[String]]>) -> Bool {
+            !scopes.isEmpty && scopes.allSatisfy { $0.contains { $0.contains("deduplicate.destination") } }
+        }
+
+        let loadsBefore = wrapped.openScopesAtLoad.count
+        rig.appState.removeProtectedFolder(relativePath: "Albums/Best Of")
+        XCTAssertTrue(
+            holdsScope(wrapped.openScopesAtLoad[loadsBefore...]),
+            "Removing reads the list inside the scope (the identity of the folder needs it); got \(wrapped.openScopesAtLoad)"
+        )
+        XCTAssertTrue(
+            holdsScope(wrapped.openScopesAtSave[...]),
+            "Removing writes the list inside the scope; got \(wrapped.openScopesAtSave)"
+        )
+
+        try rig.writeUnreadableRulesFile()
+        rig.appState.resetProtectedFolders()
+        XCTAssertTrue(
+            holdsScope(wrapped.openScopesAtRemove[...]),
+            "Resetting deletes the list inside the scope; got \(wrapped.openScopesAtRemove)"
+        )
+        XCTAssertTrue(rig.harness.folderAccessService.openScopedAccessKeys.isEmpty)
+    }
+
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testScanConfigurationCarriesResolvedProtectedFolders() async throws {
+        let rig = try protectedFoldersRig()
+        try rig.saveRules(["Albums/Best Of"])
+
+        rig.appState.startDeduplicateScan()
+
+        let scanned = await waitForCondition { rig.harness.deduplicateEngine.lastScanConfiguration != nil }
+        XCTAssertTrue(scanned)
+        XCTAssertEqual(
+            rig.harness.deduplicateEngine.lastScanConfiguration?.protectedFolders,
+            [rig.absolutePath("Albums/Best Of")],
+            "The scan must be built from the rules resolved at the moment it starts"
+        )
+        XCTAssertEqual(rig.appState.deduplicateFolderRules.protectedFolders, [rig.absolutePath("Albums/Best Of")])
+    }
+
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testCommitConfigurationCarriesResolvedProtectedFolders() async throws {
+        let rig = try protectedFoldersRig()
+        let group = protectedFolderGroup(rig)
+        rig.harness.deduplicateEngine.clustersToEmit = [group]
+        try rig.saveRules(["Albums/Best Of"])
+        rig.appState.startDeduplicateScan()
+        let ready = await waitForCondition { rig.harness.deduplicateSessionStore.status == .readyToReview }
+        XCTAssertTrue(ready)
+        rig.harness.deduplicateSessionStore.acceptSuggestionsForCluster(group)
+
+        // The list changes after the scan; the commit must see the list as it is now.
+        try rig.saveRules(["Albums/Best Of", "Albums/Other"])
+        rig.appState.commitDeduplicateDecisions()
+
+        let committed = await waitForCondition { rig.harness.deduplicateEngine.commitCallCount == 1 }
+        XCTAssertTrue(committed)
+        XCTAssertEqual(
+            rig.harness.deduplicateEngine.lastCommitConfiguration?.protectedFolders,
+            [rig.absolutePath("Albums/Best Of"), rig.absolutePath("Albums/Other")]
+        )
+        let plan = try XCTUnwrap(rig.harness.deduplicateEngine.lastCommitPlan)
+        XCTAssertFalse(
+            plan.pathsToDelete.contains(rig.absolutePath("Albums/Best Of/copy.jpg")),
+            "A file in a protected folder never reaches the commit"
+        )
+    }
+
+    /// The person confirmed a plan; the list changed before Clean Up reached the engine (for example
+    /// the app came to the front after an edit elsewhere). Nothing is removed, the review is kept,
+    /// and the message says to confirm again.
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testCommitAfterTheListChangedSinceConfirmationIsRefusedWithAMessage() async throws {
+        let rig = try protectedFoldersRig()
+        let group = protectedFolderGroup(rig)
+        rig.harness.deduplicateEngine.clustersToEmit = [group]
+        try rig.saveRules(["Albums/Best Of"])
+        rig.appState.startDeduplicateScan()
+        let ready = await waitForCondition { rig.harness.deduplicateSessionStore.status == .readyToReview }
+        XCTAssertTrue(ready)
+        rig.harness.deduplicateSessionStore.acceptSuggestionsForCluster(group)
+        rig.harness.deduplicateSessionStore.prepareReviewedCommitPlan()
+
+        try rig.saveRules(["Albums/Best Of", "Albums/Other"])
+        rig.appState.commitDeduplicateDecisions()
+        try await Task.sleep(nanoseconds: 100_000_000)
+
+        XCTAssertEqual(rig.harness.deduplicateEngine.commitCallCount, 0, "No plan nobody confirmed reaches the engine")
+        XCTAssertEqual(rig.harness.deduplicateSessionStore.status, .readyToReview)
+        XCTAssertFalse(rig.harness.deduplicateSessionStore.reviewedClusters.isEmpty, "The review is kept")
+        XCTAssertEqual(rig.appState.transientErrorMessage, ProtectedFoldersCopy.changedBeforeCleanUp)
+
+        // Confirm again: this time the plan matches what was shown.
+        rig.appState.transientErrorMessage = nil
+        rig.harness.deduplicateSessionStore.prepareReviewedCommitPlan()
+        rig.appState.commitDeduplicateDecisions()
+        let committed = await waitForCondition { rig.harness.deduplicateEngine.commitCallCount == 1 }
+        XCTAssertTrue(committed)
+        XCTAssertNil(rig.appState.transientErrorMessage)
+    }
+
+    /// The engine's own guard refused a plan that named a protected file. The review is not lost to a
+    /// failure screen: it is paused with its groups, and the person is told nothing was moved.
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testEngineRefusalKeepsThePausedReviewAndShowsItsMessage() async throws {
+        let rig = try protectedFoldersRig()
+        let group = protectedFolderGroup(rig)
+        rig.harness.deduplicateEngine.clustersToEmit = [group]
+        rig.appState.startDeduplicateScan()
+        let ready = await waitForCondition { rig.harness.deduplicateSessionStore.status == .readyToReview }
+        XCTAssertTrue(ready)
+        rig.harness.deduplicateSessionStore.acceptSuggestionsForCluster(group)
+        let refusal = DeduplicateProtectionRefusal(itemCount: 1)
+        rig.harness.deduplicateEngine.commitError = refusal
+
+        rig.appState.commitDeduplicateDecisions()
+
+        let store = rig.harness.deduplicateSessionStore
+        XCTAssertEqual(store.status, .idle, "A refusal is not a failure")
+        XCTAssertTrue(store.hasPausedReview)
+        XCTAssertFalse(store.clusters.isEmpty)
+        XCTAssertEqual(rig.appState.transientErrorMessage, refusal.errorDescription)
+    }
+
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testCommitIsRefusedWhileTheProtectionBlockIsSet() async throws {
+        let rig = try protectedFoldersRig()
+        let group = protectedFolderGroup(rig)
+        rig.harness.deduplicateEngine.clustersToEmit = [group]
+        try rig.saveRules(["Albums/Best Of", "Gone"])
+        rig.appState.startDeduplicateScan()
+        let ready = await waitForCondition { rig.harness.deduplicateSessionStore.status == .readyToReview }
+        XCTAssertTrue(ready, "A missing protected folder still allows a scan")
+        XCTAssertNotNil(rig.harness.deduplicateSessionStore.protectionBlock)
+        rig.harness.deduplicateSessionStore.acceptSuggestionsForCluster(group)
+
+        rig.appState.commitDeduplicateDecisions()
+
+        XCTAssertEqual(rig.harness.deduplicateEngine.commitCallCount, 0, "A missing folder pauses removal")
+        XCTAssertEqual(rig.harness.deduplicateSessionStore.status, .readyToReview)
+
+        // An unreadable list pauses it too, found by the refresh at the start of the commit.
+        try rig.saveRules(["Albums/Best Of"])
+        rig.appState.refreshDeduplicateFolderRules()
+        XCTAssertNil(rig.harness.deduplicateSessionStore.protectionBlock)
+        try rig.writeUnreadableRulesFile()
+        rig.appState.commitDeduplicateDecisions()
+
+        XCTAssertEqual(rig.harness.deduplicateEngine.commitCallCount, 0, "An unreadable list pauses removal")
+        XCTAssertEqual(rig.harness.deduplicateSessionStore.status, .readyToReview)
+        XCTAssertEqual(rig.appState.deduplicateFolderRules.problems, [.unreadable])
+    }
+
+    @MainActor
+    func testRulesAreRefreshedWhenTheDedupeFolderChanges() async throws {
+        let rig = try protectedFoldersRig()
+        try rig.saveRules(["Albums/Best Of"])
+        rig.appState.refreshDeduplicateFolderRules()
+        XCTAssertEqual(rig.appState.deduplicateFolderRules.protectedFolders, [rig.absolutePath("Albums/Best Of")])
+
+        let second = rig.scratch.appendingPathComponent("Second", isDirectory: true)
+        try FileManager.default.createDirectory(at: second.appendingPathComponent("Trips"), withIntermediateDirectories: true)
+        try rig.rulesStore.save(DeduplicateFolderRules(
+            folderPath: second.standardizedFileURL.path,
+            protectedRelativePaths: ["Trips"],
+            savedAt: Date(timeIntervalSince1970: 1_700_000_000)
+        ))
+
+        rig.harness.folderAccessService.nextChosenFolder = second
+        await rig.appState.chooseDeduplicateDestinationFolder()
+        XCTAssertEqual(
+            rig.appState.deduplicateFolderRules.protectedFolders,
+            [second.appendingPathComponent("Trips").standardizedFileURL.path],
+            "Choosing another folder loads that folder's list"
+        )
+
+        rig.appState.useDeduplicateHistoryFolder(DeduplicateFolderHistoryRecord(
+            folderPath: rig.root.path,
+            lastRunAt: Date(),
+            runCount: 1,
+            lastDeletedCount: 0,
+            lastFailedCount: 0,
+            lastBytesReclaimed: 0,
+            totalDeletedCount: 0,
+            totalFailedCount: 0,
+            totalBytesReclaimed: 0,
+            lastReceiptPath: nil,
+            lastHardDelete: false
+        ))
+        XCTAssertEqual(rig.appState.deduplicateFolderRules.protectedFolders, [rig.absolutePath("Albums/Best Of")])
+
+        rig.appState.clearDeduplicateDestinationFolder()
+        XCTAssertTrue(rig.appState.deduplicateFolderRules.protectedFolders.isEmpty, "No folder, no list")
+    }
+
+    @MainActor
+    func testAddingAFolderDuringReviewAppliesWithoutARescan() async throws {
+        let rig = try protectedFoldersRig()
+        let group = protectedFolderGroup(rig)
+        rig.harness.deduplicateEngine.clustersToEmit = [group]
+        rig.appState.startDeduplicateScan()
+        let ready = await waitForCondition { rig.harness.deduplicateSessionStore.status == .readyToReview }
+        XCTAssertTrue(ready)
+        let store = rig.harness.deduplicateSessionStore
+        let copyPath = rig.absolutePath("Albums/Best Of/copy.jpg")
+        store.setDecision(.delete, forPath: copyPath)
+        XCTAssertEqual(store.decisions.byPath[copyPath], .delete)
+
+        rig.appState.addProtectedFolder(rig.bestOf)
+
+        XCTAssertEqual(store.status, .readyToReview, "Adding a folder never starts a rescan")
+        XCTAssertEqual(store.clusters.map(\.id), [group.id])
+        XCTAssertTrue(store.isProtected(path: copyPath))
+        XCTAssertEqual(store.decisions.byPath[copyPath], .keep, "A Delete choice inside the new folder becomes Keep")
+        XCTAssertNil(store.protectionBlock)
+        XCTAssertEqual(rig.appState.deduplicateFolderRules.protectedFolders, [rig.absolutePath("Albums/Best Of")])
+    }
+
 }
 
 /// Plays one canned run and records every revert it is asked for.
@@ -2457,4 +2788,33 @@ private final class RecordingDedupeSnapshotStore: DeduplicateReviewSnapshotStori
     }
 
     func remove(folderPath: String) {}
+}
+
+/// Records which security scopes are open each time the app reads the protected-folder list.
+private final class ScopeObservingRulesStore: DeduplicateFolderRulesStoring, @unchecked Sendable {
+    private let base: DeduplicateFolderRulesFileStore
+    private let openScopes: () -> [[String]]
+    private(set) var openScopesAtLoad: [[[String]]] = []
+    private(set) var openScopesAtSave: [[[String]]] = []
+    private(set) var openScopesAtRemove: [[[String]]] = []
+
+    init(base: DeduplicateFolderRulesFileStore, openScopes: @escaping () -> [[String]]) {
+        self.base = base
+        self.openScopes = openScopes
+    }
+
+    func load(folderPath: String) -> DeduplicateFolderRulesLoad {
+        openScopesAtLoad.append(openScopes())
+        return base.load(folderPath: folderPath)
+    }
+
+    func save(_ rules: DeduplicateFolderRules) throws {
+        openScopesAtSave.append(openScopes())
+        try base.save(rules)
+    }
+
+    func remove(folderPath: String) {
+        openScopesAtRemove.append(openScopes())
+        base.remove(folderPath: folderPath)
+    }
 }

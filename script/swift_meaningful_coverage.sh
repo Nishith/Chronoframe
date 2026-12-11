@@ -87,6 +87,9 @@ MEANINGFUL_BASENAMES=(
     MediaDiscovery
     PlanningPathBuilder
     DeduplicationPlanner
+    DeduplicationProtection
+    DeduplicateFolderRules
+    DeduplicateFolderRulesStore
     PerceptualHash
     UserFacingErrorMessage
     RunHistoryIndexer

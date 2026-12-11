@@ -248,6 +248,23 @@
         }
       }
     },
+    "A file in a protected folder was in the removal list, so nothing was moved to the Trash. Your files are untouched.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Datei in einem geschützten Ordner war in der Liste der zu entfernenden Dateien. Deshalb wurde nichts in den Papierkorb gelegt. Deine Dateien blieben unangetastet."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A file in a protected folder was in the removal list, so nothing was moved to the Trash. Your files are untouched."
+          }
+        }
+      }
+    },
     "A file or folder Chronoframe needs is no longer available. Reconnect the drive or choose the folder again, then try again.": {
       "extractionState": "manual",
       "localizations": {
@@ -2888,6 +2905,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Vorschau & Kopieren"
+          }
+        }
+      }
+    },
+    "Protect Folder": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordner schützen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protect Folder"
           }
         }
       }

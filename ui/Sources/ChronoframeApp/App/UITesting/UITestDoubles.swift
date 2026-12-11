@@ -231,9 +231,18 @@ final class MockFolderAccessService: FolderAccessServicing {
     /// tests assert that restored paths get session-long sandbox access.
     var scopedAccessRequests: [[String]] = []
 
+    /// Bookmark keys of every scope from `scopedAccess` that is still open. Lets tests
+    /// check that work needing sandbox access happens while a scope is held.
+    nonisolated(unsafe) var openScopedAccessKeys: [[String]] = []
+
     func scopedAccess(for bookmarks: [FolderBookmark]) -> SecurityScopedFolderAccess {
-        scopedAccessRequests.append(bookmarks.map(\.key))
-        return SecurityScopedFolderAccess()
+        let keys = bookmarks.map(\.key)
+        scopedAccessRequests.append(keys)
+        openScopedAccessKeys.append(keys)
+        return SecurityScopedFolderAccess(onClose: { [weak self] _ in
+            guard let self, let index = self.openScopedAccessKeys.firstIndex(of: keys) else { return }
+            self.openScopedAccessKeys.remove(at: index)
+        })
     }
 
     /// Bookmark keys whose security scope should report as failed-to-start

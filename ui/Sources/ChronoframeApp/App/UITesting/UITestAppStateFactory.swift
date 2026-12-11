@@ -298,8 +298,10 @@ enum UITestAppStateFactory {
             }
         }
         if let deduplicateSessionStore {
+            // Empty rules until WP-06a passes the real folder rules.
             deduplicateSessionStore.startScan(configuration: preferencesStore.makeDeduplicateConfiguration(
-                destinationPath: setupStore.destinationPath
+                destinationPath: setupStore.destinationPath,
+                folderRules: ResolvedDeduplicateFolderRules(protectedFolders: [], preferredFolders: [], problems: [])
             ))
             if !acceptedAfterScan.isEmpty {
                 // Clusters arrive on the scan stream, so the acceptance waits for the review.

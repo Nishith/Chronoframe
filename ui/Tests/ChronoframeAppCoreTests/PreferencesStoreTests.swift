@@ -214,16 +214,16 @@ final class PreferencesStoreTests: XCTestCase {
     func testPerceptualVideoIsOffByDefaultAndExactPresetSuppressesIt() {
         let store = PreferencesStore(defaults: defaults)
         XCTAssertFalse(store.dedupePerceptualVideoMatchingEnabled)
-        XCTAssertFalse(store.makeDeduplicateConfiguration(destinationPath: "/tmp/dest").perceptualVideoMatchingEnabled)
+        XCTAssertFalse(store.makeDeduplicateConfiguration(destinationPath: "/tmp/dest", folderRules: Self.noFolderRules).perceptualVideoMatchingEnabled)
 
         store.dedupePerceptualVideoMatchingEnabled = true
         store.dedupeSimilarityPreset = .balanced
-        let balanced = store.makeDeduplicateConfiguration(destinationPath: "/tmp/dest")
+        let balanced = store.makeDeduplicateConfiguration(destinationPath: "/tmp/dest", folderRules: Self.noFolderRules)
         XCTAssertTrue(balanced.perceptualVideoMatchingEnabled)
         XCTAssertEqual(balanced.videoPerceptualMatchConfiguration, VideoPerceptualMatchConfiguration())
 
         store.dedupeSimilarityPreset = .strict
-        XCTAssertFalse(store.makeDeduplicateConfiguration(destinationPath: "/tmp/dest").perceptualVideoMatchingEnabled)
+        XCTAssertFalse(store.makeDeduplicateConfiguration(destinationPath: "/tmp/dest", folderRules: Self.noFolderRules).perceptualVideoMatchingEnabled)
     }
 
     @MainActor
@@ -232,17 +232,40 @@ final class PreferencesStoreTests: XCTestCase {
         // Off by default so a fresh install never decodes video unasked.
         XCTAssertFalse(store.dedupePerceptualVideoMatchingEnabled)
         XCTAssertFalse(
-            store.makeDeduplicateConfiguration(destinationPath: "/tmp/dest").perceptualVideoMatchingEnabled
+            store.makeDeduplicateConfiguration(destinationPath: "/tmp/dest", folderRules: Self.noFolderRules).perceptualVideoMatchingEnabled
         )
 
         store.dedupePerceptualVideoMatchingEnabled = true
         XCTAssertTrue(
-            store.makeDeduplicateConfiguration(destinationPath: "/tmp/dest").perceptualVideoMatchingEnabled
+            store.makeDeduplicateConfiguration(destinationPath: "/tmp/dest", folderRules: Self.noFolderRules).perceptualVideoMatchingEnabled
         )
 
         // Survives a reload from the same defaults.
         let reloaded = PreferencesStore(defaults: defaults)
         XCTAssertTrue(reloaded.dedupePerceptualVideoMatchingEnabled)
+    }
+
+    private static let noFolderRules = ResolvedDeduplicateFolderRules(
+        protectedFolders: [],
+        preferredFolders: [],
+        problems: []
+    )
+
+    @MainActor
+    func testMakeDeduplicateConfigurationCarriesTheResolvedFolders() {
+        let store = PreferencesStore(defaults: defaults)
+        let rules = ResolvedDeduplicateFolderRules(
+            protectedFolders: ["/tmp/dest/Albums/Best Of", "/tmp/dest/Family"],
+            preferredFolders: ["/tmp/dest/Originals"],
+            problems: [.protectedFolderMissing(relativePath: "Family")]
+        )
+
+        let configuration = store.makeDeduplicateConfiguration(destinationPath: "/tmp/dest", folderRules: rules)
+        XCTAssertEqual(configuration.protectedFolders, ["/tmp/dest/Albums/Best Of", "/tmp/dest/Family"])
+        XCTAssertEqual(configuration.destinationPath, "/tmp/dest")
+
+        let plain = store.makeDeduplicateConfiguration(destinationPath: "/tmp/dest", folderRules: Self.noFolderRules)
+        XCTAssertEqual(plain.protectedFolders, [])
     }
 
     @MainActor
