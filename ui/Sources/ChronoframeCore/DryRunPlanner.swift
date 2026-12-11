@@ -227,11 +227,8 @@ public struct DryRunPlanner: Sendable {
                 isCancelled: isCancelled
             )
         }
-        for unmatchedPath in takeoutResolution.unmatched {
-            exclusionCollector.record(RunExcludedItem(path: unmatchedPath, reason: .unsupportedType))
-        }
-        for ambiguousSidecar in takeoutResolution.ambiguous {
-            exclusionCollector.record(RunExcludedItem(path: ambiguousSidecar.sourcePath, reason: .unsupportedType))
+        for item in takeoutResolution.leftOutExclusions {
+            exclusionCollector.record(item)
         }
         var takeoutDatesOffered = 0
 
@@ -683,11 +680,8 @@ public struct DryRunPlanner: Sendable {
                 isCancelled: isCancelled
             )
         }
-        for unmatchedPath in takeoutResolution.unmatched {
-            exclusionCollector.record(RunExcludedItem(path: unmatchedPath, reason: .unsupportedType))
-        }
-        for ambiguousSidecar in takeoutResolution.ambiguous {
-            exclusionCollector.record(RunExcludedItem(path: ambiguousSidecar.sourcePath, reason: .unsupportedType))
+        for item in takeoutResolution.leftOutExclusions {
+            exclusionCollector.record(item)
         }
         var takeoutDatesOffered = 0
 

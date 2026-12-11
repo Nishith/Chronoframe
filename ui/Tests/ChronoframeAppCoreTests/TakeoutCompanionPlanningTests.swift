@@ -226,6 +226,42 @@ final class TakeoutCompanionPlanningTests: XCTestCase {
         XCTAssertEqual(identityRequests, [], "an ambiguous sidecar is never read or hashed for copying")
     }
 
+    // AGENTS-INVARIANT: 30
+    func testAmbiguousSidecarGetsExactlyOneOutcomeInTheCopySummary() {
+        let ambiguous = "/src/Photos from 2019/IMG_1.jpg.json"
+        let unmatched = "/src/Photos from 2019/metadata.json"
+        var takeout = TakeoutResolution()
+        takeout.ambiguous = [UnresolvedCompanion(sourcePath: ambiguous, reason: .multipleOwners)]
+        takeout.unmatched = [unmatched]
+
+        var exclusions = RunDiscoveryExclusions()
+        for item in takeout.leftOutExclusions {
+            exclusions.record(item)
+        }
+        let merged = CompanionResolver.merging(CompanionResolver.Resolution(), takeout: takeout)
+        let record = RunOutcomeRecordBuilder.build(RunOutcomeRecordBuilder.Input(
+            runID: UUID(),
+            scope: .full,
+            sourceRoot: "/src",
+            destinationRoot: "/dst",
+            startedAt: Date(timeIntervalSince1970: 0),
+            finishedAt: Date(timeIntervalSince1970: 1),
+            runStatus: "finished",
+            unresolvedCompanions: merged.unresolved,
+            exclusions: exclusions
+        ))
+
+        let outcomes = record.items.filter { $0.sourcePath == ambiguous }
+        XCTAssertEqual(outcomes.map(\.outcome), [.companionNotCopied])
+        XCTAssertEqual(outcomes.first?.detail, UnresolvedCompanion.Reason.multipleOwners.rawValue)
+        XCTAssertEqual(
+            record.exclusions.listed,
+            [RunExcludedItem(path: unmatched, reason: .unsupportedType)],
+            "an ambiguous sidecar is not also listed as left out"
+        )
+        XCTAssertEqual(record.exclusions.total, 1)
+    }
+
     func testSidecarOfASkippedOwnerIsSkippedWithIt() async throws {
         let builder = try makeBuilder()
         let destinationRoot = try destination(for: builder)

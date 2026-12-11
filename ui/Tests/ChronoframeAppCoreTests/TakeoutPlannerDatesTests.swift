@@ -317,7 +317,7 @@ final class TakeoutPlannerDatesTests: XCTestCase {
         }
     }
 
-    func testAmbiguousSidecarIsRecordedAsLeftOutWhenTheVolumeIsCaseSensitive() async throws {
+    func testAmbiguousSidecarIsReportedOnceWhenTheVolumeIsCaseSensitive() async throws {
         let builder = try makeBuilder()
         let directory = try builder.folder(TakeoutFixtureBuilder.folder2019)
         let taken = utc(2019, 5, 5, 12)
@@ -335,7 +335,8 @@ final class TakeoutPlannerDatesTests: XCTestCase {
         let runs = try await runBoth(builder, destination: destination)
 
         for result in [runs.sync, runs.async] {
-            XCTAssertTrue(result.exclusions.listed.contains(RunExcludedItem(path: sidecar.path, reason: .unsupportedType)))
+            XCTAssertFalse(result.exclusions.listed.contains { $0.path == sidecar.path }, "reported once, as a sidecar not copied")
+            XCTAssertEqual(result.copyPlan.unresolvedCompanions, [UnresolvedCompanion(sourcePath: sidecar.path, reason: .multipleOwners)])
             XCTAssertEqual(result.takeout.ambiguous, 1)
             XCTAssertEqual(result.takeout.matchedSidecars, 0)
             XCTAssertTrue(result.transfers.allSatisfy { !$0.sourcePath.hasSuffix(".json") })

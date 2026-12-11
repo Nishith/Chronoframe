@@ -29,6 +29,14 @@ public struct TakeoutResolution: Equatable, Sendable {
     /// Photo paths whose sidecars do not give one agreed date.
     public var disagreeingMedia: Set<String> = []
     public var rejectedDateCount: Int = 0
+
+    /// The `.json` files the Copy Summary lists as left out of the copy. An
+    /// ambiguous sidecar is not here: it is reported once, as a companion that
+    /// was not copied (`CompanionResolver.merging`), so each file found has
+    /// one outcome (INV-30).
+    public var leftOutExclusions: [RunExcludedItem] {
+        unmatched.map { RunExcludedItem(path: $0, reason: .unsupportedType) }
+    }
 }
 
 /// Pairs Google Takeout `.json` files with the one photo or video each belongs
