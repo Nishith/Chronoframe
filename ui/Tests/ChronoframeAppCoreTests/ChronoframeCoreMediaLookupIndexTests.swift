@@ -334,6 +334,36 @@ final class ChronoframeCoreMediaLookupIndexTests: XCTestCase {
         XCTAssertTrue(index.hasRecord(destinationRoot: destinationA, runID: runID))
     }
 
+    func testSearchFindsATakeoutSidecarAsACompanion() throws {
+        let index = try makeIndex()
+        let runID = UUID()
+        let receipt = RevertReceipt(
+            schemaVersion: 3,
+            timestamp: "2024-01-01T12:00:00Z",
+            status: "COMPLETED",
+            totalJobs: 2,
+            transfers: [
+                RevertReceiptTransfer(source: "/Users/test/Takeout/IMG_0400.jpg", dest: "\(destinationA)/2019/06/03/2019-06-03_001.jpg", hash: "h1"),
+                RevertReceiptTransfer(source: "/Users/test/Takeout/IMG_0400.jpg.json", dest: "\(destinationA)/2019/06/03/2019-06-03_001.jpg.json", hash: "h2"),
+            ],
+            runID: runID
+        )
+        try index.ingestLegacyReceipt(
+            receipt,
+            destinationRoot: destinationA,
+            relativePath: ".organize_logs/audit_receipt_20240101_120000_T.json",
+            fileSize: 78,
+            finishedAt: date(0)
+        )
+
+        let hits = try index.search(MediaLookupQuery(nameContains: "img_0400"))
+        XCTAssertEqual(hits.count, 2)
+        XCTAssertEqual(try XCTUnwrap(hits.first { $0.sourceName == "IMG_0400.jpg" }).role, .media)
+        let sidecar = try XCTUnwrap(hits.first { $0.sourceName == "IMG_0400.jpg.json" })
+        XCTAssertEqual(sidecar.role, .companion, "A copied .json sidecar is a companion, not a photo")
+        XCTAssertEqual(sidecar.outcome, .copiedVerified)
+    }
+
     // D-FAA-234
     func testLegacyReceiptReingestedUnderNewRootDoesNotDuplicate() throws {
         let index = try makeIndex()

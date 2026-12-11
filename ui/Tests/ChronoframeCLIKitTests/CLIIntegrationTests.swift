@@ -267,6 +267,71 @@ final class CLIIntegrationTests: XCTestCase {
         XCTAssertEqual(metrics["reverted"] as? Int, 1)
     }
 
+    private func writeRevertableReceipt(copiedFile: URL, at receiptURL: URL) throws {
+        let identity = try FileIdentityHasher().hashIdentity(at: copiedFile)
+        let receipt = RevertReceipt(
+            timestamp: "2026-05-16T12:00:00",
+            status: "COMPLETED",
+            totalJobs: 1,
+            transfers: [
+                RevertReceiptTransfer(source: "/source/photo.jpg", dest: copiedFile.path, hash: identity.rawValue),
+            ]
+        )
+        try FileManager.default.createDirectory(
+            at: receiptURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try JSONEncoder().encode(receipt).write(to: receiptURL)
+    }
+
+    /// A receipt that is not inside a `.organize_logs` folder says nothing about
+    /// where the destination is, and the receipt does not record it. Without
+    /// `--dest` the CLI must refuse instead of treating the receipt's own folder
+    /// as the destination boundary, which would widen containment to wherever
+    /// the receipt happens to sit.
+    // AGENTS-INVARIANT: 8
+    @MainActor
+    func testRevertWithoutDestRefusesReceiptOutsideOrganizeLogs() async throws {
+        let copiedFile = try makeDirectory("elsewhere").appendingPathComponent("photo.jpg")
+        try writeFile(copiedFile, contents: "copied")
+        let receiptURL = temporaryDirectory.appendingPathComponent("audit_receipt_loose.json")
+        try writeRevertableReceipt(copiedFile: copiedFile, at: receiptURL)
+
+        let recorder = LineRecorder()
+        let exitCode = await ChronoframeCLI.run(
+            arguments: ["--revert", receiptURL.path],
+            output: recorder.append
+        )
+
+        XCTAssertEqual(exitCode, 2)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: copiedFile.path), "Revert must not touch files")
+        XCTAssertTrue(
+            recorder.lines.contains { $0.contains("--dest") },
+            "Expected an error asking for --dest, got: \(recorder.lines)"
+        )
+    }
+
+    // AGENTS-INVARIANT: 8
+    @MainActor
+    func testRevertWithoutDestInfersDestinationFromOrganizeLogsReceipt() async throws {
+        let destination = try makeDirectory("destination")
+        let copiedFile = destination.appendingPathComponent("2024/08/05/2024-08-05_001.jpg")
+        try writeFile(copiedFile, contents: "copied")
+        let receiptURL = destination
+            .appendingPathComponent(".organize_logs", isDirectory: true)
+            .appendingPathComponent("audit_receipt_20260516_120000.json")
+        try writeRevertableReceipt(copiedFile: copiedFile, at: receiptURL)
+
+        let recorder = LineRecorder()
+        let exitCode = await ChronoframeCLI.run(
+            arguments: ["--revert", receiptURL.path, "--json"],
+            output: recorder.append
+        )
+
+        XCTAssertEqual(exitCode, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copiedFile.path))
+    }
+
     @MainActor
     func testRebuildCacheClearsStaleRowsAndPreservesQueuedJobs() async throws {
         let source = try makeDirectory("source")

@@ -289,6 +289,27 @@ final class PreviewReviewUndoTests: XCTestCase {
         XCTAssertEqual(saved.captureDate, entered)
     }
 
+    func testRestoringAUserOverrideItemKeepsItsTimeZoneOffset() throws {
+        // A camera-clock batch leaves user-override items carrying the offset
+        // they bucket under; restoring one (a per-item undo) must write it back
+        // rather than silently re-bucketing the item by its UTC day.
+        var batchItem = makeItem()
+        batchItem.resolvedDate = Date(timeIntervalSince1970: 2_000_000)
+        batchItem.dateSource = .userOverride
+        batchItem.dateConfidence = .high
+        batchItem.issues = []
+        batchItem.bucketTimeZoneOffsetSeconds = 19_800
+        let store = try makeLoadedStore(makeItem())
+
+        store.applyRestore(batchItem, actionName: "Edit Review Item")
+        runAsync { await store.drainPendingPersists() }
+
+        let saved = try XCTUnwrap(savedOverride(for: batchItem))
+        XCTAssertEqual(saved.captureDate, batchItem.resolvedDate)
+        XCTAssertEqual(saved.bucketTimeZoneOffsetSeconds, 19_800)
+        XCTAssertNil(saved.batchID)
+    }
+
     func testAcceptSuggestionWithNoSuggestionIsANoOp() throws {
         let store = try makeLoadedStore(makeItem())
         let before = store.items[0]

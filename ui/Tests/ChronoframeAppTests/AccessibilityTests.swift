@@ -70,6 +70,15 @@ final class AccessibilityTests: XCTestCase {
         XCTAssertEqual(AccessibilityIdentifiers.setupHeroTitle, "setupHeroTitle")
         XCTAssertEqual(AccessibilityIdentifiers.dedupeDecisionControl, "dedupeDecisionControl")
         XCTAssertEqual(AccessibilityIdentifiers.dedupeMemberStrip, "dedupeMemberStrip")
+        XCTAssertEqual(AccessibilityIdentifiers.dedupeProtectedFoldersCard, "dedupeProtectedFoldersCard")
+        XCTAssertEqual(AccessibilityIdentifiers.dedupeAddProtectedFolderButton, "dedupeAddProtectedFolderButton")
+        XCTAssertEqual(AccessibilityIdentifiers.dedupeProtectedFolderRow, "dedupeProtectedFolderRow")
+        XCTAssertEqual(AccessibilityIdentifiers.dedupeRemoveProtectedFolderButton, "dedupeRemoveProtectedFolderButton")
+        XCTAssertEqual(AccessibilityIdentifiers.dedupeStartNewProtectedListButton, "dedupeStartNewProtectedListButton")
+        XCTAssertEqual(AccessibilityIdentifiers.dedupeProtectionBlockNote, "dedupeProtectionBlockNote")
+        XCTAssertEqual(AccessibilityIdentifiers.dedupeProtectThisFolderButton, "dedupeProtectThisFolderButton")
+        XCTAssertEqual(AccessibilityIdentifiers.dedupeProtectedBadge, "dedupeProtectedBadge")
+        XCTAssertEqual(AccessibilityIdentifiers.dedupeProtectedKeptNote, "dedupeProtectedKeptNote")
         XCTAssertEqual(AccessibilityIdentifiers.trialIndicatorOrganize, "trialIndicator.organize")
         XCTAssertEqual(AccessibilityIdentifiers.trialIndicatorDedupe, "trialIndicator.dedupe")
         // Parameterized identifiers must keep their prefix shape.
@@ -94,6 +103,23 @@ final class AccessibilityTests: XCTestCase {
         XCTAssertEqual(AccessibilityIdentifiers.Verify.stateBlock, "verify.stateBlock")
         for identifier in AccessibilityIdentifiers.Verify.all {
             XCTAssertTrue(AccessibilityIdentifiers.all.contains(identifier), "\(identifier) is missing from the table")
+        }
+    }
+
+    /// The camera-clock sheet's controls are registered, so the uniqueness and
+    /// spacing checks above cover them.
+    func testBatchClockIdentifiersAreRegistered() {
+        let expected = [
+            AccessibilityIdentifiers.previewReviewFixClock: "previewReviewFixClock",
+            AccessibilityIdentifiers.previewReviewUndoBatch: "previewReviewUndoBatch",
+            AccessibilityIdentifiers.batchClockSheet: "batchClockSheet",
+            AccessibilityIdentifiers.batchClockMode: "batchClockMode",
+            AccessibilityIdentifiers.batchClockApply: "batchClockApply",
+            AccessibilityIdentifiers.batchClockRow: "batchClockRow",
+        ]
+        for (identifier, literal) in expected {
+            XCTAssertEqual(identifier, literal)
+            XCTAssertTrue(AccessibilityIdentifiers.all.contains(literal), "\(literal) is missing from AccessibilityIdentifiers.all")
         }
     }
 

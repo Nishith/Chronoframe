@@ -431,4 +431,148 @@ final class CompanionResolverTests: XCTestCase {
         XCTAssertEqual(resolution.ownersByCompanion["/src/flat/IMG_E19997.AAE"], "/src/flat/IMG_19997.jpg")
         XCTAssertLessThan(elapsed, 5.0)
     }
+
+    // MARK: - Takeout sidecars (TKO WP-03)
+
+    private func takeoutMatch(
+        _ json: String,
+        _ media: String,
+        form: TakeoutSidecarForm = .fullName,
+        suffix: String = ".json"
+    ) -> TakeoutSidecarMatch {
+        TakeoutSidecarMatch(
+            jsonPath: json,
+            mediaPath: media,
+            form: form,
+            destinationSuffix: suffix,
+            photoTaken: nil
+        )
+    }
+
+    private func ownerTransfer(_ source: String, _ destination: String, duplicate: Bool = false) -> PlannedTransfer {
+        PlannedTransfer(
+            sourcePath: source,
+            destinationPath: destination,
+            identity: FileIdentity(size: 5, digest: "owner"),
+            dateBucket: "2019-06-03",
+            isDuplicate: duplicate
+        )
+    }
+
+    func testMergingAddsTakeoutMatchesSuffixesAndAmbiguousSidecars() {
+        let base = CompanionResolver.resolve(
+            companionPaths: ["/src/a/IMG_1.xmp", "/src/a/lonely.xmp"],
+            mediaPaths: ["/src/a/IMG_1.jpg", "/src/a/IMG_2.jpg"]
+        )
+        var takeout = TakeoutResolution()
+        takeout.matches = [
+            takeoutMatch("/src/a/IMG_1.jpg.json", "/src/a/IMG_1.jpg"),
+            takeoutMatch(
+                "/src/a/IMG_2.jpg.supplemental-metadata.json", "/src/a/IMG_2.jpg",
+                form: .supplementalName, suffix: ".supplemental-metadata.json"
+            ),
+        ]
+        takeout.ambiguous = [UnresolvedCompanion(sourcePath: "/src/a/Dup.jpg.json", reason: .multipleOwners)]
+
+        let merged = CompanionResolver.merging(base, takeout: takeout)
+
+        XCTAssertEqual(merged.ownersByCompanion, [
+            "/src/a/IMG_1.xmp": "/src/a/IMG_1.jpg",
+            "/src/a/IMG_1.jpg.json": "/src/a/IMG_1.jpg",
+            "/src/a/IMG_2.jpg.supplemental-metadata.json": "/src/a/IMG_2.jpg",
+        ])
+        XCTAssertEqual(merged.takeoutSuffixByCompanion, [
+            "/src/a/IMG_1.jpg.json": ".json",
+            "/src/a/IMG_2.jpg.supplemental-metadata.json": ".supplemental-metadata.json",
+        ])
+        XCTAssertEqual(merged.unresolved, [
+            UnresolvedCompanion(sourcePath: "/src/a/Dup.jpg.json", reason: .multipleOwners),
+            UnresolvedCompanion(sourcePath: "/src/a/lonely.xmp", reason: .noOwner),
+        ])
+        // The input is a value; resolve's own output is untouched.
+        XCTAssertEqual(base.takeoutSuffixByCompanion, [:])
+        XCTAssertEqual(CompanionResolver.merging(base, takeout: TakeoutResolution()), base)
+    }
+
+    func testTakeoutSidecarDestinationIsTheOwnersFullFinalNamePlusTheSuffix() {
+        let first = ownerTransfer("/src/a/IMG_1.jpg", "/dst/2019/06/03/2019-06-03_002.jpg")
+        let copy = ownerTransfer("/src/b/IMG_1.jpg", "/dst/Duplicate/2019/06/03/2019-06-03_001.jpg", duplicate: true)
+        var takeout = TakeoutResolution()
+        takeout.matches = [
+            takeoutMatch("/src/a/IMG_1.jpg.json", "/src/a/IMG_1.jpg"),
+            takeoutMatch(
+                "/src/b/IMG_1.jpg.supplemental-metadata.json", "/src/b/IMG_1.jpg",
+                form: .supplementalName, suffix: ".supplemental-metadata.json"
+            ),
+        ]
+        let merged = CompanionResolver.merging(CompanionResolver.resolve(companionPaths: [], mediaPaths: []), takeout: takeout)
+
+        let planned = CompanionResolver.plan(
+            ownerTransfers: [first, copy],
+            resolution: merged,
+            identity: { _ in FileIdentity(size: 9, digest: "json") },
+            fileExists: { _ in false }
+        )
+
+        XCTAssertEqual(planned.transfers.map(\.destinationPath), [
+            "/dst/2019/06/03/2019-06-03_002.jpg.json",
+            "/dst/Duplicate/2019/06/03/2019-06-03_001.jpg.supplemental-metadata.json",
+        ])
+        XCTAssertEqual(planned.transfers.map(\.isDuplicate), [false, true])
+        XCTAssertEqual(planned.transfers.map(\.dateBucket), ["2019-06-03", "2019-06-03"])
+        XCTAssertEqual(planned.companionOwners, [
+            "/src/a/IMG_1.jpg.json": "/src/a/IMG_1.jpg",
+            "/src/b/IMG_1.jpg.supplemental-metadata.json": "/src/b/IMG_1.jpg",
+        ])
+        XCTAssertEqual(planned.unresolved, [])
+    }
+
+    func testTakeoutSidecarKeepsTheExistingNameTakenUnreadableAndOwnerSkippedRules() {
+        let owner = ownerTransfer("/src/a/IMG_1.jpg", "/dst/2019/06/03/2019-06-03_001.jpg")
+        var takeout = TakeoutResolution()
+        takeout.matches = [
+            takeoutMatch("/src/a/IMG_1.jpg.json", "/src/a/IMG_1.jpg"),
+            takeoutMatch("/src/a/Skipped.jpg.json", "/src/a/Skipped.jpg"),
+        ]
+        let merged = CompanionResolver.merging(CompanionResolver.resolve(companionPaths: [], mediaPaths: []), takeout: takeout)
+
+        // The destination name exists, compared case-insensitively against a planned file.
+        let taken = CompanionResolver.plan(
+            ownerTransfers: [owner],
+            resolution: merged,
+            identity: { _ in FileIdentity(size: 9, digest: "json") },
+            fileExists: { $0 == "/dst/2019/06/03/2019-06-03_001.jpg.json" }
+        )
+        XCTAssertEqual(taken.transfers, [])
+        XCTAssertEqual(taken.unresolved, [
+            UnresolvedCompanion(sourcePath: "/src/a/IMG_1.jpg.json", reason: .nameTaken),
+            UnresolvedCompanion(sourcePath: "/src/a/Skipped.jpg.json", reason: .ownerNotCopied),
+        ])
+
+        let clash = CompanionResolver.plan(
+            ownerTransfers: [owner, ownerTransfer("/src/z/Other.jpg", "/dst/2019/06/03/2019-06-03_001.JPG.JSON")],
+            resolution: merged,
+            identity: { _ in FileIdentity(size: 9, digest: "json") },
+            fileExists: { _ in false }
+        )
+        XCTAssertEqual(clash.unresolved, [
+            UnresolvedCompanion(sourcePath: "/src/a/IMG_1.jpg.json", reason: .nameTaken),
+            UnresolvedCompanion(sourcePath: "/src/a/Skipped.jpg.json", reason: .ownerNotCopied),
+        ])
+
+        // Unreadable. The second sidecar's photo is not planned at all in any
+        // of these: it is listed as not copied, never dropped (INV-30).
+        let unreadable = CompanionResolver.plan(
+            ownerTransfers: [owner],
+            resolution: merged,
+            identity: { _ in nil },
+            fileExists: { _ in false }
+        )
+        XCTAssertEqual(unreadable.transfers, [])
+        XCTAssertEqual(unreadable.unresolved, [
+            UnresolvedCompanion(sourcePath: "/src/a/IMG_1.jpg.json", reason: .unreadable),
+            UnresolvedCompanion(sourcePath: "/src/a/Skipped.jpg.json", reason: .ownerNotCopied),
+        ])
+        XCTAssertEqual(unreadable.companionOwners, [:])
+    }
 }

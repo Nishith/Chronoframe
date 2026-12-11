@@ -73,6 +73,20 @@ A: When a photo's EXIF metadata includes a timezone offset, Chronoframe files it
 
 A: Yes. In the **Review** tab on the **Preview & Copy** screen, change an item's date with its date picker and click **Save**. Chronoframe saves your correction; click **Rebuild Preview** to see the plan with your changes.
 
+<!-- takeout:begin -->
+**Q: Can Chronoframe use the capture dates from a Google Takeout?**
+
+A: Yes, as a suggestion. A Google Takeout export puts a small `.json` file beside each photo. Chronoframe reads only two things from it: the date the photo was taken and the file name recorded in it. When that date falls more than one calendar day from the date Chronoframe found, the photo appears under **Conflicting dates** in **Preview & Copy**. When Chronoframe found no date at all, it appears under **Unknown date**. Its row then offers a **Use Google Takeout Date** button. Nothing changes until you press that button for that photo, and you can undo your choice.
+
+Chronoframe also copies the matched `.json` beside its photo, named after the photo's new name plus `.json` (or `.supplemental-metadata.json`). It is verified and listed in the receipt like the photo, and undo takes the `.json` away with its photo as long as the `.json` is unchanged.
+
+Extract every Takeout zip into one folder, so each photo and its `.json` sit in the same folder. A `.json` in a different folder is not used. Photos with numbered duplicate names such as `Photo(1).jpg`, and edited copies (`-edited`), get no Takeout date in this version. The date folder uses the UTC day of the recorded time, so the offered day can differ from the day your clock showed. This works for folders you choose (Organize, the command line and Watched Folders) with no setting, and never for Apple Photos imports. See [Technical Documentation](./TECHNICAL.md#takeout-dates) for the matching rules.
+
+**Q: Does Chronoframe check my Google account or Google Photos?**
+
+A: Chronoframe only reads the folder you give it. It does not sign in to Google and does not compare the folder with what is in Google Photos.
+<!-- takeout:end -->
+
 **Q: What does "Low Confidence Date" mean?**
 
 A: It means Chronoframe isn't sure about the date—maybe the filename looks like a date but doesn't match metadata, or it's relying on filesystem dates. You can accept it or override it in Review.
@@ -80,6 +94,10 @@ A: It means Chronoframe isn't sure about the date—maybe the filename looks lik
 **Q: Which folder layout does Chronoframe use, and can I change it?**
 
 A: A new install uses **Year / Month** (`2019/07`). If Chronoframe finds folders saved from earlier use, the default stays **Year / Month / Day** (`2019/07/14`). A layout you chose yourself is never changed. You can change it in **Settings → Layout**, with the **Folder layout** menu on **Choose Folders**, or, once a preview is ready, by clicking **Year / Month**, **Year / Month / Day** or **Year** under **How your library will be arranged**. That rebuilds the preview, and nothing is copied. If the preview came from a watched folder or the Apple Photos app, or you use **Year / Month / Event** or **One folder**, it shows your layout on one line instead, and you change it in **Settings**. To change the layout of a library you have already copied, use Reorganize, which needs the unlock.
+
+**Q: My camera's clock was wrong. Can I fix the dates for a whole trip?**
+
+A: Yes. Build a preview, open the **Review** tab and click **Fix Camera Clock…**. Choose **Shift Time** to move every selected photo by the same amount (for example 3 hours earlier), or **Set Date** to give them one day. Pick the photos by folder, by camera, or by a range of days. The list shows each photo's date and folder now and what they will be afterward, so you can check them before you click the **Apply** button. Photos that belong together (a RAW and its JPEG, a Live Photo and its video) and exact copies of a selected photo change together. Click **Rebuild Preview** afterward to see the final file names. Your original files and their dates are never changed: Chronoframe saves the corrected dates in its own records for the destination folder. **Undo Last Batch** puts the dates back as they were. It leaves alone any photo whose date you changed yourself afterward, and it keeps the last 20 corrections.
 
 **Q: Can I use custom event names?**
 
@@ -137,6 +155,12 @@ A: When your reviewed groups hold more files than the free allowance has left, t
 **Q: Will Deduplicate remove the edited versions Photos import saved?**
 
 A: No. An edited version is saved as `<name>-edited.<ext>` beside the original, and Deduplicate never selects it on its own. It stays when its original is deleted, and the commit footer says how many edited versions were kept. It moves to the Trash only if you mark that exact file Delete. A file you named that way yourself, beside one with the same name, is protected too.
+
+**Q: Can I stop Deduplicate from touching certain folders?**
+
+A: Yes. On the Deduplicate start screen, use **Protected Folders** and **Add Folder…** to choose folders inside the one you are cleaning up. A file inside a protected folder is never moved to the Trash by Deduplicate, whatever you mark in review: its row shows a lock and reads Keep. When the copies are exact identical copies in a group Chronoframe rates high confidence, and one of them is protected, Chronoframe suggests keeping the protected one. A RAW+JPEG or Live Photo partner and any `.xmp` or `.aae` sidecar of a protected file stay with it. Folder names match without regard to upper and lower case, so Chronoframe may protect slightly more than you expect, never less. **Protect This Folder** on a photo's context menu adds the folder it sits in.
+
+If Chronoframe can't read your list, or a protected folder is missing or can't be checked (a renamed folder or an unplugged drive, for example), it pauses all removal until you fix or remove the entry, and nothing is changed. Protected folders apply to Deduplicate only: Organize, Reorganize, Revert and Library Guardian ignore them, so Reorganize can still move files in a protected folder. The list is stored on this Mac, outside your photo folders, and is not part of the free allowance in the Mac App Store build. See [Protected folders](./SAFETY_AND_RECOVERY.md#protected-folders).
 
 **Q: Can I deduplicate a folder on my NAS?**
 

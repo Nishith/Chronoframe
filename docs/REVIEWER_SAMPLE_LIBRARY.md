@@ -1,0 +1,76 @@
+# Reviewer sample library
+
+A 33-file folder that shows every Chronoframe 2.1 capability in about ten minutes, for anyone without a messy photo archive to hand. Every picture is drawn by a small tool from a number (coloured shapes and a "Sample · …" caption). There are no photographs and no downloads, and nothing comes from the app bundle. The free version covers all of it: the library is well under the 500-file and 100-duplicate free allowances.
+
+Steps marked **[needs #N]** depend on a pull request that is not merged yet: #316 (Verify my archive), #317 (Fix Camera Clock), #318 (Google Takeout dates).
+
+## Make the library
+
+You need the Xcode Command Line Tools and a checkout of this repository. From the repository root:
+
+```bash
+swift run --package-path ui ChronoframeSampleLibraryTool generate ~/Desktop/Sample\ Library
+```
+
+The folder must be new or empty: the tool never overwrites anything. It prints what it wrote, grouped by what each file shows. Each seed picks the same shapes and colours every time, and the files repeat byte for byte on one Mac and toolchain. Another macOS version can encode the same pictures to different bytes, so build the zip for the press page once and publish that one.
+
+| Folder | What is in it | What it shows |
+|---|---|---|
+| `iPhone/` | 12 photos from a Lisbon trip, 14–16 June 2024, with the right clock (+01:00) | Ordinary dated photos; a burst (`IMG_0110`–`0112`, a second apart); look-alikes (`IMG_0115`, `IMG_0116`, twenty seconds apart); `IMG_0107.AAE`, an edit sidecar |
+| `Canon/` | 8 photos from the same trip, camera "Canon EOS R6" | A camera clock that was **1 day 3 hours behind** for the whole trip |
+| `Leica/` | `L1000042.DNG` + `L1000042.JPG`, and `L1000042.DNG.xmp` | A RAW+JPEG pair and an `.xmp` edit sidecar (darktable naming) |
+| `Old laptop backup/` | Byte-for-byte copies of `IMG_0101`, `IMG_0104` and the Leica JPEG | Exact duplicates, one of them half of a RAW+JPEG pair |
+| `From friends/` | `IMG_20190814_103000.JPG`, whose name says 14 Aug 2019 and whose EXIF says 2 Mar 2021 | Conflicting dates |
+| `Takeout/Google Photos/Photos from 2019/` | `harbour.jpg` + `harbour.jpg.json` (dates agree); `market.jpg` (no date inside; file dates are the export day, 2 Nov 2024) + `market.jpg.supplemental-metadata.json` (21 Sep 2019); the album's `metadata.json` | A Google Takeout export |
+
+## Walk through it in the app
+
+Use a second, empty folder as the destination, for example `~/Desktop/Sample Library Organized`.
+
+1. **Preview.** Open **Organize**, then **Choose Folders**. Set the source to `Sample Library` and the destination to the empty folder, then click **Preview**. Nothing is copied yet. What it shows:
+   - 28 photos, plus 2 sidecar files (`.xmp`, `.AAE`) that will be copied with their photos.
+   - **Duplicates**: the 3 files in `Old laptop backup`, planned into the destination's `Duplicate/` folder.
+   - **Conflicting Dates**: `IMG_20190814_103000.JPG`. Its EXIF date (2 Mar 2021) is used, and **Use Filename Date** offers 14 Aug 2019.
+   - **Low Confidence**: `market.jpg`, which has only the Takeout export day (2 Nov 2024).
+   - The Canon photos fall on 13–15 June, while the iPhone photos from the same trip fall on 14–16 June.
+   - **[needs #318]** `market.jpg` also appears under **Conflicting Dates**, and **Use Google Takeout Date** offers 21 Sep 2019. Both `.json` files travel with their photos as sidecars, so 32 files are ready instead of 30. The album's `metadata.json` is left out.
+2. **Fix the camera clock. [needs #317]** In the preview, click **Fix Camera Clock…**. Under **Which Files**, pick the camera **Canon EOS R6** (or the `Canon` folder). Choose **Shift Time**, **Later**, 1 day, 3 hours. The sheet lists the old date, new date, old folder and new folder for all 8 photos. Apply it, then rebuild the preview: the Canon photos now sit on 14–16 June beside the iPhone photos. The correction can be undone. Chronoframe never edits the original files.
+3. **Copy.** Click **Start Copying**. Every file is copied and verified, and a receipt is written. Open the **Copy Summary** and click **See Every File…** to see each file found, where it went, and what was left out and why.
+4. **Find a photo.** Go to **History**, open **Find a Photo** and search for `IMG_4003` or `harbour`. It shows where that file went.
+5. **Verify my archive. [needs #316]**
+   1. Open **Verify** and choose the destination folder. Click **Start Tracking This Folder as It Is Today**, then **Check Now**. Every tracked photo and video matches its record.
+   2. In Terminal, change one byte in one organized photo:
+      ```bash
+      swift run --package-path ui ChronoframeSampleLibraryTool damage ~/Desktop/Sample\ Library\ Organized
+      ```
+      The tool names the file it changed (with the default year/month/day folders, `2019/08/03/2019-08-03_001.jpg`). It keeps the file's dates, the way silent disk damage does. It writes down what it changed in `.organize_logs/.chronoframe-sample-damage.json` (a hidden file Chronoframe does not count as a photo), and it refuses to run again until you restore. It also refuses any folder that has no `.organize_logs` folder or holds no sample-library photo, so it cannot change a real photo.
+   3. Click **Check Now** again. That file is listed under **Changed**, as *Content changed, date unchanged*. Then put the byte back:
+      ```bash
+      swift run --package-path ui ChronoframeSampleLibraryTool restore ~/Desktop/Sample\ Library\ Organized
+      ```
+      `restore` goes to the file and offset the record names, checks the byte there is still the one `damage` wrote, writes the original back and deletes the record. A further Check Now should list nothing as changed.
+6. **Deduplicate.** Open **Deduplicate**, click **Choose Folder…**, pick the original `Sample Library` folder (not the organized copy) and click **Start Scan**. What it shows:
+   - **Exact duplicates**: three groups, one for each backup copy. The Leica JPEG's group keeps the RAW+JPEG pair together.
+   - **Bursts**: `IMG_0110`–`IMG_0112`.
+   - **Look-alikes**: `IMG_0115` and `IMG_0116`.
+
+   Files you remove go to the Trash, and History can undo the removal.
+7. **Undo.** In **History**, choose the copy from step 3 and click **Undo This Copy…**. Chronoframe removes only files whose contents still match the receipt. If you ran step 5 and did not run `restore`, it leaves the changed file where it is.
+
+## How this was checked
+
+The generator's tests (`ui/Tests/ChronoframeSampleLibraryToolTests`) read the generated files with Chronoframe's own code, so a change on either side that breaks this walkthrough fails a test. They cover:
+
+- dates, offsets and camera models;
+- the conflicting-date flag and its filename alternative;
+- which owner each sidecar resolves to;
+- the RAW+JPEG pair, exact copies, and the real Deduplicate scanner's groups;
+- the one-byte change, its record, and `restore` putting it back (and refusing when the byte is not the one `damage` wrote).
+
+Steps 1 and 3 match a command-line preview and a real copy on `main`. The #317 and #318 lines match a command-line preview built from those branches. On-screen steps 2, 5 and 6 still need a check in the app.
+
+## For maintainers
+
+- **Why a Swift tool.** The owner's fixture builder (`~/ChronoframeTestFixtures/make_test_sets.py`) needs Pillow from PyPI, which is a download at run time. ImageIO writes EXIF and a TIFF-bodied `.DNG` with nothing to install. The tool keeps that builder's shapes: random-shape scenes, bursts made by jitter and brightness, `.xmp`/`.aae` text, and Takeout `.json`. It is a local-only executable like `ChronoframeNASProbeTool`, and the app does not link it.
+- **Takeout names** follow the #318 matching rules: `name.ext.json` and `name.ext.supplemental-metadata.json`, a `title` naming the photo, and `photoTakenTime.timestamp` as a string of Unix seconds. An album `metadata.json` is not a photo sidecar.
+- **Organize names a RAW and its JPEG separately** (`2024-06-15_011.DNG`, `2024-06-15_012.JPG`). After organizing, the two no longer share a name, so Deduplicate cannot see them as a pair. Step 6 scans the original folder for that reason.

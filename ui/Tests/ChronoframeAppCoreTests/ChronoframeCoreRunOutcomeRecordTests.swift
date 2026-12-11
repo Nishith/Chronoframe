@@ -171,6 +171,46 @@ final class ChronoframeCoreRunOutcomeRecordTests: XCTestCase {
         XCTAssertEqual(record.count(.copiedVerified, includingCompanions: true), 2)
     }
 
+    func testCopiedTakeoutSidecarIsACompanionUnderItsPhoto() {
+        // Full scope: the planner's owner map decides, and the receipt entry
+        // keeps the sidecar a companion.
+        let full = RunOutcomeRecordBuilder.build(makeInput(
+            previewItems: [preview("/src/IMG_1.jpg")],
+            companionOwners: ["/src/IMG_1.jpg.json": "/src/IMG_1.jpg"],
+            receiptTransfers: [
+                RevertReceiptTransfer(source: "/src/IMG_1.jpg", dest: "/dst/2019-06-03_001.jpg", hash: "1_a"),
+                RevertReceiptTransfer(source: "/src/IMG_1.jpg.json", dest: "/dst/2019-06-03_001.jpg.json", hash: "2_b"),
+            ]
+        ))
+        let sidecar = full.items[1]
+        XCTAssertEqual(sidecar.sourcePath, "/src/IMG_1.jpg.json")
+        XCTAssertEqual(sidecar.role, .companion)
+        XCTAssertEqual(sidecar.ownerSourcePath, "/src/IMG_1.jpg")
+        XCTAssertEqual(sidecar.outcome, .copiedVerified)
+        XCTAssertEqual(full.mediaItemCount, 1)
+
+        // A receipt entry no preview row claims is still a companion by name.
+        let stray = RunOutcomeRecordBuilder.build(makeInput(
+            previewItems: [preview("/src/a.jpg")],
+            receiptTransfers: [
+                RevertReceiptTransfer(source: "/src/a.jpg", dest: "/dst/a.jpg", hash: "1_a"),
+                RevertReceiptTransfer(source: "/src/a.jpg.json", dest: "/dst/a.jpg.json", hash: "2_a"),
+            ]
+        ))
+        XCTAssertEqual(stray.items.map(\.role), [.media, .companion])
+
+        // A resumed run labels a queued sidecar job a companion too.
+        let resumed = RunOutcomeRecordBuilder.build(makeInput(
+            scope: .resumed,
+            jobs: [
+                job("/src/a.jpg", .copied),
+                job("/src/a.jpg.json", .failed),
+            ],
+            receiptTransfers: [RevertReceiptTransfer(source: "/src/a.jpg", dest: "/dst/a.jpg", hash: "1_a")]
+        ))
+        XCTAssertEqual(resumed.items.map(\.role), [.media, .companion])
+    }
+
     func testUnresolvedCompanionIsListedWithReason() {
         let input = makeInput(
             previewItems: [preview("/src/IMG_1.jpg")],

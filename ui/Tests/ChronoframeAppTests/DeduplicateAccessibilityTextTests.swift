@@ -337,6 +337,32 @@ final class DeduplicateAccessibilityTextTests: XCTestCase {
         )
     }
 
+    func testProtectedMemberLabelNamesTheProtectedFolderAndKeep() {
+        let member = PhotoCandidate(path: "/Photos/Albums/keeper.jpg", size: 2_000_000, modificationTime: 0, qualityScore: 0.9)
+        XCTAssertEqual(
+            DeduplicateAccessibilityText.memberLabel(member: member, isSuggestedKeeper: false, protectedFolderName: "Albums"),
+            "keeper, Protected folder Albums, will be kept"
+        )
+        // The star and the protection read together, in that order.
+        XCTAssertEqual(
+            DeduplicateAccessibilityText.memberLabel(member: member, isSuggestedKeeper: true, protectedFolderName: "Albums"),
+            "keeper, suggested keeper, Protected folder Albums, will be kept"
+        )
+        // With no folder name to speak, the plain contract phrase is used.
+        XCTAssertEqual(
+            DeduplicateAccessibilityText.memberLabel(member: member, isSuggestedKeeper: false, protectedFolderName: ""),
+            "keeper, Protected folder, will be kept"
+        )
+        // An unprotected member is unchanged.
+        XCTAssertEqual(
+            DeduplicateAccessibilityText.memberLabel(member: member, isSuggestedKeeper: false, protectedFolderName: nil),
+            "keeper"
+        )
+        // The name is the protected folder that matched, not the file's own parent (D-PRF-141).
+        XCTAssertEqual(DeduplicateAccessibilityText.protectedFolderName(matchedFolder: "/Photos/Albums"), "Albums")
+        XCTAssertEqual(DeduplicateAccessibilityText.protectedFolderName(matchedFolder: nil), "")
+    }
+
     func testMemberLabelIncludesKeeperRationaleOnlyForSuggestedKeeper() {
         let keeper = PhotoCandidate(path: "/Photos/keeper.jpg", size: 2_000_000, modificationTime: 0, qualityScore: 0.9)
         let reason = KeeperReason(factors: [.isRaw, .eyesOpen])

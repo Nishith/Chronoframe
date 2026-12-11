@@ -44,10 +44,10 @@ Chronoframe writes shared artifacts inside the destination:
 
 | Path | Purpose |
 | :--- | :--- |
-| `.organize_cache.db` | SQLite cache, copy queue, dedupe feature cache, and review overrides |
+| `.organize_cache.db` | SQLite cache, copy queue, dedupe feature cache, review overrides, and the ledger of camera-clock correction batches |
 | `.organize_log.txt` | Plain-text run log |
 | `.organize_logs/dry_run_report_*.csv` | Dry-run plan export |
-| `.organize_logs/preview_review_*.jsonl` | Review data for the app's Review tab |
+| `.organize_logs/preview_review_*.jsonl` | Review data for the app's Review tab, one item per line, including the optional `cameraModel` (the camera make and model read from a photo; absent for videos, for photos with no Make or Model, for dates taken from a file name or the file system, and in files written by older versions) |
 | `.organize_logs/audit_receipt_*.json` | Transfer receipt used by revert |
 | `.organize_logs/run_outcome_*.json` | Outcome record (v1): one item per file found, with its outcome, and what discovery left out. Written by the engine after a transfer, best effort; History lists it as **Copy Summary**. Revert does not read it |
 | `.organize_logs/dedupe_audit_receipt_*.json` | Deduplicate receipt used by dedupe revert |
@@ -65,6 +65,10 @@ Important SQLite tables:
 | `DedupeVideoFeatures` | Versioned sampled-frame hashes, decode outcomes, dimensions, and keeper metadata for perceptual video matching |
 | `DedupeMutationIdentities` | Path, size, mtime, and content identity recorded for dedupe mutation targets |
 | `ReviewOverrides` | User date and event corrections (including `date_conflict_accepted` for conflicting-date review) for future preview and transfer planning |
+| `ReviewOverrideBatches` | One row per camera-clock correction batch: `batch_id`, `created_at`, `kind` (`shift` or `assignDay`), `detail` (machine JSON of the correction), `item_count`, `undone_at` |
+| `ReviewOverrideBatchItems` | For each batch and each row it wrote, what the batch wrote (`written_capture_date`, `written_bucket_tz_offset`) and what the row held before (`prior_capture_date`, `prior_bucket_tz_offset`, `prior_conflict_accepted`, `prior_batch_id`); this is what undo restores from |
+
+`ReviewOverrides` also carries two nullable columns added in schema version 5: `batch_id` (the batch that wrote the row; NULL for every row saved by hand) and `bucket_tz_offset` (the UTC offset in seconds that decides the row's day folder; NULL means the UTC day, as before). The schema version is stored in `Meta` under `schema_version` and is now 6. Opening an older cache adds the two columns and creates the two tables in one transaction; existing override rows keep both columns NULL and plan exactly as before. Schema version 6 adds a third nullable column, `date_conflict_accepted_source` (the source of the alternative date a kept decision was made against, so an old Keep never hides a Google Takeout offer); rows saved earlier keep it NULL.
 
 Verify (the read-only folder check) keeps its records outside the folder it checks, under Application Support (`Chronoframe/guardian/<libraryUUID>/`), beside Guardian's `manifest.db`:
 
@@ -97,6 +101,18 @@ Deduplicate review state lives outside the folder being reviewed, under the app'
 
 A save with no choices and no reviewed groups removes the file instead of writing it. A file that is missing, unreadable, or a different version loads as no saved review. Restore sets review state only: it builds no plan and approves no commit. The file is written after a user change (debounced by half a second), on pause, cancel, reset, rescan and app termination, and removed when a commit for that folder finishes or by **Discard Saved Review**. Restore and drop rules are in [Safety and Recovery](SAFETY_AND_RECOVERY.md#saved-deduplicate-reviews).
 
+### Protected Folders
+
+The folders a person has marked as protected for one dedupe folder live beside the saved reviews, under `Chronoframe/dedupe_folder_rules/`:
+
+| Path | Purpose |
+| :--- | :--- |
+| `dedupe_folder_rules/<key>.json` | Protected folders for one dedupe folder (INV-35): `version` (1), `folderPath` (the standardized dedupe folder when saved), `protectedRelativePaths` (no leading `/`, no `.` or `..` component, sorted), `preferredRelativePaths` (not used yet, written empty), `savedAt`. `<key>` is `DeduplicateReviewKeys.folderKey`, the same key as `dedupe_reviews/`. Sorted-key JSON with ISO-8601 dates, replaced atomically |
+
+Paths are stored relative to the dedupe folder. The file is named for the folder's identity (a hash of the volume UUID and the folder's inode), so a renamed or remounted dedupe folder keeps its list; a folder whose identity cannot be read (not mounted, no access, a volume without a UUID) falls back to a name made from its standardized path, and a file written by an earlier build under the path name is found by that fallback and moved to the identity name on first load. A folder deleted and recreated is a new folder and starts with no list. A protected folder inside the dedupe folder that is renamed or missing sets the block. The file is app-side state outside the folder; nothing is written into the folder or into a protected folder. A save with an empty list removes the file. Unlike the saved review, a file that exists but cannot be used (not readable, not valid JSON, or a version other than 1) loads as `.unreadable`, never as "no rules"; only a missing file loads as none. `DeduplicateFolderRulesResolver` turns the list into absolute folders and reports `protectedFolderMissing` or `protectedFolderUnavailable` from an `lstat` check; an inaccessible path is never read as missing. Any problem sets `DeduplicateSessionStore.protectionBlock`, which empties the plan and disables the commit and free-batch paths until the list is fixed.
+
+`DeduplicationProtection` is the one matcher the planner, free batch, session store and engine share. It standardizes the path lexically, applies Unicode NFC, lowercases, and tests equality or a `/`-bounded prefix against each protected folder. It performs no filesystem access and does not resolve links. An entry that is empty or not absolute makes it protect every path. `DeduplicationPlanner.plan` forces Keep on a protected member, a member whose enabled-kind partner or sidecar is protected, and a member that owns a protected sidecar, and ends with a sweep that drops any protected item and its whole mutation unit. `NativeDeduplicateEngine.commit` independently throws `DeduplicateProtectionRefusal` (a count, no paths) before the network check, the lock, the run ID or any write. Organize, Revert, Reorganize and Guardian do not read these files. See [Safety and Recovery](SAFETY_AND_RECOVERY.md#protected-folders).
+
 ## Architecture
 
 Chronoframe ships a native macOS app and a SwiftPM CLI.
@@ -114,6 +130,7 @@ Chronoframe/
       ChronoframeIconTool/  # Retired hexagon icon renderer
       ChronoframeVideoCalibrationTool/  # Video dedupe calibration
       ChronoframeNASProbeTool/  # Real-share NAS qualification
+      ChronoframeSampleLibraryTool/  # Reviewer sample library (docs/REVIEWER_SAMPLE_LIBRARY.md)
     Tests/
     Chronoframe.xcodeproj
   docs/screenshots/
@@ -209,6 +226,8 @@ Supported destination layouts:
 | `YYYY/Mon/Event` | `2024/Jun/Tahoe Trip/2024-06-15_001.jpg` |
 | `Flat` | `2024-06-15_001.jpg` |
 
+Files are numbered per day. A RAW file and its JPEG or HEIC partner from the same folder share one number (`2024-06-15_011.DNG` and `2024-06-15_011.JPG`), so Deduplicate still treats them as a pair after Organize.
+
 `YYYY/Mon/Event` uses an accepted event override when one exists. Without an accepted override, it preserves the existing behavior of using the source file's immediate parent folder as the event segment. Files without a date route to `Unknown_Date/`.
 
 Preview scans the source and destination, hashes content, resolves dates, classifies files, writes artifacts, and shows a transfer plan before any copying happens.
@@ -226,6 +245,17 @@ The Review tab is built from `.organize_logs/preview_review_*.jsonl` and include
 
 Inline edits save durable overrides by content identity plus source path. If the user edits a date or event name, the preview becomes stale and must be rebuilt before transfer.
 
+### Batch camera-clock correction
+
+**Fix Camera Clock…** in the Review panel shifts every selected capture time by one amount, or sets one date, for many items at once. Selection is by folder, camera or day range inside the current preview. The sheet lists the old date, new date, old folder and new folder of every affected item. It does not show the new file names: the number in a file name is assigned per day folder when the preview is rebuilt, so the sheet points to **Rebuild Preview** for final names.
+
+- **What a batch writes.** Review overrides in `.organize_cache.db`, in one transaction (all rows or none), plus a ledger entry. It never writes to a source file or its metadata (it only reads files, to find RAW and JPEG and Live Photo pairs), and never touches a receipt. After a batch the preview is marked out of date, so a copy cannot start until the preview is rebuilt.
+- **Which folder an item lands in.** A batch row stores its own `bucket_tz_offset`. For a photo whose date carried an EXIF UTC offset the batch keeps that offset, so a shifted `02:00 +05:00` shot still files under its local day. The planner buckets an override row by that offset when it has one and by the UTC day when it does not. A batch always writes an explicit offset, `0` for a photo that had none: it files under the same UTC day, and the Review list then shows the date on that day instead of in the viewer's zone.
+- **Who joins a batch.** RAW and JPEG pairs and Live Photo pairs (found in the same folder, the same way Deduplicate finds them) move together with the item you selected. Every other exact copy of a selected item also joins, so an exact copy never changes folder without being listed. If an identity group cannot be changed as a whole (one member has no date, is outside the valid years, is already in the library, could not be read or would not change), the whole group is skipped and listed with the reason, so identical files never end up in different folders. In the same way, a pair member whose partner is listed but skipped is skipped too ("The file it belongs with cannot be corrected"), and the two rules are applied until neither changes anything. The day filters compare the day each file is filed under, and their defaults are the first and last of those days. The sheet previews folders with the source folder and folder structure the loaded preview was planned with, and reads pair metadata inside that source's security scope.
+- **Limits.** A result outside the years 1900 to 2100 is skipped. A shift is limited to 3652 days and 12 hours. One batch can write at most 200,000 rows.
+- **Undo.** **Undo Last Batch** undoes the newest batch that has not been undone; there is no way to choose an older one. Each row that the batch still owns goes back to its prior date, offset and kept-decision, or is deleted if it held nothing else. A row the batch created for an exact copy that only inherited its identity's single row (`prior_inherited` in `ReviewOverrideBatchItems`) is deleted while its event name is still the inherited one, so the planner's single-row fallback reaches every copy again. A row whose date was changed by hand since, a row that a later batch wrote, and a missing row are left alone and counted. An event name added after the batch is kept. Chronoframe keeps the ledger of the last 20 batches (`pruneReviewOverrideBatches(keepNewest: 20)` runs after each apply). A preview rebuild waits for every queued override and batch write before planning.
+- **Camera model.** `cameraModel` is read from the photo's TIFF `Make` and `Model` while the date is read, with the make put in front of the model unless the model already starts with it (make "Canon" and model "EOS R5" give "Canon EOS R5"; make "Canon" and model "Canon EOS R5" also give "Canon EOS R5"). It is used only to choose which items to select.
+
 ### Sidecar companions
 
 Organize copies `.xmp` and `.aae` files (edit metadata written by Lightroom, darktable, Capture One and the iPhone Photos app) beside the photo they belong to. A companion is an ordinary copy job: it goes through the same queue, atomic copy, verification, audit receipt and revert as any photo, and nothing in `TransferExecutor`, `RevertExecutor`, `.organize_cache.db` or the receipt schema is companion-specific. Only discovery and planning know about companions.
@@ -240,6 +270,28 @@ Organize copies `.xmp` and `.aae` files (edit metadata written by Lightroom, dar
 - A free test batch keeps each companion with its owner: `DryRunPlanningResult.reduced(to:)` drops a companion whose owner is not in the batch. Companions count as files toward the trial allowance.
 - In drag-and-drop manifest mode only companions that were themselves dropped are candidates; siblings of a dropped photo are not probed.
 - The source is read-only and nothing is written beside sources.
+
+<!-- takeout:begin -->
+### Takeout dates
+
+A Google Takeout export holds a `.json` file beside each photo. Chronoframe reads it for two things only, `title` (the original file name) and `photoTakenTime.timestamp` (Unix seconds, UTC), and offers the date as an alternative in the existing date review. It is always on for folder sources (Organize, the command line, Watched Folders) and has no setting. When a Photos import supplies date hints, Takeout files are not used. Discovery hands each `.json` it would otherwise list as an unsupported type to the planner, which lists the ones it does not use as unsupported types; `.json` is not added to the companion extensions, so Reorganize, Deduplicate, Guardian and Library Health still see only `.xmp` and `.aae`. The code is `TakeoutSidecarResolver`, `TakeoutSidecarReader` and `TakeoutDateReview` in `ChronoframeCore`.
+
+**Matching.** Names are compared in the same folder only, ignoring case and Unicode form. A `.json` pairs with a photo or video in three forms:
+
+- `name.ext.json`
+- `name.ext.supplemental-metadata.json`
+- a shortened name, such as a photo name or a `.supplemental-metadata` suffix cut short. These forms are observed in real exports, not documented by Google, and no fixed length is assumed. A shortened name matches only when the file name recorded in the `.json` (`title`) names exactly one photo in the same folder and the `.json` name is a shorter beginning of that photo's name plus `.supplemental-metadata`.
+
+On an exact name, a recorded `title` that names a different file rules the pairing out; a missing `title` does not. A `.json` must look like a Google file (a `title` text or a `photoTakenTime` object) to be used. A `.json` that names two photos (possible only on a case-sensitive volume), or no photo, is left out as an unsupported file and never guessed. A photo may have both an exact and a supplemental `.json`, and both are used. Photos with numbered duplicate names (`Photo(1).jpg`, whose `.json` is `Photo.jpg(1).json`) and edited copies (`-edited`) get no sidecar and no Takeout date in this version. A `.json` in another folder than its photo is not used, so every Takeout zip must be extracted into one folder.
+
+**Reading.** The reader opens the `.json` read-only without following links, checks on the open descriptor that it is a regular file, reads it only if it is at most 1 MiB (1,048,576 bytes), and never writes to it. A date of `0`, before 1900, or more than a day after the scan is ignored; the `.json` is still matched and copied. Two `.json` files for one photo that disagree to the second give no date, and both still copy.
+
+**Offering the date.** When Chronoframe found no usable date, the Takeout date is offered and the row stays under **Unknown date**. Otherwise, when the days differ by more than one, the row is flagged **Conflicting dates** and the Takeout date replaces any file-name alternative; within a day, nothing changes. The offer never changes the chosen date, its source, its confidence or any destination path. Pressing **Use Google Takeout Date** saves an ordinary review override, which files the photo by the UTC day of the recorded time (the offered date is shown as that UTC day), so the offered day can differ from the day your clock showed.
+
+**Copying the `.json`.** A matched `.json` is an ordinary companion copy job, and its bytes are copied unchanged. Its destination is the photo's final destination file name plus `.supplemental-metadata.json` (for the supplemental form, or a shortened form cut inside the suffix) or `.json` (every other form), beside the photo and following its collision name, so `2019/06/2019-06-03_001.jpg` has `2019/06/2019-06-03_001.jpg.json`. It is verified, recorded in the receipt, never overwrites a file (a taken name is listed as not copied), and undo takes it away with its photo only when its content still matches the receipt. Copied `.json` files count as sidecar files, and Find a Photo and the Copy Summary list them as companions.
+
+**Later tools.** Reorganize moves the copied `.json` with its photo (`ReorganizeExecutor.parseFileBucket` reads `<managed name>.<media ext>.json` and the `.supplemental-metadata.json` form), and Deduplicate detects it as a sidecar of that photo (`DeduplicatePairDetector.detectSidecars`, appended form only), so it goes to the Trash only with the photo it names and stays when the photo is kept (INV-14). **Limit.** Deduplicate does not look for the `.json` of a standalone video, which has no sidecar handling at all.
+<!-- takeout:end -->
 
 ### Outcome record (v1)
 

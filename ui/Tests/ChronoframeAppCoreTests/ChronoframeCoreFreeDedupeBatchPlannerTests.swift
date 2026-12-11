@@ -117,6 +117,34 @@ final class ChronoframeCoreFreeDedupeBatchPlannerTests: XCTestCase {
         }
     }
 
+    // AGENTS-INVARIANT: 35
+    func testFreeBatchNeverContainsAProtectedPath() throws {
+        var fixture = Fixture()
+        fixture.configuration.protectedFolders = ["/fx/Protected"]
+        // A small identical group and a larger group, each with a protected copy marked Delete.
+        fixture.addGroup("a", deletes: 2, lane: .identical) { members in
+            members[1].path = "/fx/Protected/a/d1.jpg"
+        }
+        fixture.addGroup("big", deletes: 4, lane: .lookAtEach) { members in
+            members[1].path = "/fx/Protected/big/d1.jpg"
+        }
+        let full = fixture.fullPlan()
+        XCTAssertEqual(full.count, 4, "premise: the protected copies are already out of the full plan")
+        XCTAssertFalse(full.items.contains { $0.path.hasPrefix("/fx/Protected/") })
+
+        var offered = 0
+        for limit in 1..<full.count {
+            guard let batch = fixture.batch(limit: limit) else { continue }
+            offered += 1
+            XCTAssertFalse(
+                batch.plan.items.contains { $0.path.hasPrefix("/fx/Protected/") },
+                "limit \(limit): a batch never names a protected path"
+            )
+        }
+        XCTAssertGreaterThan(offered, 0)
+        XCTAssertEqual(fixture.batch(limit: 2)?.plan.items.map(\.path), ["/fx/a/d2.jpg"])
+    }
+
     // AGENTS-INVARIANT: 14
     func testPairPartnerInLeftOutGroupKeepsBothHalves() throws {
         var fixture = Fixture()

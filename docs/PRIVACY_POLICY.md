@@ -18,7 +18,7 @@ Chronoframe may read file contents, file names, paths, metadata, hashes, timesta
 
 ## Local Storage
 
-Chronoframe stores app preferences and folder-access bookmarks on your Mac. Local Application Support data also includes watched-folder checkpoints, temporary Apple Photos exports, and a trial-usage ledger associated with an Apple-provided purchase identifier. A small record of the last trial usage the ledger reported is also kept in your login Keychain, keyed by that identifier, so that deleting the ledger file alone does not reset your free allowance; Chronoframe stores no other personal data there. These records are not sent to a Chronoframe server. A file-name index in Application Support stores, for every file Chronoframe found during a copy (not only the ones it copied), the original file name and path, a file fingerprint and, for Apple Photos imports, the Photos item identifier, so History can show where a photo went; it stays on this Mac and is never sent anywhere.
+Chronoframe stores app preferences and folder-access bookmarks on your Mac. Local Application Support data also includes watched-folder checkpoints, temporary Apple Photos exports, and a trial-usage ledger associated with an Apple-provided purchase identifier. A small record of the last trial usage the ledger reported is also kept in your login Keychain, keyed by that identifier, so that deleting the ledger file alone does not reset your free allowance; Chronoframe stores no other personal data there. These records are not sent to a Chronoframe server. A file-name index in Application Support stores, for every file Chronoframe found during a copy (not only the ones it copied), the original file name and path, a file fingerprint and, for Apple Photos imports, the Photos item identifier, so History can show where a photo went; it stays on this Mac and is never sent anywhere. The list of folders you protect from Deduplicate is stored as small files in the same Application Support folder on this Mac, and is never sent anywhere.
 
 For each destination folder you choose, Chronoframe may create local support files such as:
 
@@ -26,7 +26,7 @@ For each destination folder you choose, Chronoframe may create local support fil
 - `.organize_logs/`
 - `.organize_log.txt`
 
-These files may include validated file identities, photo/video analysis features, copy-queue state, operation-lock diagnostics, receipts, and temporary recovery journals. They support previews, interruption recovery, history, revert, and faster future scans. They stay in the destination folder you selected and are never uploaded.
+These files may include validated file identities, photo/video analysis features, copy-queue state, operation-lock diagnostics, receipts, and temporary recovery journals. They support previews, interruption recovery, history, revert, and faster future scans. They stay in the destination folder you selected and are never uploaded. The camera model Chronoframe reads from a photo, which the Fix Camera Clock sheet uses to let you select photos by camera, is stored only in the preview file in that destination folder's `.organize_logs/` folder; it is never sent anywhere and needs no account.
 
 ## Network Use
 
