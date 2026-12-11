@@ -252,7 +252,11 @@ struct RapidTriageView: View {
                         member: member,
                         isSuggestedKeeper: isKeeper,
                         keeperReason: cluster.annotation?.keeperReason,
-                        protectedFolderName: isProtected ? DeduplicateAccessibilityText.protectedFolderName(forPath: member.path) : nil
+                        protectedFolderName: isProtected
+                            ? DeduplicateAccessibilityText.protectedFolderName(
+                                matchedFolder: sessionStore.protectedFolder(containing: member.path)
+                            )
+                            : nil
                     ))
                     .accessibilityValue(suggestionLabel)
                     .accessibilityAddTraits(.isImage)

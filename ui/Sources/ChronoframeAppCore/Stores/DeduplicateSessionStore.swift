@@ -218,6 +218,12 @@ public final class DeduplicateSessionStore: ObservableObject {
         protection.contains(path)
     }
 
+    /// The protected folder (absolute path) a file is in, for naming it to the person; nil when the
+    /// file is in none, including a member kept only because its partner or sidecar is protected.
+    public func protectedFolder(containing path: String) -> String? {
+        protection.matchingFolder(for: path)
+    }
+
     /// True for a file the plan will keep because of protection: one inside a protected folder, and
     /// a group member whose paired file (RAW and JPEG, Live Photo) or sidecar is protected, or that
     /// shares a protected sidecar's owner. The extra members come from the planner itself

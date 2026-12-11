@@ -48,6 +48,18 @@ public struct DeduplicationProtection: Sendable, Equatable {
         return false
     }
 
+    /// The protected folder, exactly as given in `folders`, that `path` is or lies inside: the first
+    /// match in list order. Nil when none matches, and for a list that protects everything because an
+    /// entry could not be interpreted (there is no folder to name). Same lexical matching as `contains`.
+    public func matchingFolder(for path: String) -> String? {
+        if protectsEverything || folderKeys.isEmpty { return nil }
+        let key = DeduplicationProtection.comparisonKey(path)
+        for (index, folderKey) in folderKeys.enumerated() where key == folderKey || key.hasPrefix(folderKey + "/") {
+            return folders[index]
+        }
+        return nil
+    }
+
     /// Standardized path (resolves `.` and `..` lexically, drops a trailing slash), then
     /// Unicode NFC, then lowercased. Case-folding is deliberate even on case-sensitive
     /// volumes: over-protection fails closed.

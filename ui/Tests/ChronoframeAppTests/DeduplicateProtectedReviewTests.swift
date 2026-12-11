@@ -151,6 +151,36 @@ final class DeduplicateProtectedReviewTests: XCTestCase {
         XCTAssertFalse(store.currentDeletionPlan().items.contains { $0.path == still.path })
     }
 
+    // AGENTS-INVARIANT: 35
+    func testVoiceOverNamesTheProtectedFolderNotTheFilesParent() async throws {
+        let nested = PhotoCandidate(path: "/dest/Albums/2019/Day 1/n.jpg", size: 100, modificationTime: 0)
+        let still = PhotoCandidate(
+            path: "/dest/x/IMG_2.HEIC", size: 10, modificationTime: 0,
+            isLivePhotoStill: true, pairedPath: "/dest/Albums/IMG_2.MOV"
+        )
+        let group = cluster(members: [keeperA, nested])
+        let pairGroup = cluster(members: [keeperB, still])
+        let store = try await scannedStore([group, pairGroup])
+        store.applyFolderRules(rules(protecting: [albums]))
+
+        let review = DeduplicateProtectedReview(cluster: group, store: store)
+        XCTAssertEqual(review.protectedFolderName(for: nested), "Albums", "the protected ancestor, not Day 1")
+        XCTAssertNil(review.protectedFolderName(for: keeperA))
+        XCTAssertEqual(store.protectedFolder(containing: nested.path), albums)
+
+        // Kept only because its movie is protected: no folder to name, so the plain phrase.
+        let pairReview = DeduplicateProtectedReview(cluster: pairGroup, store: store)
+        XCTAssertEqual(pairReview.protectedFolderName(for: still), "")
+        XCTAssertNil(store.protectedFolder(containing: still.path))
+
+        XCTAssertEqual(
+            DeduplicateAccessibilityText.memberLabel(
+                member: nested, isSuggestedKeeper: false, protectedFolderName: review.protectedFolderName(for: nested)
+            ),
+            "n, Protected folder Albums, will be kept"
+        )
+    }
+
     func testContextMenuHasNoDeleteForAProtectedMember() async throws {
         let store = try await scannedStore([groupA, groupB])
         store.applyFolderRules(rules(protecting: [albums]))

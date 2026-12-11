@@ -739,7 +739,7 @@ struct ClusterDetailPane: View {
             member: member,
             isSuggestedKeeper: isSuggestedKeeper,
             keeperReason: cluster.annotation?.keeperReason,
-            protectedFolderName: isProtected ? DeduplicateAccessibilityText.protectedFolderName(forPath: member.path) : nil
+            protectedFolderName: review.protectedFolderName(for: member)
         ))
         .accessibilityValue(DeduplicateAccessibilityText.memberValue(
             decision: decision,
@@ -1147,14 +1147,23 @@ private struct LargePreviewImage: View {
 struct DeduplicateProtectedReview {
     private let protectedPaths: Set<String>
     private let keeperIDs: Set<String>
+    /// Member path to the protected folder that covers it; absent for a member kept only because its
+    /// partner or sidecar is protected.
+    private let coveringFolders: [String: String]
 
     init(
         cluster: DuplicateCluster,
         isProtected: (String) -> Bool,
-        isSuggestedKeeper: (PhotoCandidate) -> Bool
+        isSuggestedKeeper: (PhotoCandidate) -> Bool,
+        coveringFolder: (String) -> String? = { _ in nil }
     ) {
         protectedPaths = Set(cluster.members.map(\.path).filter(isProtected))
         keeperIDs = Set(cluster.members.filter(isSuggestedKeeper).map(\.id))
+        var folders: [String: String] = [:]
+        for path in protectedPaths {
+            if let folder = coveringFolder(path) { folders[path] = folder }
+        }
+        coveringFolders = folders
     }
 
     @MainActor
@@ -1162,8 +1171,17 @@ struct DeduplicateProtectedReview {
         self.init(
             cluster: cluster,
             isProtected: { store.isKeptByProtection(path: $0) },
-            isSuggestedKeeper: { store.isSuggestedKeeper($0, in: cluster) }
+            isSuggestedKeeper: { store.isSuggestedKeeper($0, in: cluster) },
+            coveringFolder: { store.protectedFolder(containing: $0) }
         )
+    }
+
+    /// What VoiceOver says after a protected member's name: the covering folder's name, empty (the
+    /// plain phrase) for a member kept because its partner or sidecar is protected, nil when the
+    /// member is not protected at all.
+    func protectedFolderName(for member: PhotoCandidate) -> String? {
+        guard isProtected(member) else { return nil }
+        return DeduplicateAccessibilityText.protectedFolderName(matchedFolder: coveringFolders[member.path])
     }
 
     func isProtected(_ member: PhotoCandidate) -> Bool {

@@ -222,9 +222,13 @@ enum DeduplicateAccessibilityText {
         return AppLocalization.format("Protected folder %@, will be kept", folderName, bundle: .module)
     }
 
-    /// The name of the folder a file sits in, for the spoken label ("Albums" for `/…/Albums/a.jpg`).
-    static func protectedFolderName(forPath path: String) -> String {
-        URL(fileURLWithPath: path).deletingLastPathComponent().lastPathComponent
+    /// The name of the protected folder that covers a file, for the spoken label ("Albums" for a file
+    /// in `/…/Albums/2019/a.jpg` when `/…/Albums` is the protected folder). `matchedFolder` is the
+    /// protected entry itself, never the file's own parent; nil, for a member kept only because its
+    /// partner or sidecar is protected, reads the plain phrase.
+    static func protectedFolderName(matchedFolder: String?) -> String {
+        guard let matchedFolder else { return "" }
+        return URL(fileURLWithPath: matchedFolder).lastPathComponent
     }
 
     static func memberValue(

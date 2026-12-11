@@ -125,6 +125,25 @@ final class ChronoframeCoreDeduplicationProtectionTests: XCTestCase {
         XCTAssertFalse(constructed.contains("/lib/Album/a.jpg"))
     }
 
+    func testMatchingFolderIsTheProtectedEntryNotTheFilesParent() {
+        let protection = DeduplicationProtection(folders: ["/lib/Albums", "/lib/Trips/2019"])
+
+        XCTAssertEqual(protection.matchingFolder(for: "/lib/Albums/2020/Summer/a.jpg"), "/lib/Albums", "the ancestor, not Summer")
+        XCTAssertEqual(protection.matchingFolder(for: "/lib/Albums/a.jpg"), "/lib/Albums")
+        XCTAssertEqual(protection.matchingFolder(for: "/lib/Albums"), "/lib/Albums", "the folder itself")
+        XCTAssertEqual(protection.matchingFolder(for: "/LIB/trips/2019/../2019/Day 1/b.jpg"), "/lib/Trips/2019", "same lexical matching, entry as given")
+        XCTAssertNil(protection.matchingFolder(for: "/lib/Albums2/a.jpg"), "component-bounded")
+        XCTAssertNil(protection.matchingFolder(for: "/lib/Trips/a.jpg"))
+        XCTAssertNil(DeduplicationProtection.none.matchingFolder(for: "/lib/Albums/a.jpg"))
+        XCTAssertNil(
+            DeduplicationProtection(folders: ["relative"]).matchingFolder(for: "/lib/a.jpg"),
+            "A list that protects everything has no folder to name"
+        )
+        for path in ["/lib/Albums/2020/a.jpg", "/lib/Trips/2019/x.jpg", "/lib/other/y.jpg"] {
+            XCTAssertEqual(protection.matchingFolder(for: path) != nil, protection.contains(path), "agrees with contains: \(path)")
+        }
+    }
+
     func testMatcherNeverTouchesTheFilesystem() {
         // None of these exist, and matching must not care (or fail).
         let missingRoot = "/chronoframe-protection-test-\(UUID().uuidString)"

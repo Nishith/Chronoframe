@@ -358,7 +358,9 @@ final class DeduplicateAccessibilityTextTests: XCTestCase {
             DeduplicateAccessibilityText.memberLabel(member: member, isSuggestedKeeper: false, protectedFolderName: nil),
             "keeper"
         )
-        XCTAssertEqual(DeduplicateAccessibilityText.protectedFolderName(forPath: "/Photos/Albums/2019/keeper.jpg"), "2019")
+        // The name is the protected folder that matched, not the file's own parent (D-PRF-141).
+        XCTAssertEqual(DeduplicateAccessibilityText.protectedFolderName(matchedFolder: "/Photos/Albums"), "Albums")
+        XCTAssertEqual(DeduplicateAccessibilityText.protectedFolderName(matchedFolder: nil), "")
     }
 
     func testMemberLabelIncludesKeeperRationaleOnlyForSuggestedKeeper() {
