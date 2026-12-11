@@ -556,6 +556,31 @@ final class PreviewReviewBatchTests: XCTestCase {
         XCTAssertNil(try savedOverride(items[0])?.captureDate)
     }
 
+    // AGENTS-INVARIANT: 36
+    func testAcceptEventNameOnABatchCorrectedRowKeepsItsOffsetAndDay() async throws {
+        // The real Accept Event Name action, not saveOverride: PR #317 review comment on offset-bearing rows.
+        var items = makeItems(2)
+        items[0].eventSuggestion = EventSuggestion(
+            groupID: "g1", suggestedName: "Trip", source: .sourceFolder, confidence: .high
+        )
+        let store = try await makeLoadedStore(items)
+        _ = try await apply(store, .shift(seconds: 7_200))
+        let corrected = store.items[0]
+        XCTAssertEqual(corrected.dateSource, .userOverride)
+        XCTAssertEqual(corrected.bucketTimeZoneOffsetSeconds, 19_800)
+
+        await store.acceptSuggestion(for: corrected)
+
+        let row = try XCTUnwrap(savedOverride(items[0]))
+        XCTAssertEqual(row.captureDate, corrected.resolvedDate)
+        XCTAssertEqual(row.eventName, "Trip")
+        XCTAssertEqual(row.bucketTimeZoneOffsetSeconds, 19_800, "accepting a name must not move the photo's day folder")
+        XCTAssertEqual(store.items[0].bucketTimeZoneOffsetSeconds, 19_800)
+
+        let undone = try await undoNewest(store)
+        XCTAssertEqual(undone.keptBecauseChanged, 0, "the batch's date fields are still unchanged, so undo restores them")
+    }
+
     func testABatchDateWithoutAnOffsetIsStoredAndShownInUTC() async throws {
         // The Review list shows a date with no offset in the viewer's zone; a batch date says 0 instead.
         let items = [makeItem(0, offset: nil)]
