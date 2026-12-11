@@ -20,8 +20,8 @@ The macOS app lives in `ui/`.
 - `ui/Sources/ChronoframeApp/`: SwiftUI views and app entry point.
 - `ui/Sources/ChronoframeCLIKit/` and `ChronoframeCLI/`: reusable CLI parser/runners and the SwiftPM CLI executable.
 - `ui/Sources/ChronoframePackaging/` and `ChronoframePackagingTool/`: app-bundle validation.
-- Local-only tools, never run in CI: `ChronoframeVideoCalibrationTool` (video dedupe calibration), `ChronoframeNASProbeTool` (real-share qualification), `ChronoframeIconTool` (renders a retired icon design; it does not write the shipping icon).
-- `ui/Tests/`: `ChronoframeAppCoreTests`, `ChronoframeAppTests`, `ChronoframeCLIKitTests`, `ChronoframePackagingTests`.
+- Local-only tools, never run in CI: `ChronoframeVideoCalibrationTool` (video dedupe calibration), `ChronoframeNASProbeTool` (real-share qualification), `ChronoframeIconTool` (renders a retired icon design; it does not write the shipping icon). `ChronoframeSampleLibraryTool` writes the reviewer sample library from synthetic pictures (`docs/REVIEWER_SAMPLE_LIBRARY.md`). CI runs its tests but never the tool.
+- `ui/Tests/`: `ChronoframeAppCoreTests`, `ChronoframeAppTests`, `ChronoframeCLIKitTests`, `ChronoframePackagingTests`, `ChronoframeSampleLibraryToolTests`.
 - `ui/Chronoframe.xcodeproj/`: Xcode project used by CodeQL and app builds.
 
 Targets are declared in `ui/Package.swift`; read it rather than trusting a list here.

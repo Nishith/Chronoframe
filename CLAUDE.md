@@ -115,6 +115,7 @@ ui/Sources/
   ChronoframeIconTool/   Procedural renderer for the retired hexagon icon (local-only)
   ChronoframeVideoCalibrationTool/  Video-dedupe threshold calibration (local-only, not CI)
   ChronoframeNASProbeTool/          Real-share NAS qualification evidence (local-only, not CI)
+  ChronoframeSampleLibraryTool/     Reviewer sample library generator (local-only; its tests run in CI)
 ```
 
 ### Layer boundaries

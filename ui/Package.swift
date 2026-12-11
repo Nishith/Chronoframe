@@ -19,6 +19,7 @@ let package = Package(
         .executable(name: "ChronoframeIconTool", targets: ["ChronoframeIconTool"]),
         .executable(name: "ChronoframeVideoCalibrationTool", targets: ["ChronoframeVideoCalibrationTool"]),
         .executable(name: "ChronoframeNASProbeTool", targets: ["ChronoframeNASProbeTool"]),
+        .executable(name: "ChronoframeSampleLibraryTool", targets: ["ChronoframeSampleLibraryTool"]),
     ],
     targets: [
         .target(
@@ -73,6 +74,11 @@ let package = Package(
             name: "ChronoframeNASProbeTool",
             dependencies: ["ChronoframeCore"]
         ),
+        // Local only; writes the reviewer sample library (B13) from synthetic
+        // pictures. Not bundled in the app; see docs/REVIEWER_SAMPLE_LIBRARY.md.
+        .executableTarget(
+            name: "ChronoframeSampleLibraryTool"
+        ),
         .testTarget(
             name: "ChronoframeAppCoreTests",
             dependencies: ["ChronoframeAppCore", "ChronoframeCore"],
@@ -97,6 +103,13 @@ let package = Package(
             name: "ChronoframePackagingTests",
             dependencies: ["ChronoframePackaging"],
             path: "Tests/ChronoframePackagingTests"
+        ),
+        .testTarget(
+            name: "ChronoframeSampleLibraryToolTests",
+            // Core is here only to check the generated files against the
+            // app's own rules; the tool itself does not depend on it.
+            dependencies: ["ChronoframeSampleLibraryTool", "ChronoframeCore"],
+            path: "Tests/ChronoframeSampleLibraryToolTests"
         ),
     ]
 )
