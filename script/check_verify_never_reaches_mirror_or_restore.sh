@@ -5,6 +5,9 @@
 # unreachable from it. This guard fails if any Verify source file names a
 # mirror or restore type or method, or the hidden Guardian navigation destination.
 #
+# The list includes AppState+Verify.swift (every AppState method Verify calls
+# through) and GuardianAppSupport.swift (the notifier Verify posts with).
+#
 # Whole-line comments are skipped, so documentation that merely names these
 # tokens does not trip the guard; only real code counts.
 #
@@ -23,6 +26,8 @@ files=(
     ui/Sources/ChronoframeAppCore/Services/SwiftGuardianVerifyEngine.swift
     ui/Sources/ChronoframeAppCore/Stores/GuardianVerify*.swift
     ui/Sources/ChronoframeApp/Views/Verify/*.swift
+    ui/Sources/ChronoframeApp/App/AppState+Verify.swift
+    ui/Sources/ChronoframeApp/App/GuardianAppSupport.swift
 )
 
 if [[ ${#files[@]} -eq 0 ]]; then
