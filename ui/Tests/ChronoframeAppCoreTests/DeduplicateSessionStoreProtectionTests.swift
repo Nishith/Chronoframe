@@ -188,6 +188,31 @@ final class DeduplicateSessionStoreProtectionTests: XCTestCase {
         return (store, engine)
     }
 
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testProtectionMatcherIsBuiltOncePerRulesChange() async {
+        let (store, _) = await scannedStore(protecting: [albums])
+        XCTAssertTrue(store.isProtected(path: protectedA.path))
+        let before = store.protectionBuildCount
+        XCTAssertGreaterThan(before, 0)
+
+        for _ in 0..<200 {
+            XCTAssertTrue(store.isProtected(path: protectedA.path))
+            XCTAssertFalse(store.isProtected(path: keeperA.path))
+        }
+        XCTAssertEqual(store.protectionBuildCount, before, "Repeated asks reuse one matcher")
+
+        store.applyFolderRules(rules(protecting: [albums, "/dest/x"]))
+        XCTAssertTrue(store.isProtected(path: keeperA.path), "A rules change is seen at once, never a stale matcher")
+        XCTAssertTrue(store.isProtected(path: protectedA.path))
+        let afterChange = store.protectionBuildCount
+        XCTAssertEqual(afterChange, before + 1, "One build for the change")
+
+        store.applyFolderRules(rules())
+        XCTAssertFalse(store.isProtected(path: keeperA.path))
+        XCTAssertFalse(store.isProtected(path: protectedA.path), "Removing protection is seen at once")
+    }
+
     @MainActor
     private func pump(timeout: TimeInterval = 3, until condition: () -> Bool) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)

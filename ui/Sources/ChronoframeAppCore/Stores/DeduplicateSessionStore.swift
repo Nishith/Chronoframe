@@ -193,8 +193,22 @@ public final class DeduplicateSessionStore: ObservableObject {
         return configuration
     }
 
+    /// The matcher for `effectiveProtectedFolders`, built once per change of the list: the review
+    /// asks per member (rows, stars, setters) and standardizing every entry each time was wasted work.
+    private var protection: DeduplicationProtection {
+        let folders = effectiveProtectedFolders
+        if let cached = cachedProtection, cached.folders == folders { return cached }
+        let built = DeduplicationProtection(folders: folders)
+        cachedProtection = built
+        protectionBuildCount += 1
+        return built
+    }
+    private var cachedProtection: DeduplicationProtection?
+    /// Counts matcher builds; lets tests see the cache hold and follow a rules change.
+    private(set) var protectionBuildCount = 0
+
     public func isProtected(path: String) -> Bool {
-        DeduplicationProtection(folders: effectiveProtectedFolders).contains(path)
+        protection.contains(path)
     }
 
     /// The star in the review: the protected copies of an exact, automatically eligible
@@ -238,7 +252,7 @@ public final class DeduplicateSessionStore: ObservableObject {
 
     /// Every Delete on a protected path becomes Keep. One undo step; approvals are left as they are.
     private func reconcileProtectedDecisions(registersUndo shouldRegisterUndo: Bool) {
-        let protection = DeduplicationProtection(folders: effectiveProtectedFolders)
+        let protection = self.protection
         let protectedDeletes = decisions.byPath.filter { $0.value == .delete && protection.contains($0.key) }
         guard !protectedDeletes.isEmpty else { return }
         let oldDecisions = decisions

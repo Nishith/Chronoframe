@@ -52,7 +52,9 @@ public struct DeduplicationProtection: Sendable, Equatable {
     /// Unicode NFC, then lowercased. Case-folding is deliberate even on case-sensitive
     /// volumes: over-protection fails closed.
     public static func comparisonKey(_ path: String) -> String {
-        URL(fileURLWithPath: path).standardizedFileURL.path
+        // `isDirectory: false` is what keeps this lexical: without it `URL(fileURLWithPath:)`
+        // stats the path to decide, once per call, and the planner calls this per member.
+        URL(fileURLWithPath: path, isDirectory: false).standardizedFileURL.path
             .precomposedStringWithCanonicalMapping
             .lowercased()
     }

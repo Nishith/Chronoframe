@@ -141,6 +141,37 @@ final class ChronoframeCoreDeduplicationProtectionTests: XCTestCase {
         )
     }
 
+    /// The key must come out the same whatever is on disk at the path. (That it also issues no
+    /// `stat` is not observable from a unit test; `isDirectory: false` is what guarantees it, per
+    /// Foundation's documentation, and the line carries a comment saying so.)
+    func testComparisonKeyIsTheSameWhateverIsOnDisk() throws {
+        let scratch = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ProtectionKey-\(UUID().uuidString)", isDirectory: true)
+        let directory = scratch.appendingPathComponent("Dir", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: scratch) }
+        let file = scratch.appendingPathComponent("File.jpg")
+        try Data([1]).write(to: file)
+        let link = scratch.appendingPathComponent("Link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: directory)
+
+        func expected(_ path: String) -> String {
+            URL(fileURLWithPath: path, isDirectory: false).standardizedFileURL.path
+                .precomposedStringWithCanonicalMapping.lowercased()
+        }
+        for path in [
+            directory.path, directory.path + "/", directory.path + "/../Dir/./",
+            file.path, link.path, scratch.path + "/missing/../Missing/x.jpg",
+        ] {
+            XCTAssertEqual(DeduplicationProtection.comparisonKey(path), expected(path), path)
+        }
+        XCTAssertEqual(
+            DeduplicationProtection.comparisonKey(directory.path + "/"),
+            DeduplicationProtection.comparisonKey(directory.path),
+            "A trailing slash on a real directory does not change the key"
+        )
+    }
+
     func testConfigurationDefaultsToNoProtection() {
         let configuration = DeduplicateConfiguration(destinationPath: "/lib")
         XCTAssertEqual(configuration.protectedFolders, [])
