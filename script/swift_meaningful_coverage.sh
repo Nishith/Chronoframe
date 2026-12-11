@@ -129,6 +129,8 @@ MEANINGFUL_BASENAMES=(
     GuardianMirrorPlanner
     GuardianRestorePlanner
     GuardianScheduler
+    GuardianVerifyBaseline
+    GuardianVerifyReport
     Entitlement
     TrialAllowance
     UnlockPresentation

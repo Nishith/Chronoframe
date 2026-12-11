@@ -140,10 +140,7 @@ final class BatchClockCopyTests: XCTestCase {
         XCTAssertEqual(BatchClockCopy.movesAccessibilityLabel("IMG_1.JPG"), "IMG_1.JPG, moves to another folder")
 
         // Each template is a catalog key with its own German entry.
-        let german = try XCTUnwrap(
-            AppLocalization.resourceBundle.path(forResource: "de", ofType: "lproj")
-                .flatMap(Bundle.init(path:))
-        )
+        let german = try germanAppBundle()
         XCTAssertEqual(
             AppLocalization.format("%1$@, not changed. %2$@", "IMG_1.JPG", "Kein Datum", bundle: german),
             "IMG_1.JPG, nicht geändert. Kein Datum"
