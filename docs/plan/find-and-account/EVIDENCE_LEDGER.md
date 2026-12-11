@@ -1,6 +1,6 @@
 # Find and account — evidence ledger (owner rows)
 
-Status: built on `feature/find-and-account` (2026-12-02). No row is run. Only Nishith marks a row.
+Status: built on `feature/find-and-account` (2026-12-02). H-FAA-5 result recorded by an agent run (2026-12-06), awaiting owner; no other row is run. Only Nishith marks a row.
 
 | Row | What to run | Pass when | Status | Evidence |
 |---|---|---|---|---|
@@ -8,6 +8,6 @@ Status: built on `feature/find-and-account` (2026-12-02). No row is run. Only Ni
 | H-FAA-2 | History → Find a Photo → type a known original name; then eject the drive and search again; then rename the destination folder, open History on it and search again | Mounted: the row shows the destination path, "Copied on <date>" and "Present". Ejected: "Unavailable", never "Missing"; Reveal in Finder is disabled. After the rename: the row shows the new path and "Present". | todo-hardware | 2 screenshots |
 | H-FAA-3 | With the drive ejected, Undo that copy from History | Title "Undo not finished"; message says the copies could not be checked and nothing was removed; after remount every copy is still present | todo-hardware | screenshot + `ls` |
 | H-FAA-4 | VoiceOver through the sheet and the Find a Photo list, English and German | Outcome, role and presence are read for each row; no clipped German label | todo-hardware | note |
-| H-FAA-5 | UI-test lane: `xcodebuild -project ui/Chronoframe.xcodeproj -scheme Chronoframe -destination "platform=macOS" test` | Exit 0, including `testAccessibilityAuditAcrossScenarios` and `testHistoryScenarioShowsArchiveSearchAndArtifactActions` | todo-hardware | command output |
+| H-FAA-5 | UI-test lane: `xcodebuild -project ui/Chronoframe.xcodeproj -scheme Chronoframe -destination "platform=macOS" test` | Exit 0, including `testAccessibilityAuditAcrossScenarios` and `testHistoryScenarioShowsArchiveSearchAndArtifactActions` | result recorded, awaiting owner (agent-run 2026-12-06) | [evidence/uitest-H-FAA-5.md](evidence/uitest-H-FAA-5.md): exit 0, 34 tests, 0 failures, at `58f4f350` |
 | H-FAA-6 | Import 20 items from Apple Photos, at least one edited and one with an `.aae`; then open the sheet and search one name | Edited version and sidecar are listed under their photo; rows say "From Apple Photos"; `run_outcome_*.json` in `.organize_logs` has `photosAssetIdentifier` on those items | todo-hardware | screenshot + `grep -c photosAssetIdentifier` |
 | H-FAA-7 | Copy a folder whose files Chronoframe cannot read (for example `chmod 000` on three test photos in a temporary folder) to an empty destination | The copy ends as failed; a "See Every File…" button shows under the status card; the sheet opens and lists each file as not readable; no Summary card is shown | todo-hardware | screenshot |
