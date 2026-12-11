@@ -594,9 +594,12 @@ when its own content still matches the receipt. A `.json` that names two
 photos, or no photo, is left out and listed in the Copy Summary; nothing is
 guessed.
 
-Known limit: Deduplicate and Reorganize do not know about the copied `.json`.
-If its photo is later moved to the Trash by Deduplicate, or moved by Reorganize,
-the `.json` stays where it was.
+Deduplicate and Reorganize treat the copied `.json` as a sidecar of its photo,
+in the form Chronoframe writes it (`photo.jpg.json` or
+`photo.jpg.supplemental-metadata.json`): Reorganize moves it into the same folder
+as the photo, and Deduplicate moves it to the Trash only together with that
+photo, never when the photo is kept. Known limit: Deduplicate does not look for
+the `.json` of a standalone video.
 <!-- takeout:end -->
 
 ### Photos import checkpoints

@@ -253,7 +253,7 @@ On an exact name, a recorded `title` that names a different file rules the pairi
 
 **Copying the `.json`.** A matched `.json` is an ordinary companion copy job, and its bytes are copied unchanged. Its destination is the photo's final destination file name plus `.supplemental-metadata.json` (for the supplemental form, or a shortened form cut inside the suffix) or `.json` (every other form), beside the photo and following its collision name, so `2019/06/2019-06-03_001.jpg` has `2019/06/2019-06-03_001.jpg.json`. It is verified, recorded in the receipt, never overwrites a file (a taken name is listed as not copied), and undo takes it away with its photo only when its content still matches the receipt. Copied `.json` files count as sidecar files, and Find a Photo and the Copy Summary list them as companions.
 
-**Limit.** Deduplicate and Reorganize do not know about the copied `.json`. If the photo is later moved to the Trash by Deduplicate or moved by Reorganize, its `.json` stays where it was.
+**Later tools.** Reorganize moves the copied `.json` with its photo (`ReorganizeExecutor.parseFileBucket` reads `<managed name>.<media ext>.json` and the `.supplemental-metadata.json` form), and Deduplicate detects it as a sidecar of that photo (`DeduplicatePairDetector.detectSidecars`, appended form only), so it goes to the Trash only with the photo it names and stays when the photo is kept (INV-14). **Limit.** Deduplicate does not look for the `.json` of a standalone video, which has no sidecar handling at all.
 <!-- takeout:end -->
 
 ### Outcome record (v1)

@@ -45,8 +45,8 @@ public struct TakeoutResolution: Equatable, Sendable {
 /// documented by Google, so no length limit is built in: a shortened name is
 /// confirmed by the file name recorded inside the `.json`.
 public enum TakeoutSidecarResolver {
-    private static let jsonExtension = ".json"
-    private static let supplementalSuffix = ".supplemental-metadata"
+    static let jsonExtension = ".json"
+    static let supplementalSuffix = ".supplemental-metadata"
 
     private enum Outcome {
         case matched(TakeoutSidecarMatch, dateRejected: Bool)
