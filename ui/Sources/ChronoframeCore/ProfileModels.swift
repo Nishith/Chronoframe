@@ -123,6 +123,7 @@ public enum SidebarDestination: String, CaseIterable, Identifiable, Hashable, Se
     case organize
     case photos
     case deduplicate
+    case verify
     case guardian
     case profiles
     case nasLibrary
@@ -132,6 +133,9 @@ public enum SidebarDestination: String, CaseIterable, Identifiable, Hashable, Se
     /// (and its whole workspace merges dark) until every phase lands.
     public static var primaryNavigationCases: [SidebarDestination] {
         var cases: [SidebarDestination] = [.organize, .photos, .deduplicate]
+        if GuardianVerifyCapability.isEnabled {
+            cases.append(.verify)
+        }
         if NASCapability.isEnabled {
             cases.append(.nasLibrary)
         }
@@ -151,6 +155,8 @@ public enum SidebarDestination: String, CaseIterable, Identifiable, Hashable, Se
             return "Photos"
         case .deduplicate:
             return "Deduplicate"
+        case .verify:
+            return "Verify"
         case .guardian:
             return "Guardian"
         case .profiles:
@@ -168,6 +174,8 @@ public enum SidebarDestination: String, CaseIterable, Identifiable, Hashable, Se
             return "Copy from Apple Photos"
         case .deduplicate:
             return "Remove extra copies"
+        case .verify:
+            return "Check your archive for changed or missing files"
         case .guardian:
             return "Detect bit rot, mirror, and restore"
         case .profiles:
@@ -185,6 +193,8 @@ public enum SidebarDestination: String, CaseIterable, Identifiable, Hashable, Se
             return "photo.on.rectangle.angled"
         case .deduplicate:
             return "rectangle.on.rectangle.angled"
+        case .verify:
+            return "checkmark.shield"
         case .guardian:
             return "checkmark.shield"
         case .profiles:
@@ -199,7 +209,7 @@ public enum SidebarDestination: String, CaseIterable, Identifiable, Hashable, Se
     /// becoming a flat list.
     public var section: SidebarSection {
         switch self {
-        case .organize, .photos, .deduplicate, .guardian, .nasLibrary:
+        case .organize, .photos, .deduplicate, .verify, .guardian, .nasLibrary:
             return .library
         case .profiles:
             return .preferences
