@@ -53,7 +53,10 @@ fi
 rows="$(mktemp)"
 trap 'rm -f "$rows"' EXIT
 
-# One row per open issue: due date, milestone, number, title, labels.
+# One row per open issue: sort key, milestone, number, title, labels. The sort
+# key is the milestone's due date, or 9998 for a milestone with no due date, or
+# 9999 for no milestone at all, so that order is: dated milestones by date, then
+# undated ones, then "No milestone" last.
 # Paged by hand; --paginate can stop after the first page in some sessions.
 # The first line of each response is the size of the page as the API returned
 # it. Whether to ask for another page is decided from that, not from the rows
@@ -64,7 +67,7 @@ while :; do
     response="$(gh api "repos/$tracker/issues?state=open&per_page=$page_size&page=$page" --jq '
         (length | tostring),
         (.[] | select(.pull_request | not)
-         | [(.milestone.due_on // "9999"), (.milestone.title // "No milestone"),
+         | [(.milestone.due_on // (if .milestone then "9998" else "9999" end)), (.milestone.title // "No milestone"),
             (.number | tostring), .title, ([.labels[].name] | join(", "))]
          | @tsv)' 2>/dev/null)" || give_up "could not read $tracker (not signed in, or the repository is not attached to this session)"
     returned="${response%%$'\n'*}"
@@ -75,6 +78,18 @@ while :; do
     [[ "$returned" -lt "$page_size" ]] && break
     page=$((page + 1))
 done
+
+# Sort by sort key, then milestone title, then issue number, so that milestones
+# sharing a key (undated ones) stay together and each heading prints once.
+render_rows() {
+    sort -t "$(printf '\t')" -k1,1 -k2,2 -k3,3n | awk -F '\t' '
+        $2 != current {
+            current = $2
+            due = ($1 >= "9998") ? "" : " (due " substr($1, 1, 10) ")"
+            printf "\n### %s%s\n\n", current, due
+        }
+        { printf "- %s: %s%s\n", $3, $4, ($5 == "" ? "" : " [" $5 "]") }'
+}
 
 mkdir -p "$(dirname "$out")"
 {
@@ -105,13 +120,7 @@ mkdir -p "$(dirname "$out")"
         echo
         echo "None."
     else
-        sort -t "$(printf '\t')" -k1,1 -k3,3n "$rows" | awk -F '\t' '
-            $2 != current {
-                current = $2
-                due = ($1 == "9999") ? "" : " (due " substr($1, 1, 10) ")"
-                printf "\n### %s%s\n\n", current, due
-            }
-            { printf "- %s: %s%s\n", $3, $4, ($5 == "" ? "" : " [" $5 "]") }'
+        render_rows <"$rows"
     fi
 } >"$out"
 
