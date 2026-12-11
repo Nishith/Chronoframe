@@ -180,7 +180,7 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
         let result = executor.revert(
             receipt: receipt,
             observer: RevertExecutionObserver(onIssue: { issues.append($0) }),
-            destinationBoundary: nil
+            destinationBoundary: temporaryDirectoryURL
         )
 
         XCTAssertEqual(result.revertedCount, 0)
@@ -216,7 +216,7 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
         let result = executor.revert(
             receipt: receipt,
             observer: RevertExecutionObserver(onIssue: { issues.append($0) }),
-            destinationBoundary: nil
+            destinationBoundary: temporaryDirectoryURL
         )
 
         XCTAssertEqual(result.revertedCount, 0)
@@ -252,7 +252,7 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
         let result = RevertExecutor().revert(
             receipt: receipt,
             observer: RevertExecutionObserver(onIssue: { issues.append($0) }),
-            destinationBoundary: nil
+            destinationBoundary: temporaryDirectoryURL
         )
 
         XCTAssertEqual(result.skippedCount, 1)
@@ -280,7 +280,7 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
         let result = RevertExecutor().revert(
             receipt: receipt,
             observer: RevertExecutionObserver(onIssue: { issues.append($0) }),
-            destinationBoundary: nil
+            destinationBoundary: temporaryDirectoryURL
         )
 
         XCTAssertEqual(result.skippedCount, 1)
@@ -324,7 +324,7 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
             ]
         )
 
-        let result = RevertExecutor().revert(receipt: receipt, destinationBoundary: nil)
+        let result = RevertExecutor().revert(receipt: receipt, destinationBoundary: temporaryDirectoryURL)
 
         XCTAssertEqual(result.revertedCount, 1)
         XCTAssertEqual(result.skippedCount, 0)
@@ -349,7 +349,7 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
 
         let issues = Recorder<RunIssue>()
         let observer = RevertExecutionObserver(onIssue: { issues.append($0) })
-        let result = RevertExecutor().revert(receipt: receipt, observer: observer, destinationBoundary: nil)
+        let result = RevertExecutor().revert(receipt: receipt, observer: observer, destinationBoundary: temporaryDirectoryURL)
 
         XCTAssertEqual(result.revertedCount, 0)
         XCTAssertEqual(result.skippedCount, 1)
@@ -376,7 +376,7 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
         let result = RevertExecutor().revert(
             receipt: receipt,
             observer: RevertExecutionObserver(onIssue: { issues.append($0) }),
-            destinationBoundary: nil
+            destinationBoundary: temporaryDirectoryURL
         )
 
         XCTAssertEqual(result.skippedCount, 1)
@@ -401,7 +401,7 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
             ]
         )
 
-        let result = RevertExecutor().revert(receipt: receipt, destinationBoundary: nil)
+        let result = RevertExecutor().revert(receipt: receipt, destinationBoundary: temporaryDirectoryURL)
 
         XCTAssertEqual(result.revertedCount, 0)
         XCTAssertEqual(result.skippedCount, 0)
@@ -422,7 +422,7 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
             ]
         )
 
-        _ = RevertExecutor().revert(receipt: receipt, destinationBoundary: nil)
+        _ = RevertExecutor().revert(receipt: receipt, destinationBoundary: temporaryDirectoryURL)
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: dstURL.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: nestedDir.path), "Empty parent directory should be removed")
@@ -443,7 +443,7 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
             ]
         )
 
-        _ = RevertExecutor().revert(receipt: receipt, destinationBoundary: nil)
+        _ = RevertExecutor().revert(receipt: receipt, destinationBoundary: temporaryDirectoryURL)
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: dstA.path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: dstB.path))
@@ -478,7 +478,7 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
             onTaskProgress: { completed, total in progressEvents.append((completed, total)) }
         )
 
-        let result = RevertExecutor().revert(receipt: receipt, observer: observer, destinationBoundary: nil)
+        let result = RevertExecutor().revert(receipt: receipt, observer: observer, destinationBoundary: temporaryDirectoryURL)
 
         XCTAssertEqual(startTotal.value, 3)
         XCTAssertEqual(result.revertedCount, 1)
@@ -511,7 +511,7 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
         let result = RevertExecutor().revert(
             receipt: receipt,
             observer: observer,
-            destinationBoundary: nil,
+            destinationBoundary: temporaryDirectoryURL,
             isCancelled: { flag.value }
         )
 
@@ -568,7 +568,7 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
     }
 
     func testRevertHandlesEmptyTransfersList() {
-        let result = RevertExecutor().revert(receipt: RevertReceipt(transfers: []), destinationBoundary: nil)
+        let result = RevertExecutor().revert(receipt: RevertReceipt(transfers: []), destinationBoundary: temporaryDirectoryURL)
 
         XCTAssertEqual(result.revertedCount, 0)
         XCTAssertEqual(result.skippedCount, 0)
@@ -578,9 +578,8 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
 
     // MARK: - Destination boundary guard
 
-    /// Structural guard for the receipt path-traversal fix: when a
-    /// destinationBoundary is supplied, paths outside it must be refused even
-    /// when the hash matches.
+    /// Structural guard for the receipt path-traversal fix: paths outside the
+    /// required destinationBoundary must be refused even when the hash matches.
     // AGENTS-INVARIANT: 8
     func testRevertRefusesPathsOutsideDestinationBoundary() throws {
         let destinationRoot = temporaryDirectoryURL.appendingPathComponent("dest", isDirectory: true)
@@ -673,23 +672,30 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
         XCTAssertTrue(issues.values.first?.message.contains("outside destination") == true)
     }
 
-    func testRevertWithoutBoundaryPreservesLegacyBehavior() throws {
-        // When the boundary is nil (legacy/test callers), behavior is unchanged
-        // — the hash check is the only guard.
-        let dstURL = temporaryDirectoryURL.appendingPathComponent("legacy.jpg")
-        try Data("legacy".utf8).write(to: dstURL)
-        let identity = try FileIdentityHasher().hashIdentity(at: dstURL)
+    /// The boundary is a required argument, so there is no caller that can skip
+    /// containment: a hash-matching file next to the destination, including a
+    /// sibling whose name merely starts with the destination's name, is refused.
+    // AGENTS-INVARIANT: 8
+    func testRevertRefusesHashMatchingSiblingOfDestinationRoot() throws {
+        let destinationRoot = temporaryDirectoryURL.appendingPathComponent("dest", isDirectory: true)
+        let siblingRoot = temporaryDirectoryURL.appendingPathComponent("dest-other", isDirectory: true)
+        try FileManager.default.createDirectory(at: destinationRoot, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: siblingRoot, withIntermediateDirectories: true)
+        let siblingFile = siblingRoot.appendingPathComponent("photo.jpg")
+        try Data("sibling".utf8).write(to: siblingFile)
+        let identity = try FileIdentityHasher().hashIdentity(at: siblingFile)
 
         let receipt = RevertReceipt(
             transfers: [
-                RevertReceiptTransfer(source: "/src/legacy.jpg", dest: dstURL.path, hash: identity.rawValue)
+                RevertReceiptTransfer(source: "/src/photo.jpg", dest: siblingFile.path, hash: identity.rawValue)
             ]
         )
 
-        let result = RevertExecutor().revert(receipt: receipt, destinationBoundary: nil)
+        let result = RevertExecutor().revert(receipt: receipt, destinationBoundary: destinationRoot)
 
-        XCTAssertEqual(result.revertedCount, 1)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: dstURL.path))
+        XCTAssertEqual(result.revertedCount, 0)
+        XCTAssertEqual(result.skippedCount, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: siblingFile.path))
     }
 
     /// Tests the TOCTOU second boundary check path.
@@ -904,7 +910,7 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
                 onTaskProgress: { completed, _ in progress.append(completed) },
                 onIssue: { issues.append($0) }
             ),
-            destinationBoundary: nil
+            destinationBoundary: temporaryDirectoryURL
         )
 
         XCTAssertTrue(FileManager.default.fileExists(atPath: dstURL.path), "A file that could not be checked must never be removed")
@@ -934,7 +940,7 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
         let real = RevertExecutor().revert(
             receipt: RevertReceipt(transfers: [RevertReceiptTransfer(source: "/src/gone.jpg", dest: goneURL.path, hash: "5_anyhash")]),
             observer: RevertExecutionObserver(onIssue: { issues.append($0) }),
-            destinationBoundary: nil
+            destinationBoundary: temporaryDirectoryURL
         )
         XCTAssertEqual(real.missingCount, 1)
         XCTAssertEqual(real.unavailableCount, 0)
@@ -942,10 +948,10 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
         XCTAssertTrue(real.revertedPaths.isEmpty)
 
         // The checker's answer is what counts: `.missing` is acted on exactly as before.
-        let stubbed = RevertExecutor(presenceChecker: FixedPresenceChecker(.missing)).revert(
+        let stubbed = RevertExecutor(presenceChecker: FixedPresenceChecker(.missing, exceptAt: temporaryDirectoryURL.path)).revert(
             receipt: RevertReceipt(transfers: [RevertReceiptTransfer(source: "/src/present.jpg", dest: existingURL.path, hash: identity.rawValue)]),
             observer: RevertExecutionObserver(onIssue: { issues.append($0) }),
-            destinationBoundary: nil
+            destinationBoundary: temporaryDirectoryURL
         )
         XCTAssertEqual(stubbed.missingCount, 1)
         XCTAssertEqual(stubbed.unavailableCount, 0)
@@ -994,12 +1000,12 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
         XCTAssertEqual(issues.count, 0)
     }
 
-    func testNoBoundaryKeepsMissingBehaviour() throws {
+    func testMissingUnderReachableBoundaryCountsMissing() throws {
         let entryURL = temporaryDirectoryURL.appendingPathComponent("NotMounted/2024/gone.jpg")
 
         let result = RevertExecutor().revert(
             receipt: RevertReceipt(transfers: [RevertReceiptTransfer(source: "/src/gone.jpg", dest: entryURL.path, hash: "5_anyhash")]),
-            destinationBoundary: nil
+            destinationBoundary: temporaryDirectoryURL
         )
 
         XCTAssertEqual(result.missingCount, 1)
@@ -1021,7 +1027,7 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
 
         let result = RevertExecutor(presenceChecker: FixedPresenceChecker(.exists)).revert(
             receipt: receipt,
-            destinationBoundary: nil
+            destinationBoundary: temporaryDirectoryURL
         )
 
         XCTAssertTrue(FileManager.default.fileExists(atPath: changedURL.path), "A hash mismatch is still preserved")
@@ -1043,7 +1049,7 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
         let result = RevertExecutor().revert(
             receipt: RevertReceipt(transfers: [RevertReceiptTransfer(source: "/src/dangling.jpg", dest: linkURL.path, hash: "5_anyhash")]),
             observer: RevertExecutionObserver(onIssue: { issues.append($0) }),
-            destinationBoundary: nil
+            destinationBoundary: temporaryDirectoryURL
         )
 
         XCTAssertEqual(result.missingCount, 0)
@@ -1106,8 +1112,16 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
 
 private struct FixedPresenceChecker: FilesystemPresenceChecking {
     let answer: FilesystemPresence
-    init(_ answer: FilesystemPresence) { self.answer = answer }
-    func presence(at path: String) -> FilesystemPresence { answer }
+    /// A path that always reads as present, so the destination-root probe can
+    /// succeed while the receipt entries are answered by `answer`.
+    let exceptAt: String?
+    init(_ answer: FilesystemPresence, exceptAt: String? = nil) {
+        self.answer = answer
+        self.exceptAt = exceptAt
+    }
+    func presence(at path: String) -> FilesystemPresence {
+        path == exceptAt ? .exists : answer
+    }
 }
 
 private final class CancellingPresenceChecker: FilesystemPresenceChecking, @unchecked Sendable {
