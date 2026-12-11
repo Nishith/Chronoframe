@@ -84,6 +84,9 @@ public enum GuardianVerifyEngineError: LocalizedError, Equatable {
     /// The folder contains Chronoframe's own records, so checking it would read
     /// (and write beside) the very records it is checked against.
     case folderContainsAppRecords
+    /// Some of the folder's Organize receipts couldn't be read or understood, so what
+    /// Chronoframe copied there can't be told apart from what changed later.
+    case receiptsUnreadable
     /// Any I/O or store failure; never raw text.
     case failed
 
@@ -97,6 +100,8 @@ public enum GuardianVerifyEngineError: LocalizedError, Equatable {
             return CoreL10n.text("Chronoframe can't open this folder right now. If it's on an external drive, connect the drive and try again. Nothing was changed.")
         case .folderContainsAppRecords:
             return CoreL10n.text("This folder holds Chronoframe's own records, so it can't be checked. Choose the folder that holds your photos and videos. Nothing was changed.")
+        case .receiptsUnreadable:
+            return CoreL10n.text("Some of this folder's copy receipts couldn't be read, so Chronoframe didn't start tracking. Nothing was changed.")
         case .failed:
             return CoreL10n.text("Chronoframe couldn't finish checking this folder. Your files were not changed.")
         }

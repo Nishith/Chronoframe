@@ -147,8 +147,13 @@ public struct SwiftGuardianVerifyEngine: GuardianVerifyEngine {
             guard !eligible.isEmpty else { throw GuardianVerifyEngineError.nothingToTrack }
 
             let now = clock()
+            // A receipt that can't be read is not "no provenance": its files could be
+            // ones that changed after Chronoframe copied them, and recording them as
+            // they are today would re-bless that change (INV-33). Refuse instead.
+            let loadedReceipts = receiptReader.loadCompletedOrganizeReceipts(libraryRoot: libraryURL)
+            guard loadedReceipts.skippedCount == 0 else { throw GuardianVerifyEngineError.receiptsUnreadable }
             let provenance = GuardianVerifyBaseline.receiptProvenance(
-                receipts: receiptReader.loadCompletedOrganizeReceipts(libraryRoot: libraryURL).receipts,
+                receipts: loadedReceipts.receipts,
                 libraryRoot: libraryURL
             )
             let seeded = updater.seedTrusted(

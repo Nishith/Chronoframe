@@ -129,15 +129,16 @@ final class SwiftGuardianVerifyEngineTests: XCTestCase {
     private func writeReceipt(
         named name: String = "audit_receipt_20260101_000000.json",
         transfers: [(dest: URL, hash: String)],
-        status: String = "COMPLETED"
+        status: String? = "COMPLETED",
+        schemaVersion: Int? = 3
     ) throws {
         let logs = libraryURL.appendingPathComponent(".organize_logs", isDirectory: true)
         try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
-        let object: [String: Any] = [
-            "schemaVersion": 3,
-            "status": status,
+        var object: [String: Any] = [
             "transfers": transfers.map { ["source": "/src/x", "dest": $0.dest.path, "hash": $0.hash] },
         ]
+        if let status { object["status"] = status }
+        if let schemaVersion { object["schemaVersion"] = schemaVersion }
         try JSONSerialization.data(withJSONObject: object).write(to: logs.appendingPathComponent(name))
     }
 
@@ -280,6 +281,78 @@ final class SwiftGuardianVerifyEngineTests: XCTestCase {
         // A second Start Tracking can't sweep it in either: it is no longer eligible.
         let again = try await verify()
         XCTAssertFalse(again.baseline.startTrackingPaths.contains("a.jpg"))
+    }
+
+    // AGENTS-INVARIANT: 33
+    func testStartTrackingHoldsAFileChangedSinceAnAbortedOrLegacyReceipt() async throws {
+        try standardLibrary()
+        // An ABORTED run's listed transfers were copied and verified; a receipt with no
+        // status (legacy shape) is accepted by Revert too. Both are provenance.
+        let aIdentity = try identityRawValue(of: "a.jpg")
+        let bIdentity = try identityRawValue(of: "b.jpg")
+        try writeReceipt(
+            named: "audit_receipt_20260101_000000.json",
+            transfers: [(libraryURL.appendingPathComponent("a.jpg"), aIdentity)],
+            status: "ABORTED"
+        )
+        try writeReceipt(
+            named: "audit_receipt_20250101_000000.json",
+            transfers: [(libraryURL.appendingPathComponent("b.jpg"), bIdentity)],
+            status: nil,
+            schemaVersion: nil
+        )
+        try flipByte("a.jpg", to: "ALPHA-bytes")
+        try flipByte("b.jpg", to: "BRAVO-bytes")
+
+        let outcome = try await verify()
+        XCTAssertEqual(outcome.receiptMismatchCount, 2)
+
+        clock.now = t1
+        let result = try await engine.startTracking(libraryURL: libraryURL, outcome: outcome, libraryIdentity: identity)
+        XCTAssertEqual(result.receiptMismatches, 2)
+        XCTAssertEqual(result.trackedAsToday, 1)
+        let manifest = try loadManifest()
+        for path in ["a.jpg", "b.jpg"] {
+            XCTAssertEqual(manifest[path]?.trustState, .changedPendingReview, path)
+            XCTAssertNotEqual(manifest[path]?.provenance, .userAccepted, path)
+        }
+    }
+
+    // AGENTS-INVARIANT: 33
+    func testStartTrackingRefusesWhenAReceiptCannotBeRead() async throws {
+        try standardLibrary()
+        try writeReceipt(transfers: [(libraryURL.appendingPathComponent("a.jpg"), try identityRawValue(of: "a.jpg"))])
+        let logs = libraryURL.appendingPathComponent(".organize_logs", isDirectory: true)
+        try Data("{ not json".utf8).write(to: logs.appendingPathComponent("audit_receipt_20260102_000000.json"))
+        try flipByte("a.jpg", to: "ALPHA-bytes")
+
+        let outcome = try await verify()
+        clock.now = t1
+        do {
+            _ = try await engine.startTracking(libraryURL: libraryURL, outcome: outcome, libraryIdentity: identity)
+            XCTFail("an unreadable receipt must stop Start Tracking, not fall through to 'as it is today'")
+        } catch let error as GuardianVerifyEngineError {
+            XCTAssertEqual(error, .receiptsUnreadable)
+        }
+        XCTAssertTrue(try loadManifest().values.allSatisfy { $0.trustState == .unprotected })
+    }
+
+    // AGENTS-INVARIANT: 33
+    func testStartTrackingRefusesWhenTheLogsFolderCannotBeRead() async throws {
+        try standardLibrary()
+        let elsewhere = rootURL.appendingPathComponent("elsewhere-logs", isDirectory: true)
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(
+            at: libraryURL.appendingPathComponent(".organize_logs"),
+            withDestinationURL: elsewhere
+        )
+        let outcome = try await verify()
+        do {
+            _ = try await engine.startTracking(libraryURL: libraryURL, outcome: outcome, libraryIdentity: identity)
+            XCTFail("an unreadable logs folder must stop Start Tracking")
+        } catch let error as GuardianVerifyEngineError {
+            XCTAssertEqual(error, .receiptsUnreadable)
+        }
     }
 
     func testVerifyOfUnavailableFolderSaysSoAndReportsNothingMissing() async throws {

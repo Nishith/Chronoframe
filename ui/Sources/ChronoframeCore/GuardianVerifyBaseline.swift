@@ -128,7 +128,20 @@ public enum GuardianVerifyBaseline {
         return entries.sorted { $0.relativePath < $1.relativePath }
     }
 
-    /// Path → identity from completed Organize receipts, keyed like the manifest.
+    /// Whether an Organize receipt's `status` lists transfers Chronoframe copied and
+    /// verified. `COMPLETED` does; so does `ABORTED` (a stopped or crash-recovered run
+    /// lists exactly the transfers that finished); and a receipt with no `status` is
+    /// the legacy shape that `RevertReceipt` accepts deliberately. Anything else
+    /// (`PENDING`, whose transfers are still in a spool, or a status this reader does
+    /// not know) is not usable and is reported as skipped.
+    public static func isUsableOrganizeReceiptStatus(_ status: String?) -> Bool {
+        switch status {
+        case nil, "COMPLETED", "ABORTED": return true
+        default: return false
+        }
+    }
+
+    /// Path → identity from usable Organize receipts, keyed like the manifest.
     /// A `dest` outside the root, a `hash` that does not parse as `FileIdentity`, or a
     /// path that two receipts map to different identities is dropped (fail closed).
     public static func receiptProvenance(
@@ -138,7 +151,7 @@ public enum GuardianVerifyBaseline {
         var identities: [String: FileIdentity] = [:]
         var conflicted = Set<String>()
 
-        for receipt in receipts where receipt.status == "COMPLETED" {
+        for receipt in receipts where isUsableOrganizeReceiptStatus(receipt.status) {
             for transfer in receipt.transfers {
                 guard transfer.dest.hasPrefix("/"),
                       let identity = FileIdentity(rawValue: transfer.hash),
@@ -162,12 +175,15 @@ public enum GuardianVerifyBaseline {
     }
 }
 
-/// Reads completed Organize receipts from `<libraryRoot>/.organize_logs`. Read-only:
+/// Reads usable Organize receipts from `<libraryRoot>/.organize_logs`. Read-only:
 /// it never creates, writes or renames anything.
 public struct GuardianVerifyReceiptReader: Sendable {
     public struct Result: Equatable, Sendable {
         public let receipts: [RevertReceipt]
-        /// Receipt files skipped: link, unreadable, malformed, newer schema, not COMPLETED.
+        /// Receipt files skipped: link, unreadable, malformed, newer schema, or a status
+        /// that lists no verified transfers. Includes an unreadable logs folder. A
+        /// caller that would otherwise treat a file as "no provenance" must refuse
+        /// when this is not zero (INV-33).
         public let skippedCount: Int
     }
 
@@ -214,7 +230,7 @@ public struct GuardianVerifyReceiptReader: Sendable {
                 skipped += 1
                 continue
             }
-            guard receipt.status == "COMPLETED" else {
+            guard GuardianVerifyBaseline.isUsableOrganizeReceiptStatus(receipt.status) else {
                 skipped += 1
                 continue
             }

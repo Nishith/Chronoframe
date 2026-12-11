@@ -384,17 +384,26 @@ final class ChronoframeCoreGuardianVerifyBaselineTests: XCTestCase {
 
     // MARK: - Receipt provenance
 
-    func testReceiptProvenanceUsesCompletedReceiptsOnly() {
+    // AGENTS-INVARIANT: 33
+    func testReceiptProvenanceUsesReceiptsThatListVerifiedTransfersOnly() {
         let root = libraryRoot.path
         let provenance = GuardianVerifyBaseline.receiptProvenance(
             receipts: [
                 receipt(status: "COMPLETED", transfers: [("\(root)/2024/a.jpg", "10_aaa")]),
-                receipt(status: "CANCELLED", transfers: [("\(root)/2024/b.jpg", "11_bbb")]),
+                // A stopped or crash-recovered run lists the transfers that finished.
+                receipt(status: "ABORTED", transfers: [("\(root)/2024/b.jpg", "11_bbb")]),
+                // The legacy shape has no status; Revert accepts it deliberately.
                 receipt(status: nil, transfers: [("\(root)/2024/c.jpg", "12_ccc")]),
+                receipt(status: "CANCELLED", transfers: [("\(root)/2024/d.jpg", "13_ddd")]),
+                receipt(status: "PENDING", transfers: [("\(root)/2024/e.jpg", "14_eee")]),
             ],
             libraryRoot: libraryRoot
         )
-        XCTAssertEqual(provenance, ["2024/a.jpg": FileIdentity(size: 10, digest: "aaa")])
+        XCTAssertEqual(provenance, [
+            "2024/a.jpg": FileIdentity(size: 10, digest: "aaa"),
+            "2024/b.jpg": FileIdentity(size: 11, digest: "bbb"),
+            "2024/c.jpg": FileIdentity(size: 12, digest: "ccc"),
+        ])
     }
 
     func testReceiptProvenanceDropsDestOutsideRoot() {
@@ -505,12 +514,26 @@ final class ChronoframeCoreGuardianVerifyBaselineTests: XCTestCase {
         XCTAssertEqual(result.skippedCount, 1)
     }
 
+    func testReaderReadsAbortedAndStatuslessReceiptsAndSkipsTheRest() throws {
+        let root = libraryRoot.path
+        try writeReceipt(named: "audit_receipt_a.json", status: "COMPLETED", transfers: [("\(root)/a.jpg", "10_aaa")])
+        try writeReceipt(named: "audit_receipt_b.json", status: "ABORTED", transfers: [("\(root)/b.jpg", "10_bbb")])
+        try writeReceipt(named: "audit_receipt_c.json", status: nil, schemaVersion: nil, transfers: [("\(root)/c.jpg", "10_ccc")])
+        try writeReceipt(named: "audit_receipt_d.json", status: "PENDING", transfers: [])
+        try writeReceipt(named: "audit_receipt_e.json", status: "FAILED", transfers: [("\(root)/e.jpg", "10_eee")])
+
+        let result = GuardianVerifyReceiptReader().loadCompletedOrganizeReceipts(libraryRoot: libraryRoot)
+        XCTAssertEqual(result.receipts.compactMap { $0.transfers.first?.dest }, ["\(root)/a.jpg", "\(root)/b.jpg", "\(root)/c.jpg"])
+        XCTAssertEqual(result.skippedCount, 2)
+    }
+
     func testReaderSkipsNewerSchemaAndMalformed() throws {
         let root = libraryRoot.path
         try writeReceipt(named: "audit_receipt_a_ok.json", transfers: [("\(root)/ok.jpg", "10_ooo")])
         try writeReceipt(named: "audit_receipt_b_newer.json", schemaVersion: 4, transfers: [("\(root)/n.jpg", "10_nnn")])
         try writeReceipt(named: "audit_receipt_c_cancelled.json", status: "CANCELLED", transfers: [("\(root)/c.jpg", "10_ccc")])
         try writeReceipt(named: "audit_receipt_d_nostatus.json", status: nil, transfers: [("\(root)/s.jpg", "10_sss")])
+        try writeReceipt(named: "audit_receipt_g_pending.json", status: "PENDING", transfers: [])
         let logs = libraryRoot.appendingPathComponent(".organize_logs", isDirectory: true)
         try Data("{ not json".utf8).write(to: logs.appendingPathComponent("audit_receipt_e_malformed.json"))
         try FileManager.default.createDirectory(
@@ -519,8 +542,8 @@ final class ChronoframeCoreGuardianVerifyBaselineTests: XCTestCase {
         )
 
         let result = GuardianVerifyReceiptReader().loadCompletedOrganizeReceipts(libraryRoot: libraryRoot)
-        XCTAssertEqual(result.receipts.count, 1)
-        XCTAssertEqual(result.receipts.first?.transfers.first?.dest, "\(root)/ok.jpg")
+        // The status-less (legacy) receipt is read; the others are skipped.
+        XCTAssertEqual(result.receipts.map { $0.transfers.first?.dest }, ["\(root)/ok.jpg", "\(root)/s.jpg"])
         XCTAssertEqual(result.skippedCount, 5)
     }
 

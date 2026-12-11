@@ -2909,6 +2909,23 @@
         }
       }
     },
+    "Some of this folder's copy receipts couldn't be read, so Chronoframe didn't start tracking. Nothing was changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einige Kopierbelege dieses Ordners konnten nicht gelesen werden, daher hat Chronoframe die Erfassung nicht gestartet. Es wurde nichts verändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some of this folder's copy receipts couldn't be read, so Chronoframe didn't start tracking. Nothing was changed."
+          }
+        }
+      }
+    },
     "Sort into dated folders": {
       "extractionState": "manual",
       "localizations": {
