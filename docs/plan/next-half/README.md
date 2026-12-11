@@ -31,7 +31,7 @@ Plans 2–5 may be reordered by the owner; each `DECISIONS.md` D-01 names its ba
 
 ## Release 2.1 scope and press lens (2026-11-30)
 
-Status: **approved 2026-12-01** (prepared 2026-11-30). Owner decisions: 2.1 ships when ranks 1 to 11 and everything added here are done, with no date; press outreach follows 2.1; the build order, the press scope additions and cards B12 to B14 are accepted; NAS public is required for 2.1. Each card still needs its own implementation plan and approval before code is written. Statuses below were checked against `git log origin/main` and each plan's `PROGRESS.md` on 2026-11-30; nothing was built or run.
+Status: **approved 2026-12-01** (prepared 2026-11-30). Owner decisions: 2.1 ships when ranks 1 to 11 and everything added here are done, with no date; press outreach follows 2.1; the build order, the press scope additions and cards B12 to B14 are accepted; NAS public is required for 2.1. On 2026-12-10 the owner moved B11 and B12 to 2.2; NAS public stays. Each card still needs its own implementation plan and approval before code is written. Statuses below were checked against `git log origin/main` and each plan's `PROGRESS.md` on 2026-11-30; nothing was built or run.
 
 State for every item, the owner checks still owed and the release gates are tracked in [`../release-2.1/PROGRESS.md`](../release-2.1/PROGRESS.md). This section holds scope and order only.
 
@@ -55,10 +55,10 @@ One branch and one plan folder per item, each based on `main` after the previous
 | 1 | Find and account (rank 4) | `find-and-account/` (`FAA`) | none | The demo: "where did IMG_1234 go" | Plan written 2026-11-07, not started. Refresh before running (see below). |
 | 2 | B9 Verify my archive | `guardian-verify/` (`GVF`) | none; FAA records not read (D-GVF-153) | The headline for Mac and technical press | Built on `feature/guardian-verify` (2026-12-02, not pushed, not verified in the app); plan refreshed 2026-12-05; merges after #315. Owner rows H-GVF-1 to H-GVF-11 run before merge. |
 | 3 | B6 Batch camera-clock correction | `batch-clock/` (`BCL`) | none | The photographer feature | Card only |
-| 4 | B11 Already-archived view in Photos import | `photos-archived-view/` (`PAV`) | FAA index; plan 3 checkpoint | Leaving iCloud, the most common reader job | Card only |
+| 4 | B11 Already-archived view in Photos import | `photos-archived-view/` (`PAV`) | FAA index; plan 3 checkpoint | Leaving iCloud, the most common reader job | Moved to 2.2 (owner, 2026-12-10) |
 | 5 | B10 Takeout rescue | `takeout-dates/` (`TKO`) | companion rule (shipped in #299) | Leaving Google Photos | Card only |
 | 6 | B7 Protected folders, then keeper preference | `protected-folders/` (`PRF`) | none | None; built for users | Card only |
-| 7 | B12 Shortcuts actions and Finder Quick Actions | `shortcuts-actions/` (`SCA`) | FAA, B9, B6 | Required for MacStories and MacSparky | New card |
+| 7 | B12 Shortcuts actions and Finder Quick Actions | `shortcuts-actions/` (`SCA`) | FAA, B9, B6 | Required for MacStories and MacSparky | Moved to 2.2 (owner, 2026-12-10) |
 | 8 | B13 Reviewer sample library | `press-kit/` (`PRK`) | every item above | Lets a writer see the value in five minutes | New card |
 | 9 | B14 Technical post and press page | `press-kit/` (`PRK`) | B9, FAA | What Tsai and TidBITS link to | New card |
 | owner | NAS public (rank 1) | `nas-public/` | hardware rows H1 to H8, flag flip | Second angle for NAS owners, stated as "organize the photos on your NAS onto a drive, and check a NAS library"; never "organize onto a NAS" | Merged, flag off. Required for 2.1 (owner, 2026-12-01). Copying into an SMB share is refused by design (D-NASP-130, D-NASP-131). |
