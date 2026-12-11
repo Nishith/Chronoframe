@@ -1,6 +1,6 @@
 # Find and account — evidence ledger (owner rows)
 
-Status: built on `feature/find-and-account` (2026-12-02). No row is run. Only Nishith marks a row.
+Status: built on `feature/find-and-account` (2026-12-02). H-FAA-5 result recorded by an agent run (2026-12-06), awaiting owner; no other row is run. Only Nishith marks a row.
 
 | Row | What to run | Pass when | Status | Evidence |
 |---|---|---|---|---|
