@@ -17,6 +17,10 @@ final class AppState: ObservableObject {
     /// The Verify folder's library UUID, kept apart from its path so a rename or
     /// move keeps the folder's record.
     static let verifyLibraryUUIDKey = "verify.libraryUUID"
+    /// Library UUID by file-system identity of the folder (volume + inode), so a
+    /// folder keeps its record through a rename and a different folder created at an
+    /// old path never inherits it.
+    static let verifyFolderIdentitiesKey = "verify.libraryUUIDsByFolder"
 
     @Published var selection: SidebarDestination
     @Published var organizeSubSelection: OrganizeSubSection

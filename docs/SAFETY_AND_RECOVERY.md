@@ -526,7 +526,7 @@ choose and tells you which of them changed or went missing since Chronoframe
 last recorded them. Other files in the folder, including edit sidecars such as
 `.xmp`, aren't checked, so a change to one of them is not reported. It
 does not use the mirror or restore, and it never changes, moves, replaces or
-deletes a file. Verify shares its records with Guardian for the same folder. A
+deletes a file. Verify's records belong to the folder itself, not its path: renaming or moving the folder keeps them, and a different folder created at the old path starts with none. A
 file that was never tracked and then disappears is not reported as missing,
 because there is no record of it to compare against.
 

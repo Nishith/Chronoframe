@@ -19,6 +19,8 @@ final class VerifyAppStateTests: XCTestCase {
         try? FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
         UserDefaults.standard.removeObject(forKey: AppState.verifyLibraryUUIDKey)
         touchedDefaultsKeys.append(AppState.verifyLibraryUUIDKey)
+        UserDefaults.standard.removeObject(forKey: AppState.verifyFolderIdentitiesKey)
+        touchedDefaultsKeys.append(AppState.verifyFolderIdentitiesKey)
     }
 
     override func tearDown() async throws {
@@ -69,17 +71,49 @@ final class VerifyAppStateTests: XCTestCase {
         XCTAssertEqual(harness.folderAccessService.chooseFolderCalls.last?.startingAt, chosen.path)
     }
 
-    func testVerifySharesGuardianIdentityForSamePath() async {
+    func testChoosingTheSameFolderAgainKeepsItsIdentity() async {
         let harness = AppStateHarness()
-        let chosen = makeFolder("shared")
+        let chosen = makeFolder("stable")
         harness.folderAccessService.nextChosenFolder = chosen
         let appState = harness.makeAppState(performInitialBootstrap: false)
 
         await appState.chooseVerifyFolder()
+        let first = appState.verifyStore.libraryIdentity
+        XCTAssertNotNil(first)
 
-        let identity = appState.guardianLibraryIdentity(for: chosen.path)
-        XCTAssertEqual(appState.verifyStore.libraryIdentity, identity)
-        XCTAssertEqual(appState.guardianLibraryIdentity(for: chosen.path), identity, "The identity must be stable for one path")
+        await appState.chooseVerifyFolder()
+        XCTAssertEqual(appState.verifyStore.libraryIdentity?.libraryUUID, first?.libraryUUID)
+    }
+
+    // AGENTS-INVARIANT: 33
+    func testNewFolderAtAnOldPathDoesNotInheritTheOldRecordAndTheRenamedOneKeepsIt() async throws {
+        let harness = AppStateHarness()
+        let original = makeFolder("Photos")
+        harness.folderAccessService.nextChosenFolder = original
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        await appState.chooseVerifyFolder()
+        let oldUUID = try XCTUnwrap(appState.verifyStore.libraryIdentity?.libraryUUID)
+
+        // The user renames the folder and a different folder is created at the old path.
+        let renamed = tempRoot.appendingPathComponent("Photos (renamed)", isDirectory: true)
+        trackIdentityKey(for: renamed)
+        try FileManager.default.moveItem(at: original, to: renamed)
+        try FileManager.default.createDirectory(at: original, withIntermediateDirectories: true)
+
+        harness.folderAccessService.nextChosenFolder = original
+        await appState.chooseVerifyFolder()
+        let newUUID = try XCTUnwrap(appState.verifyStore.libraryIdentity?.libraryUUID)
+        XCTAssertNotEqual(newUUID, oldUUID, "a new folder at the old path must not take the old folder's baseline")
+
+        // Choosing the renamed folder again finds the folder it was, not a new one.
+        harness.folderAccessService.nextChosenFolder = renamed
+        await appState.chooseVerifyFolder()
+        XCTAssertEqual(appState.verifyStore.libraryIdentity?.libraryUUID, oldUUID)
+
+        // And the new folder at the old path keeps its own record on a later pick.
+        harness.folderAccessService.nextChosenFolder = original
+        await appState.chooseVerifyFolder()
+        XCTAssertEqual(appState.verifyStore.libraryIdentity?.libraryUUID, newUUID)
     }
 
     func testSavedVerifyFolderIsRestoredAtLaunch() {

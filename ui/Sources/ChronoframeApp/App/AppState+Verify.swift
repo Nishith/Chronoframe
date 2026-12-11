@@ -52,34 +52,66 @@ extension AppState {
               let bookmark = preferencesStore.bookmark(for: Self.verifyBookmarkKey)
         else { return }
         let url: URL
+        let bookmarkResolved: Bool
         if let resolved = folderAccessService.resolveBookmark(bookmark) {
             if let refreshed = resolved.refreshedBookmark {
                 preferencesStore.storeBookmark(refreshed)
             }
             url = resolved.url
+            bookmarkResolved = true
         } else {
             url = URL(fileURLWithPath: bookmark.path, isDirectory: true)
+            bookmarkResolved = false
         }
         verifyStore.configure(
-            libraryIdentity: verifyLibraryIdentity(adoptingPath: bookmark.path, currentPath: url.path),
+            libraryIdentity: verifyLibraryIdentity(for: url, savedPath: bookmark.path, bookmarkResolved: bookmarkResolved),
             libraryURL: URL(fileURLWithPath: url.path, isDirectory: true)
         )
     }
 
-    /// The Verify folder's identity. Its UUID is stored on its own, not by path, so
-    /// renaming or moving the folder keeps its record. A folder saved before the UUID
-    /// was stored adopts the UUID of the path it was saved under (shared with
-    /// Guardian), so its existing record carries over.
-    func verifyLibraryIdentity(adoptingPath savedPath: String, currentPath: String) -> GuardianLibraryIdentity {
+    /// A key for the folder itself rather than its path: the volume and the folder's
+    /// inode, which survive a rename or move on the same volume. `nil` when the folder
+    /// can't be read right now (an unplugged drive).
+    static func verifyFolderKey(for url: URL) -> String? {
+        var info = stat()
+        guard stat(url.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR else { return nil }
+        let volume = (try? url.resourceValues(forKeys: [.volumeUUIDStringKey]))?.volumeUUIDString
+            ?? "device-\(info.st_dev)"
+        return "\(volume):\(info.st_ino)"
+    }
+
+    /// The Verify folder's identity, keyed by the folder itself (`verifyFolderKey`), not
+    /// by its path (INV-33: a baseline belongs to the folder it was recorded for).
+    ///
+    /// - A folder seen before keeps its UUID, through a rename or move, and when it is
+    ///   chosen again.
+    /// - A folder chosen by the user that was never seen gets a fresh UUID, even at a
+    ///   path an earlier folder used: it must not take that folder's baseline.
+    /// - On restore, a bookmark that resolved still names the folder the user chose, so
+    ///   a folder not yet in the table keeps the saved UUID, or, for one saved before
+    ///   UUIDs were stored, adopts the UUID of the path it was saved under (shared with
+    ///   Guardian), so its existing record carries over (D-GVF-167). A bookmark that did
+    ///   not resolve, with a different folder now under the saved path, is a new folder.
+    func verifyLibraryIdentity(for url: URL, savedPath: String?, bookmarkResolved: Bool) -> GuardianLibraryIdentity {
         let defaults = UserDefaults.standard
+        var byFolder = defaults.dictionary(forKey: Self.verifyFolderIdentitiesKey) as? [String: String] ?? [:]
+        let folderKey = Self.verifyFolderKey(for: url)
+        let saved = defaults.string(forKey: Self.verifyLibraryUUIDKey).flatMap { $0.isEmpty ? nil : $0 }
+
         let uuid: String
-        if let saved = defaults.string(forKey: Self.verifyLibraryUUIDKey), !saved.isEmpty {
-            uuid = saved
+        if let folderKey, let known = byFolder[folderKey] {
+            uuid = known
+        } else if let savedPath, bookmarkResolved || folderKey == nil || byFolder.isEmpty {
+            uuid = saved ?? guardianLibraryIdentity(for: savedPath).libraryUUID
         } else {
-            uuid = guardianLibraryIdentity(for: savedPath).libraryUUID
-            defaults.set(uuid, forKey: Self.verifyLibraryUUIDKey)
+            uuid = UUID().uuidString
         }
-        let volumeID = (try? URL(fileURLWithPath: currentPath).resourceValues(forKeys: [.volumeUUIDStringKey]))?.volumeUUIDString
+        if let folderKey {
+            byFolder[folderKey] = uuid
+            defaults.set(byFolder, forKey: Self.verifyFolderIdentitiesKey)
+        }
+        defaults.set(uuid, forKey: Self.verifyLibraryUUIDKey)
+        let volumeID = (try? url.resourceValues(forKeys: [.volumeUUIDStringKey]))?.volumeUUIDString
         return GuardianLibraryIdentity(libraryUUID: uuid, volumeIdentifier: volumeID)
     }
 
@@ -107,9 +139,9 @@ extension AppState {
             transientErrorMessage = UserFacingErrorMessage.message(for: error, context: .setup)
             return
         }
-        // A newly chosen folder takes the identity of its path, shared with Guardian.
-        let identity = guardianLibraryIdentity(for: url.path)
-        UserDefaults.standard.set(identity.libraryUUID, forKey: Self.verifyLibraryUUIDKey)
+        // A folder seen before keeps its record; a new one starts with none, even at a
+        // path an earlier folder used.
+        let identity = verifyLibraryIdentity(for: url, savedPath: nil, bookmarkResolved: false)
         verifyStore.configure(
             libraryIdentity: identity,
             libraryURL: URL(fileURLWithPath: url.path, isDirectory: true)
