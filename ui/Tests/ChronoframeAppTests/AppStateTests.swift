@@ -1781,6 +1781,72 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(pendingWhenCleared, [false], "a new preview must not be planned before the queued write landed")
     }
 
+    // AGENTS-INVARIANT: 36
+    @MainActor
+    func testBatchClockSourceAccessFollowsThePreviewsSourceNotSetup() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AppStateBatchScope-\(UUID().uuidString)", isDirectory: true)
+        let readableSource = directory.appendingPathComponent("card", isDirectory: true)
+        try FileManager.default.createDirectory(at: readableSource, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let item = PreviewReviewItem(
+            sourcePath: "/Volumes/Card/DCIM/IMG_0001.JPG",
+            identityRawValue: "1001_digest1",
+            resolvedDate: Date(timeIntervalSince1970: 1_718_452_800),
+            dateSource: .photoMetadata,
+            dateConfidence: .high,
+            plannedDestinationPath: nil,
+            status: .ready,
+            issues: [],
+            bucketTimeZoneOffsetSeconds: 0
+        )
+        let artifact = directory.appendingPathComponent("preview_review_test.jsonl")
+        try String(data: JSONEncoder().encode(item), encoding: .utf8)?
+            .write(to: artifact, atomically: true, encoding: .utf8)
+
+        let harness = AppStateHarness()
+        let state = harness.makeAppState(performInitialBootstrap: false)
+        let store = state.previewReviewStore
+        // The preview was planned from the card; Setup has since been pointed at another folder.
+        harness.setupStore.sourcePath = "/Volumes/Other"
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "manual.source", path: "/Volumes/Other", data: Data("other".utf8))
+        )
+        await store.load(
+            artifactPath: artifact.path,
+            destinationRoot: directory.path,
+            sourceRoot: "/Volumes/Card/DCIM",
+            folderStructure: .yyyyMMDD
+        )
+
+        // Setup's bookmark does not cover the preview's source, and nothing else opens it.
+        guard case .unavailable = state.batchClockSourceAccess() else {
+            return XCTFail("the sheet must be blocked, not given the wrong folder's access")
+        }
+        XCTAssertTrue(harness.folderAccessService.scopedAccessRequests.isEmpty)
+
+        // A bookmark that covers the preview's source is the one that is opened.
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "manual.sourceItem.0", path: "/Volumes/Card", data: Data("card".utf8))
+        )
+        if case .opened = state.batchClockSourceAccess() {} else {
+            XCTFail("a bookmark for the card should be opened")
+        }
+        XCTAssertEqual(harness.folderAccessService.scopedAccessRequests.last?.contains("manual.source"), false)
+
+        // A source the app can read without a bookmark needs none.
+        harness.preferencesStore.removeBookmark(for: "manual.sourceItem.0")
+        await store.load(
+            artifactPath: artifact.path,
+            destinationRoot: directory.path,
+            sourceRoot: readableSource.path,
+            folderStructure: .yyyyMMDD
+        )
+        if case .notNeeded = state.batchClockSourceAccess() {} else {
+            XCTFail("a readable source needs no scope")
+        }
+    }
+
     /// PR #321: the preview after an unlock follows the finished copy, never whatever
     /// Setup has since been pointed at.
     @MainActor

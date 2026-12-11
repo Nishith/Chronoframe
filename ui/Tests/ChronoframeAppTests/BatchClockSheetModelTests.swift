@@ -352,7 +352,7 @@ final class BatchClockSheetModelTests: XCTestCase {
             },
             openSourceScope: {
                 log.recordOpen()
-                return SecurityScopedFolderAccess(onClose: { _ in log.recordClose() })
+                return .opened(SecurityScopedFolderAccess(onClose: { _ in log.recordClose() }))
             },
             debounce: .milliseconds(5)
         )
@@ -360,6 +360,34 @@ final class BatchClockSheetModelTests: XCTestCase {
         await model.prepare()
 
         XCTAssertEqual(log.events, ["open", "lookup", "close"])
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testNoAccessToThePreviewsSourceBlocksTheBatchInsteadOfGuessingPairs() async {
+        // Without the source open, pair metadata cannot be read and a RAW+JPEG pair would be split silently.
+        let log = ScopeLog()
+        let model = BatchClockSheetModel(
+            items: [makeItem(1)],
+            context: context,
+            applier: BatchClockSheetModel.Applier(apply: { _, _ in nil }, failureMessage: { nil }),
+            loadPartners: { _ in
+                log.recordLookup()
+                return [:]
+            },
+            openSourceScope: { .unavailable },
+            debounce: .milliseconds(5)
+        )
+
+        await model.prepare()
+
+        XCTAssertEqual(log.events, [])
+        XCTAssertEqual(model.blockedMessage, BatchClockCopy.sourceUnavailable)
+        XCTAssertFalse(model.canApply)
+        XCTAssertNil(model.preview)
+        XCTAssertFalse(model.isPreparing)
+        XCTAssertFalse(model.isComputing)
+        let applied = await model.apply()
+        XCTAssertNil(applied)
     }
 
     func testDayFilterDefaultsAreTheDaysFilesAreFiledUnder() async {

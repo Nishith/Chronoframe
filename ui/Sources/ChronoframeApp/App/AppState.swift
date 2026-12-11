@@ -413,16 +413,38 @@ final class AppState: ObservableObject {
     }
 
     /// Opens read access to the source the loaded preview was planned from, so
-    /// the sheet can read the metadata that pairs RAW+JPEG and Live Photos. A
-    /// Photos import's staging folder is in the app's container and needs none.
-    func batchClockSourceScope() -> SecurityScopedFolderAccess? {
+    /// the sheet can read the metadata that pairs RAW+JPEG and Live Photos. Only
+    /// a bookmark that covers that folder will do: Setup may have been pointed
+    /// somewhere else since the preview, and its bookmark opens nothing useful.
+    /// A Photos import's staging folder is in the app's container and needs
+    /// none, and neither does a folder the app can already read. When no access
+    /// can be had the sheet is blocked rather than computing without pairs.
+    func batchClockSourceAccess() -> BatchClockSheetModel.SourceAccess {
         if let context = runCoordinator.activeWatchedImportContext {
-            return watchedImportSecurityScope(for: context)
+            return watchedImportSecurityScope(for: context).map { .opened($0) } ?? .unavailable
         }
         if runCoordinator.activePhotosImportContext != nil {
-            return nil
+            return .notNeeded
         }
-        return organizeSecurityScope()
+        let root = (previewReviewStore.sourceRoot ?? setupStore.sourcePath)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !root.isEmpty else { return .notNeeded }
+        let covering = activeSourceBookmarkKeys()
+            .compactMap { preferencesStore.bookmark(for: $0) }
+            .filter { Self.path(root, isInsideOrEqualTo: $0.path) }
+        if !covering.isEmpty {
+            return .opened(folderAccessService.scopedAccess(for: covering))
+        }
+        return FileManager.default.isReadableFile(atPath: root) ? .notNeeded : .unavailable
+    }
+
+    private static func path(_ path: String, isInsideOrEqualTo folder: String) -> Bool {
+        func normalized(_ value: String) -> String {
+            URL(fileURLWithPath: value).standardizedFileURL.resolvingSymlinksInPath().path
+        }
+        let child = normalized(path)
+        let parent = normalized(folder)
+        return child == parent || child.hasPrefix(parent == "/" ? "/" : parent + "/")
     }
 
     /// True while a watched-source Review & Import flow is in flight;

@@ -127,7 +127,7 @@ struct PreviewReviewPanel: View {
                     items: store.items,
                     context: context,
                     store: store,
-                    openSourceScope: { appState.batchClockSourceScope() }
+                    openSourceScope: { appState.batchClockSourceAccess() }
                 ) { result in
                     batchNotice = BatchClockCopy.appliedMessage(count: result.applied)
                 }

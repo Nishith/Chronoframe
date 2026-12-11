@@ -3519,6 +3519,23 @@
         }
       }
     },
+    "Chronoframe can't open the folder these photos came from, so it can't tell which files belong together. Nothing was changed. Choose that folder again in Setup, then try again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe kann den Ordner, aus dem diese Fotos stammen, nicht öffnen und erkennt deshalb nicht, welche Dateien zusammengehören. Es wurde nichts geändert. Wähle den Ordner in der Einrichtung erneut aus und versuche es noch einmal."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe can't open the folder these photos came from, so it can't tell which files belong together. Nothing was changed. Choose that folder again in Setup, then try again."
+          }
+        }
+      }
+    },
     "Chronoframe can't reach this folder or drive right now." : {
       "extractionState" : "manual",
       "localizations" : {

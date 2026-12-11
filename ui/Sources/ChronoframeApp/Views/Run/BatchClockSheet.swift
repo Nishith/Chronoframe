@@ -21,7 +21,7 @@ struct BatchClockSheet: View {
         items: [PreviewReviewItem],
         context: BatchClockContext,
         store: PreviewReviewStore,
-        openSourceScope: @escaping BatchClockSheetModel.ScopeOpener = { nil },
+        openSourceScope: @escaping BatchClockSheetModel.ScopeOpener = { .notNeeded },
         onApplied: @escaping (BatchClockApplyResult) -> Void
     ) {
         _model = StateObject(
@@ -293,7 +293,7 @@ struct BatchClockSheet: View {
     private var footer: some View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                if let message = model.applyMessage {
+                if let message = model.blockedMessage ?? model.applyMessage {
                     Text(verbatim: message)
                         .scaledFont(.subtitle)
                         .foregroundStyle(DesignTokens.ColorSystem.statusWarning)

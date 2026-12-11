@@ -52,8 +52,15 @@ final class BatchClockSheetModel: ObservableObject {
     }
 
     typealias PartnerLoader = @Sendable ([String]) async -> [String: [String]]
-    /// Opens access to the preview's source folder for the partner lookup; nil when none is needed.
-    typealias ScopeOpener = @MainActor () -> SecurityScopedFolderAccess?
+    /// What the partner lookup can read: the preview's source folder opened for it, no scope needed
+    /// (a Photos import's staging folder, or a folder the app can read anyway), or no access at all.
+    enum SourceAccess {
+        case notNeeded
+        case opened(SecurityScopedFolderAccess)
+        case unavailable
+    }
+
+    typealias ScopeOpener = @MainActor () -> SourceAccess
     typealias PreviewComputer = @Sendable (
         [PreviewReviewItem], BatchClockSelection, BatchClockCorrection, [String: [String]], BatchClockContext
     ) -> BatchClockPreview
@@ -103,6 +110,9 @@ final class BatchClockSheetModel: ObservableObject {
     @Published var onlyItemsThatMove = false { didSet { refreshVisibleRows() } }
     @Published private(set) var isPreparing = false
     @Published private(set) var isComputing = false
+    /// Why the sheet cannot build a preview at all (the source folder cannot be
+    /// opened, so pairs cannot be found); nil when it can.
+    @Published private(set) var blockedMessage: String?
 
     // MARK: Apply
 
@@ -131,7 +141,7 @@ final class BatchClockSheetModel: ObservableObject {
         context: BatchClockContext,
         applier: Applier,
         loadPartners: @escaping PartnerLoader = BatchClockSheetModel.defaultPartnerLoader,
-        openSourceScope: @escaping ScopeOpener = { nil },
+        openSourceScope: @escaping ScopeOpener = { .notNeeded },
         computePreview: @escaping PreviewComputer = BatchClockSheetModel.defaultPreviewComputer,
         calendar: Calendar = .current,
         debounce: Duration = .milliseconds(300)
@@ -235,9 +245,17 @@ final class BatchClockSheetModel: ObservableObject {
 
         // Pairs travel together, so they are known before any preview is built.
         // Reading pair metadata needs the source folder open in the sandbox.
-        let scope = openSourceScope()
+        // Without that access the pairs would be missed and could be split, so
+        // the batch is blocked instead.
+        let access = openSourceScope()
+        if case .unavailable = access {
+            blockedMessage = BatchClockCopy.sourceUnavailable
+            isPreparing = false
+            isComputing = false
+            return
+        }
         partners = await loadPartners(items.map(\.sourcePath))
-        scope?.close()
+        if case let .opened(scope) = access { scope.close() }
 
         isPrepared = true
         isPreparing = false
