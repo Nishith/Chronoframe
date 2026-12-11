@@ -90,6 +90,17 @@ final class VerifyCopyTests: XCTestCase {
         XCTAssertEqual(VerifyCopy.notificationTitle, "Verify found changes")
     }
 
+    func testHiddenPickerLabelsAreSpokenAndLocalized() throws {
+        // The schedule interval and findings filter pickers hide their visible label;
+        // VoiceOver still reads these, so they must be non-empty and in the catalog.
+        XCTAssertEqual(VerifyCopy.scheduleIntervalLabel, "How often to check")
+        XCTAssertEqual(VerifyCopy.filterLabel, "Filter findings")
+        for label in [VerifyCopy.scheduleIntervalLabel, VerifyCopy.filterLabel] {
+            XCTAssertFalse(label.trimmingCharacters(in: .whitespaces).isEmpty)
+            XCTAssertTrue(VerifyCopy.allFixedStrings.contains(label))
+        }
+    }
+
     func testMissingCountUsesItsOwnSingularAndPluralKeys() {
         XCTAssertEqual(VerifyCopy.missing(1), "1 file missing")
         XCTAssertEqual(VerifyCopy.missing(4), "4 files missing")

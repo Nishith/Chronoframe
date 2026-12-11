@@ -218,5 +218,13 @@
   {
     "key": "%@ no longer matches Chronoframe's copy receipts, so it is recorded from its receipt, not as it is today. The next check lists it as changed.",
     "de": "%@ stimmt nicht mehr mit den Kopierbelegen von Chronoframe überein. Sie wird daher anhand ihres Belegs erfasst, nicht im heutigen Zustand. Die nächste Prüfung führt sie als verändert auf."
+  },
+  {
+    "key": "How often to check",
+    "de": "Wie oft geprüft wird"
+  },
+  {
+    "key": "Filter findings",
+    "de": "Ergebnisse filtern"
   }
 ]

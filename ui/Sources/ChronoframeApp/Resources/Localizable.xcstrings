@@ -4087,6 +4087,23 @@
         }
       }
     },
+    "Filter findings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ergebnisse filtern"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filter findings"
+          }
+        }
+      }
+    },
     "Find a Photo" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4168,6 +4185,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "History view"
+          }
+        }
+      }
+    },
+    "How often to check" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie oft geprüft wird"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How often to check"
           }
         }
       }

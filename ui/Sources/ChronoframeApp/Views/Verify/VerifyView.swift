@@ -358,7 +358,7 @@ struct VerifyView: View {
                     Text(LocalizedStringKey(option.title), bundle: .module).tag(option)
                 }
             } label: {
-                EmptyView()
+                Text(LocalizedStringKey(VerifyCopy.filterLabel), bundle: .module)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -477,7 +477,7 @@ struct VerifyView: View {
                 Text(LocalizedStringKey(VerifyCopy.everyWeek), bundle: .module).tag(604_800)
                 Text(LocalizedStringKey(VerifyCopy.everyMonth), bundle: .module).tag(2_592_000)
             } label: {
-                EmptyView()
+                Text(LocalizedStringKey(VerifyCopy.scheduleIntervalLabel), bundle: .module)
             }
             .labelsHidden()
             .fixedSize()

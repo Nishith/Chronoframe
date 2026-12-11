@@ -57,6 +57,8 @@ enum VerifyCopy {
     static let filterCouldNotCheck = "Couldn't check"
     static let filterNotTracked = "Not tracked"
     static let never = "Never"
+    /// Spoken label for the findings filter, whose visible label is hidden.
+    static let filterLabel = "Filter findings"
 
     // MARK: Actions
 
@@ -70,6 +72,8 @@ enum VerifyCopy {
     static let scheduleToggle = "Check automatically while Chronoframe is open"
     static let everyWeek = "Every week"
     static let everyMonth = "Every month"
+    /// Spoken label for the interval picker, whose visible label is hidden.
+    static let scheduleIntervalLabel = "How often to check"
 
     // MARK: Templates
 
@@ -116,7 +120,7 @@ enum VerifyCopy {
         fileColumn, statusColumn, lastVerifiedColumn, changeFoundColumn,
         filterAll, filterChanged, filterMissing, filterCouldNotCheck, filterNotTracked, never,
         markExpectedButton, markExpectedConfirmTitle, markExpectedConfirmButton, exportButton,
-        scheduleToggle, everyWeek, everyMonth,
+        scheduleToggle, everyWeek, everyMonth, scheduleIntervalLabel, filterLabel,
         receiptMatchesTemplate, receiptMatchesTemplateOne, receiptMismatchesTemplate, receiptMismatchesTemplateOne,
         trackingConfirmTemplate, trackingConfirmTemplateOne,
         trackedTemplate, lastCheckedTemplate, nextCheckTemplate,
