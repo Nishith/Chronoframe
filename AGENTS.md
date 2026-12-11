@@ -53,7 +53,7 @@ Do not weaken these unless the user explicitly asks for a product change.
 - **INV-05:** Deduplication is content-based, using BLAKE2b hashes, not filenames.
 - **INV-06:** Dedupe dHash-only similarity is never enough for automatic deletion; non-exact weak matches stay review-only with zero preselected deletions unless explicitly confirmed.
 - **INV-07:** Copy verification re-hashes written files and removes a bad copy if verification fails. The Swift CLI and app verify by default; use `--skip-verify` only for the explicit speed/integrity tradeoff.
-- **INV-08:** Revert deletes only destination files whose current hash still matches the audit receipt, and refuses any receipt path that resolves outside the destination, symlinks included.
+- **INV-08:** Revert deletes only destination files whose current hash still matches the audit receipt. Organize-receipt revert also requires a destination boundary and refuses any receipt path that resolves outside it, symlinks included; the CLI infers the boundary only from a receipt inside `.organize_logs`, otherwise it needs `--dest`. Dedupe revert is separate: it restores within the destination plus the validated `additionalSourceRoots` its receipt records.
 - **INV-09:** Organize, dedupe, and reorganize receipts are written before mutation where possible, carry statuses (`PENDING`, `COMPLETED`, `ABORTED`, `FAILED` as applicable), and use collision-proof names.
 - **INV-10:** Aborted runs should make it clear that source files were left untouched.
 - **INV-11:** Failure thresholds intentionally stop bad runs: 5 consecutive failures or 20 total failures.
