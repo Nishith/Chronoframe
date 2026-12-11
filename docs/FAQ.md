@@ -73,6 +73,20 @@ A: When a photo's EXIF metadata includes a timezone offset, Chronoframe files it
 
 A: Yes. In the **Review** tab on the **Preview & Copy** screen, change an item's date with its date picker and click **Save**. Chronoframe saves your correction; click **Rebuild Preview** to see the plan with your changes.
 
+<!-- takeout:begin -->
+**Q: Can Chronoframe use the capture dates from a Google Takeout?**
+
+A: Yes, as a suggestion. A Google Takeout export puts a small `.json` file beside each photo. Chronoframe reads only two things from it: the date the photo was taken and the file name recorded in it. When that date falls more than one calendar day from the date Chronoframe found, the photo appears under **Conflicting dates** in **Preview & Copy**. When Chronoframe found no date at all, it appears under **Unknown date**. Its row then offers a **Use Google Takeout Date** button. Nothing changes until you press that button for that photo, and you can undo your choice.
+
+Chronoframe also copies the matched `.json` beside its photo, named after the photo's new name plus `.json` (or `.supplemental-metadata.json`). It is verified and listed in the receipt like the photo, and undo takes the `.json` away with its photo as long as the `.json` is unchanged.
+
+Extract every Takeout zip into one folder, so each photo and its `.json` sit in the same folder. A `.json` in a different folder is not used. Photos with numbered duplicate names such as `Photo(1).jpg`, and edited copies (`-edited`), get no Takeout date in this version. The date folder uses the UTC day of the recorded time, so the offered day can differ from the day your clock showed. This works for folders you choose (Organize, the command line and Watched Folders) with no setting, and never for Apple Photos imports. See [Technical Documentation](./TECHNICAL.md#takeout-dates) for the matching rules.
+
+**Q: Does Chronoframe check my Google account or Google Photos?**
+
+A: Chronoframe only reads the folder you give it. It does not sign in to Google and does not compare the folder with what is in Google Photos.
+<!-- takeout:end -->
+
 **Q: What does "Low Confidence Date" mean?**
 
 A: It means Chronoframe isn't sure about the date—maybe the filename looks like a date but doesn't match metadata, or it's relying on filesystem dates. You can accept it or override it in Review.

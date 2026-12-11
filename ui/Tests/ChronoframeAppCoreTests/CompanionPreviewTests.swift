@@ -120,12 +120,32 @@ final class CompanionPreviewTests: XCTestCase {
         XCTAssertEqual(result.metrics.unresolvedCompanionCount, 0)
     }
 
+    func testTakeoutSidecarOfAPhotoAlreadyCopiedIsNotAPreviewWarning() async throws {
+        try write("a photo", "IMG_20240102_101010.jpg")
+        try write(
+            #"{"title":"IMG_20240102_101010.jpg","photoTakenTime":{"timestamp":"1704189010"}}"#,
+            "IMG_20240102_101010.jpg.json"
+        )
+        let first = try await run(.transfer)
+        XCTAssertEqual(try summary(of: first).metrics.copiedCompanionCount, 1)
+
+        // Copying again: the photo is already there, so its sidecar is not planned.
+        // The Copy Summary lists it (ownerNotCopied); the preview stays quiet.
+        let again = try await run(.preview)
+        let metrics = try summary(of: again).metrics
+        XCTAssertEqual(metrics.plannedCount, 0)
+        XCTAssertEqual(metrics.alreadyInDestinationCount, 1)
+        XCTAssertEqual(metrics.unresolvedCompanionCount, 0)
+        XCTAssertTrue(warnings(in: again).isEmpty, "\(warnings(in: again))")
+    }
+
     func testUnresolvedCompanionMessagesUseFileNameOnly() {
         let expected: [(UnresolvedCompanion.Reason, String)] = [
             (.multipleOwners, "Not copied: IMG_1.xmp (matches more than one photo)"),
             (.noOwner, "Not copied: IMG_1.xmp (no matching photo)"),
             (.nameTaken, "Not copied: IMG_1.xmp (that name is already taken in the destination)"),
             (.unreadable, "Not copied: IMG_1.xmp (could not be read)"),
+            (.ownerNotCopied, "Not copied: IMG_1.xmp (its photo is not being copied)"),
         ]
         for (reason, text) in expected {
             let message = SwiftOrganizerEngine.unresolvedCompanionMessage(

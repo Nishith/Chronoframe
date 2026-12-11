@@ -151,6 +151,9 @@ MEANINGFUL_BASENAMES=(
     NASCopyDestinationQualifier
     NASCopyDestinationRefusal
     SourceItemList
+    TakeoutSidecarResolver
+    TakeoutSidecarReader
+    TakeoutDateReview
 )
 
 missing_basenames=()

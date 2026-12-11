@@ -9,6 +9,7 @@ public enum DateResolutionSource: String, Codable, Sendable, CaseIterable {
     case fileSystemModification
     case userOverride
     case unknown
+    case takeoutMetadata
 
     public var title: String {
         switch self {
@@ -28,6 +29,8 @@ public enum DateResolutionSource: String, Codable, Sendable, CaseIterable {
             return "Edited"
         case .unknown:
             return "Unknown"
+        case .takeoutMetadata:
+            return "Google Takeout"
         }
     }
 }
@@ -102,7 +105,7 @@ public struct ResolvedMediaDate: Equatable, Codable, Sendable {
             return self
         }
         guard let captureDate = override.captureDate else {
-            guard override.dateConflictAccepted else {
+            guard override.dateConflictAccepted, override.keepsChosenDate(against: alternativeDate) else {
                 return self
             }
             // The user kept the chosen date: the date, its source, and its
@@ -292,6 +295,10 @@ public struct PreviewReviewItem: Identifiable, Equatable, Codable, Sendable {
     /// conflicting dates; otherwise `nil` (never `false`), so rows persisted by
     /// older versions decode unchanged.
     public var dateConflictAccepted: Bool?
+    /// Where the alternative the user kept the chosen date against came from
+    /// (`ReviewOverride.dateConflictAcceptedSource`). `nil` for rows without an
+    /// accepted conflict and for rows persisted by older versions.
+    public var dateConflictAcceptedSource: DateResolutionSource?
     /// UTC offset (seconds) of the EXIF timestamp behind `resolvedDate`, when it
     /// carried one. Lets the review UI show the calendar day the file buckets
     /// into rather than the viewer's local day. `nil` when unknown or for rows
@@ -316,6 +323,7 @@ public struct PreviewReviewItem: Identifiable, Equatable, Codable, Sendable {
         acceptedEventName: String? = nil,
         alternativeDate: DateReviewAlternative? = nil,
         dateConflictAccepted: Bool? = nil,
+        dateConflictAcceptedSource: DateResolutionSource? = nil,
         bucketTimeZoneOffsetSeconds: Int? = nil,
         cameraModel: String? = nil
     ) {
@@ -331,6 +339,7 @@ public struct PreviewReviewItem: Identifiable, Equatable, Codable, Sendable {
         self.acceptedEventName = acceptedEventName
         self.alternativeDate = alternativeDate
         self.dateConflictAccepted = dateConflictAccepted
+        self.dateConflictAcceptedSource = dateConflictAcceptedSource
         self.bucketTimeZoneOffsetSeconds = bucketTimeZoneOffsetSeconds
         self.cameraModel = cameraModel
     }
@@ -393,6 +402,12 @@ public struct ReviewOverride: Equatable, Codable, Sendable {
     /// The user kept the chosen date on a row flagged with conflicting dates.
     /// Clears the warning only; it never changes the date or the destination.
     public var dateConflictAccepted: Bool
+    /// The source of the alternative date the user kept the chosen date
+    /// against. The kept decision hides only an alternative from that source,
+    /// so an old Keep on a filename conflict never hides a later Google Takeout
+    /// offer. `nil` on a decision saved before this was recorded: it applies to
+    /// every alternative except a Takeout one.
+    public var dateConflictAcceptedSource: DateResolutionSource?
     public var updatedAt: Date
     /// UTC offset (seconds) the capture date buckets under; nil buckets by the UTC day.
     public var bucketTimeZoneOffsetSeconds: Int?
@@ -405,6 +420,7 @@ public struct ReviewOverride: Equatable, Codable, Sendable {
         captureDate: Date? = nil,
         eventName: String? = nil,
         dateConflictAccepted: Bool = false,
+        dateConflictAcceptedSource: DateResolutionSource? = nil,
         updatedAt: Date = Date(),
         bucketTimeZoneOffsetSeconds: Int? = nil,
         batchID: UUID? = nil
@@ -414,6 +430,7 @@ public struct ReviewOverride: Equatable, Codable, Sendable {
         self.captureDate = captureDate
         self.eventName = Self.normalizedEventName(eventName)
         self.dateConflictAccepted = dateConflictAccepted
+        self.dateConflictAcceptedSource = dateConflictAccepted ? dateConflictAcceptedSource : nil
         self.updatedAt = updatedAt
         self.bucketTimeZoneOffsetSeconds = bucketTimeZoneOffsetSeconds
         self.batchID = batchID
@@ -426,9 +443,23 @@ public struct ReviewOverride: Equatable, Codable, Sendable {
         captureDate = try container.decodeIfPresent(Date.self, forKey: .captureDate)
         eventName = try container.decodeIfPresent(String.self, forKey: .eventName)
         dateConflictAccepted = try container.decodeIfPresent(Bool.self, forKey: .dateConflictAccepted) ?? false
+        dateConflictAcceptedSource = try container.decodeIfPresent(DateResolutionSource.self, forKey: .dateConflictAcceptedSource)
         updatedAt = try container.decode(Date.self, forKey: .updatedAt)
         bucketTimeZoneOffsetSeconds = try container.decodeIfPresent(Int.self, forKey: .bucketTimeZoneOffsetSeconds)
         batchID = try container.decodeIfPresent(UUID.self, forKey: .batchID)
+    }
+
+    /// Whether a kept-date decision applies to `alternative`: the one it was
+    /// made against, or, for a decision that recorded no source, any
+    /// alternative that is not a Takeout offer. With no alternative there is
+    /// nothing to keep the date against, so it applies (as it always has).
+    public func keepsChosenDate(against alternative: DateReviewAlternative?) -> Bool {
+        guard dateConflictAccepted else { return false }
+        guard let alternative else { return true }
+        guard let accepted = dateConflictAcceptedSource else {
+            return alternative.source != .takeoutMetadata
+        }
+        return alternative.source == accepted
     }
 
     public static func normalizedEventName(_ value: String?) -> String? {
