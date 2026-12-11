@@ -1,0 +1,1 @@
+`core.json` and `app.json` are JSON arrays of `{"key": "<English exactly as in code>", "de": "<German>"}` for `docs/plan/first-run-experience/bin/add_translated_keys.py`. Filled in WP-06; applied by the orchestrator. No key may be punctuation only.
