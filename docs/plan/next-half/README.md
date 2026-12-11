@@ -53,7 +53,7 @@ One branch and one plan folder per item, each based on `main` after the previous
 | Order | Item | Plan folder (prefix) | Depends on | Press role | State |
 |---|---|---|---|---|---|
 | 1 | Find and account (rank 4) | `find-and-account/` (`FAA`) | none | The demo: "where did IMG_1234 go" | Plan written 2026-11-07, not started. Refresh before running (see below). |
-| 2 | B9 Verify my archive | `guardian-verify/` (`GVF`) | none; reads FAA records when present | The headline for Mac and technical press | Card only |
+| 2 | B9 Verify my archive | `guardian-verify/` (`GVF`) | none; FAA records not read (D-GVF-153) | The headline for Mac and technical press | Built on `feature/guardian-verify` (2026-12-02, not pushed, not verified in the app); plan refreshed 2026-12-05; merges after #315. Owner rows H-GVF-1 to H-GVF-11 run before merge. |
 | 3 | B6 Batch camera-clock correction | `batch-clock/` (`BCL`) | none | The photographer feature | Card only |
 | 4 | B11 Already-archived view in Photos import | `photos-archived-view/` (`PAV`) | FAA index; plan 3 checkpoint | Leaving iCloud, the most common reader job | Moved to 2.2 (owner, 2026-12-10) |
 | 5 | B10 Takeout rescue | `takeout-dates/` (`TKO`) | companion rule (shipped in #299) | Leaving Google Photos | Card only |
@@ -134,6 +134,7 @@ Order after Round 4 (2026-11-10): **B11** (rank 6), B6 (7), B7 (8), B8 (9), B9 (
 - **Invariants to tag:** no overwrites; receipt before mutation; revert hash checks.
 
 ### B9 — Verify my archive (scrub-only Guardian) (`feature/guardian-verify`)
+- **Status:** built on `feature/guardian-verify` on 2026-12-02 (compiled and tested, not verified in the app, never pushed); plan refreshed 2026-12-05 in [`../guardian-verify/`](../guardian-verify/) for a merge after #315. Release gate is a new `GuardianVerifyCapability`, on in release (`GuardianCapability` stays off). Includes the 2026-12-01 press additions. Scope below is the original card; the contracts in the plan folder are authoritative.
 - **Job:** "has anything in my archive changed or gone missing since I last checked?"
 - **Builds on:** `GuardianLibraryProbe`, `GuardianIntegrityClassifier`, `GuardianManifestStore`, `GuardianScheduler`.
 - **Scope:** a Verify workspace behind a new `GuardianVerifyCapability` flag: establish a trusted baseline from a verified Organize receipt, scrub on demand or on the in-app schedule, report unchanged / changed / missing with dates and the exact paths, export the list. Copy for a changed or missing file says to restore it from a backup; it never offers restore.

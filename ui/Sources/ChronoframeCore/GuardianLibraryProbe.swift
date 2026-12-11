@@ -17,7 +17,9 @@ import Foundation
 //   * iCloud-dataless files are recorded as `.dataless`, never corruption;
 //   * a file whose size or mtime changes while it is being hashed is recorded as
 //     `.changedDuringScan`, never corruption;
-//   * hard links are de-duplicated by inode so one physical file is probed once.
+//   * hard links are hashed once per inode: every other name for the same inode
+//     is still an observation, reusing the first name's reading, so a tracked
+//     path is never reported missing because another name was seen first.
 
 public struct GuardianLibraryProbe: Sendable {
     public struct Result: Sendable {
@@ -58,7 +60,7 @@ public struct GuardianLibraryProbe: Sendable {
         isCancelled: @Sendable () -> Bool = { false }
     ) throws -> Result {
         var observations: [GuardianFileObservation] = []
-        var seenInodes = Set<UInt64>()
+        var firstByInode: [UInt64: GuardianFileObservation] = [:]
         let partial = PartialFlag()
 
         try MediaDiscovery.enumerateMediaFiles(
@@ -70,18 +72,35 @@ public struct GuardianLibraryProbe: Sendable {
             guard let key = GuardianPathNormalization.relativeKey(of: url, underRoot: libraryRoot) else {
                 return
             }
+            // A further name for an inode already read is not hashed again; it takes
+            // the first name's reading (same bytes, same size and modification time).
+            // The dictionary is mutated here rather than passed as inout across the
+            // closure boundary.
+            if let inode = Self.inode(of: url), let first = firstByInode[inode] {
+                observations.append(
+                    GuardianFileObservation(
+                        relativePath: key,
+                        size: first.size,
+                        modificationTime: first.modificationTime,
+                        digest: first.digest,
+                        outcome: first.outcome
+                    )
+                )
+                return
+            }
             let probed = observe(url: url, relativeKey: key)
-            // De-duplicate hard links here (mutating the captured set directly rather
-            // than passing it as inout into a helper) so the set is never handed
-            // across the closure boundary as inout.
             if let inode = probed.inode {
-                if seenInodes.contains(inode) { return }
-                seenInodes.insert(inode)
+                firstByInode[inode] = probed.observation
             }
             observations.append(probed.observation)
         }
 
         return Result(observations: observations, partialScan: partial.isSet)
+    }
+
+    private static func inode(of url: URL) -> UInt64? {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+        return (attributes?[.systemFileNumber] as? NSNumber)?.uint64Value
     }
 
     private func observe(url: URL, relativeKey: String) -> Probed {

@@ -30,9 +30,11 @@ important library, especially before a large first run or filesystem migration.
 | Operation | What can change | Main safeguards |
 | :--- | :--- | :--- |
 | Organize | New copies in the destination | Read-only source, preview, no overwrite, atomic copy, verification, durable queue and receipt |
-| Deduplicate | Approved destination files move to Trash | Immutable plan, expected content identity, pair-unit rules, quarantine and descriptor verification, durable journal, Trash only |
+| Deduplicate | Approved destination files move to Trash | Immutable plan, expected content identity, pair-unit rules, protected folders, quarantine and descriptor verification, durable journal, Trash only |
+| Fix Camera Clock | Review overrides in Chronoframe's own cache; no photo or video file | All-or-nothing write, original files and receipts never written, preview marked out of date, undo restores recorded prior values only |
 | Reorganize | Existing destination files move to a new layout | Previewed move plan, content recheck, collision protection, pending receipt, per-item mutation state |
 | Revert | Files created or moved by a recorded run | Receipt scope, current-content verification, path containment, no overwrite |
+| Verify | Nothing in the folder. Its records are kept in Application Support | Reads only, no destination lock, starts tracking only after a complete scan, a changed or missing file keeps its old record until you mark that file as expected, mirror and restore are not part of it |
 | Guardian scrub | Nothing (read-only integrity check) | No library lock, hashes against a trusted manifest kept outside the library, never advances trust automatically |
 | Guardian mirror | New/updated files on the mirror volume | Copies only from a currently-verified primary, verified copy + atomic no-overwrite rename, divergent mirror quarantined, deletions never propagated, library never written |
 | Guardian restore | A corrupt/missing library file is healed from the mirror | Mirror re-verified against the trusted digest at commit time, review-gated, same-directory quarantine before install, journaled crash recovery |
@@ -225,6 +227,44 @@ None of these removes or overwrites a file.
 - **Large searches.** Find a Photo checks the first 200 rows of a search
   when it runs; later rows are checked as you scroll to them.
 
+## Fixing A Wrong Camera Clock
+
+**Fix Camera Clock…** in the Review panel corrects the dates of many photos at
+once when a camera's clock was wrong. It changes only what Chronoframe plans to
+do.
+
+**What a batch writes.** One corrected date (and the time zone it should be
+filed under) per affected item, saved as review overrides in
+`.organize_cache.db`, plus a ledger entry that records what each row held
+before. Rows are written in one transaction: if anything fails, nothing is
+changed.
+
+**What it never touches.** Original files and their metadata are never written
+to (Chronoframe only reads files to find RAW and JPEG and Live Photo pairs).
+Receipts, Copy Summaries and files already in the destination are never changed
+by a batch. RAW and JPEG pairs, Live Photos and exact copies of a selected photo
+are corrected together; if an identical group or a pair cannot all change, all
+of it is skipped and listed with the reason.
+
+**The preview waits for a rebuild.** After a batch the preview is marked out of
+date, so a copy cannot start until you choose **Rebuild Preview**. The sheet
+shows the old and new date and folder of every affected item before you apply.
+
+**What undo restores.** **Undo Last Batch** undoes the newest batch that has not
+been undone. Each row the batch still owns goes back to the date and time zone
+it held before the batch, and to whether you had chosen to keep a conflicting
+date, or is removed if the batch created it and it holds nothing else. A row the
+batch created for an exact copy that had none of its own is removed too, unless
+you named its event since, so the copy follows its original again. Undo is
+stored in the destination's database, so it still works after a rebuild or a
+relaunch. Undo never changes a source file.
+
+**What undo leaves alone.** A row whose date you changed by hand after the
+batch, a row written by a later batch, and a row that no longer exists are left
+as they are, and the message says how many. An event name you added after the
+batch stays. Chronoframe keeps the last 20 batches; there is no way to choose an
+older one to undo.
+
 ## One Destination-Changing Operation At A Time
 
 Chronoframe keeps `.organize_logs/.chronoframe-operation.lock` open for the
@@ -350,6 +390,92 @@ as an edited version and protects it:
 The link is the file name, nothing more. A file you named `holiday-edited.jpg`
 yourself, beside `holiday.jpg`, is protected the same way. That errs on the safe
 side: the file is never moved to the Trash on Chronoframe's own initiative.
+
+### Protected folders
+
+You can mark folders inside the folder you are deduplicating as protected, on
+the Deduplicate start screen (**Protected Folders**). The rule is one sentence:
+a file inside a protected folder is never moved to the Trash by Deduplicate
+(INV-35).
+
+**What is guaranteed.**
+
+- A protected file is never in the plan, whatever its group, confidence or
+  Keep/Delete choice. Marking it Delete does nothing: the row shows a lock, reads
+  Keep, and its Delete choice is off.
+- A RAW+JPEG or Live Photo partner of a protected file stays too, and so does an
+  `.xmp` or `.aae` sidecar of one. The unit is left whole. This applies to a pair
+  kind only while its "treat as a unit" setting is on; with the setting off,
+  Chronoframe already treats the two files as separate, and only the protected one
+  is held back. A file whose sidecar is protected stays, and so does every other
+  file that shares that sidecar.
+- Inside a group of identical copies that Chronoframe rates high confidence, a
+  protected copy is the one Chronoframe suggests keeping, and it suggests the unprotected copies for the Trash, as it
+  would for any single keeper. An edited version still stays unless you mark that
+  exact file Delete, and a copy that owns a RAW or Live Photo partner stays unless
+  a protected copy has its own partner. In a group of look-alikes protection only
+  keeps the protected file; it never picks a keeper for you. A Keep or Delete you
+  set yourself on an unprotected file is respected.
+- Nothing moves to the Trash until you confirm, exactly as without protection.
+  The commit footer says how many files were kept because of your protected
+  folders when that number is above zero.
+
+**How a path is matched.** Chronoframe compares paths as text and never looks at
+the disk to decide. It resolves `.` and `..`, ignores a trailing slash, ignores
+upper and lower case, and treats composed and decomposed Unicode letters as the
+same. A file is inside a folder
+only when the folder's path is a whole-name prefix of the file's: protecting
+`Album` protects `Album/2019/a.jpg` but not `Album2/a.jpg`. Case is ignored even on
+a drive that tells `Album` and `album` apart, so a protected `Album` also protects
+`album`. That is deliberate: if the match is wrong, it is wrong on the side of
+keeping more files. A folder you add must be a real folder inside the folder you
+are deduplicating, not a link, and not the folder itself.
+
+**When Chronoframe stops removing.** Protection fails closed. If any of these
+happens, Deduplicate pauses every removal, not only the files in that folder, and
+changes nothing:
+
+- Chronoframe cannot read your list of protected folders. The start screen offers
+  **Start a New List** (the old entries are dropped only after you confirm).
+- A protected folder cannot be found, for example because it was renamed, moved,
+  or its drive is not connected.
+- A protected folder cannot be checked, for example because macOS denies access.
+
+While paused, the commit buttons are off and a line says why, and the plan shows
+nothing to remove. The pause clears when the folder is back, or when you remove it
+from the list (leave the review and use the start screen). Chronoframe re-reads the
+list when you switch back to the app and again when a commit starts.
+
+**Deduplicate only.** Protected folders apply to Deduplicate and nothing else.
+Organize (which only copies), Revert, Reorganize and Library Guardian do not read
+the list. Reorganize can still move a file that sits in a protected folder. The
+Protected Folders card says "moved to the Trash", not "untouched", for that
+reason.
+
+**Last line of defense.** The planner is not the only check. Before a commit
+takes the destination lock, reserves anything or writes a receipt,
+`NativeDeduplicateEngine.commit` compares every item in the plan with the
+protected folders it was given. If any item is inside one, the commit is refused
+with "A file in a protected folder was in the removal list, so nothing was moved
+to the Trash. Your files are untouched." Nothing is moved, and the refusal carries
+a count, not file paths.
+
+**Where it lives.** One small file per folder, at
+`Application Support/Chronoframe/dedupe_folder_rules/<key>.json`. It holds the
+protected folders as paths relative to the folder you are deduplicating. The
+file is named for the identity of that folder (not its path), so if you rename
+that folder or remount its drive under another name, it keeps its protected
+folders; a folder you delete and create again starts with none. A protected folder inside it that is renamed or missing pauses
+removal (see above). It is stored on this Mac,
+outside your photo folder, and Chronoframe never writes anything into a protected
+folder or into the folder you deduplicate for this feature. It holds no photo
+data. Deleting the file removes the protection.
+
+**The free removal allowance.** In the Mac App Store build, protection does not
+change the allowance. It adds no limit and counts nothing itself. The free batch
+and **Unlock to Remove All** use the same planner as every other commit, so a
+protected file is never in either, and the counts you see are the counts of the
+plan after protection.
 
 ### Saved Deduplicate reviews
 
@@ -517,6 +643,47 @@ library, so it is the most defensive:
 Restore only ever touches the files you selected for review, and both the
 library and mirror are locked for the whole run.
 
+### Verify
+
+Guardian as a whole is not available yet, but Verify, its read-only check, is,
+in its own **Verify** workspace. It checks the photos and videos in a folder you
+choose and tells you which of them changed or went missing since Chronoframe
+last recorded them. Other files in the folder, including edit sidecars such as
+`.xmp`, aren't checked, so a change to one of them is not reported. It
+does not use the mirror or restore, and it never changes, moves, replaces or
+deletes a file. Verify's records belong to the folder itself, not its path: renaming or moving the folder keeps them, and a different folder created at the old path starts with none. A
+file that was never tracked and then disappears is not reported as missing,
+because there is no record of it to compare against.
+
+- **It reads only.** Verify writes nothing in the folder it checks. Its records
+  (the trusted-digest manifest, a small change log, `verify_changes.json`, and its
+  own schedule, `verify_schedule.json`) live under Application Support beside Guardian's manifest, keyed by
+  the folder's identity. A CSV you export is refused if you pick a location
+  inside the checked folder.
+- **Tracking starts from one action.** **Start Tracking This Folder as It Is
+  Today** records each photo and video that has no trusted record. A file whose current bytes
+  match a completed Organize receipt is recorded from that receipt. A file whose
+  bytes no longer match its receipt changed after Chronoframe copied it, so it is
+  recorded from the receipt too and every check lists it as changed until you
+  mark it as expected; it is never recorded as it is today. Every other
+  photo and video is recorded as it is today. It runs only after a complete scan: if some
+  folders couldn't be read, nothing is recorded (INV-33, which follows INV-23).
+  A partial scan never starts tracking, never advances trust and never reports a
+  file missing.
+- **Tracking can't see the past.** Recording a file as it is today says nothing
+  about whether it was already damaged before tracking started. Only a later
+  change can be noticed.
+- **Findings are not re-recorded for you.** A file whose bytes changed, or that
+  is missing, keeps its old record on every later check. **Mark as Expected…**
+  records the current bytes of the changed files you selected and stops expecting
+  the missing files you selected, after you confirm, for changes you made on
+  purpose. Verify records the bytes it saw in the check you reviewed; a file that changed again afterwards shows up as changed
+  at the next check.
+- **Restoring is up to you.** When a file changed or is missing, restore it from
+  your own backup. Verify offers no restore and no mirror.
+- **Scheduled checks** are optional, off by default, run only while Chronoframe
+  is open, and send a notification only when something changed or went missing.
+
 ## What Happens After An Interruption
 
 Chronoframe records intent before filesystem mutations where possible. On the
@@ -571,6 +738,36 @@ Known gaps, none of which overwrites or deletes a file:
 
 These are tracked as follow-ups to the executor and Reorganize code, which this
 change leaves untouched.
+
+<!-- takeout:begin -->
+### Takeout dates and their `.json` files
+
+A Google Takeout export puts a `.json` file beside each photo. Chronoframe
+reads it only to offer a date: the date the photo was taken and the file name
+recorded in it, nothing else. The file is opened read-only, links are never
+followed, and only a regular file of at most 1 MiB is read. The source folder
+is not changed.
+
+The date is a suggestion. It appears in **Preview & Copy** under **Conflicting
+dates** or **Unknown date**, and it never selects a folder or a file name on its
+own. Nothing changes until you press **Use Google Takeout Date** on that photo,
+which saves an ordinary date choice that you can undo.
+
+The matched `.json` is copied beside its photo as a companion, named after the
+photo's new name plus `.json` or `.supplemental-metadata.json`. It is copied
+unchanged, verified by content hash, recorded in the receipt like the photo,
+and never overwrites an existing file. Undo takes it away with its photo only
+when its own content still matches the receipt. A `.json` that names two
+photos, or no photo, is left out and listed in the Copy Summary; nothing is
+guessed.
+
+Deduplicate and Reorganize treat the copied `.json` as a sidecar of its photo,
+in the form Chronoframe writes it (`photo.jpg.json` or
+`photo.jpg.supplemental-metadata.json`): Reorganize moves it into the same folder
+as the photo, and Deduplicate moves it to the Trash only together with that
+photo, never when the photo is kept. Known limit: Deduplicate does not look for
+the `.json` of a standalone video.
+<!-- takeout:end -->
 
 ### Photos import checkpoints
 
@@ -634,7 +831,8 @@ library is never modified: the export only reads from it.
 Chronoframe stores support artifacts inside the selected destination:
 
 - `.organize_cache.db` — validated file identities, copy queue and mutation
-  state, review overrides, and incremental photo/video dedupe features.
+  state, review overrides (with the ledger of camera-clock correction batches),
+  and incremental photo/video dedupe features.
 - `.organize_logs/audit_receipt_*.json` — organize receipts.
 - `.organize_logs/run_outcome_*.json` — the Copy Summary: one line per file
   Chronoframe found, what became of it, and the files it left out. Written

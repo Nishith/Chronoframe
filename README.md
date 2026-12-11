@@ -20,9 +20,11 @@ Chronoframe always shows you a plan before it changes anything. Your source fold
 | Make sense of a messy folder | Copy photos and videos into folders like `2024/06` |
 | Combine old backups | Skip files that are already in the destination |
 | Fix uncertain dates | Review unknown or low-confidence dates before copying |
+| <!-- takeout:begin -->Use the capture dates in a Google Takeout | Offer the date Google recorded for a photo as a suggestion in Preview & Copy, and copy its `.json` beside the photo<!-- takeout:end --> |
 | Keep an eye on the library | Run a Health check for unknown dates, duplicates, and interrupted work |
 | Clean up duplicate files | Find exact photo and video copies by content, not filename |
 | Compare similar shots | Review near-duplicate photos, bursts, RAW+JPEG pairs, and Live Photos |
+| Fix a wrong camera clock | Shift or set the dates of a whole trip's photos in Review, see each old and new folder first, and undo the correction; your originals are never changed |
 | Change the library layout | Safely reorganize an existing destination into a new date structure |
 | Undo a supported run | Revert transfers, dedupe commits, and reorganize runs from History when their receipts still match |
 | Find where a photo went | Type an original file name in History to see where Chronoframe put it, which copy did it, and whether it is still there |
@@ -90,7 +92,7 @@ The **History** tab keeps every run's reports and receipts. Reuse a past source,
 
 ![Deduplicate review — two similar photos compared side by side, with keep and delete choices.](docs/screenshots/dedupe-compare.jpg)
 
-Exact photo and video duplicates are matched by file content, and groups of identical copies can be accepted in one step. Similar-photo groups, bursts, RAW+JPEG pairs, and Live Photo pairs stay reviewable so you can make the final call. Visual matching for video transcodes and re-exports is available as an off-by-default option in **Settings → Deduplicate**; those video matches are always review-only. Before Trash, Chronoframe rechecks each planned file and preserves pair units when anything changed after the scan.
+Exact photo and video duplicates are matched by file content, and groups of identical copies can be accepted in one step. Similar-photo groups, bursts, RAW+JPEG pairs, and Live Photo pairs stay reviewable so you can make the final call. Visual matching for video transcodes and re-exports is available as an off-by-default option in **Settings → Deduplicate**; those video matches are always review-only. Before Trash, Chronoframe rechecks each planned file and preserves pair units when anything changed after the scan. Folders you mark as **Protected Folders** are still scanned, but a file inside one is never moved to the Trash by Deduplicate, and if the list can't be read or a protected folder can't be found, removal pauses and nothing is changed.
 
 Chronoframe always suggests keeping one photo in every group. If a group you have accepted has every photo marked Delete, the screen says so and skips that group until you mark one Keep. Its photos stay even when their RAW+JPEG or Live Photo partners are being removed in another group. In the Mac App Store build, [what the free allowance covers in Deduplicate](docs/QUICK_START.md#if-your-reviewed-groups-are-more-than-the-free-allowance) is described in the Quick Start.
 

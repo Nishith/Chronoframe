@@ -128,6 +128,43 @@ final class PluralPhraseTests: XCTestCase {
         XCTAssertEqual(PluralPhrases.itemsNeedAttention(4), "4 items need attention. Originals stay untouched.")
     }
 
+    // MARK: Camera clock (BCL)
+
+    func testCameraClockSummaryPhrases() {
+        XCTAssertEqual(PluralPhrases.batchClockSelected(1), "1 selected")
+        XCTAssertEqual(PluralPhrases.batchClockSelected(0), "0 selected")
+        XCTAssertEqual(PluralPhrases.batchClockPartners(1), "1 more because it belongs with them")
+        XCTAssertEqual(PluralPhrases.batchClockPartners(3), "3 more because they belong with them")
+        XCTAssertEqual(PluralPhrases.batchClockChanging(1), "1 will change date")
+        XCTAssertEqual(PluralPhrases.batchClockChanging(14), "14 will change date")
+        XCTAssertEqual(PluralPhrases.batchClockMoving(1), "1 will move to another folder")
+        XCTAssertEqual(PluralPhrases.batchClockMoving(5), "5 will move to another folder")
+    }
+
+    func testCameraClockActionPhrases() {
+        XCTAssertEqual(PluralPhrases.batchClockApply(1), "Apply to 1 Item")
+        XCTAssertEqual(PluralPhrases.batchClockApply(0), "Apply to 0 Items")
+        XCTAssertEqual(PluralPhrases.batchClockApply(12), "Apply to 12 Items")
+        XCTAssertEqual(
+            PluralPhrases.batchClockApplied(1),
+            "Camera clock corrected for 1 item. Rebuild the preview before copying."
+        )
+        XCTAssertEqual(
+            PluralPhrases.batchClockApplied(8),
+            "Camera clock corrected for 8 items. Rebuild the preview before copying."
+        )
+        XCTAssertEqual(PluralPhrases.batchClockUndone(1), "Undid the clock correction for 1 item.")
+        XCTAssertEqual(PluralPhrases.batchClockUndone(9), "Undid the clock correction for 9 items.")
+        XCTAssertEqual(
+            PluralPhrases.batchClockKept(1),
+            "1 was changed after the batch and was left as it is."
+        )
+        XCTAssertEqual(
+            PluralPhrases.batchClockKept(2),
+            "2 were changed after the batch and were left as they are."
+        )
+    }
+
     private func resumable(ready: Int, total: Int, at date: Date) -> PhotosResumableImport {
         let checkpoint = PhotosImportCheckpoint(
             importID: UUID(),
