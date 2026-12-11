@@ -61,6 +61,12 @@ public final class PreviewReviewStore: ObservableObject {
     @Published public private(set) var lastBatch: ReviewOverrideBatchRecord?
     /// A plain sentence about the last batch action that did not go through.
     @Published public private(set) var batchMessage: String?
+    /// True while a camera-clock write (apply, undo, redo or the ledger read)
+    /// is queued or running. The Undo Last Batch button waits on it.
+    public var isBatchWorkPending: Bool { pendingBatchWorkCount > 0 }
+    @Published private var pendingBatchWorkCount = 0
+    /// Batches an Undo Last Batch call is already working on.
+    private var undoingBatchIDs: Set<UUID> = []
 
     /// Undo target for Preview Triage edits. Bound from the view's
     /// `@Environment(\.undoManager)` so capture-date and event corrections are
@@ -483,16 +489,18 @@ public final class PreviewReviewStore: ObservableObject {
         )
     }
 
+    /// Undoes the batch the Undo button was showing when it was clicked, not
+    /// whichever batch is newest when the queued write finally runs, so a second
+    /// click (or Edit > Undo then the button) cannot undo an older batch too.
     public func undoLastBatch() async -> ReviewOverrideBatchUndoResult? {
-        guard let destinationRoot, !destinationRoot.isEmpty else {
+        guard let destinationRoot, !destinationRoot.isEmpty, let targetID = lastBatch?.id else {
             batchMessage = CoreL10n.text("There is no camera clock correction to undo.")
             return nil
         }
+        guard undoingBatchIDs.insert(targetID).inserted else { return nil }
+        defer { undoingBatchIDs.remove(targetID) }
         let result = await enqueueBatchWork(destinationRoot: destinationRoot) { database in
-            guard let newest = try database.loadReviewOverrideBatches().first else {
-                throw ReviewOverrideBatchError.notUndoable
-            }
-            return (newest.id, try database.undoReviewOverrideBatch(id: newest.id, undoneAt: Date()))
+            (targetID, try database.undoReviewOverrideBatch(id: targetID, undoneAt: Date()))
         }.value
         switch result {
         case .failure(let error):
@@ -825,6 +833,7 @@ public final class PreviewReviewStore: ObservableObject {
         work: @escaping @Sendable (OrganizerDatabase) throws -> Value
     ) -> Task<Result<BatchDatabaseOutput<Value>, Error>, Never> {
         let previous = persistQueue
+        pendingBatchWorkCount += 1
         let task = Task { @MainActor () -> Result<BatchDatabaseOutput<Value>, Error> in
             await previous?.value
             let scope = self.makeDestinationScope(destinationRoot)
@@ -843,6 +852,7 @@ public final class PreviewReviewStore: ObservableObject {
         persistQueue = Task { @MainActor in
             let result = await task.value
             completion?(result)
+            self.pendingBatchWorkCount -= 1
         }
         return task
     }

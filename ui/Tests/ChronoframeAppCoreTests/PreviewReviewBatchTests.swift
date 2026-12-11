@@ -326,6 +326,44 @@ final class PreviewReviewBatchTests: XCTestCase {
         XCTAssertEqual(try ledger().count, 0)
     }
 
+    // AGENTS-INVARIANT: 36
+    func testTwoQuickUndoClicksUndoOnlyTheBatchThatWasShown() async throws {
+        let items = makeItems(2)
+        let store = try await makeLoadedStore(items)
+        let batch1 = try await apply(store, .shift(seconds: 7_200))
+        let batch2 = try await apply(store, .shift(seconds: 60))
+        XCTAssertEqual(store.lastBatch?.id, batch2.batch.id)
+
+        // Both clicks happen while the first undo is still queued.
+        let first = Task { await store.undoLastBatch() }
+        let second = Task { await store.undoLastBatch() }
+        let results = [await first.value, await second.value]
+        await store.drainPendingPersists()
+
+        XCTAssertEqual(results.compactMap { $0 }.count, 1, "the second click must not undo another batch")
+        XCTAssertEqual(try ledger().map(\.id), [batch1.batch.id])
+        XCTAssertEqual(store.lastBatch?.id, batch1.batch.id)
+    }
+
+    func testUndoButtonIsDisabledWhileBatchWorkIsPending() async throws {
+        let store = try await makeLoadedStore(makeItems(2))
+        _ = try await apply(store, .shift(seconds: 60))
+        await store.drainPendingPersists()
+        XCTAssertFalse(store.isBatchWorkPending)
+
+        let undoing = Task { await store.undoLastBatch() }
+        var spins = 0
+        while !store.isBatchWorkPending, spins < 1_000 {
+            await Task.yield()
+            spins += 1
+        }
+        XCTAssertTrue(store.isBatchWorkPending)
+
+        _ = await undoing.value
+        await store.drainPendingPersists()
+        XCTAssertFalse(store.isBatchWorkPending)
+    }
+
     func testUndoReportsRowsKeptBecauseTheyWereEditedSince() async throws {
         let items = makeItems(2)
         let store = try await makeLoadedStore(items)

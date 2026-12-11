@@ -171,6 +171,7 @@ struct PreviewReviewPanel: View {
             } label: {
                 Text("Undo Last Batch")
             }
+            .disabled(store.isBatchWorkPending)
             .accessibilityIdentifier(AccessibilityIdentifiers.previewReviewUndoBatch)
         }
 
