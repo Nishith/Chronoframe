@@ -212,12 +212,7 @@ final class BatchClockSheetModel: ObservableObject {
         let items = items
         let sourceRoot = context.sourceRoot
 
-        let choices = await Task.detached(priority: .userInitiated) {
-            (
-                folders: BatchClockPlanner.choices(forFoldersIn: items, sourceRoot: sourceRoot),
-                cameras: BatchClockPlanner.choices(forCamerasIn: items)
-            )
-        }.value
+        let choices = await Self.filterChoices(items: items, sourceRoot: sourceRoot)
         folderChoices = choices.folders.map { FilterChoice(id: $0.id, title: $0.title, itemCount: $0.itemCount) }
         cameraChoices = choices.cameras.map {
             FilterChoice(
@@ -442,15 +437,46 @@ final class BatchClockSheetModel: ObservableObject {
                 try? await Task.sleep(for: delay)
                 if Task.isCancelled { return }
             }
-            let result = await Task.detached(priority: .userInitiated) {
-                computePreview(items, selection, correction, partners, context)
-            }.value
+            let result = await Self.computePreviewOffMain(
+                computePreview, items: items, selection: selection, correction: correction,
+                partners: partners, context: context
+            )
             guard let self, !Task.isCancelled, self.generation == current else { return }
             self.preview = result
             self.refreshVisibleRows()
             self.isComputing = false
             self.computeTask = nil
         }
+    }
+
+    // The detached hops live in `nonisolated static` helpers. Awaiting a nested
+    // `Task.detached().value` directly from a `@MainActor` frame trips the Swift
+    // task allocator's LIFO check (see `PreviewReviewStore.persistOverride`);
+    // hopping off the actor first avoids it.
+
+    private nonisolated static func filterChoices(
+        items: [PreviewReviewItem],
+        sourceRoot: String
+    ) async -> (folders: [BatchClockChoice], cameras: [BatchClockChoice]) {
+        await Task.detached(priority: .userInitiated) {
+            (
+                folders: BatchClockPlanner.choices(forFoldersIn: items, sourceRoot: sourceRoot),
+                cameras: BatchClockPlanner.choices(forCamerasIn: items)
+            )
+        }.value
+    }
+
+    private nonisolated static func computePreviewOffMain(
+        _ computePreview: @escaping PreviewComputer,
+        items: [PreviewReviewItem],
+        selection: BatchClockSelection,
+        correction: BatchClockCorrection,
+        partners: [String: [String]],
+        context: BatchClockContext
+    ) async -> BatchClockPreview {
+        await Task.detached(priority: .userInitiated) {
+            computePreview(items, selection, correction, partners, context)
+        }.value
     }
 
     private func refreshVisibleRows() {
