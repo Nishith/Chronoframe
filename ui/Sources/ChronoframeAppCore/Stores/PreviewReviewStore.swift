@@ -570,19 +570,17 @@ public final class PreviewReviewStore: ObservableObject {
         }
     }
 
-    /// The synchronous part of undoing a batch (loaded items, stale flag) plus
-    /// the enqueued database undo. Used by the Undo step; `undoLastBatch` is the
+    /// Enqueues the database undo of a batch; the loaded items and the stale flag
+    /// follow when it succeeds. Used by the Undo step; `undoLastBatch` is the
     /// awaited route for the same write.
     func performUndo(of batch: ReviewOverrideBatchRecord, destinationRoot batchDestinationRoot: String? = nil) {
         guard let destinationRoot = batchDestinationRoot ?? destinationRoot else { return }
-        restoreLocalItems(forBatch: batch.id)
-        isStale = true
         batchMessage = nil
         let batchID = batch.id
         enqueueBatchWork(
             destinationRoot: destinationRoot,
             completion: { [weak self] result in
-                self?.finishUndo(result, destinationRoot: destinationRoot)
+                self?.finishUndo(result, batchID: batchID, destinationRoot: destinationRoot)
             },
             work: { database in
                 try database.undoReviewOverrideBatch(id: batchID, undoneAt: Date())
@@ -590,14 +588,21 @@ public final class PreviewReviewStore: ObservableObject {
         )
     }
 
+    /// The loaded items go back only once the database undo has succeeded, so a
+    /// refused undo leaves the screen showing what the database still holds.
     private func finishUndo(
         _ result: Result<BatchDatabaseOutput<ReviewOverrideBatchUndoResult>, Error>,
+        batchID: UUID,
         destinationRoot: String
     ) {
         switch result {
         case .failure(let error):
             batchMessage = Self.undoFailureMessage(for: error)
         case .success(let output):
+            if self.destinationRoot == destinationRoot {
+                restoreLocalItems(forBatch: batchID)
+            }
+            isStale = true
             if self.destinationRoot == destinationRoot, let ledger = output.ledger {
                 lastBatch = ledger.first
             }

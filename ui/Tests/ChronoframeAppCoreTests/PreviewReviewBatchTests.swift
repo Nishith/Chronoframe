@@ -678,6 +678,40 @@ final class PreviewReviewBatchTests: XCTestCase {
     }
 
     // AGENTS-INVARIANT: 36
+    func testUndoStepRestoresTheLoadedItemsOnlyAfterTheDatabaseUndoSucceeded() async throws {
+        let items = makeItems(2)
+        let store = try await makeLoadedStore(items)
+        let result = try await apply(store, .shift(seconds: 7_200))
+        let corrected = store.items
+
+        store.performUndo(of: result.batch)
+        XCTAssertEqual(store.items, corrected, "nothing is put back before the database undo has run")
+        await store.drainPendingPersists()
+
+        XCTAssertEqual(store.items, items)
+        XCTAssertTrue(store.isStale)
+        XCTAssertNil(store.lastBatch)
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testFailedUndoStepLeavesTheScreenMatchingTheDatabase() async throws {
+        let items = makeItems(2)
+        let store = try await makeLoadedStore(items)
+        let result = try await apply(store, .shift(seconds: 7_200))
+        let corrected = store.items
+        // The ledger no longer holds the batch, so the database undo is refused.
+        try withDatabase { try $0.pruneReviewOverrideBatches(keepNewest: 0) }
+
+        store.performUndo(of: result.batch)
+        await store.drainPendingPersists()
+
+        XCTAssertEqual(store.items, corrected, "the overrides are still in the database, so the screen keeps the corrected dates")
+        XCTAssertEqual(try overrideCount(), 2)
+        XCTAssertTrue(store.isStale)
+        XCTAssertNotNil(store.batchMessage)
+    }
+
+    // AGENTS-INVARIANT: 36
     func testABatchThatFinishesAfterAnotherPreviewLoadsLeavesThatPreviewAlone() async throws {
         let items = makeItems(2)
         let store = try await makeLoadedStore(items)

@@ -378,18 +378,26 @@ extension OrganizerDatabase {
         return records
     }
 
-    /// Deletes every batch record, and its items, older than the newest
-    /// `keepNewest`. Overrides keep their `batch_id`, which then names nothing.
+    /// Deletes the batch records, and their items, beyond the newest `keepNewest`
+    /// of each kind: batches not yet undone and batches already undone are
+    /// counted separately, so the undone records that every Undo and Redo leaves
+    /// behind never push a batch that can still be undone out of the ledger.
+    /// Overrides keep their `batch_id`, which then names nothing.
     public func pruneReviewOverrideBatches(keepNewest: Int) throws {
         let keep = max(0, keepNewest)
         try execute("BEGIN IMMEDIATE TRANSACTION;")
         do {
-            let staleBatches = """
+            func stale(undone: Bool) -> String {
+                """
                 SELECT batch_id FROM ReviewOverrideBatches
+                WHERE undone_at IS \(undone ? "NOT NULL" : "NULL")
                 ORDER BY created_at DESC, rowid DESC LIMIT -1 OFFSET \(keep)
                 """
-            try execute("DELETE FROM ReviewOverrideBatchItems WHERE batch_id IN (\(staleBatches))")
-            try execute("DELETE FROM ReviewOverrideBatches WHERE batch_id IN (\(staleBatches))")
+            }
+            for undone in [false, true] {
+                try execute("DELETE FROM ReviewOverrideBatchItems WHERE batch_id IN (\(stale(undone: undone)))")
+                try execute("DELETE FROM ReviewOverrideBatches WHERE batch_id IN (\(stale(undone: undone)))")
+            }
             try execute("COMMIT;")
         } catch {
             try? execute("ROLLBACK;")

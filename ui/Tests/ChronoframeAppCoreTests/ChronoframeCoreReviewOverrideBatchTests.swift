@@ -653,6 +653,30 @@ final class ChronoframeCoreReviewOverrideBatchTests: XCTestCase {
         XCTAssertEqual(try scalar("SELECT COUNT(*) FROM ReviewOverrideBatches"), 2)
     }
 
+    // AGENTS-INVARIANT: 36
+    func testPruneNeverDropsAStillAppliedBatchForTheSakeOfUndoneOnes() throws {
+        // One batch stays applied; undo and redo then leave many undone records, each redo a new batch.
+        let applied = UUID()
+        try apply(applied, entries: [entry(1)], createdAt: baseDate)
+        var undone: [UUID] = []
+        for number in 1...4 {
+            let id = UUID()
+            undone.append(id)
+            try apply(id, entries: [entry(number + 20)], createdAt: baseDate.addingTimeInterval(TimeInterval(number * 10)))
+            _ = try database.undoReviewOverrideBatch(id: id, undoneAt: baseDate.addingTimeInterval(TimeInterval(number * 10 + 5)))
+        }
+
+        try database.pruneReviewOverrideBatches(keepNewest: 2)
+
+        XCTAssertEqual(try database.loadReviewOverrideBatches().map(\.id), [applied], "the applied batch can still be undone")
+        XCTAssertNotNil(try itemRow(batch: applied, number: 1))
+        // Only the newest two undone records are kept.
+        XCTAssertEqual(try scalar("SELECT COUNT(*) FROM ReviewOverrideBatches WHERE undone_at IS NOT NULL"), 2)
+        XCTAssertEqual(try scalar("SELECT COUNT(*) FROM ReviewOverrideBatches"), 3)
+        XCTAssertNil(try itemRow(batch: undone[0], number: 21))
+        XCTAssertNotNil(try itemRow(batch: undone[3], number: 24))
+    }
+
     // MARK: - Hand-made rows and loading
 
     func testHandSavedOverrideWritesNoBatchIDAndNoOffset() throws {
