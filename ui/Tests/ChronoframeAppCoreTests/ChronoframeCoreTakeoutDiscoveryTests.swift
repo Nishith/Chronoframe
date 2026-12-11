@@ -117,7 +117,7 @@ final class ChronoframeCoreTakeoutDiscoveryTests: XCTestCase {
         XCTAssertEqual(manifestByName["README.md"]?.map(\.reason), [.skipRule])
     }
 
-    // AGENTS-INVARIANT: TKO-A
+    // AGENTS-INVARIANT: 38
     // AGENTS-INVARIANT: 15
     func testSymlinkedJSONIsNotACandidate() throws {
         try writeFile("real/IMG_20240101_010101.jpg.json")

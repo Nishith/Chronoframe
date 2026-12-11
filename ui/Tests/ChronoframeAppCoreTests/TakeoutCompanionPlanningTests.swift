@@ -187,7 +187,7 @@ final class TakeoutCompanionPlanningTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: existing, encoding: .utf8), "already here\n")
     }
 
-    // AGENTS-INVARIANT: TKO-A
+    // AGENTS-INVARIANT: 38
     func testAmbiguousSidecarIsListedNotCopied() throws {
         // Two photos whose names differ only by case cannot coexist on this
         // volume (D-TKO-111), so the ambiguity is handed in as the resolver's

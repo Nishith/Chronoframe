@@ -136,7 +136,7 @@ final class TakeoutPlannerDatesTests: XCTestCase {
 
     // MARK: - Destinations never depend on a Takeout date
 
-    // AGENTS-INVARIANT: TKO-A
+    // AGENTS-INVARIANT: 38
     // AGENTS-INVARIANT: 1
     func testPlanningWithAndWithoutSidecarsGivesIdenticalDestinations() async throws {
         func writeTrees(_ builder: TakeoutFixtureBuilder) throws {
@@ -208,7 +208,7 @@ final class TakeoutPlannerDatesTests: XCTestCase {
         XCTAssertEqual(try snapshot(of: with.takeoutURL), sourceBefore)
     }
 
-    // AGENTS-INVARIANT: TKO-A
+    // AGENTS-INVARIANT: 38
     func testTakeoutDateIsOnlyAnAlternativeUntilChosen() async throws {
         let builder = try makeBuilder()
         try builder.tf02Supplemental()

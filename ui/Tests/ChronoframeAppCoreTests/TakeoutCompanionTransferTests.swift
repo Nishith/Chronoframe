@@ -111,7 +111,7 @@ final class TakeoutCompanionTransferTests: XCTestCase {
 
     // MARK: - Copy
 
-    // AGENTS-INVARIANT: TKO-A
+    // AGENTS-INVARIANT: 38
     // AGENTS-INVARIANT: 7
     // AGENTS-INVARIANT: 9
     func testSidecarCopyIsByteIdenticalVerifiedAndReceipted() throws {
@@ -237,7 +237,7 @@ final class TakeoutCompanionTransferTests: XCTestCase {
 
     // MARK: - Undo
 
-    // AGENTS-INVARIANT: TKO-A
+    // AGENTS-INVARIANT: 38
     // AGENTS-INVARIANT: 8
     func testUndoRemovesTheSidecarWithItsPhotoWhenTheHashMatches() throws {
         let fixture = try makeFixture()
@@ -254,7 +254,7 @@ final class TakeoutCompanionTransferTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: fixture.sidecarDestination.path))
     }
 
-    // AGENTS-INVARIANT: TKO-A
+    // AGENTS-INVARIANT: 38
     // AGENTS-INVARIANT: 8
     func testUndoLeavesAnAlteredSidecarInPlace() throws {
         let fixture = try makeFixture()

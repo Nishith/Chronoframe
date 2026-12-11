@@ -95,7 +95,7 @@ final class PreviewReviewStoreTakeoutTests: XCTestCase {
         )
     }
 
-    // AGENTS-INVARIANT: TKO-A
+    // AGENTS-INVARIANT: 38
     func testChoosingTheTakeoutAlternativeSavesAnOrdinaryOverrideAndBucketsByUTCDay() throws {
         let row = makeConflictRow()
         let store = try makeLoadedStore(row)

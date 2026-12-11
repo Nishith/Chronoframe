@@ -121,7 +121,7 @@ final class ChronoframeCoreTakeoutDateReviewTests: XCTestCase {
         XCTAssertEqual(apply(aheadTakeout, to: photoMetadata(utc(2019, 6, 4, 2))), photoMetadata(utc(2019, 6, 4, 2)))
     }
 
-    // AGENTS-INVARIANT: TKO-A
+    // AGENTS-INVARIANT: 38
     func testTakeoutNeverChangesDateSourceConfidenceOrBucket() {
         let takeouts = [utc(2017, 3, 15, 12), utc(2019, 6, 3, 12), utc(2030, 1, 1)]
         let inputs = [

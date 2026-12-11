@@ -93,7 +93,7 @@ final class ChronoframeCoreTakeoutSidecarReaderTests: XCTestCase {
         XCTAssertEqual(try info(read(noTitle)).title, nil)
     }
 
-    // AGENTS-INVARIANT: TKO-A
+    // AGENTS-INVARIANT: 38
     // AGENTS-INVARIANT: 15
     func testReaderRefusesSymlinkAndOversizedFile() throws {
         let directory = try makeDirectory()
@@ -137,7 +137,7 @@ final class ChronoframeCoreTakeoutSidecarReaderTests: XCTestCase {
         XCTAssertEqual(read(overCap), .failure(.tooLarge))
     }
 
-    // AGENTS-INVARIANT: TKO-A
+    // AGENTS-INVARIANT: 38
     func testRefusesNonRegularFile() throws {
         let directory = try makeDirectory()
         let fifo = directory.appendingPathComponent("pipe.json")
