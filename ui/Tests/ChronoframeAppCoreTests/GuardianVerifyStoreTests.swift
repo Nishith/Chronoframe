@@ -945,6 +945,30 @@ final class GuardianVerifyStoreTests: XCTestCase {
         XCTAssertEqual(persistence.saveCount, 1)
     }
 
+    func testTrackingAnUntrackedFolderStartsItsSchedulePeriod() async {
+        let engine = MockGuardianVerifyEngine(verifyResult: .success(outcome(trackable: ["n.jpg"])))
+        let store = makeStore(engine)
+        store.configure(libraryIdentity: identityA, libraryURL: library)
+        XCTAssertNil(store.scheduleState.nextRunAt)
+        await store.verify()
+
+        await store.startTracking(scheduleInterval: 604_800)
+
+        let trackedAt = now
+        let expected = GuardianScheduleState(
+            nextRunAt: trackedAt.addingTimeInterval(604_800),
+            lastAttemptedAt: trackedAt,
+            lastSucceededAt: trackedAt
+        )
+        XCTAssertEqual(store.scheduleState, expected)
+        XCTAssertEqual(persistence.state(for: identityA), expected)
+        // The scheduled tick that follows (the app becoming active) must not hash the
+        // whole archive again right after the user recorded it.
+        let ran = await store.runDueCheckIfNeeded(interval: 604_800, enabled: true, now: trackedAt.addingTimeInterval(60))
+        XCTAssertFalse(ran)
+        XCTAssertEqual(engine.verifyCount, 1)
+    }
+
     func testDueCheckRunsAfterRelaunchWhenScheduleShowsBaseline() async {
         let engine = MockGuardianVerifyEngine(verifyResult: .success(outcome(alreadyTrusted: 3, unchanged: 3)))
         persistence.seed(

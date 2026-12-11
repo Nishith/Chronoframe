@@ -131,7 +131,7 @@ extension AppState {
         guard verifyStore.libraryURL != nil else { return }
         let scope = scopedAccess(forKeys: [Self.verifyBookmarkKey])
         defer { scope?.close() }
-        await verifyStore.startTracking()
+        await verifyStore.startTracking(scheduleInterval: verifyCheckInterval)
     }
 
     func markVerifyExpected() async {

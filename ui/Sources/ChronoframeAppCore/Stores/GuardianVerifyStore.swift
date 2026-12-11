@@ -173,7 +173,11 @@ public final class GuardianVerifyStore: ObservableObject {
     /// Record the files that have no baseline as they are today. The engine repeats
     /// every eligibility check at write time; the store only forwards a reviewed,
     /// eligible check and reports the result.
-    public func startTracking() async {
+    ///
+    /// With `scheduleInterval` (the app passes the chosen cadence, as it does for a
+    /// manual check), tracking also starts the folder's first schedule period, so a
+    /// check doesn't hash the whole archive again straight after it was recorded.
+    public func startTracking(scheduleInterval: TimeInterval? = nil) async {
         guard phase == .idle, let outcome, let libraryIdentity, let libraryURL else { return }
         // Defence in depth: an ineligible check never reaches the engine; the user is
         // told which situation it is, with the engine's own wording.
@@ -201,6 +205,14 @@ public final class GuardianVerifyStore: ObservableObject {
             // Remember that this folder has a baseline, so a relaunch can run the
             // catch-up check without a manual check first (D-GVF-121).
             scheduleState.lastSucceededAt = result.trackedAt
+            if let scheduleInterval {
+                scheduleState = scheduler.advance(
+                    state: scheduleState,
+                    interval: scheduleInterval,
+                    attemptedAt: result.trackedAt,
+                    succeeded: true
+                )
+            }
             schedulePersistence.save(scheduleState, for: libraryIdentity)
         } catch {
             guard generation == folderGeneration else { return }
