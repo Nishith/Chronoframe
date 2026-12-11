@@ -933,6 +933,49 @@ final class DeduplicateTests: XCTestCase {
         )
     }
 
+    /// A copied Takeout `.json` follows its photo to the Trash, and the kept
+    /// photo's own `.json` stays (Keep-wins, one owner each).
+    // AGENTS-INVARIANT: 14
+    func testPlannerTrashesTheTakeoutJSONOfADeletedPhotoAndKeepsTheKeepersOwn() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DeduplicateTakeoutJSONTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        for name in ["KEEP.jpg", "KEEP.jpg.json", "DUPE.jpg", "DUPE.jpg.supplemental-metadata.json"] {
+            XCTAssertTrue(FileManager.default.createFile(atPath: directory.appendingPathComponent(name).path, contents: Data(name.utf8)))
+        }
+        let keep = directory.appendingPathComponent("KEEP.jpg").path
+        let dupe = directory.appendingPathComponent("DUPE.jpg").path
+        let keepJSON = directory.appendingPathComponent("KEEP.jpg.json").path
+        let dupeJSON = directory.appendingPathComponent("DUPE.jpg.supplemental-metadata.json").path
+        let sidecars = DeduplicatePairDetector.detectSidecars(for: [keep, dupe])
+        XCTAssertEqual(sidecars[keep], [keepJSON])
+        XCTAssertEqual(sidecars[dupe], [dupeJSON])
+
+        let cluster = DuplicateCluster(
+            kind: .exactDuplicate,
+            members: [
+                candidate(path: keep, sidecarPaths: sidecars[keep] ?? []),
+                candidate(path: dupe, sidecarPaths: sidecars[dupe] ?? []),
+            ],
+            suggestedKeeperIDs: [keep],
+            bytesIfPruned: 100
+        )
+        let plan = DeduplicationPlanner.plan(
+            decisions: DedupeDecisions(byPath: [keep: .keep, dupe: .delete]),
+            clusters: [cluster],
+            configuration: DeduplicateConfiguration(destinationPath: directory.path),
+            snapshot: testScanSnapshot(for: [cluster])
+        )
+
+        let paths = Set(plan.pathsToDelete)
+        XCTAssertTrue(paths.contains(dupe))
+        XCTAssertTrue(paths.contains(dupeJSON), "the json travels with its deleted photo")
+        XCTAssertEqual(plan.items.first { $0.path == dupeJSON }?.pairOrigin, .sidecar)
+        XCTAssertFalse(paths.contains(keepJSON), "the kept photo's json stays")
+        XCTAssertFalse(paths.contains(keep))
+    }
+
     /// Builds a real directory with `IMG_1234.HEIC` and `IMG_1234.JPG`, which
     /// both own the iPhone edit sidecar `IMG_E1234.AAE`, and returns the
     /// detected sidecar paths (so the cases fail until `.aae` is a sidecar).

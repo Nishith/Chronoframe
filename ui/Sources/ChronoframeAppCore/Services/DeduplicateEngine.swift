@@ -20,6 +20,23 @@ public enum DeduplicateEngineError: LocalizedError {
     }
 }
 
+/// A plan named a path inside a protected folder, so the commit was refused
+/// before any lock, reservation, receipt or Trash move.
+///
+/// Carries only how many items were protected, never their paths: the message
+/// reaches the UI and logs.
+public struct DeduplicateProtectionRefusal: LocalizedError, Equatable, Sendable {
+    public let itemCount: Int
+
+    public init(itemCount: Int) {
+        self.itemCount = itemCount
+    }
+
+    public var errorDescription: String? {
+        CoreL10n.text("A file in a protected folder was in the removal list, so nothing was moved to the Trash. Your files are untouched.")
+    }
+}
+
 @MainActor
 public protocol DeduplicateEngine: AnyObject {
     func scan(_ configuration: DeduplicateConfiguration) throws -> AsyncThrowingStream<DeduplicateEvent, Error>
@@ -123,6 +140,15 @@ public final class NativeDeduplicateEngine: DeduplicateEngine {
         plan: DeduplicationPlan,
         configuration: DeduplicateConfiguration
     ) throws -> AsyncThrowingStream<DeduplicateCommitEvent, Error> {
+        // Protected folders (INV-35): the first statements of the commit, so a
+        // refusal precedes the network check, the lock, recovery, the run ID,
+        // the authorizer and the executor. Nothing is locked, reserved or
+        // written for a refused plan.
+        let protection = configuration.protection
+        let protectedItemCount = plan.items.filter { protection.contains($0.path) }.count
+        if protectedItemCount > 0 {
+            throw DeduplicateProtectionRefusal(itemCount: protectedItemCount)
+        }
         let destinationURL = URL(fileURLWithPath: configuration.destinationPath, isDirectory: true)
         if let refusal = NASDeduplicateFolderRefusal.refusal(for: destinationURL, classifier: volumeClassifier) {
             throw refusal

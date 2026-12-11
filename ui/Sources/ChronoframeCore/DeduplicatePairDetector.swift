@@ -188,6 +188,11 @@ public enum DeduplicatePairDetector {
     /// iPhones write `.AAE`, `.aae` matches are returned with their on-disk
     /// spelling, resolved against the directory's entries.
     ///
+    /// A Takeout `.json` that Organize copied beside its photo is a sidecar in
+    /// the appended form only: `photo.jpg.json` and
+    /// `photo.jpg.supplemental-metadata.json` belong to `photo.jpg`, so each has
+    /// exactly one owner and Keep-wins needs no new rule.
+    ///
     /// Note both `photo.raw` and `photo.jpg` resolve `photo.xmp` to the same
     /// shared sidecar — so a sidecar can have multiple owners, which is why
     /// deletion fanout is gated on *every* owner being deleted (Keep-wins).
@@ -228,6 +233,19 @@ public enum DeduplicatePairDetector {
                 if appended != replaced, sidecarFileExists(appended) {
                     found.append(appended)
                 }
+            }
+            // A Takeout `.json` Organize copied beside this photo: the appended
+            // form only (`photo.jpg.json`, `photo.jpg.supplemental-metadata.json`),
+            // never `photo.json`. Resolved against the directory's entries.
+            for resolved in onDiskSidecarPaths(
+                named: [
+                    fullName + TakeoutSidecarResolver.jsonExtension,
+                    fullName + TakeoutSidecarResolver.supplementalSuffix + TakeoutSidecarResolver.jsonExtension,
+                ],
+                in: directory,
+                listings: &directoryListings
+            ) where !found.contains(resolved) {
+                found.append(resolved)
             }
             if !found.isEmpty {
                 result[path] = found

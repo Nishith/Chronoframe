@@ -333,7 +333,7 @@ public enum RunOutcomeRecordBuilder {
 
         if scope == .resumed {
             for job in input.jobs where claimed.insert(job.sourcePath).inserted {
-                let isCompanion = MediaLibraryRules.isCompanionFile(path: job.sourcePath)
+                let isCompanion = MediaLibraryRules.isCopiedCompanionFile(path: job.sourcePath)
                 itemsByPath[job.sourcePath] = makeItem(
                     source: job.sourcePath,
                     role: isCompanion ? .companion : .media,
@@ -379,7 +379,7 @@ public enum RunOutcomeRecordBuilder {
         for transfer in input.receiptTransfers where claimed.insert(transfer.source).inserted {
             itemsByPath[transfer.source] = makeItem(
                 source: transfer.source,
-                role: MediaLibraryRules.isCompanionFile(path: transfer.source) ? .companion : .media,
+                role: MediaLibraryRules.isCopiedCompanionFile(path: transfer.source) ? .companion : .media,
                 owner: nil,
                 preview: nil
             )

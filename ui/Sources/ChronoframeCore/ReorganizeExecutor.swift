@@ -663,11 +663,19 @@ public struct ReorganizeExecutor: Sendable {
     private func parseFileBucket(filename: String) -> (bucket: String, isUnknown: Bool)? {
         var stem = (filename as NSString).deletingPathExtension
 
-        // Appended-form companion (`<managed name>.<media ext>.xmp`): bucket it
-        // with its photo by dropping the photo's extension as well.
-        if MediaLibraryRules.isCompanionFile(path: filename),
-           MediaLibraryRules.isSupportedMediaFile(path: stem) {
-            stem = (stem as NSString).deletingPathExtension
+        // Appended-form companion (`<managed name>.<media ext>.xmp`, or a copied
+        // Takeout sidecar `<managed name>.<media ext>.json` / `.supplemental-metadata.json`):
+        // bucket it with its photo by dropping the photo's extension as well.
+        if MediaLibraryRules.isCopiedCompanionFile(path: filename) {
+            var photoName = stem
+            let supplemental = TakeoutSidecarResolver.supplementalSuffix
+            if MediaLibraryRules.isTakeoutSidecarCandidate(path: filename),
+               photoName.lowercased().hasSuffix(supplemental) {
+                photoName = String(photoName.dropLast(supplemental.count))
+            }
+            if MediaLibraryRules.isSupportedMediaFile(path: photoName) {
+                stem = (photoName as NSString).deletingPathExtension
+            }
         }
 
         // Unknown_ prefix

@@ -26,4 +26,10 @@ final class DedupeDecisionGlyphTests: XCTestCase {
         XCTAssertTrue(DedupeDecisionGlyph.keep.symbolName.contains("checkmark"))
         XCTAssertTrue(DedupeDecisionGlyph.delete.symbolName.contains("trash"))
     }
+
+    func testLockGlyphForProtected() {
+        XCTAssertEqual(DedupeDecisionGlyph.protected.symbolName, "lock.fill")
+        XCTAssertEqual(DedupeDecisionGlyph.protected.label, "Protected")
+        XCTAssertTrue(DedupeDecisionGlyph.all.contains(.protected), "The lock takes part in the total-mapping checks")
+    }
 }
