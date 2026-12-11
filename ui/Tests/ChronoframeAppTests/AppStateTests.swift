@@ -625,6 +625,197 @@ final class AppStateTests: XCTestCase {
     }
 
     @MainActor
+    func testBatchClockContextUsesTheSetupFoldersAndStructure() {
+        let harness = AppStateHarness()
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+
+        XCTAssertNil(appState.batchClockContext, "No folders chosen, no correction")
+
+        harness.setupStore.sourcePath = "/tmp/source"
+        harness.setupStore.destinationPath = "/tmp/destination"
+        harness.preferencesStore.folderStructure = .yyyyMM
+
+        let context = appState.batchClockContext
+        XCTAssertEqual(context?.sourceRoot, "/tmp/source")
+        XCTAssertEqual(context?.destinationRoot, "/tmp/destination")
+        XCTAssertEqual(context?.folderStructure, .yyyyMM)
+        XCTAssertEqual(context?.namingRules, .chronoframeDefault)
+    }
+
+    // AGENTS-INVARIANT: 36
+    @MainActor
+    func testBatchClockContextUsesTheSourceAndStructureThePreviewWasPlannedWith() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AppStateBatchContext-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let item = PreviewReviewItem(
+            sourcePath: "/watched/trip/IMG_0001.JPG",
+            identityRawValue: "1001_digest1",
+            resolvedDate: Date(timeIntervalSince1970: 1_718_452_800),
+            dateSource: .photoMetadata,
+            dateConfidence: .high,
+            plannedDestinationPath: nil,
+            status: .ready,
+            issues: [],
+            bucketTimeZoneOffsetSeconds: 0
+        )
+        let artifact = directory.appendingPathComponent("preview_review_test.jsonl")
+        try String(data: JSONEncoder().encode(item), encoding: .utf8)?
+            .write(to: artifact, atomically: true, encoding: .utf8)
+
+        let harness = AppStateHarness()
+        // Setup points somewhere else: the preview came from a watched-source import.
+        harness.setupStore.sourcePath = "/setup-source"
+        harness.setupStore.destinationPath = directory.path
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        XCTAssertEqual(appState.batchClockContext?.sourceRoot, "/setup-source", "Setup is the fallback")
+
+        await appState.previewReviewStore.load(
+            artifactPath: artifact.path,
+            destinationRoot: directory.path,
+            sourceRoot: "/watched",
+            folderStructure: .yyyyMonEvent
+        )
+
+        let context = try XCTUnwrap(appState.batchClockContext)
+        XCTAssertEqual(context.sourceRoot, "/watched")
+        XCTAssertEqual(context.folderStructure, .yyyyMonEvent)
+        XCTAssertEqual(
+            BatchClockPlanner.choices(forFoldersIn: appState.previewReviewStore.items, sourceRoot: context.sourceRoot)
+                .map(\.title),
+            ["trip"]
+        )
+    }
+
+    // AGENTS-INVARIANT: 36
+    @MainActor
+    func testReviewLoadTakesTheSourceAndStructureFromTheFinishedRunNotSetup() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AppStateReviewLoad-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let item = PreviewReviewItem(
+            sourcePath: "/watched/trip/IMG_0001.JPG",
+            identityRawValue: "1001_digest1",
+            resolvedDate: Date(timeIntervalSince1970: 1_718_452_800),
+            dateSource: .photoMetadata,
+            dateConfidence: .high,
+            plannedDestinationPath: nil,
+            status: .ready,
+            issues: [],
+            bucketTimeZoneOffsetSeconds: 0
+        )
+        let artifact = directory.appendingPathComponent("preview_review_test.jsonl")
+        try String(data: JSONEncoder().encode(item), encoding: .utf8)?
+            .write(to: artifact, atomically: true, encoding: .utf8)
+
+        let harness = AppStateHarness()
+        // A watched-source or Photos import plans from its own folder; Setup points elsewhere.
+        harness.setupStore.sourcePath = "/setup-source"
+        harness.setupStore.destinationPath = directory.path
+        harness.preferencesStore.folderStructure = .yyyyMM
+        harness.engine.preflightResult = .success(
+            RunPreflight(
+                configuration: RunConfiguration(
+                    mode: .preview,
+                    sourcePath: "/watched",
+                    destinationPath: directory.path,
+                    folderStructure: .yyyyMonEvent
+                ),
+                resolvedSourcePath: "/watched",
+                resolvedDestinationPath: directory.path,
+                pendingJobCount: 0
+            )
+        )
+        harness.engine.startMode = .events([
+            .complete(
+                RunSummary(
+                    status: .dryRunFinished,
+                    title: "Preview complete",
+                    metrics: RunMetrics(plannedCount: 1),
+                    artifacts: RunArtifactPaths(
+                        destinationRoot: directory.path,
+                        previewReviewPath: artifact.path
+                    )
+                )
+            )
+        ])
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+
+        await appState.startPreview()
+        let finished = await waitForCondition { appState.runSessionStore.summary != nil }
+        XCTAssertTrue(finished)
+        await appState.loadPreviewReviewForCurrentRun()
+
+        let context = try XCTUnwrap(appState.batchClockContext)
+        XCTAssertEqual(context.sourceRoot, "/watched", "the run's source, not Setup's")
+        XCTAssertEqual(context.folderStructure, .yyyyMonEvent, "the run's structure, not Settings'")
+    }
+
+    // AGENTS-INVARIANT: 36
+    @MainActor
+    func testStartTransferIsRefusedAfterABatchUntilThePreviewIsRebuilt() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AppStateBatchTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let item = PreviewReviewItem(
+            sourcePath: "/src/trip/IMG_0001.JPG",
+            identityRawValue: "1001_digest1",
+            resolvedDate: Date(timeIntervalSince1970: 1_718_452_800),
+            dateSource: .photoMetadata,
+            dateConfidence: .high,
+            plannedDestinationPath: nil,
+            status: .ready,
+            issues: [],
+            bucketTimeZoneOffsetSeconds: 0
+        )
+        let artifact = directory.appendingPathComponent("preview_review_test.jsonl")
+        try String(data: JSONEncoder().encode(item), encoding: .utf8)?
+            .write(to: artifact, atomically: true, encoding: .utf8)
+
+        let harness = AppStateHarness()
+        harness.setupStore.sourcePath = "/src"
+        harness.setupStore.destinationPath = directory.path
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        let store = appState.previewReviewStore
+        await store.load(artifactPath: artifact.path, destinationRoot: directory.path)
+        XCTAssertEqual(store.items.count, 1)
+
+        let correction = BatchClockCorrection.shift(seconds: 3_600)
+        let preview = BatchClockPlanner.preview(
+            items: store.items,
+            selection: BatchClockSelection(),
+            correction: correction,
+            partners: [:],
+            context: try XCTUnwrap(appState.batchClockContext)
+        )
+        let result = await store.applyBatch(preview, correction: correction)
+        XCTAssertNotNil(result)
+        XCTAssertTrue(store.isStale)
+
+        await appState.startTransfer()
+
+        XCTAssertEqual(
+            appState.transientErrorMessage,
+            "Rebuild the preview before copying so Chronoframe copies exactly the corrected plan."
+        )
+        XCTAssertEqual(harness.engine.startConfigurations.count, 0, "No copy starts on a stale preview")
+
+        // Rebuilding the preview clears the stale flag; the guard no longer refuses.
+        appState.transientErrorMessage = nil
+        await appState.startPreview()
+        XCTAssertFalse(store.isStale)
+        await appState.startTransfer()
+        XCTAssertNotEqual(
+            appState.transientErrorMessage,
+            "Rebuild the preview before copying so Chronoframe copies exactly the corrected plan."
+        )
+    }
+
+    @MainActor
     func testOrganizeRunRejectedWhileDeduplicateWorking() async {
         // Finding #7: organize and deduplicate touch the same destination and
         // must not run concurrently.
@@ -1502,6 +1693,158 @@ final class AppStateTests: XCTestCase {
             harness.engine.startConfigurations.dropFirst(startsBefore).map(\.mode), [.preview],
             "copying must wait for the person"
         )
+    }
+
+    /// BCL review: the fresh preview after an unlock plans from the destination's
+    /// override table, so it must wait for a camera-clock write still in the queue (INV-36).
+    // AGENTS-INVARIANT: 36
+    @MainActor
+    func testUnlockFromFinishedRunWaitsForQueuedBatchWritesBeforePlanning() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AppStateUnlockBatch-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let item = PreviewReviewItem(
+            sourcePath: "/tmp/source/trip/IMG_0001.JPG",
+            identityRawValue: "1001_digest1",
+            resolvedDate: Date(timeIntervalSince1970: 1_718_452_800),
+            dateSource: .photoMetadata,
+            dateConfidence: .high,
+            plannedDestinationPath: nil,
+            status: .ready,
+            issues: [],
+            bucketTimeZoneOffsetSeconds: 0
+        )
+        let artifact = directory.appendingPathComponent("preview_review_test.jsonl")
+        try String(data: JSONEncoder().encode(item), encoding: .utf8)?
+            .write(to: artifact, atomically: true, encoding: .utf8)
+
+        let harness = AppStateHarness()
+        let state = makeMeteredState(harness: harness, organizeUsed: 500)
+        harness.engine.preflightResult = .success(RunPreflight(
+            configuration: RunConfiguration(mode: .transfer, sourcePath: "/tmp/source", destinationPath: "/tmp/destination"),
+            resolvedSourcePath: "/tmp/source",
+            resolvedDestinationPath: "/tmp/destination"
+        ))
+        harness.engine.startMode = .events([
+            .complete(RunSummary(
+                status: .finished,
+                title: "Transfer complete",
+                metrics: RunMetrics(copiedCount: 1),
+                artifacts: RunArtifactPaths(destinationRoot: "/tmp/destination")
+            ))
+        ])
+        await state.startTransfer()
+        state.confirmRunPrompt()
+        let transferred = await waitForCondition { harness.runSessionStore.summary?.status == .finished }
+        XCTAssertTrue(transferred)
+
+        let store = state.previewReviewStore
+        await store.load(artifactPath: artifact.path, destinationRoot: directory.path)
+        let correction = BatchClockCorrection.shift(seconds: 3_600)
+        let batchPreview = BatchClockPlanner.preview(
+            items: store.items,
+            selection: BatchClockSelection(),
+            correction: correction,
+            partners: [:],
+            context: BatchClockContext(sourceRoot: "/tmp/source", destinationRoot: directory.path, folderStructure: .yyyyMMDD)
+        )
+        // The batch write is queued but has not finished when the unlock completes.
+        let applying = Task { await store.applyBatch(batchPreview, correction: correction) }
+        await Task.yield()
+        XCTAssertTrue(store.isBatchWorkPending)
+
+        // The preview is cleared (destination root goes nil) only once no write is queued.
+        var pendingWhenCleared: [Bool] = []
+        let cancellable = store.$destinationRoot.dropFirst().sink { root in
+            if root == nil { pendingWhenCleared.append(store.isBatchWorkPending) }
+        }
+        defer { cancellable.cancel() }
+        harness.engine.preflightResult = .success(RunPreflight(
+            configuration: RunConfiguration(mode: .preview, sourcePath: "/tmp/source", destinationPath: "/tmp/destination"),
+            resolvedSourcePath: "/tmp/source",
+            resolvedDestinationPath: "/tmp/destination"
+        ))
+        harness.engine.startMode = .events([
+            .complete(RunSummary(
+                status: .dryRunFinished,
+                title: "Preview complete",
+                metrics: RunMetrics(plannedCount: 1),
+                artifacts: RunArtifactPaths(destinationRoot: "/tmp/destination")
+            ))
+        ])
+
+        state.requestUnlockForPlan(requested: 1, fromFinishedRun: true)
+        await state.retryAfterUnlock()
+        _ = await applying.value
+
+        XCTAssertEqual(pendingWhenCleared, [false], "a new preview must not be planned before the queued write landed")
+    }
+
+    // AGENTS-INVARIANT: 36
+    @MainActor
+    func testBatchClockSourceAccessFollowsThePreviewsSourceNotSetup() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AppStateBatchScope-\(UUID().uuidString)", isDirectory: true)
+        let readableSource = directory.appendingPathComponent("card", isDirectory: true)
+        try FileManager.default.createDirectory(at: readableSource, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let item = PreviewReviewItem(
+            sourcePath: "/Volumes/Card/DCIM/IMG_0001.JPG",
+            identityRawValue: "1001_digest1",
+            resolvedDate: Date(timeIntervalSince1970: 1_718_452_800),
+            dateSource: .photoMetadata,
+            dateConfidence: .high,
+            plannedDestinationPath: nil,
+            status: .ready,
+            issues: [],
+            bucketTimeZoneOffsetSeconds: 0
+        )
+        let artifact = directory.appendingPathComponent("preview_review_test.jsonl")
+        try String(data: JSONEncoder().encode(item), encoding: .utf8)?
+            .write(to: artifact, atomically: true, encoding: .utf8)
+
+        let harness = AppStateHarness()
+        let state = harness.makeAppState(performInitialBootstrap: false)
+        let store = state.previewReviewStore
+        // The preview was planned from the card; Setup has since been pointed at another folder.
+        harness.setupStore.sourcePath = "/Volumes/Other"
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "manual.source", path: "/Volumes/Other", data: Data("other".utf8))
+        )
+        await store.load(
+            artifactPath: artifact.path,
+            destinationRoot: directory.path,
+            sourceRoot: "/Volumes/Card/DCIM",
+            folderStructure: .yyyyMMDD
+        )
+
+        // Setup's bookmark does not cover the preview's source, and nothing else opens it.
+        guard case .unavailable = state.batchClockSourceAccess() else {
+            return XCTFail("the sheet must be blocked, not given the wrong folder's access")
+        }
+        XCTAssertTrue(harness.folderAccessService.scopedAccessRequests.isEmpty)
+
+        // A bookmark that covers the preview's source is the one that is opened.
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "manual.sourceItem.0", path: "/Volumes/Card", data: Data("card".utf8))
+        )
+        if case .opened = state.batchClockSourceAccess() {} else {
+            XCTFail("a bookmark for the card should be opened")
+        }
+        XCTAssertEqual(harness.folderAccessService.scopedAccessRequests.last?.contains("manual.source"), false)
+
+        // A source the app can read without a bookmark needs none.
+        harness.preferencesStore.removeBookmark(for: "manual.sourceItem.0")
+        await store.load(
+            artifactPath: artifact.path,
+            destinationRoot: directory.path,
+            sourceRoot: readableSource.path,
+            folderStructure: .yyyyMMDD
+        )
+        if case .notNeeded = state.batchClockSourceAccess() {} else {
+            XCTFail("a readable source needs no scope")
+        }
     }
 
     /// PR #321: the preview after an unlock follows the finished copy, never whatever

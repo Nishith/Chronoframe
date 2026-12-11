@@ -173,6 +173,31 @@ public final class PreferencesStore: ObservableObject {
         didSet { persist(guardianNotifyOnBitRot, key: "guardianNotifyOnBitRot") }
     }
 
+    // MARK: - Verify (in-app + catch-up checks)
+
+    /// When on, Chronoframe re-checks the Verify folder on the chosen cadence while
+    /// the app is open, catching up one missed check on launch. Off by default.
+    @Published public var verifyAutoCheckEnabled: Bool {
+        didSet { persist(verifyAutoCheckEnabled, key: "verifyAutoCheckEnabled") }
+    }
+
+    /// The check cadence, in seconds: every week (604 800) or every month
+    /// (2 592 000). Any other value reads as a week.
+    @Published public var verifyCheckIntervalSeconds: Int {
+        didSet {
+            let allowed = Self.allowedVerifyCheckIntervalSeconds(verifyCheckIntervalSeconds)
+            if allowed != verifyCheckIntervalSeconds {
+                verifyCheckIntervalSeconds = allowed
+                return
+            }
+            persist(verifyCheckIntervalSeconds, key: "verifyCheckIntervalSeconds")
+        }
+    }
+
+    private static func allowedVerifyCheckIntervalSeconds(_ seconds: Int) -> Int {
+        seconds == 2_592_000 ? 2_592_000 : 604_800
+    }
+
     public static let minimumGuardianScrubIntervalSeconds = 3_600
     public static let defaultGuardianScrubIntervalSeconds = 604_800
 
@@ -229,6 +254,10 @@ public final class PreferencesStore: ObservableObject {
         self.guardianScrubIntervalSeconds = max(Self.minimumGuardianScrubIntervalSeconds, storedInterval)
         self.guardianAutoMirrorEnabled = defaults.object(forKey: "guardianAutoMirrorEnabled") as? Bool ?? false
         self.guardianNotifyOnBitRot = defaults.object(forKey: "guardianNotifyOnBitRot") as? Bool ?? true
+        self.verifyAutoCheckEnabled = defaults.object(forKey: "verifyAutoCheckEnabled") as? Bool ?? false
+        self.verifyCheckIntervalSeconds = Self.allowedVerifyCheckIntervalSeconds(
+            defaults.object(forKey: "verifyCheckIntervalSeconds") as? Int ?? 604_800
+        )
     }
 
     /// `folderRules` has no default on purpose: every caller must say which folder rules apply,

@@ -125,6 +125,23 @@
         }
       }
     },
+    "A check is still running, so Chronoframe didn't record this. Try again when it finishes. Nothing was changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Prüfung läuft noch, daher hat Chronoframe dies nicht erfasst. Versuche es erneut, wenn sie fertig ist. Es wurde nichts verändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A check is still running, so Chronoframe didn't record this. Try again when it finishes. Nothing was changed."
+          }
+        }
+      }
+    },
     "A file already exists at the new location, so Chronoframe left the original in place. Destination: %@.": {
       "extractionState": "manual",
       "localizations": {
@@ -615,6 +632,40 @@
         }
       }
     },
+    "Choose a location outside the archive folder. Chronoframe doesn't write into the folder it checks.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle einen Ort außerhalb des Archivordners. Chronoframe schreibt nicht in den Ordner, den es prüft."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose a location outside the archive folder. Chronoframe doesn't write into the folder it checks."
+          }
+        }
+      }
+    },
+    "Choose Folder to Check": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ordner zur Prüfung wählen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose Folder to Check"
+          }
+        }
+      }
+    },
     "Choose Folders": {
       "extractionState": "manual",
       "localizations": {
@@ -732,6 +783,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Escolha tanto uma pasta de origem quanto uma de destino antes de iniciar."
+          }
+        }
+      }
+    },
+    "Chronoframe can't open this folder right now. If it's on an external drive, connect the drive and try again. Nothing was changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe kann diesen Ordner gerade nicht öffnen. Liegt er auf einem externen Laufwerk, schließe das Laufwerk an und versuche es erneut. Es wurde nichts verändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe can't open this folder right now. If it's on an external drive, connect the drive and try again. Nothing was changed."
           }
         }
       }
@@ -1336,6 +1404,40 @@
         }
       }
     },
+    "Chronoframe could not save the correction, so nothing was changed. Your original photos were not touched.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe konnte die Korrektur nicht speichern, daher wurde nichts geändert. Deine Originalfotos blieben unangetastet."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe could not save the correction, so nothing was changed. Your original photos were not touched."
+          }
+        }
+      }
+    },
+    "Chronoframe could not undo that correction. Your original photos were not touched.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe konnte diese Korrektur nicht rückgängig machen. Deine Originalfotos blieben unangetastet."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe could not undo that correction. Your original photos were not touched."
+          }
+        }
+      }
+    },
     "Chronoframe could not update Setup. Choose the folder again, or check that the drive is connected.": {
       "extractionState": "manual",
       "localizations": {
@@ -1512,6 +1614,23 @@
         }
       }
     },
+    "Chronoframe couldn't finish checking this folder. Your files were not changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe konnte die Prüfung dieses Ordners nicht abschließen. Deine Dateien wurden nicht verändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe couldn't finish checking this folder. Your files were not changed."
+          }
+        }
+      }
+    },
     "Chronoframe couldn't finish reading this file, so it wasn't compared.": {
       "extractionState": "manual",
       "localizations": {
@@ -1580,6 +1699,23 @@
         }
       }
     },
+    "Chronoframe couldn't record this folder. Your files were not changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe konnte diesen Ordner nicht erfassen. Deine Dateien wurden nicht verändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe couldn't record this folder. Your files were not changed."
+          }
+        }
+      }
+    },
     "Chronoframe couldn't save the list of every file for this copy. Your copies and the receipt are not affected.": {
       "extractionState": "manual",
       "localizations": {
@@ -1593,6 +1729,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Chronoframe couldn't save the list of every file for this copy. Your copies and the receipt are not affected."
+          }
+        }
+      }
+    },
+    "Chronoframe couldn't save the list. Your files were not changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe konnte die Liste nicht speichern. Deine Dateien wurden nicht verändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe couldn't save the list. Your files were not changed."
+          }
+        }
+      }
+    },
+    "Chronoframe couldn't update its record for these files. Your files were not changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe konnte seinen Eintrag für diese Dateien nicht aktualisieren. Deine Dateien wurden nicht verändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe couldn't update its record for these files. Your files were not changed."
           }
         }
       }
@@ -1699,6 +1869,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "O Chronoframe manteve este arquivo porque ele foi alterado desde a transferência original. Arquivo: %@."
+          }
+        }
+      }
+    },
+    "Chronoframe needs a destination folder before it can fix the camera clock. Nothing was changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe braucht einen Zielordner, bevor die Kamerauhr korrigiert werden kann. Es wurde nichts geändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe needs a destination folder before it can fix the camera clock. Nothing was changed."
           }
         }
       }
@@ -2159,6 +2346,23 @@
         }
       }
     },
+    "Every file in this folder is already tracked or waiting for your review. Nothing was changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jede Datei in diesem Ordner ist bereits erfasst oder wartet auf deine Prüfung. Es wurde nichts verändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Every file in this folder is already tracked or waiting for your review. Nothing was changed."
+          }
+        }
+      }
+    },
     "Every recognized file follows the folder layout.": {
       "extractionState": "manual",
       "localizations": {
@@ -2257,6 +2461,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Schließe zuerst den unterbrochenen Kopiervorgang ab"
+          }
+        }
+      }
+    },
+    "Fix Camera Clock": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kamerauhr korrigieren"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fix Camera Clock"
           }
         }
       }
@@ -2480,6 +2701,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Im Ordner Unknown_Date warten keine Dateien."
+          }
+        }
+      }
+    },
+    "No photos in this selection need a new date, so nothing was changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kein Foto in dieser Auswahl braucht ein neues Datum, daher wurde nichts geändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No photos in this selection need a new date, so nothing was changed."
           }
         }
       }
@@ -2773,6 +3011,57 @@
         }
       }
     },
+    "Some folders couldn't be read, so Chronoframe didn't start tracking. Check that Chronoframe can open the whole folder and try again. Nothing was changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einige Ordner konnten nicht gelesen werden, daher hat Chronoframe die Erfassung nicht gestartet. Prüfe, ob Chronoframe den gesamten Ordner öffnen kann, und versuche es erneut. Es wurde nichts verändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some folders couldn't be read, so Chronoframe didn't start tracking. Check that Chronoframe can open the whole folder and try again. Nothing was changed."
+          }
+        }
+      }
+    },
+    "Some folders couldn't be read, so this check is incomplete. No file was marked missing and nothing was changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einige Ordner konnten nicht gelesen werden, daher ist diese Prüfung unvollständig. Keine Datei wurde als fehlend markiert, und es wurde nichts verändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some folders couldn't be read, so this check is incomplete. No file was marked missing and nothing was changed."
+          }
+        }
+      }
+    },
+    "Some of this folder's copy receipts couldn't be read, so Chronoframe didn't start tracking. Nothing was changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einige Kopierbelege dieses Ordners konnten nicht gelesen werden, daher hat Chronoframe die Erfassung nicht gestartet. Es wurde nichts verändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Some of this folder's copy receipts couldn't be read, so Chronoframe didn't start tracking. Nothing was changed."
+          }
+        }
+      }
+    },
     "Sort into dated folders": {
       "extractionState": "manual",
       "localizations": {
@@ -2803,6 +3092,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Kopieren starten?"
+          }
+        }
+      }
+    },
+    "That is more photos than one correction can change at once, so nothing was changed. Try a smaller selection.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das sind mehr Fotos, als eine Korrektur auf einmal ändern kann, daher wurde nichts geändert. Wähle weniger Fotos aus."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That is more photos than one correction can change at once, so nothing was changed. Try a smaller selection."
+          }
+        }
+      }
+    },
+    "That is not a valid date change, so nothing was changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das ist keine gültige Datumsänderung, daher wurde nichts geändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That is not a valid date change, so nothing was changed."
           }
         }
       }
@@ -3017,6 +3340,23 @@
         }
       }
     },
+    "There is no camera clock correction to undo.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es gibt keine Korrektur der Kamerauhr, die rückgängig gemacht werden kann."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There is no camera clock correction to undo."
+          }
+        }
+      }
+    },
     "These %@ new photos and videos will be copied into your library. Nothing else is copied, and your originals are not changed.": {
       "extractionState": "manual",
       "localizations": {
@@ -3064,6 +3404,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Diese Datei hat sich während der Prüfung durch Chronoframe geändert. Deshalb wurde sie nicht verglichen."
+          }
+        }
+      }
+    },
+    "This folder holds Chronoframe's own records, so it can't be checked. Choose the folder that holds your photos and videos. Nothing was changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Ordner enthält Chronoframes eigene Einträge und kann daher nicht geprüft werden. Wähle den Ordner mit deinen Fotos und Videos. Es wurde nichts verändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This folder holds Chronoframe's own records, so it can't be checked. Choose the folder that holds your photos and videos. Nothing was changed."
+          }
+        }
+      }
+    },
+    "This folder's copy receipts don't match where its files are now, so Chronoframe didn't start tracking. Nothing was changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Kopierbelege dieses Ordners passen nicht zu den Dateien, wie sie jetzt dort liegen, daher hat Chronoframe die Erfassung nicht gestartet. Es wurde nichts verändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This folder's copy receipts don't match where its files are now, so Chronoframe didn't start tracking. Nothing was changed."
           }
         }
       }

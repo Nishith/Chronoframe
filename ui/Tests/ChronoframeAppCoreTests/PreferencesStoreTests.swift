@@ -125,6 +125,41 @@ final class PreferencesStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testVerifyAutoCheckDefaultsOff() {
+        let store = PreferencesStore(defaults: defaults)
+        XCTAssertFalse(store.verifyAutoCheckEnabled)
+        XCTAssertEqual(store.verifyCheckIntervalSeconds, 604_800)
+
+        store.verifyAutoCheckEnabled = true
+        let reloaded = PreferencesStore(defaults: defaults)
+        XCTAssertTrue(reloaded.verifyAutoCheckEnabled)
+        // The hidden Guardian preference is a separate key.
+        XCTAssertFalse(reloaded.guardianAutoScrubEnabled)
+    }
+
+    @MainActor
+    func testVerifyIntervalAcceptsWeekOrMonthOnly() {
+        let store = PreferencesStore(defaults: defaults)
+
+        store.verifyCheckIntervalSeconds = 2_592_000
+        XCTAssertEqual(store.verifyCheckIntervalSeconds, 2_592_000)
+        XCTAssertEqual(PreferencesStore(defaults: defaults).verifyCheckIntervalSeconds, 2_592_000)
+
+        store.verifyCheckIntervalSeconds = 86_400
+        XCTAssertEqual(store.verifyCheckIntervalSeconds, 604_800)
+        XCTAssertEqual(PreferencesStore(defaults: defaults).verifyCheckIntervalSeconds, 604_800)
+
+        store.verifyCheckIntervalSeconds = 604_800
+        XCTAssertEqual(store.verifyCheckIntervalSeconds, 604_800)
+
+        // Any other stored value reads as a week.
+        for stored in [0, -1, 1, 3_600, 1_000_000, 2_592_001] {
+            defaults.set(stored, forKey: "verifyCheckIntervalSeconds")
+            XCTAssertEqual(PreferencesStore(defaults: defaults).verifyCheckIntervalSeconds, 604_800, "\(stored)")
+        }
+    }
+
+    @MainActor
     func testGuardianPreferencesPersistAcrossReinit() {
         let store = PreferencesStore(defaults: defaults)
         store.guardianAutoScrubEnabled = true

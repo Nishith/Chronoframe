@@ -129,7 +129,7 @@ ui/Sources/
 
 | Path | Purpose |
 |------|---------|
-| `.organize_cache.db` | SQLite: `FileCache`, `CopyJobs`, `DedupeFeatures`, `DedupeVideoFeatures`, `ReviewOverrides` |
+| `.organize_cache.db` | SQLite: `FileCache`, `CopyJobs`, `DedupeFeatures`, `DedupeVideoFeatures`, `ReviewOverrides`, `ReviewOverrideBatches`, `ReviewOverrideBatchItems` |
 | `.organize_logs/audit_receipt_*.json` | Organize transfer receipt (used by revert) |
 | `.organize_logs/dedupe_audit_receipt_*.json` | Deduplicate receipt |
 | `.organize_logs/dedupe_audit_receipt_*.json.spool` | Versioned append-only dedupe recovery journal, retained when needed |
@@ -140,7 +140,7 @@ ui/Sources/
 | `.organize_logs/run_outcome_*.json` | Copy Summary: one outcome per file found, bound to the receipt (INV-30) |
 | `.organize_log.txt` | Plain run log |
 
-Library Guardian state lives **outside** the protected library, under Application Support keyed by library identity — `guardian/<libraryID>/manifest.db` (trusted-digest manifest), `guardian_mirror_receipt_*.json` / `guardian_restore_receipt_*.json` (+ journals), and `schedule.json` (next-run / last-attempted / last-succeeded). The mirror is a separate writable volume holding the bit-for-bit second copy. Restore is the only Guardian surface that writes the library; a scrub is read-only and a mirror pass writes only the mirror. See `docs/SAFETY_AND_RECOVERY.md` for the trust model and crash-recovery states.
+Library Guardian state lives **outside** the protected library, under Application Support keyed by library identity — `guardian/<libraryID>/manifest.db` (trusted-digest manifest), `guardian_mirror_receipt_*.json` / `guardian_restore_receipt_*.json` (+ journals), `schedule.json` (next-run / last-attempted / last-succeeded), `verify_schedule.json` (Verify's own schedule, so it never overwrites the hidden Guardian workspace's), and `verify_changes.json` (Verify's change log: when each changed or missing file was first found). The mirror is a separate writable volume holding the bit-for-bit second copy. Restore is the only Guardian surface that writes the library; a scrub is read-only and a mirror pass writes only the mirror. See `docs/SAFETY_AND_RECOVERY.md` for the trust model and crash-recovery states.
 
 NAS assessment state also lives **outside** the assessed library, under Application Support `nas/` (`libraries.json`, `libraries/<uuid>/assessment.db`, `leases/`). Other app-side state: `dedupe_reviews/*.json` (saved review state, never execution authority), `dedupe_folder_rules/*.json` (protected folders per dedupe root, INV-35 working id: an unreadable list or a missing protected folder blocks every Deduplicate removal, and `NativeDeduplicateEngine.commit` refuses a plan that contains a protected path), `watched_sources.db`, `photos_import_staging/<uuid>/`, and `lookup/index.db` (file-name index for History's Find a Photo; a cache rebuilt from Copy Summary records and receipts).
 

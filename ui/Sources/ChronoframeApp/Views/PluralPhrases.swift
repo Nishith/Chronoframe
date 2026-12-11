@@ -41,6 +41,10 @@ enum PluralPhrases {
         phrase(count, one: "1 sidecar file not copied", other: "%@ sidecar files not copied", locale: locale, bundle: bundle)
     }
 
+    static func filesMissing(_ count: Int, locale: Locale = .current, bundle: Bundle = .module) -> String {
+        phrase(count, one: "1 file missing", other: "%@ files missing", locale: locale, bundle: bundle)
+    }
+
     static func workers(_ count: Int, bundle: Bundle = .module) -> String {
         phrase(count, one: "1 worker", other: "%@ workers", bundle: bundle)
     }
@@ -202,6 +206,63 @@ enum PluralPhrases {
             count,
             one: "1 file was kept because of your protected folders.",
             other: "%@ files were kept because of your protected folders.",
+            bundle: bundle
+        )
+    }
+
+    // MARK: Camera clock
+
+    /// The four parts of the Fix Camera Clock summary line; each carries its own
+    /// count so every part agrees on its own.
+    static func batchClockSelected(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(count, one: "1 selected", other: "%@ selected", bundle: bundle)
+    }
+
+    static func batchClockPartners(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(
+            count,
+            one: "1 more because it belongs with them",
+            other: "%@ more because they belong with them",
+            bundle: bundle
+        )
+    }
+
+    static func batchClockChanging(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(count, one: "1 will change date", other: "%@ will change date", bundle: bundle)
+    }
+
+    static func batchClockMoving(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(count, one: "1 will move to another folder", other: "%@ will move to another folder", bundle: bundle)
+    }
+
+    /// The sheet's default button: "Apply to 12 Items".
+    static func batchClockApply(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(count, one: "Apply to 1 Item", other: "Apply to %@ Items", bundle: bundle)
+    }
+
+    static func batchClockApplied(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(
+            count,
+            one: "Camera clock corrected for 1 item. Rebuild the preview before copying.",
+            other: "Camera clock corrected for %@ items. Rebuild the preview before copying.",
+            bundle: bundle
+        )
+    }
+
+    static func batchClockUndone(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(
+            count,
+            one: "Undid the clock correction for 1 item.",
+            other: "Undid the clock correction for %@ items.",
+            bundle: bundle
+        )
+    }
+
+    static func batchClockKept(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(
+            count,
+            one: "1 was changed after the batch and was left as it is.",
+            other: "%@ were changed after the batch and were left as they are.",
             bundle: bundle
         )
     }

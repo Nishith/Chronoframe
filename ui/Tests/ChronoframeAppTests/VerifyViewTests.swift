@@ -1,0 +1,271 @@
+#if canImport(ChronoframeAppCore)
+import ChronoframeAppCore
+#endif
+#if canImport(ChronoframeCore)
+import ChronoframeCore
+#endif
+import Foundation
+import XCTest
+@testable import ChronoframeApp
+
+/// Serves one canned outcome so a real `GuardianVerifyStore` can be driven without
+/// touching a folder or Application Support.
+private final class VerifyViewTestEngine: GuardianVerifyEngine, @unchecked Sendable {
+    let outcome: GuardianVerifyOutcome
+    init(outcome: GuardianVerifyOutcome) { self.outcome = outcome }
+
+    func verify(
+        libraryURL: URL,
+        libraryIdentity: GuardianLibraryIdentity,
+        isCancelled: @escaping @Sendable () -> Bool
+    ) async throws -> GuardianVerifyOutcome { outcome }
+
+    func startTracking(
+        libraryURL: URL,
+        outcome: GuardianVerifyOutcome,
+        libraryIdentity: GuardianLibraryIdentity
+    ) async throws -> GuardianVerifyTrackingResult {
+        GuardianVerifyTrackingResult(trackedFromReceipts: 0, trackedAsToday: 1, heldForReview: 0, trackedAt: Date())
+    }
+
+    func markExpected(
+        relativePaths: Set<String>,
+        outcome: GuardianVerifyOutcome,
+        libraryIdentity: GuardianLibraryIdentity
+    ) async throws {}
+}
+
+private final class VerifyViewTestSchedule: GuardianSchedulePersisting, @unchecked Sendable {
+    func load(for identity: GuardianLibraryIdentity) -> GuardianScheduleState { GuardianScheduleState() }
+    func save(_ state: GuardianScheduleState, for identity: GuardianLibraryIdentity) {}
+}
+
+@MainActor
+final class VerifyViewTests: XCTestCase {
+    private let identity = GuardianLibraryIdentity(libraryUUID: "verify-view-tests")
+    private let root = FileManager.default.temporaryDirectory
+        .appendingPathComponent("verify-view-tests-\(UUID().uuidString)", isDirectory: true)
+
+    override func tearDown() {
+        #if DEBUG
+        GuardianVerifyCapability.isEnabledOverride = nil
+        #endif
+        super.tearDown()
+    }
+
+    // MARK: Fixtures
+
+    private func finding(_ path: String, _ status: GuardianIntegrityStatus, trust: GuardianTrustState = .trusted) -> GuardianIntegrityFinding {
+        GuardianIntegrityFinding(
+            relativePath: path,
+            status: status,
+            trustState: trust,
+            observedIdentity: status == .new ? FileIdentity(size: 1, digest: "d-\(path)") : nil,
+            observedModificationTime: status == .new ? 1 : nil
+        )
+    }
+
+    private func outcome(findings: [GuardianIntegrityFinding], partial: Bool = false) -> GuardianVerifyOutcome {
+        let report = GuardianIntegrityReport(
+            generatedAt: Date(timeIntervalSince1970: 1_800_000_000),
+            libraryRoot: root.path,
+            findings: findings,
+            partialScan: partial
+        )
+        let built = GuardianVerifyReportBuilder.build(report: report, manifest: [:], changeLog: GuardianVerifyChangeLog())
+        return GuardianVerifyOutcome(
+            report: report,
+            summary: built.summary,
+            rows: built.rows,
+            baseline: GuardianVerifyBaseline.plan(report: report, manifest: [:]),
+            receiptMatchCount: 0
+        )
+    }
+
+    private var mixedOutcome: GuardianVerifyOutcome {
+        outcome(findings: [
+            finding("a.jpg", .corrupt, trust: .changedPendingReview),
+            finding("b.jpg", .modified, trust: .changedPendingReview),
+            finding("c.jpg", .missing, trust: .changedPendingReview),
+            finding("d.jpg", .unreadable),
+            finding("e.jpg", .dataless),
+            finding("f.jpg", .new, trust: .unprotected),
+            finding("g.jpg", .verified),
+        ])
+    }
+
+    private func makeStore(_ outcome: GuardianVerifyOutcome) -> GuardianVerifyStore {
+        let store = GuardianVerifyStore(
+            engine: VerifyViewTestEngine(outcome: outcome),
+            schedulePersistence: VerifyViewTestSchedule()
+        )
+        store.configure(libraryIdentity: identity, libraryURL: root)
+        return store
+    }
+
+    // MARK: Acceptance
+
+    func testFilterReducesRows() {
+        let rows = mixedOutcome.rows
+        XCTAssertEqual(rows.count, 6)
+
+        XCTAssertEqual(VerifyView.Filter.all.apply(to: rows).count, 6)
+        XCTAssertEqual(VerifyView.Filter.changed.apply(to: rows).map(\.relativePath), ["a.jpg", "b.jpg"])
+        XCTAssertEqual(VerifyView.Filter.missing.apply(to: rows).map(\.relativePath), ["c.jpg"])
+        XCTAssertEqual(VerifyView.Filter.couldNotCheck.apply(to: rows).map(\.relativePath), ["d.jpg", "e.jpg"])
+        XCTAssertEqual(VerifyView.Filter.notTracked.apply(to: rows).map(\.relativePath), ["f.jpg"])
+
+        XCTAssertEqual(VerifyView.Filter.allCases.map(\.title), ["All", "Changed", "Missing", "Couldn't check", "Not tracked"])
+    }
+
+    func testTrackingConfirmCountsOnlyFilesRecordedAsToday() {
+        let base = outcome(findings: [
+            finding("n1.jpg", .new, trust: .unprotected),
+            finding("n2.jpg", .new, trust: .unprotected),
+            finding("n3.jpg", .new, trust: .unprotected),
+        ])
+        XCTAssertEqual(VerifyView.recordedAsTodayCount(base), 3)
+        let withMismatch = GuardianVerifyOutcome(
+            report: base.report,
+            summary: base.summary,
+            rows: base.rows,
+            baseline: base.baseline,
+            receiptMatchCount: 0,
+            receiptMismatchCount: 1
+        )
+        XCTAssertEqual(VerifyView.recordedAsTodayCount(withMismatch), 2, "a file that differs from its receipt is not recorded as it is today")
+        XCTAssertEqual(VerifyView.recordedAsTodayCount(nil), 0)
+    }
+
+    func testTrackedLineCountsEveryTrackedFile() {
+        let result = GuardianVerifyTrackingResult(
+            trackedFromReceipts: 1,
+            trackedAsToday: 2,
+            heldForReview: 4,
+            trackedAt: Date(timeIntervalSince1970: 1_800_000_000),
+            alreadyTracked: 10_000,
+            receiptMismatches: 1
+        )
+        XCTAssertEqual(result.totalTracked, 10_008, "files tracked before this action still count")
+    }
+
+    func testOnlyChangedAndMissingRowsAreSelectable() {
+        let rows = mixedOutcome.rows
+        XCTAssertEqual(VerifyView.selectablePaths(in: rows), ["a.jpg", "b.jpg", "c.jpg"])
+
+        // A selection that reaches for any other row is cut back to the selectable ones.
+        let proposed: Set<String> = ["a.jpg", "c.jpg", "d.jpg", "e.jpg", "f.jpg", "not-a-row.jpg"]
+        XCTAssertEqual(VerifyView.sanitizedSelection(proposed, rows: rows), ["a.jpg", "c.jpg"])
+        XCTAssertTrue(VerifyView.sanitizedSelection(["d.jpg", "f.jpg"], rows: rows).isEmpty)
+    }
+
+    func testNoMirrorOrRestoreControlExists() throws {
+        let banned = try NSRegularExpression(
+            pattern: "mirror|restore|repair|\\bfix",
+            options: [.caseInsensitive]
+        )
+        XCTAssertFalse(VerifyView.controlTitles.isEmpty)
+        for title in VerifyView.controlTitles {
+            let range = NSRange(title.startIndex..., in: title)
+            XCTAssertNil(banned.firstMatch(in: title, range: range), "Control \"\(title)\" names a forbidden action")
+        }
+        XCTAssertEqual(
+            VerifyView.controlTitles,
+            [
+                "Choose Folder…", "Check Now", "Stop", "Start Tracking This Folder as It Is Today",
+                "Mark as Expected…", "Export List…",
+            ]
+        )
+        for identifier in AccessibilityIdentifiers.Verify.all {
+            let range = NSRange(identifier.startIndex..., in: identifier)
+            XCTAssertNil(banned.firstMatch(in: identifier, range: range), "Identifier \(identifier) names a forbidden action")
+        }
+    }
+
+    func testStartTrackingShownOnlyWhenEligible() async {
+        // No check yet.
+        let fresh = makeStore(outcome(findings: []))
+        XCTAssertFalse(VerifyView.offersStartTracking(canStartTracking: fresh.canStartTracking, phase: fresh.phase))
+
+        // A complete check with an untracked file.
+        let untracked = makeStore(outcome(findings: [finding("new.jpg", .new, trust: .unprotected)]))
+        await untracked.verify()
+        XCTAssertTrue(untracked.canStartTracking)
+        XCTAssertTrue(VerifyView.offersStartTracking(canStartTracking: untracked.canStartTracking, phase: untracked.phase))
+        XCTAssertFalse(VerifyView.offersStartTracking(canStartTracking: true, phase: .checking))
+        XCTAssertFalse(VerifyView.offersStartTracking(canStartTracking: true, phase: .tracking))
+
+        // Everything already tracked: nothing to offer.
+        let tracked = makeStore(outcome(findings: [finding("a.jpg", .verified)]))
+        await tracked.verify()
+        XCTAssertFalse(VerifyView.offersStartTracking(canStartTracking: tracked.canStartTracking, phase: tracked.phase))
+
+        // An incomplete check never offers it.
+        let partial = makeStore(outcome(findings: [finding("new.jpg", .new, trust: .unprotected)], partial: true))
+        await partial.verify()
+        XCTAssertFalse(VerifyView.offersStartTracking(canStartTracking: partial.canStartTracking, phase: partial.phase))
+    }
+
+    /// C-08 A: the scope note is in the not-tracked block and under the summary line.
+    func testScopeNoteShownBeforeAndAfterTracking() {
+        let untracked = outcome(findings: [finding("new.jpg", .new, trust: .unprotected)])
+        let before = VerifyView.stateBlock(hasFolder: true, phase: .idle, outcome: untracked, trackingResult: nil)
+        XCTAssertEqual(before, .notTrackedYet)
+        XCTAssertTrue(VerifyView.showsScopeNote(in: before))
+
+        let tracked = outcome(findings: [finding("new.jpg", .verified)])
+        let after = VerifyView.stateBlock(hasFolder: true, phase: .idle, outcome: tracked, trackingResult: nil)
+        XCTAssertEqual(after, .summary)
+        XCTAssertTrue(VerifyView.showsScopeNote(in: after))
+
+        // Not in the blocks that have no folder, no check or no summary to sit under.
+        let result = GuardianVerifyTrackingResult(trackedFromReceipts: 0, trackedAsToday: 1, heldForReview: 0, trackedAt: Date())
+        for block in [VerifyView.StateBlock.noFolder, .empty, .checking, .working, .tracked(result)] {
+            XCTAssertFalse(VerifyView.showsScopeNote(in: block))
+        }
+    }
+
+    // MARK: Supporting behavior
+
+    func testTrackingLineShownOnlyWhileThereIsNoOutcome() async {
+        let tracking = GuardianVerifyTrackingResult(trackedFromReceipts: 1, trackedAsToday: 2, heldForReview: 0, trackedAt: Date())
+        let checked = outcome(findings: [finding("a.jpg", .verified)])
+
+        XCTAssertEqual(
+            VerifyView.stateBlock(hasFolder: false, phase: .noFolder, outcome: nil, trackingResult: nil),
+            .noFolder
+        )
+        XCTAssertEqual(
+            VerifyView.stateBlock(hasFolder: true, phase: .idle, outcome: nil, trackingResult: tracking),
+            .tracked(tracking)
+        )
+        // After the next check the line is gone (D-GVF-125).
+        XCTAssertEqual(
+            VerifyView.stateBlock(hasFolder: true, phase: .idle, outcome: checked, trackingResult: tracking),
+            .summary
+        )
+        XCTAssertEqual(
+            VerifyView.stateBlock(hasFolder: true, phase: .checking, outcome: nil, trackingResult: nil),
+            .checking
+        )
+        XCTAssertEqual(
+            VerifyView.stateBlock(hasFolder: true, phase: .idle, outcome: nil, trackingResult: nil),
+            .empty
+        )
+        XCTAssertEqual(
+            VerifyView.stateBlock(
+                hasFolder: true, phase: .idle,
+                outcome: outcome(findings: [finding("n.jpg", .new, trust: .unprotected)]),
+                trackingResult: nil
+            ),
+            .notTrackedYet
+        )
+    }
+
+    func testSidebarShowsProgressOnlyWhileChecking() {
+        XCTAssertTrue(SidebarView.showsVerifyProgress(phase: .checking))
+        XCTAssertFalse(SidebarView.showsVerifyProgress(phase: .idle))
+        XCTAssertFalse(SidebarView.showsVerifyProgress(phase: .tracking))
+        XCTAssertFalse(SidebarView.showsVerifyProgress(phase: .noFolder))
+    }
+}

@@ -63,6 +63,12 @@ enum AccessibilityIdentifiers {
     static let runNextStepCard = "run.nextStep.card"
     static let runNextStepFindDuplicates = "run.nextStep.findDuplicates"
     static let previewReviewFilter = "previewReviewFilter"
+    static let previewReviewFixClock = "previewReviewFixClock"
+    static let previewReviewUndoBatch = "previewReviewUndoBatch"
+    static let batchClockSheet = "batchClockSheet"
+    static let batchClockMode = "batchClockMode"
+    static let batchClockApply = "batchClockApply"
+    static let batchClockRow = "batchClockRow"
 
     // MARK: - Organize
 
@@ -175,6 +181,30 @@ enum AccessibilityIdentifiers {
         ]
     }
 
+    // MARK: - Verify
+
+    /// Identifiers for the Verify workspace. There is deliberately no identifier for
+    /// any action that changes a file in the checked folder.
+    enum Verify {
+        static let chooseFolder = "verify.chooseFolder"
+        static let checkNow = "verify.checkNow"
+        static let stop = "verify.stop"
+        static let startTracking = "verify.startTracking"
+        static let markExpected = "verify.markExpected"
+        static let exportList = "verify.exportList"
+        static let filter = "verify.filter"
+        static let findingsTable = "verify.findingsTable"
+        static let scheduleToggle = "verify.scheduleToggle"
+        static let intervalPicker = "verify.intervalPicker"
+        static let statusMessage = "verify.statusMessage"
+        static let stateBlock = "verify.stateBlock"
+
+        static let all: [String] = [
+            chooseFolder, checkNow, stop, startTracking, markExpected, exportList,
+            filter, findingsTable, scheduleToggle, intervalPicker, statusMessage, stateBlock,
+        ]
+    }
+
     // MARK: - Guided setup
 
     /// Identifiers for the guided first-run setup. The place buttons are keyed by
@@ -237,6 +267,8 @@ enum AccessibilityIdentifiers {
         runOutcomeSeeEveryFile, runOutcomeDetailClose, runOutcomeDetailFilter, runOutcomeDetailSearch,
         runOutcomeDetailRebuildPreview, runOutcomeDetailList,
         runPreviewSummary, previewReviewFilter,
+        previewReviewFixClock, previewReviewUndoBatch,
+        batchClockSheet, batchClockMode, batchClockApply, batchClockRow,
         runDetailsDisclosure, layoutPictureYearMonth, layoutPictureYearMonthDay, layoutPictureYear,
         refreshLibraryHealthButton, reorganizeDestinationButton,
         dedupeAcceptAllSuggestionsButton, dedupeAcceptClusterSuggestionButton,
@@ -258,5 +290,5 @@ enum AccessibilityIdentifiers {
         activeProfileBadge,
         trialIndicatorOrganize, trialIndicatorDedupe,
         diagnosticsLogBufferStepper, smartEventSuggestionsToggle,
-    ] + NAS.all + Guided.all
+    ] + NAS.all + Verify.all + Guided.all
 }

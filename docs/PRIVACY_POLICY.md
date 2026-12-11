@@ -26,7 +26,7 @@ For each destination folder you choose, Chronoframe may create local support fil
 - `.organize_logs/`
 - `.organize_log.txt`
 
-These files may include validated file identities, photo/video analysis features, copy-queue state, operation-lock diagnostics, receipts, and temporary recovery journals. They support previews, interruption recovery, history, revert, and faster future scans. They stay in the destination folder you selected and are never uploaded.
+These files may include validated file identities, photo/video analysis features, copy-queue state, operation-lock diagnostics, receipts, and temporary recovery journals. They support previews, interruption recovery, history, revert, and faster future scans. They stay in the destination folder you selected and are never uploaded. The camera model Chronoframe reads from a photo, which the Fix Camera Clock sheet uses to let you select photos by camera, is stored only in the preview file in that destination folder's `.organize_logs/` folder; it is never sent anywhere and needs no account.
 
 ## Network Use
 
