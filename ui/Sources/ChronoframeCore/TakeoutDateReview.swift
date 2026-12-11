@@ -1,7 +1,8 @@
 import Foundation
 
 /// What the planner learned from Google Takeout sidecars in one planning pass.
-/// In memory only: tests and the CLI read it, nothing persists or shows it.
+/// In memory only: the planning result carries it for tests. Neither the app
+/// nor the CLI reads it, and nothing persists or shows it.
 public struct TakeoutPlanSummary: Equatable, Sendable {
     /// Sidecars paired with exactly one photo or video.
     public var matchedSidecars: Int
