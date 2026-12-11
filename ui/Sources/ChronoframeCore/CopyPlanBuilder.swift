@@ -149,12 +149,17 @@ public enum CopyPlanBuilder {
         var overflowDates: [String] = []
         var infoMessages: [String] = []
         var plannedTransfers: [PlannedTransfer] = []
+        // INV-37: RAW+JPEG partners share one number per day.
+        var allocator = PairedSequenceAllocator()
+        for item in newFilesByDate.values.joined() {
+            allocator.noteCandidate(sourcePath: item.0.sourcePath)
+        }
 
         for dateBucket in newFilesByDate.keys.sorted() {
             let groupedFiles = newFilesByDate[dateBucket] ?? []
             let existingMaxSequence = primarySequences[dateBucket] ?? 0
             let startSequence = existingMaxSequence + 1
-            let endSequence = startSequence + groupedFiles.count - 1
+            // The width is sized for one number per file; pairs sharing a number only use fewer.
             let dayWidth = plannedSequenceWidth(
                 existingMaxSequence: existingMaxSequence,
                 newItemCount: groupedFiles.count,
@@ -181,8 +186,9 @@ public enum CopyPlanBuilder {
                 )
             }
 
-            for (offset, item) in groupedFiles.enumerated() {
-                let sequence = startSequence + offset
+            allocator.startDay(firstSequence: startSequence)
+            for item in groupedFiles {
+                let sequence = allocator.sequence(for: item.0.sourcePath)
                 let destinationPath = buildDestinationPath(
                     for: item.0.sourcePath,
                     destinationRoot: destinationRoot,
@@ -206,7 +212,7 @@ public enum CopyPlanBuilder {
                 )
             }
 
-            primarySequences[dateBucket] = endSequence
+            primarySequences[dateBucket] = allocator.lastAssignedSequence ?? existingMaxSequence
         }
 
         for dateBucket in duplicatesByDate.keys.sorted() {

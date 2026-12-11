@@ -202,6 +202,8 @@ Supported destination layouts:
 | `YYYY/Mon/Event` | `2024/Jun/Tahoe Trip/2024-06-15_001.jpg` |
 | `Flat` | `2024-06-15_001.jpg` |
 
+Files are numbered per day. A RAW file and its JPEG or HEIC partner from the same folder share one number (`2024-06-15_011.DNG` and `2024-06-15_011.JPG`), so Deduplicate still treats them as a pair after Organize.
+
 `YYYY/Mon/Event` uses an accepted event override when one exists. Without an accepted override, it preserves the existing behavior of using the source file's immediate parent folder as the event segment. Files without a date route to `Unknown_Date/`.
 
 Preview scans the source and destination, hashes content, resolves dates, classifies files, writes artifacts, and shows a transfer plan before any copying happens.

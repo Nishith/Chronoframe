@@ -81,6 +81,7 @@ MEANINGFUL_BASENAMES=(
     FreeDedupeBatchPlanner
     FolderSizeEstimator
     CopyPlanBuilder
+    PairedSequenceAllocator
     DryRunPlanner
     EditedVariantDestinations
     MediaDiscovery

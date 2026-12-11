@@ -1,5 +1,12 @@
 # Decisions
 
+## RAW+JPEG partners share a sequence number (2026-12-10)
+
+- Found by the B13 sample-library session: Organize numbered every file on its own, so `IMG_1.CR3` and `IMG_1.JPG` became `…_011.CR3` and `…_012.JPG`, and Deduplicate (which pairs RAW+JPEG by base name, INV-14) no longer saw the pair on an organized library. No unique content was at risk; the paired copy could lose the keeper preference to a lone copy. Owner, 2026-12-10: investigate and fix as a bug.
+- Fix (agent's call): `PairedSequenceAllocator`, used by `CopyPlanBuilder` and both `DryRunPlanner` paths, gives partners one number per day (INV-37). New copies only; existing libraries, receipts and revert are unchanged. The day's sequence width is still sized for one number per file (can be one digit wider than needed; harmless).
+- Out of scope, noted: Live Photos pair by content identifier in a folder, not by name, so they survive Organize when both halves land on the same day. Edited variants (`<stem>-edited.<ext>`, INV-31) already follow their original through `EditedVariantDestinations.relink`, which runs after numbering, so a variant of a paired JPEG becomes `<shared stem>-edited.<ext>`. Duplicates in `Duplicate/` and partners filed on different days are numbered on their own.
+- INV-37, not 34: #318's Takeout invariant is numbered at merge and may take 34; #316, #320 and #317 use 33, 35 and 36.
+
 ## Release 2.1 scope and press lens (2026-11-30)
 
 - Owner: 2.1 ships when ranks 1 to 11 of the next-half review and anything added since are done; there is no date. Press outreach follows 2.1.
