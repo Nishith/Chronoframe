@@ -155,15 +155,28 @@ public enum CopyPlanBuilder {
         var overflowDates: [String] = []
         var infoMessages: [String] = []
         var plannedTransfers: [PlannedTransfer] = []
+        // INV-37: RAW+JPEG partners share one number per day.
+        var allocator = PairedSequenceAllocator()
+        for (dateBucket, items) in newFilesByDate {
+            for item in items {
+                allocator.noteCandidate(sourcePath: item.0.sourcePath, dateBucket: dateBucket)
+            }
+        }
 
         for dateBucket in newFilesByDate.keys.sorted() {
             let groupedFiles = newFilesByDate[dateBucket] ?? []
             let existingMaxSequence = primarySequences[dateBucket] ?? 0
             let startSequence = existingMaxSequence + 1
-            let endSequence = startSequence + groupedFiles.count - 1
+            // Sized by distinct numbers: RAW+JPEG partners share one (INV-37).
+            let numberCount = allocator.distinctNumberCount(
+                dateBucket: dateBucket,
+                fileCount: groupedFiles.count
+            ) { visit in
+                for item in groupedFiles { visit(item.0.sourcePath) }
+            }
             let dayWidth = plannedSequenceWidth(
                 existingMaxSequence: existingMaxSequence,
-                newItemCount: groupedFiles.count,
+                newItemCount: numberCount,
                 defaultWidth: namingRules.sequenceWidth
             )
 
@@ -181,14 +194,15 @@ public enum CopyPlanBuilder {
                 infoMessages.append(
                     sequenceWidthInfoMessage(
                         dateBucket: dateBucket,
-                        count: groupedFiles.count,
+                        count: numberCount,
                         width: dayWidth
                     )
                 )
             }
 
-            for (offset, item) in groupedFiles.enumerated() {
-                let sequence = startSequence + offset
+            allocator.startDay(dateBucket: dateBucket, firstSequence: startSequence)
+            for item in groupedFiles {
+                let sequence = allocator.sequence(for: item.0.sourcePath)
                 let destinationPath = buildDestinationPath(
                     for: item.0.sourcePath,
                     destinationRoot: destinationRoot,
@@ -212,7 +226,7 @@ public enum CopyPlanBuilder {
                 )
             }
 
-            primarySequences[dateBucket] = endSequence
+            primarySequences[dateBucket] = allocator.lastAssignedSequence ?? existingMaxSequence
         }
 
         for dateBucket in duplicatesByDate.keys.sorted() {

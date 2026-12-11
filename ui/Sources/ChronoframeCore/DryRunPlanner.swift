@@ -428,10 +428,18 @@ public struct DryRunPlanner: Sendable {
         var overflowDates: Set<String> = []
         var infoMessages: [String] = []
         var transfers: [PlannedTransfer] = []
+        // INV-37: RAW+JPEG partners share one number per day.
+        var pairAllocator = planningSpool.pairedSequenceAllocator
 
         for dateBucket in planningSpool.primaryDateBuckets.sorted() {
             try Self.throwIfCancelled(isCancelled)
-            let groupedFileTotal = planningSpool.primaryCount(for: dateBucket)
+            // Sized by distinct numbers: RAW+JPEG partners share one (INV-37).
+            let groupedFileTotal = try pairAllocator.distinctNumberCount(
+                dateBucket: dateBucket,
+                fileCount: planningSpool.primaryCount(for: dateBucket)
+            ) { visit in
+                try planningSpool.enumeratePrimaryRecords(for: dateBucket) { visit($0.sourcePath) }
+            }
             let existingMaxSequence = primarySequences[dateBucket] ?? 0
             let startSequence = existingMaxSequence + 1
             let dayWidth = CopyPlanBuilder.plannedSequenceWidth(
@@ -460,12 +468,11 @@ public struct DryRunPlanner: Sendable {
                 )
             }
 
-            var groupedFileCount = 0
+            pairAllocator.startDay(dateBucket: dateBucket, firstSequence: startSequence)
 
             try planningSpool.enumeratePrimaryRecords(for: dateBucket) { record in
                 try Self.throwIfCancelled(isCancelled)
-                groupedFileCount += 1
-                let sequence = startSequence + groupedFileCount - 1
+                let sequence = pairAllocator.sequence(for: record.sourcePath)
 
                 transfers.append(
                     PlannedTransfer(
@@ -489,8 +496,8 @@ public struct DryRunPlanner: Sendable {
                 )
             }
 
-            if groupedFileCount > 0 {
-                primarySequences[dateBucket] = startSequence + groupedFileCount - 1
+            if let lastSequence = pairAllocator.lastAssignedSequence {
+                primarySequences[dateBucket] = lastSequence
             }
         }
 
@@ -895,10 +902,18 @@ public struct DryRunPlanner: Sendable {
         var overflowDates: Set<String> = []
         var infoMessages: [String] = []
         var transfers: [PlannedTransfer] = []
+        // INV-37: RAW+JPEG partners share one number per day.
+        var pairAllocator = planningSpool.pairedSequenceAllocator
 
         for dateBucket in planningSpool.primaryDateBuckets.sorted() {
             try Self.throwIfCancelled(isCancelled)
-            let groupedFileTotal = planningSpool.primaryCount(for: dateBucket)
+            // Sized by distinct numbers: RAW+JPEG partners share one (INV-37).
+            let groupedFileTotal = try pairAllocator.distinctNumberCount(
+                dateBucket: dateBucket,
+                fileCount: planningSpool.primaryCount(for: dateBucket)
+            ) { visit in
+                try planningSpool.enumeratePrimaryRecords(for: dateBucket) { visit($0.sourcePath) }
+            }
             let existingMaxSequence = primarySequences[dateBucket] ?? 0
             let startSequence = existingMaxSequence + 1
             let dayWidth = CopyPlanBuilder.plannedSequenceWidth(
@@ -927,12 +942,11 @@ public struct DryRunPlanner: Sendable {
                 )
             }
 
-            var groupedFileCount = 0
+            pairAllocator.startDay(dateBucket: dateBucket, firstSequence: startSequence)
 
             try planningSpool.enumeratePrimaryRecords(for: dateBucket) { record in
                 try Self.throwIfCancelled(isCancelled)
-                groupedFileCount += 1
-                let sequence = startSequence + groupedFileCount - 1
+                let sequence = pairAllocator.sequence(for: record.sourcePath)
 
                 transfers.append(
                     PlannedTransfer(
@@ -956,8 +970,8 @@ public struct DryRunPlanner: Sendable {
                 )
             }
 
-            if groupedFileCount > 0 {
-                primarySequences[dateBucket] = startSequence + groupedFileCount - 1
+            if let lastSequence = pairAllocator.lastAssignedSequence {
+                primarySequences[dateBucket] = lastSequence
             }
         }
 
@@ -1657,6 +1671,8 @@ private final class PlanningSpool {
     private var primaryHandlesByDateBucket: [String: FileHandle] = [:]
     private var primaryURLsByDateBucket: [String: URL] = [:]
     private var primaryCountsByDateBucket: [String: Int] = [:]
+    /// Knows every primary file's RAW pair key once appending is done (INV-37).
+    private(set) var pairedSequenceAllocator = PairedSequenceAllocator()
     private var duplicateHandlesByDateBucket: [String: FileHandle] = [:]
     private var duplicateURLsByDateBucket: [String: URL] = [:]
     private var duplicateCountsByDateBucket: [String: Int] = [:]
@@ -1705,6 +1721,7 @@ private final class PlanningSpool {
         let handle = try primaryHandle(for: dateBucket)
         try handle.write(contentsOf: encodeLine([sourcePath, identity.rawValue, eventNameOverride ?? ""]))
         primaryCountsByDateBucket[dateBucket, default: 0] += 1
+        pairedSequenceAllocator.noteCandidate(sourcePath: sourcePath, dateBucket: dateBucket)
     }
 
     func appendDuplicate(
