@@ -1116,7 +1116,6 @@ final class GuardianVerifyStoreTests: XCTestCase {
         )
         let engine = MockGuardianVerifyEngine(verifyResult: .success(findings))
         let store = await primedStore(engine, primedWith: findings)
-        store.selectedPaths = ["c.jpg", "m.jpg"]
 
         let ran = await store.runDueCheckIfNeeded(interval: 604_800, enabled: true, now: now)
 
@@ -1124,5 +1123,81 @@ final class GuardianVerifyStoreTests: XCTestCase {
         XCTAssertEqual(engine.trackingCount, 0)
         XCTAssertTrue(engine.markCalls.isEmpty)
         XCTAssertEqual(notifier.calls.count, 1)
+    }
+
+    // MARK: Scheduled checks and the user's own actions
+
+    // AGENTS-INVARIANT: 33
+    func testDueCheckWaitsWhileAConfirmationIsOpenOrAnySelectionIsPending() async {
+        let findings = outcome(rows: [row("c.jpg", .changed), row("n.jpg", .notTracked)], trackable: ["n.jpg"], alreadyTrusted: 3)
+        let engine = MockGuardianVerifyEngine(verifyResult: .success(findings))
+        let store = await primedStore(engine, primedWith: findings)
+        XCTAssertEqual(engine.verifyCount, 1)
+        let due = now.addingTimeInterval(700_000)
+
+        // A "Start Tracking" confirmation is open: the tick must not replace the outcome
+        // the user is confirming against.
+        store.confirmingTracking = true
+        var ran = await store.runDueCheckIfNeeded(interval: 604_800, enabled: true, now: due)
+        XCTAssertFalse(ran)
+        store.confirmingTracking = false
+
+        store.confirmingMarkExpected = true
+        ran = await store.runDueCheckIfNeeded(interval: 604_800, enabled: true, now: due)
+        XCTAssertFalse(ran)
+        store.confirmingMarkExpected = false
+
+        // A selection waiting for "Mark as Expected" is not cleared by a scheduled check.
+        store.selectedPaths = ["c.jpg"]
+        ran = await store.runDueCheckIfNeeded(interval: 604_800, enabled: true, now: due)
+        XCTAssertFalse(ran)
+        XCTAssertEqual(store.selectedPaths, ["c.jpg"])
+        XCTAssertEqual(engine.verifyCount, 1, "no check started")
+        XCTAssertTrue(store.hasPendingUserAction)
+
+        // Once the user is done, the missed check runs.
+        store.dismissPendingInteraction()
+        XCTAssertFalse(store.hasPendingUserAction)
+        ran = await store.runDueCheckIfNeeded(interval: 604_800, enabled: true, now: due)
+        XCTAssertTrue(ran)
+        XCTAssertEqual(engine.verifyCount, 2)
+    }
+
+    func testConfigureAnotherFolderClosesPendingConfirmations() async {
+        let engine = MockGuardianVerifyEngine(verifyResult: .success(outcome(trackable: ["n.jpg"])))
+        let store = makeStore(engine)
+        store.configure(libraryIdentity: identityA, libraryURL: library)
+        store.confirmingTracking = true
+        store.confirmingMarkExpected = true
+
+        store.configure(libraryIdentity: identityB, libraryURL: otherLibrary)
+        XCTAssertFalse(store.confirmingTracking)
+        XCTAssertFalse(store.confirmingMarkExpected)
+    }
+
+    func testActionsRefusedWhileACheckRunsSayWhy() async {
+        let findings = outcome(rows: [row("c.jpg", .changed), row("n.jpg", .notTracked)], trackable: ["n.jpg"])
+        let engine = MockGuardianVerifyEngine(verifyResult: .success(findings))
+        let store = await primedStore(engine, primedWith: findings)
+        store.selectedPaths = ["c.jpg"]
+        let gate = VerifyGate()
+        engine.verifyGate = gate
+        let running = Task { await store.verify() }
+        while !gate.isWaiting { await Task.yield() }
+        XCTAssertEqual(store.phase, .checking)
+        XCTAssertNil(store.statusMessage)
+
+        await store.startTracking()
+        let busy = "A check is still running, so Chronoframe didn't record this. Try again when it finishes. Nothing was changed."
+        XCTAssertEqual(store.statusMessage, busy)
+        XCTAssertEqual(engine.trackingCount, 0)
+
+        store.selectedPaths = ["c.jpg"]
+        await store.markSelectedExpected()
+        XCTAssertEqual(store.statusMessage, busy)
+        XCTAssertTrue(engine.markCalls.isEmpty)
+
+        gate.open()
+        await running.value
     }
 }

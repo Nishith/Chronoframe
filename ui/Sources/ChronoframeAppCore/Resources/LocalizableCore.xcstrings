@@ -125,6 +125,23 @@
         }
       }
     },
+    "A check is still running, so Chronoframe didn't record this. Try again when it finishes. Nothing was changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eine Prüfung läuft noch, daher hat Chronoframe dies nicht erfasst. Versuche es erneut, wenn sie fertig ist. Es wurde nichts verändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A check is still running, so Chronoframe didn't record this. Try again when it finishes. Nothing was changed."
+          }
+        }
+      }
+    },
     "A file already exists at the new location, so Chronoframe left the original in place. Destination: %@.": {
       "extractionState": "manual",
       "localizations": {

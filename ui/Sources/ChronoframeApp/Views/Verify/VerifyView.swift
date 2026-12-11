@@ -116,8 +116,6 @@ struct VerifyView: View {
     @ObservedObject private var store: GuardianVerifyStore
     @ObservedObject private var preferences: PreferencesStore
     @State private var filter: Filter = .all
-    @State private var confirmingTracking = false
-    @State private var confirmingMarkExpected = false
 
     init(appState: AppState) {
         self.appState = appState
@@ -150,9 +148,12 @@ struct VerifyView: View {
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .navigationTitle(Text(LocalizedStringKey(Self.navigationTitle), bundle: .module))
+        // An unconfirmed selection or dialog must not outlive the screen it belongs to:
+        // while one is pending, scheduled checks wait.
+        .onDisappear { store.dismissPendingInteraction() }
         .confirmationDialog(
             Text(LocalizedStringKey(VerifyCopy.trackingConfirmTitle), bundle: .module),
-            isPresented: $confirmingTracking,
+            isPresented: $store.confirmingTracking,
             titleVisibility: .visible
         ) {
             Button {
@@ -168,7 +169,7 @@ struct VerifyView: View {
         }
         .confirmationDialog(
             Text(LocalizedStringKey(VerifyCopy.markExpectedConfirmTitle), bundle: .module),
-            isPresented: $confirmingMarkExpected,
+            isPresented: $store.confirmingMarkExpected,
             titleVisibility: .visible
         ) {
             Button {
@@ -437,7 +438,7 @@ struct VerifyView: View {
 
             if Self.offersStartTracking(canStartTracking: store.canStartTracking, phase: store.phase) {
                 Button {
-                    confirmingTracking = true
+                    store.confirmingTracking = true
                 } label: {
                     Text(LocalizedStringKey(VerifyCopy.startTrackingButton), bundle: .module)
                 }
@@ -445,7 +446,7 @@ struct VerifyView: View {
             }
 
             Button {
-                confirmingMarkExpected = true
+                store.confirmingMarkExpected = true
             } label: {
                 Text(LocalizedStringKey(VerifyCopy.markExpectedButton), bundle: .module)
             }

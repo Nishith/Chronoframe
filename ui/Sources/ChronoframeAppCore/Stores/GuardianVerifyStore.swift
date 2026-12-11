@@ -32,6 +32,25 @@ public final class GuardianVerifyStore: ObservableObject {
     /// A plain, reassuring status/error line. Never raw error text.
     @Published public private(set) var statusMessage: String?
     @Published public var selectedPaths: Set<String> = []
+    /// Whether the "Start Tracking" or "Mark as Expected" confirmation is on screen.
+    /// Kept here, not in the view, so a scheduled check can see it and wait.
+    @Published public var confirmingTracking = false
+    @Published public var confirmingMarkExpected = false
+
+    /// The user is in the middle of an action (a confirmation is open or a selection is
+    /// waiting for "Mark as Expected"). A scheduled check does not start over it: it
+    /// would replace the check the user is acting on and clear their selection.
+    public var hasPendingUserAction: Bool {
+        confirmingTracking || confirmingMarkExpected || !selectedPaths.isEmpty
+    }
+
+    /// Drop an unconfirmed selection and close any confirmation, for example when the
+    /// user leaves the workspace, so a stale one can't hold a scheduled check off.
+    public func dismissPendingInteraction() {
+        confirmingTracking = false
+        confirmingMarkExpected = false
+        selectedPaths = []
+    }
 
     private let engine: any GuardianVerifyEngine
     private let scheduler: GuardianScheduler
@@ -90,7 +109,7 @@ public final class GuardianVerifyStore: ObservableObject {
         folderGeneration += 1
         outcome = nil
         trackingResult = nil
-        selectedPaths = []
+        dismissPendingInteraction()
         statusMessage = nil
     }
 
@@ -178,6 +197,7 @@ public final class GuardianVerifyStore: ObservableObject {
     /// manual check), tracking also starts the folder's first schedule period, so a
     /// check doesn't hash the whole archive again straight after it was recorded.
     public func startTracking(scheduleInterval: TimeInterval? = nil) async {
+        if refuseBecauseBusy() { return }
         guard phase == .idle, let outcome, let libraryIdentity, let libraryURL else { return }
         // Defence in depth: an ineligible check never reaches the engine; the user is
         // told which situation it is, with the engine's own wording.
@@ -226,6 +246,14 @@ public final class GuardianVerifyStore: ObservableObject {
         }
     }
 
+    /// An explicit action that arrives while a check or another recording is running
+    /// is refused, and the user is told, not left with a button that did nothing.
+    private func refuseBecauseBusy() -> Bool {
+        guard phase == .checking || phase == .tracking else { return false }
+        statusMessage = CoreL10n.text("A check is still running, so Chronoframe didn't record this. Try again when it finishes. Nothing was changed.")
+        return true
+    }
+
     // MARK: - Mark as expected (explicit only)
 
     /// True when the selection is non-empty and every selected path is a changed or
@@ -239,6 +267,7 @@ public final class GuardianVerifyStore: ObservableObject {
     /// Record the selected changed files as expected and stop expecting the selected
     /// missing ones, then check again.
     public func markSelectedExpected() async {
+        if refuseBecauseBusy() { return }
         guard phase == .idle, canMarkExpected, let outcome, let libraryIdentity, let libraryURL else { return }
         let generation = folderGeneration
         let paths = selectedPaths
@@ -316,7 +345,7 @@ public final class GuardianVerifyStore: ObservableObject {
         enabled: Bool,
         now: Date = Date()
     ) async -> Bool {
-        guard phase == .idle, let libraryIdentity, let libraryURL else { return false }
+        guard phase == .idle, !hasPendingUserAction, let libraryIdentity, let libraryURL else { return false }
         guard outcome?.baseline.hasBaseline == true || trackingResult != nil || scheduleState.lastSucceededAt != nil else { return false }
         let decision = scheduler.scrubDecision(
             state: scheduleState,
