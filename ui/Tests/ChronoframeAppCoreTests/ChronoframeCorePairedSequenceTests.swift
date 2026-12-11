@@ -135,6 +135,28 @@ final class ChronoframeCorePairedSequenceTests: XCTestCase {
         XCTAssertEqual(result.sequenceState.primaryByDate["2024-06-15"], 2)
     }
 
+    // AGENTS-INVARIANT: 37
+    func testPartnersStayApartWhenTheirRawIsFiledOnAnotherDay() {
+        let result = CopyPlanBuilder.build(
+            sourceFiles: [
+                candidate("/source/a/IMG_1.CR3", identity: "6_a", date: "2024-06-15"),
+                candidate("/source/a/IMG_1.JPG", identity: "6_b", date: "2024-06-16"),
+                candidate("/source/a/IMG_1.HEIC", identity: "6_c", date: "2024-06-16"),
+            ],
+            destinationSnapshot: emptySnapshot(),
+            destinationRoot: "/dest"
+        )
+
+        XCTAssertEqual(
+            result.copyJobs.map(\.destinationPath),
+            [
+                "/dest/2024/06/15/2024-06-15_001.CR3",
+                "/dest/2024/06/16/2024-06-16_001.JPG",
+                "/dest/2024/06/16/2024-06-16_002.HEIC",
+            ]
+        )
+    }
+
     // MARK: - DryRunPlanner (both paths), then Deduplicate's pair detector
 
     // AGENTS-INVARIANT: 37

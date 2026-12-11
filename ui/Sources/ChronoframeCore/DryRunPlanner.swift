@@ -397,7 +397,7 @@ public struct DryRunPlanner: Sendable {
                 )
             }
 
-            pairAllocator.startDay(firstSequence: startSequence)
+            pairAllocator.startDay(dateBucket: dateBucket, firstSequence: startSequence)
 
             try planningSpool.enumeratePrimaryRecords(for: dateBucket) { record in
                 try Self.throwIfCancelled(isCancelled)
@@ -798,7 +798,7 @@ public struct DryRunPlanner: Sendable {
                 )
             }
 
-            pairAllocator.startDay(firstSequence: startSequence)
+            pairAllocator.startDay(dateBucket: dateBucket, firstSequence: startSequence)
 
             try planningSpool.enumeratePrimaryRecords(for: dateBucket) { record in
                 try Self.throwIfCancelled(isCancelled)
@@ -1562,7 +1562,7 @@ private final class PlanningSpool {
         let handle = try primaryHandle(for: dateBucket)
         try handle.write(contentsOf: encodeLine([sourcePath, identity.rawValue, eventNameOverride ?? ""]))
         primaryCountsByDateBucket[dateBucket, default: 0] += 1
-        pairedSequenceAllocator.noteCandidate(sourcePath: sourcePath)
+        pairedSequenceAllocator.noteCandidate(sourcePath: sourcePath, dateBucket: dateBucket)
     }
 
     func appendDuplicate(

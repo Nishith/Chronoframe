@@ -151,8 +151,10 @@ public enum CopyPlanBuilder {
         var plannedTransfers: [PlannedTransfer] = []
         // INV-37: RAW+JPEG partners share one number per day.
         var allocator = PairedSequenceAllocator()
-        for item in newFilesByDate.values.joined() {
-            allocator.noteCandidate(sourcePath: item.0.sourcePath)
+        for (dateBucket, items) in newFilesByDate {
+            for item in items {
+                allocator.noteCandidate(sourcePath: item.0.sourcePath, dateBucket: dateBucket)
+            }
         }
 
         for dateBucket in newFilesByDate.keys.sorted() {
@@ -186,7 +188,7 @@ public enum CopyPlanBuilder {
                 )
             }
 
-            allocator.startDay(firstSequence: startSequence)
+            allocator.startDay(dateBucket: dateBucket, firstSequence: startSequence)
             for item in groupedFiles {
                 let sequence = allocator.sequence(for: item.0.sourcePath)
                 let destinationPath = buildDestinationPath(

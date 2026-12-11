@@ -8,26 +8,28 @@ import Foundation
 /// (`DeduplicatePairDetector`). Organize used to number every file on its own, which gave
 /// partners different names and hid the pair from Deduplicate after Organize.
 ///
-/// Only primary (non-duplicate) copies are paired. A file whose partner lands on another
-/// day is numbered on its own day. A second file with an extension already used under a
+/// Only primary (non-duplicate) copies are paired, and only when the RAW is filed on the
+/// same day as the partner. A file whose RAW lands on another day is numbered on its own. A second file with an extension already used under a
 /// shared number gets a number of its own, so two destinations never differ only by case.
 struct PairedSequenceAllocator {
-    /// Base-name keys (`<folder>/<base name>`) of the RAW files being planned.
-    private(set) var rawPairKeys: Set<String> = []
+    /// Base-name keys (`<folder>/<base name>`) of the RAW files being planned, per day bucket.
+    private var rawPairKeysByDate: [String: Set<String>] = [:]
+    private var currentRawPairKeys: Set<String> = []
 
     private var nextSequence = 1
     private var sharedByKey: [String: (sequence: Int, extensions: Set<String>)] = [:]
     private(set) var lastAssignedSequence: Int?
 
     /// Records a file that will be planned, before any number is handed out.
-    mutating func noteCandidate(sourcePath: String) {
+    mutating func noteCandidate(sourcePath: String, dateBucket: String) {
         if DeduplicatePairDetector.rawExtensions.contains(MediaLibraryRules.normalizedExtension(for: sourcePath)) {
-            rawPairKeys.insert(Self.pairKey(for: sourcePath))
+            rawPairKeysByDate[dateBucket, default: []].insert(Self.pairKey(for: sourcePath))
         }
     }
 
-    /// Starts numbering a new day at `firstSequence`.
-    mutating func startDay(firstSequence: Int) {
+    /// Starts numbering `dateBucket` at `firstSequence`.
+    mutating func startDay(dateBucket: String, firstSequence: Int) {
+        currentRawPairKeys = rawPairKeysByDate[dateBucket] ?? []
         nextSequence = firstSequence
         sharedByKey = [:]
         lastAssignedSequence = nil
@@ -37,7 +39,7 @@ struct PairedSequenceAllocator {
         let fileExtension = MediaLibraryRules.normalizedExtension(for: sourcePath)
         guard Self.isPairable(fileExtension) else { return takeNext() }
         let key = Self.pairKey(for: sourcePath)
-        guard rawPairKeys.contains(key) else { return takeNext() }
+        guard currentRawPairKeys.contains(key) else { return takeNext() }
 
         if var shared = sharedByKey[key] {
             guard !shared.extensions.contains(fileExtension) else {

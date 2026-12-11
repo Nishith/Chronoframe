@@ -7,6 +7,7 @@
 - Out of scope, noted: Live Photos pair by content identifier in a folder, not by name, so they survive Organize when both halves land on the same day. Edited variants (`<stem>-edited.<ext>`, INV-31) already follow their original through `EditedVariantDestinations.relink`, which runs after numbering, so a variant of a paired JPEG becomes `<shared stem>-edited.<ext>`. Duplicates in `Duplicate/` and partners filed on different days are numbered on their own.
 - INV-37, not 34: #318's Takeout invariant is numbered at merge and may take 34; #316, #320 and #317 use 33, 35 and 36.
 - Review fix (agent's call, owner: fix all findings): a second file with an extension the shared entry already holds (`IMG_1.jpg` after `IMG_1.JPG` on a case-sensitive volume) takes its own number but no longer replaces the shared entry, so a later `IMG_1.HEIC` still joins the RAW's number.
+- Review fix (agent's call): RAW pair keys are tracked per day bucket, so a partner shares a number only with a RAW filed on its own day. Before, a RAW on another day still made the remaining partners share (`IMG_1.JPG` and `IMG_1.HEIC` on 06-16 with the RAW on 06-15), contradicting INV-37 and the no-RAW case.
 
 ## Release 2.1 scope and press lens (2026-11-30)
 
