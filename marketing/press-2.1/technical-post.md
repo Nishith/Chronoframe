@@ -5,8 +5,9 @@ DRAFT for Chronoframe 2.1 (B14). Not for publication until the owner approves.
 - Sentences tagged [depends on #N] describe a pull request that is open, not on
   main. Remove the tag when the PR merges; cut or rewrite the sentence if it
   doesn't.
-- Invariant numbers 33, 35 and 36 are working ids on their branches and may be
-  renumbered at merge; the Takeout invariant has no number yet (INV-TKO-A).
+- Invariant ids settled for 2.1: Verify INV-33, protected folders INV-35, Fix
+  Camera Clock INV-36, RAW+JPEG shared sequence INV-37, Takeout dates INV-38
+  (there is no INV-34). Each is added to `AGENTS.md` when its branch merges.
 - Appendix A (claim-to-invariant table) is for review. Delete it before
   publishing.
 -->
@@ -68,9 +69,9 @@ total.
 
 ## One change at a time
 
-Every operation that changes a destination (Organize, Deduplicate, Reorganize,
-and every kind of undo) takes an exclusive, non-blocking `flock` on a lock file
-in the destination's `.organize_logs` folder, and holds it through any prompts,
+Every operation that changes files in a destination (Organize, Deduplicate,
+Reorganize, and the undo of each) takes an exclusive, non-blocking `flock` on a
+lock file in the destination's `.organize_logs` folder, and holds it through any prompts,
 the work itself, writing the receipt and recovery. A second Chronoframe window,
 the command-line tool or a Shortcuts action aimed at the same destination is
 refused straight away; it is not queued.
@@ -143,16 +144,20 @@ Undo only ever removes copies. The originals in your source folder were never
 changed, so there is nothing to put back there.
 
 Deduplicate's undo works the same way in reverse. Deduplicate only ever moves
-files to the macOS Trash; there is no hard delete in the app's commit path. Its
-undo puts a file back from the Trash only when the Trash item still hashes to
-the identity recorded in the receipt. An item that was changed or replaced in
-the Trash is left there and reported.
+files to the macOS Trash; there is no hard delete in the app's commit path. For
+receipts written by Chronoframe 1.2 and later, its undo puts a file back from
+the Trash only when the Trash item still hashes to the identity recorded in the
+receipt. An item that was changed or replaced in the Trash is left there and
+reported.
 
 ## What Deduplicate checks before the Trash
 
 Duplicates are matched by content (BLAKE2b), not by file name. Visual
-similarity alone never marks a file for deletion: look-alike matches start with
-nothing selected.
+similarity alone is never enough to mark a file for deletion: look-alike matches
+that rest on a coarse fingerprint (dHash) alone, and other weaker matches,
+start with nothing selected and are for you to review. Only near-identical
+photos taken within seconds of each other can start with the extra copies
+preselected, and nothing moves until you confirm the plan the screen shows.
 
 The scan produces a fixed snapshot with the expected content identity of
 every file that could be moved. One planner builds the plan from that snapshot,
@@ -160,8 +165,8 @@ and both the confirmation screen and the executor use that same plan. A file
 with no recorded identity is left out of the plan. Before the Trash, each file
 is renamed to a quarantine name in its own folder, opened without following
 links, and checked against its expected identity. RAW+JPEG and Live Photo
-pairs, and their `.xmp` and `.aae` sidecars, are checked and rolled back
-together.
+pairs are checked and rolled back together. A sidecar (`.xmp` or `.aae`) goes to
+the Trash only after every photo that owns it has been moved.
 
 If either half of a RAW+JPEG or Live Photo pair is kept, both halves are kept.
 A group is never emptied: if every file in a group is marked Delete, the group
@@ -228,9 +233,10 @@ photos and videos only; sidecar files such as `.xmp` are not checked.
   never applied unless you choose it for that photo. [depends on #318] The
   `.json` is read without following links, only if it is a regular file of at
   most 1 MiB, and is used only when it matches exactly one photo. [depends on #318]
-  When you choose the date, the `.json` is copied beside its photo like any
-  other sidecar: verified, recorded in the receipt and removed by undo only if
-  its content is unchanged. [depends on #318]
+  A matched `.json` is always copied beside its photo like any other
+  sidecar, whether or not you choose its date: verified, recorded in the
+  receipt and removed by undo only if its content is unchanged. Its date is
+  applied only if you choose it. [depends on #318]
 
 ## What Chronoframe doesn't do
 
@@ -245,8 +251,9 @@ photos and videos only; sidecar files such as `.xmp` are not checked.
 
 ## How this is tested
 
-Every invariant above carries a permanent id (INV-01 to INV-32 on `main` today)
-and at least one test tagged `// AGENTS-INVARIANT: N`.
+Every invariant above carries a permanent id (for example INV-33 for Verify
+and INV-38 for Takeout dates) and at least one test tagged
+`// AGENTS-INVARIANT: N`.
 `script/check_agents_invariants_have_tests.sh` runs in CI and fails if any
 invariant has none. A separate coverage gate holds the deterministic domain
 code (planning, hashing, the executors, receipt writers) at 95% or above. The
@@ -280,7 +287,7 @@ an invariant's text; see Appendix B.
 | 12 | Verified copy | Remote: verification can't be off; fsync fallback fails copy; no-replace required; volume change stops run | INV-28 | main |
 | 13 | Verified copy | exFAT placeholder fallback; never overwrites; check/rename gap | INV-04; `TransferExecutor.renameClaimingDestination`; SAFETY_AND_RECOVERY "Network Destinations" | main, gap is *doc only* |
 | 14 | Verified copy | Stops after 5 consecutive or 20 total failures | INV-11 | main |
-| 15 | One change at a time | Non-blocking exclusive lock held through prompts, execution, receipt, recovery; second op refused | INV-19 | main |
+| 15 | One change at a time | Non-blocking exclusive lock on operations that change files in the destination and their undo, held through prompts, execution, receipt, recovery; second op refused. Fix Camera Clock writes only review overrides and takes no lock | INV-19 | main |
 | 16 | One change at a time | Per-share lease; CLI refuses network destinations | INV-28 | main |
 | 17 | One change at a time | Two Macs on one share not coordinated (limit) | SAFETY_AND_RECOVERY "One Destination-Changing Operation" | limit, *doc only* |
 | 18 | Receipt | Organize receipt lists source, destination, content identity | INV-08 (revert relies on it); `RevertReceiptTransfer` | main |
@@ -295,27 +302,27 @@ an invariant's text; see Appendix B.
 | 27 | Undo | Unreachable file skipped, counted, not removed; "Undo not finished" | INV-30 | main |
 | 28 | Undo | Undo This Copy is the same revert as History | INV-08 (tagged test `testUndoLastCopyRevertsThatReceiptOnly`) | main |
 | 29 | Undo | Dedupe moves to Trash only; no hard delete in commit path | INV-12 | main |
-| 30 | Undo | Dedupe undo restores only if Trash item still hashes to receipt identity | INV-20 | main; legacy receipts (schema ≤5) restore unconditionally, not mentioned in post |
+| 30 | Undo | Dedupe undo restores only if Trash item still hashes to receipt identity, for receipts written by 1.2 and later | INV-20 | main; schema 6 introduced in #162 (2026-06-21, before the 1.2 version bump); legacy receipts (schema ≤5) restore unconditionally |
 | 31 | Deduplicate | Content-based matching, BLAKE2b | INV-05 | main |
-| 32 | Deduplicate | Visual similarity alone never preselects deletion | INV-06 | main |
+| 32 | Deduplicate | dHash-only and other weak look-alike matches never preselect deletion; near-identical matches (close Vision distance and capture time) can, until you confirm | INV-06 (dHash-only / review-only); `ClusterConfidenceScorer.baseScore`, `DeduplicationPlanner.isAutomaticCommitEligible`, `DedupeDecisions.effectiveDecision` | main |
 | 33 | Deduplicate | Immutable snapshot; one plan for confirmation and executor; missing identity excluded | INV-17 | main |
-| 34 | Deduplicate | Quarantine, `O_NOFOLLOW` check, units roll back together | INV-18 | main |
-| 35 | Deduplicate | Keep-wins for pairs and sidecars | INV-14 | main |
+| 34 | Deduplicate | Quarantine, `O_NOFOLLOW` check; RAW+JPEG and Live Photo units roll back together | INV-18 | main |
+| 35 | Deduplicate | Keep-wins for pairs and sidecars; a sidecar is trashed only after every owner was (not part of unit rollback) | INV-14; `DeduplicateExecutor` sidecar ordering | main |
 | 36 | Deduplicate | A group is never emptied | INV-32 | main |
 | 37 | Deduplicate | Edited Photos versions never auto-selected | INV-31 | main |
-| 38 | Deduplicate | Protected folder contents and their units never in a plan | INV-35 (working id) | *branch* #320 |
-| 39 | Deduplicate | Protection fails closed | INV-35 (working id) | *branch* #320 |
+| 38 | Deduplicate | Protected folder contents and their units never in a plan | INV-35 | *branch* #320 |
+| 39 | Deduplicate | Protection fails closed | INV-35 | *branch* #320 |
 | 40 | Verify | Re-hashes every file; no size/mtime shortcut | INV-23 | engine on main (Guardian flag off); user-facing via #316 |
-| 41 | Verify | Trusted record kept in Application Support, outside the archive | INV-23, INV-33 (working id) | *branch* #316 |
-| 42 | Verify | Writes nothing in the checked folder; no mirror or restore; CSV inside folder refused | INV-33 (working id); `check_verify_never_reaches_mirror_or_restore.sh` | *branch* #316 |
+| 41 | Verify | Trusted record kept in Application Support, outside the archive | INV-23, INV-33 | *branch* #316 |
+| 42 | Verify | Writes nothing in the checked folder; no mirror or restore; CSV inside folder refused | INV-33; `check_verify_never_reaches_mirror_or_restore.sh` | *branch* #316 |
 | 43 | Verify | Trust only from matching receipt or explicit Start Tracking; only after complete scan | INV-23, INV-33 | *branch* #316 |
 | 44 | Verify | Changed trusted file keeps old digest until Mark as Expected | INV-23, INV-33 | *branch* #316 |
 | 45 | Verify | Ambiguous readings and partial scans change no trust and report nothing missing | INV-23 | engine on main; user-facing via #316 |
 | 46 | Verify | Report fields, CSV, schedule off by default, notify only on change; sidecars not checked | #316 SAFETY_AND_RECOVERY "Verify" (feature behavior, not safety) | *branch* #316 |
-| 47 | Other 2.1 | Fix Camera Clock writes only overrides; all or nothing; undo restores only rows still holding the batch's date | INV-36 (working id) | *branch* #317 |
-| 48 | Other 2.1 | Takeout date offered, never applied without choosing | INV-TKO-A (no number yet) | *branch* #318 |
-| 49 | Other 2.1 | Takeout `.json` read no-follow, regular file, ≤1 MiB, exactly one match | INV-TKO-A | *branch* #318 |
-| 50 | Other 2.1 | Takeout `.json` copied as companion: verified, receipted, hash-checked undo | INV-TKO-A; also INV-04, INV-08 | *branch* #318 |
+| 47 | Other 2.1 | Fix Camera Clock writes only overrides; all or nothing; undo restores only rows still holding the batch's date | INV-36 | *branch* #317 |
+| 48 | Other 2.1 | Takeout date offered, never applied without choosing | INV-38 | *branch* #318 |
+| 49 | Other 2.1 | Takeout `.json` read no-follow, regular file, ≤1 MiB, exactly one match | INV-38 | *branch* #318 |
+| 50 | Other 2.1 | A matched Takeout `.json` is always copied as companion (date applied only if chosen): verified, receipted, hash-checked undo | INV-38; also INV-04, INV-08 | *branch* #318 |
 | 51 | Doesn't do | Not a backup | SAFETY_AND_RECOVERY "The Short Version" | limit, *doc only* |
 | 52 | How tested | Every invariant has a tagged test; CI script | `script/check_agents_invariants_have_tests.sh` | main |
 | 53 | How tested | 95% meaningful coverage on deterministic domain logic | `script/swift_meaningful_coverage.sh` (CLAUDE.md) | main |
@@ -328,8 +335,10 @@ an invariant's text; see Appendix B.
 - **B-2, undo path containment.** Resolved 2026-12-10: keep the sentence. INV-08's
   text is being extended in the same separate PR. Check that PR merged before
   publishing.
-- **B-3, invariant numbering.** #316 uses 33, #320 uses 35, #317 uses 36, #318
-  is unnumbered. Re-check the numbers in rows 38–50 after merge.
+- **B-3, invariant numbering.** Final ids: Verify 33 (#316), protected folders
+  35 (#320), Fix Camera Clock 36 (#317), RAW+JPEG shared sequence 37, Takeout
+  dates 38 (#318); there is no 34. Re-check rows 38–50 against `AGENTS.md`
+  after merge.
 - **B-4, Verify and the free allowance.** Resolved 2026-12-10: Verify is free
   for everyone. The press page says so; the post doesn't mention price.
 - **B-5, 2.1 scope.** B11 and B12 moved to 2.2 (2026-12-10); neither file
