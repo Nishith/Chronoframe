@@ -7,11 +7,20 @@ import ChronoframeAppCore
 import ChronoframeCore
 #endif
 import Foundation
+import UniformTypeIdentifiers
 
 @MainActor
 final class AppState: ObservableObject {
     private static let deduplicateDestinationBookmarkKey = "deduplicate.destination"
     private static let guardianMirrorBookmarkKey = "guardian.mirror"
+    static let verifyBookmarkKey = "verify.library"
+    /// The Verify folder's library UUID, kept apart from its path so a rename or
+    /// move keeps the folder's record.
+    static let verifyLibraryUUIDKey = "verify.libraryUUID"
+    /// Library UUID by file-system identity of the folder (volume + inode), so a
+    /// folder keeps its record through a rename and a different folder created at an
+    /// old path never inherits it.
+    static let verifyFolderIdentitiesKey = "verify.libraryUUIDsByFolder"
 
     @Published var selection: SidebarDestination
     @Published var organizeSubSelection: OrganizeSubSection
@@ -31,6 +40,7 @@ final class AppState: ObservableObject {
     /// Find a Photo's cross-copy file-name lookup (FAA C-06).
     let mediaLookupStore: MediaLookupStore
     let guardianStore: GuardianStore
+    let verifyStore: GuardianVerifyStore
     let nasWorkspaceStore: NASWorkspaceStore
 
     /// Entitlement composed with the trial ledger.
@@ -54,7 +64,7 @@ final class AppState: ObservableObject {
     let entitlementStore: EntitlementStore
     private let trialEntitlementResolver: @MainActor () async -> TrialEntitlementSnapshot
 
-    private let folderAccessService: any FolderAccessServicing
+    let folderAccessService: any FolderAccessServicing
     private let finderService: any FinderServicing
     private let profilesRepository: any ProfilesRepositorying
     private let watchedSourcesRepository: any WatchedSourcesRepositorying
@@ -68,6 +78,9 @@ final class AppState: ObservableObject {
     private var trialStatusObservation: AnyCancellable?
     /// Writes a pending Deduplicate review save before the app quits.
     private var terminationObserver: NSObjectProtocol?
+    /// Verify's scheduled-check triggers: the app becoming active and an hourly tick.
+    var verifyActiveObserver: NSObjectProtocol?
+    var verifyTickTask: Task<Void, Never>?
     private var lastObservedEntitlement: EntitlementState?
     private lazy var bookmarkPathResolver = BookmarkPathResolver(
         preferencesStore: preferencesStore,
@@ -136,7 +149,7 @@ final class AppState: ObservableObject {
                 self.transientErrorMessage = String(localized: "Finish the duplicate cleanup before organizing.", bundle: .module)
                 return
             }
-            self.previewReviewStore.reset()
+            await self.previewReviewStore.resetAfterPendingWrites()
             await self.runCoordinator.startPreview(importContext: context)
         }
         let invalidateImportContext: @MainActor () -> Void = { [weak self] in
@@ -279,6 +292,7 @@ final class AppState: ObservableObject {
         let mediaLookupStore = mediaLookupStore ?? AppState.makeMediaLookupStore()
         self.mediaLookupStore = mediaLookupStore
         self.guardianStore = GuardianStore(engine: SwiftGuardianEngine(), notifier: GuardianUserNotifier())
+        self.verifyStore = GuardianVerifyStore(engine: SwiftGuardianVerifyEngine(), notifier: GuardianUserNotifier())
         self.nasWorkspaceStore = NASWorkspaceStore(
             engine: SwiftNASAssessmentEngine(),
             registry: NASLibraryRegistry(),
@@ -341,6 +355,7 @@ final class AppState: ObservableObject {
         if performInitialBootstrap {
             setupCoordinator.bootstrap(restoreBookmarks: restoreBookmarksDuringBootstrap)
             restoreDeduplicateDestinationBookmark()
+            restoreVerifyFolder()
             recoverInterruptedMutationsAfterBootstrap()
             self.photosImportStore.refreshResumableImport(destination: currentDestinationCapture())
         }
@@ -378,6 +393,73 @@ final class AppState: ObservableObject {
             || hasActivePhotosImport
             || setupStore.usingProfile
             || (!setupStore.sourcePath.isEmpty && !setupStore.destinationPath.isEmpty)
+    }
+
+    /// What the Fix Camera Clock sheet needs to preview the folders a correction
+    /// would use. nil until a destination is known. Destination, source and
+    /// folder structure are the ones the loaded preview was planned with (a
+    /// watched-source or Photos import plans from its own source, and Setup may
+    /// have changed since); Setup and Settings are only the fallback.
+    var batchClockContext: BatchClockContext? {
+        let destination = (previewReviewStore.destinationRoot ?? setupStore.destinationPath)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !destination.isEmpty else { return nil }
+        return BatchClockContext(
+            sourceRoot: (previewReviewStore.sourceRoot ?? setupStore.sourcePath)
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+            destinationRoot: destination,
+            folderStructure: previewReviewStore.folderStructure ?? preferencesStore.folderStructure,
+            namingRules: .chronoframeDefault
+        )
+    }
+
+    /// Loads the Review tab from the finished run. The source and folder structure
+    /// come from that run's preflight, never from Setup, so a watched-source or
+    /// Photos import (which plans from its own folder) previews the same
+    /// destination folders the real plan will use (INV-36).
+    func loadPreviewReviewForCurrentRun() async {
+        let preflight = runSessionStore.lastPreflight
+        await previewReviewStore.load(
+            artifactPath: runSessionStore.summary?.artifacts.previewReviewPath,
+            destinationRoot: runSessionStore.summary?.artifacts.destinationRoot,
+            sourceRoot: preflight?.resolvedSourcePath,
+            folderStructure: preflight?.configuration.folderStructure
+        )
+    }
+
+    /// Opens read access to the source the loaded preview was planned from, so
+    /// the sheet can read the metadata that pairs RAW+JPEG and Live Photos. Only
+    /// a bookmark that covers that folder will do: Setup may have been pointed
+    /// somewhere else since the preview, and its bookmark opens nothing useful.
+    /// A Photos import's staging folder is in the app's container and needs
+    /// none, and neither does a folder the app can already read. When no access
+    /// can be had the sheet is blocked rather than computing without pairs.
+    func batchClockSourceAccess() -> BatchClockSheetModel.SourceAccess {
+        if let context = runCoordinator.activeWatchedImportContext {
+            return watchedImportSecurityScope(for: context).map { .opened($0) } ?? .unavailable
+        }
+        if runCoordinator.activePhotosImportContext != nil {
+            return .notNeeded
+        }
+        let root = (previewReviewStore.sourceRoot ?? setupStore.sourcePath)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !root.isEmpty else { return .notNeeded }
+        let covering = activeSourceBookmarkKeys()
+            .compactMap { preferencesStore.bookmark(for: $0) }
+            .filter { Self.path(root, isInsideOrEqualTo: $0.path) }
+        if !covering.isEmpty {
+            return .opened(folderAccessService.scopedAccess(for: covering))
+        }
+        return FileManager.default.isReadableFile(atPath: root) ? .notNeeded : .unavailable
+    }
+
+    private static func path(_ path: String, isInsideOrEqualTo folder: String) -> Bool {
+        func normalized(_ value: String) -> String {
+            URL(fileURLWithPath: value).standardizedFileURL.resolvingSymlinksInPath().path
+        }
+        let child = normalized(path)
+        let parent = normalized(folder)
+        return child == parent || child.hasPrefix(parent == "/" ? "/" : parent + "/")
     }
 
     /// True while a watched-source Review & Import flow is in flight;
@@ -493,7 +575,7 @@ final class AppState: ObservableObject {
             transientErrorMessage = String(localized: "Finish the duplicate cleanup before organizing.", bundle: .module)
             return
         }
-        previewReviewStore.reset()
+        await previewReviewStore.resetAfterPendingWrites()
         await runCoordinator.startPreview()
     }
 
@@ -696,7 +778,7 @@ final class AppState: ObservableObject {
                 transientErrorMessage = String(localized: "Finish the duplicate cleanup before organizing.", bundle: .module)
                 return
             }
-            previewReviewStore.reset()
+            await previewReviewStore.resetAfterPendingWrites()
             await runCoordinator.startPreviewOfLastTransferSource()
             return
         }
@@ -739,6 +821,8 @@ final class AppState: ObservableObject {
             runCoordinator.cancelRun()
         case .deduplicate:
             deduplicateSessionStore.cancel()
+        case .verify:
+            verifyStore.cancel()
         case .guardian:
             guardianStore.cancelScan()
         case .profiles:
@@ -1282,7 +1366,7 @@ final class AppState: ObservableObject {
         return keys
     }
 
-    private func scopedAccess(forKeys keys: [String]) -> SecurityScopedFolderAccess? {
+    func scopedAccess(forKeys keys: [String]) -> SecurityScopedFolderAccess? {
         let bookmarks = keys.compactMap { preferencesStore.bookmark(for: $0) }
         guard !bookmarks.isEmpty else { return nil }
         for bookmark in bookmarks where bookmark.key.hasSuffix(".destination") {
@@ -1367,7 +1451,7 @@ final class AppState: ObservableObject {
     /// by the path, plus the volume UUID when the filesystem exposes one. The UUID
     /// keys all of Guardian's Application Support state, so it must stay stable
     /// across launches for the same library.
-    private func guardianLibraryIdentity(for path: String) -> GuardianLibraryIdentity {
+    func guardianLibraryIdentity(for path: String) -> GuardianLibraryIdentity {
         let defaultsKey = "guardian.libraryUUID." + path
         let uuid: String
         if let existing = UserDefaults.standard.string(forKey: defaultsKey) {
@@ -1547,7 +1631,7 @@ final class AppState: ObservableObject {
             }
             return
         }
-        previewReviewStore.reset()
+        await previewReviewStore.resetAfterPendingWrites()
         await runCoordinator.startPreview(
             photosImportContext: context,
             editedVersionCounts: photosImportStore.editedVersionCounts
@@ -1577,7 +1661,7 @@ final class AppState: ObservableObject {
             }
             return
         }
-        previewReviewStore.reset()
+        await previewReviewStore.resetAfterPendingWrites()
         await runCoordinator.startPreview(
             photosImportContext: context,
             editedVersionCounts: photosImportStore.editedVersionCounts

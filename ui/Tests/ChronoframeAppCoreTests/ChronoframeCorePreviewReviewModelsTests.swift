@@ -3,6 +3,22 @@ import XCTest
 @testable import ChronoframeCore
 
 final class ChronoframeCorePreviewReviewModelsTests: XCTestCase {
+    // AGENTS-INVARIANT: 36
+    func testReviewDayUsesACorrectedDatesOffsetAndUTCOtherwise() throws {
+        let utc = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        XCTAssertEqual(
+            ReviewDateDay.bucketTimeZone(for: .userOverride, bucketTimeZoneOffsetSeconds: 19_800),
+            TimeZone(secondsFromGMT: 19_800),
+            "A camera-clock correction is filed under its offset's day"
+        )
+        XCTAssertEqual(ReviewDateDay.bucketTimeZone(for: .userOverride, bucketTimeZoneOffsetSeconds: nil), utc)
+        XCTAssertEqual(ReviewDateDay.bucketTimeZone(for: .filename, bucketTimeZoneOffsetSeconds: 19_800), utc)
+        XCTAssertEqual(
+            ReviewDateDay.bucketTimeZone(for: .photoMetadata, bucketTimeZoneOffsetSeconds: -28_800),
+            TimeZone(secondsFromGMT: -28_800)
+        )
+    }
+
     func testUserVisibleTitlesCoverAllReviewStates() {
         XCTAssertEqual(
             DateResolutionSource.allCases.map(\.title),
@@ -90,6 +106,43 @@ final class ChronoframeCorePreviewReviewModelsTests: XCTestCase {
         XCTAssertEqual(legacyOverride, current)
         let legacyRow = #"{"sourcePath":"/source/a.jpg","dateSource":"photoMetadata","dateConfidence":"high","status":"ready","issues":[]}"#
         XCTAssertNil(try JSONDecoder().decode(PreviewReviewItem.self, from: Data(legacyRow.utf8)).dateConflictAccepted)
+    }
+
+    func testReviewOverrideDecodesWithoutOffsetOrBatchID() throws {
+        let identity = FileIdentity(size: 5, digest: "abc")
+        let batchID = UUID()
+        let current = ReviewOverride(
+            identity: identity,
+            sourcePath: "/source/a.jpg",
+            captureDate: Date(timeIntervalSince1970: 1_700_000_000),
+            eventName: "Beach",
+            updatedAt: Date(timeIntervalSince1970: 1_700_000_100),
+            bucketTimeZoneOffsetSeconds: 18_000,
+            batchID: batchID
+        )
+
+        // New fields round-trip.
+        let roundTripped = try JSONDecoder().decode(ReviewOverride.self, from: JSONEncoder().encode(current))
+        XCTAssertEqual(roundTripped, current)
+        XCTAssertEqual(roundTripped.bucketTimeZoneOffsetSeconds, 18_000)
+        XCTAssertEqual(roundTripped.batchID, batchID)
+
+        // JSON written before the fields existed decodes with both nil.
+        var legacyFields = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: JSONEncoder().encode(current)) as? [String: Any]
+        )
+        legacyFields.removeValue(forKey: "bucketTimeZoneOffsetSeconds")
+        legacyFields.removeValue(forKey: "batchID")
+        let legacy = try JSONDecoder().decode(ReviewOverride.self, from: JSONSerialization.data(withJSONObject: legacyFields))
+        XCTAssertNil(legacy.bucketTimeZoneOffsetSeconds)
+        XCTAssertNil(legacy.batchID)
+        XCTAssertEqual(legacy.captureDate, current.captureDate)
+        XCTAssertEqual(legacy.eventName, "Beach")
+
+        // The memberwise initializer defaults both to nil, so existing call sites are unchanged.
+        let plain = ReviewOverride(identity: identity, sourcePath: "/source/a.jpg", eventName: "Beach")
+        XCTAssertNil(plain.bucketTimeZoneOffsetSeconds)
+        XCTAssertNil(plain.batchID)
     }
 
     func testPreviewReviewSummaryCountsEveryStatusAndIssue() {

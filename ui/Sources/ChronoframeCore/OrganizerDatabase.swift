@@ -281,10 +281,14 @@ public final class OrganizerDatabase: @unchecked Sendable {
                 event_name TEXT,
                 updated_at REAL,
                 date_conflict_accepted INTEGER,
+                batch_id TEXT,
+                bucket_tz_offset INTEGER,
                 PRIMARY KEY (identity, source_path)
             );
             """
         )
+
+        try Self.createReviewOverrideBatchTables(in: self)
 
         try Self.createDedupeMutationIdentitiesTable(in: self)
 
@@ -307,7 +311,7 @@ public final class OrganizerDatabase: @unchecked Sendable {
     /// Bump this when adding a new entry to `Self.migrations`. Existing
     /// databases will run every migration whose key is `> oldVersion &&
     /// <= currentSchemaVersion` on next open.
-    public static let currentSchemaVersion: Int = 4
+    public static let currentSchemaVersion: Int = 5
 
     /// Migrations keyed by *target* version. v1 introduces the Meta table
     /// itself; the bare `CREATE TABLE IF NOT EXISTS` calls in
@@ -341,6 +345,16 @@ public final class OrganizerDatabase: @unchecked Sendable {
         4: { database in
             do { try database.execute("ALTER TABLE ReviewOverrides ADD COLUMN date_conflict_accepted INTEGER") }
             catch let error as OrganizerDatabaseError where error.isDuplicateColumnName {}
+        },
+        5: { database in
+            for statement in [
+                "ALTER TABLE ReviewOverrides ADD COLUMN batch_id TEXT",
+                "ALTER TABLE ReviewOverrides ADD COLUMN bucket_tz_offset INTEGER",
+            ] {
+                do { try database.execute(statement) }
+                catch let error as OrganizerDatabaseError where error.isDuplicateColumnName { continue }
+            }
+            try createReviewOverrideBatchTables(in: database)
         },
     ]
 
@@ -943,7 +957,7 @@ public final class OrganizerDatabase: @unchecked Sendable {
 
     public func loadReviewOverrides() throws -> [ReviewOverride] {
         let statement = try prepare(
-            "SELECT identity, source_path, capture_date, event_name, updated_at, date_conflict_accepted FROM ReviewOverrides ORDER BY source_path"
+            "SELECT identity, source_path, capture_date, event_name, updated_at, date_conflict_accepted, batch_id, bucket_tz_offset FROM ReviewOverrides ORDER BY source_path"
         )
         defer { sqlite3_finalize(statement) }
 
@@ -984,7 +998,11 @@ public final class OrganizerDatabase: @unchecked Sendable {
                     captureDate: captureDate,
                     eventName: eventName,
                     dateConflictAccepted: sqlite3_column_int(statement, 5) != 0,
-                    updatedAt: updatedAt
+                    updatedAt: updatedAt,
+                    bucketTimeZoneOffsetSeconds: sqlite3_column_type(statement, 7) == SQLITE_NULL
+                        ? nil
+                        : Int(sqlite3_column_int64(statement, 7)),
+                    batchID: Self.sqliteString(statement, column: 6).flatMap { UUID(uuidString: $0) }
                 )
             )
         }
@@ -994,7 +1012,7 @@ public final class OrganizerDatabase: @unchecked Sendable {
 
     public func loadReviewOverride(identity: FileIdentity, sourcePath: String) throws -> ReviewOverride? {
         let statement = try prepare(
-            "SELECT identity, source_path, capture_date, event_name, updated_at, date_conflict_accepted FROM ReviewOverrides WHERE identity = ? AND source_path = ?"
+            "SELECT identity, source_path, capture_date, event_name, updated_at, date_conflict_accepted, batch_id, bucket_tz_offset FROM ReviewOverrides WHERE identity = ? AND source_path = ?"
         )
         defer { sqlite3_finalize(statement) }
 
@@ -1024,7 +1042,11 @@ public final class OrganizerDatabase: @unchecked Sendable {
             dateConflictAccepted: sqlite3_column_int(statement, 5) != 0,
             updatedAt: sqlite3_column_type(statement, 4) == SQLITE_NULL
                 ? Date(timeIntervalSince1970: 0)
-                : Date(timeIntervalSince1970: sqlite3_column_double(statement, 4))
+                : Date(timeIntervalSince1970: sqlite3_column_double(statement, 4)),
+            bucketTimeZoneOffsetSeconds: sqlite3_column_type(statement, 7) == SQLITE_NULL
+                ? nil
+                : Int(sqlite3_column_int64(statement, 7)),
+            batchID: Self.sqliteString(statement, column: 6).flatMap { UUID(uuidString: $0) }
         )
     }
 
@@ -1037,8 +1059,8 @@ public final class OrganizerDatabase: @unchecked Sendable {
         let statement = try prepare(
             """
             REPLACE INTO ReviewOverrides
-            (identity, source_path, capture_date, event_name, updated_at, date_conflict_accepted)
-            VALUES (?, ?, ?, ?, ?, ?)
+            (identity, source_path, capture_date, event_name, updated_at, date_conflict_accepted, batch_id, bucket_tz_offset)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """
         )
         defer { sqlite3_finalize(statement) }
@@ -1057,6 +1079,16 @@ public final class OrganizerDatabase: @unchecked Sendable {
         }
         sqlite3_bind_double(statement, 5, override.updatedAt.timeIntervalSince1970)
         sqlite3_bind_int(statement, 6, override.dateConflictAccepted ? 1 : 0)
+        if let batchID = override.batchID {
+            sqlite3_bind_text(statement, 7, batchID.uuidString, -1, Self.sqliteTransient)
+        } else {
+            sqlite3_bind_null(statement, 7)
+        }
+        if let offset = override.bucketTimeZoneOffsetSeconds {
+            sqlite3_bind_int64(statement, 8, Int64(offset))
+        } else {
+            sqlite3_bind_null(statement, 8)
+        }
 
         guard sqlite3_step(statement) == SQLITE_DONE else {
             throw OrganizerDatabaseError.stepFailed(lastErrorMessage())

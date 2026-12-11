@@ -78,6 +78,40 @@ final class AccessibilityTests: XCTestCase {
         XCTAssertEqual(AccessibilityIdentifiers.revealArtifact("abc"), "revealArtifact_abc")
         XCTAssertEqual(AccessibilityIdentifiers.revertArtifact("abc"), "revertArtifact_abc")
         XCTAssertEqual(AccessibilityIdentifiers.sidebarDestination("organize"), "sidebarDestination-organize")
+        XCTAssertEqual(AccessibilityIdentifiers.sidebarDestination("verify"), "sidebarDestination-verify")
+        // Verify workspace.
+        XCTAssertEqual(AccessibilityIdentifiers.Verify.chooseFolder, "verify.chooseFolder")
+        XCTAssertEqual(AccessibilityIdentifiers.Verify.checkNow, "verify.checkNow")
+        XCTAssertEqual(AccessibilityIdentifiers.Verify.stop, "verify.stop")
+        XCTAssertEqual(AccessibilityIdentifiers.Verify.startTracking, "verify.startTracking")
+        XCTAssertEqual(AccessibilityIdentifiers.Verify.markExpected, "verify.markExpected")
+        XCTAssertEqual(AccessibilityIdentifiers.Verify.exportList, "verify.exportList")
+        XCTAssertEqual(AccessibilityIdentifiers.Verify.filter, "verify.filter")
+        XCTAssertEqual(AccessibilityIdentifiers.Verify.findingsTable, "verify.findingsTable")
+        XCTAssertEqual(AccessibilityIdentifiers.Verify.scheduleToggle, "verify.scheduleToggle")
+        XCTAssertEqual(AccessibilityIdentifiers.Verify.intervalPicker, "verify.intervalPicker")
+        XCTAssertEqual(AccessibilityIdentifiers.Verify.statusMessage, "verify.statusMessage")
+        XCTAssertEqual(AccessibilityIdentifiers.Verify.stateBlock, "verify.stateBlock")
+        for identifier in AccessibilityIdentifiers.Verify.all {
+            XCTAssertTrue(AccessibilityIdentifiers.all.contains(identifier), "\(identifier) is missing from the table")
+        }
+    }
+
+    /// The camera-clock sheet's controls are registered, so the uniqueness and
+    /// spacing checks above cover them.
+    func testBatchClockIdentifiersAreRegistered() {
+        let expected = [
+            AccessibilityIdentifiers.previewReviewFixClock: "previewReviewFixClock",
+            AccessibilityIdentifiers.previewReviewUndoBatch: "previewReviewUndoBatch",
+            AccessibilityIdentifiers.batchClockSheet: "batchClockSheet",
+            AccessibilityIdentifiers.batchClockMode: "batchClockMode",
+            AccessibilityIdentifiers.batchClockApply: "batchClockApply",
+            AccessibilityIdentifiers.batchClockRow: "batchClockRow",
+        ]
+        for (identifier, literal) in expected {
+            XCTAssertEqual(identifier, literal)
+            XCTAssertTrue(AccessibilityIdentifiers.all.contains(literal), "\(literal) is missing from AccessibilityIdentifiers.all")
+        }
     }
 
     // MARK: - DesignTokens sanity
