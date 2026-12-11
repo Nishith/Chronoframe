@@ -60,6 +60,22 @@ Choosing a different folder leaves the current archive unchanged and explains wh
   3. Leave it as it is if you're okay with putting it in `Unknown_Date/`
 - Click **Rebuild Preview** after edits (button is at top of Review tab)
 
+<!-- takeout:begin -->
+### A photo from Google Takeout has no suggested date
+
+**Problem:** You organized a Google Takeout folder, but a photo does not offer **Use Google Takeout Date**.
+
+**Reasons:**
+- The photo's `.json` is in a different folder. Extract every Takeout zip into one folder, so each photo and its `.json` sit together. A `.json` in another folder is not used.
+- The photo has a numbered duplicate name such as `Photo(1).jpg`. Numbered duplicates get no Takeout date in this version.
+- The photo is an edited copy (`-edited`). Edited copies get no Takeout date in this version.
+- The `.json` has a shortened name, and the file name recorded inside it does not match the photo. Chronoframe leaves it out rather than guess, and lists it as left out in the Copy Summary.
+- The `.json` is damaged, larger than 1 MiB, or not a Google Takeout file. It is left out. A `.json` that is readable but has no usable date still copies beside its photo.
+- A photo has two `.json` files (`name.ext.json` and `name.ext.supplemental-metadata.json`) that disagree on the date. Chronoframe offers no date, and both files still copy.
+- The `.json` has the photo's exact name, but the file name recorded inside it names a different file. Chronoframe leaves it out rather than guess.
+- The date in the `.json` is within one calendar day of the date Chronoframe found, so there is nothing to review. A date of 0, before 1900, or more than a day after the scan is ignored, and that `.json` still copies.
+<!-- takeout:end -->
+
 ---
 
 ## Copy Issues

@@ -191,6 +191,35 @@ final class DeduplicatePairDetectorTests: XCTestCase {
     }
 
     // AGENTS-INVARIANT: 14
+    func testCopiedTakeoutJSONIsASidecarOfItsPhotoInTheAppendedFormOnly() throws {
+        let directory = try makeTemporaryDirectory()
+        try touch(
+            [
+                "2019-06-03_001.jpg", "2019-06-03_001.jpg.json",
+                "2019-06-03_002.HEIC", "2019-06-03_002.HEIC.supplemental-metadata.json",
+                "2019-06-03_003.jpg", "2019-06-03_003.json",              // replaced form: not a sidecar
+                "2019-06-03_004.jpg", "2019-06-03_004.jpg.other.json",    // not Chronoframe's names
+                "2019-06-03_005.jpg", "2019-06-03_005.jpg.xmp", "2019-06-03_005.jpg.json",
+            ],
+            in: directory
+        )
+        func path(_ name: String) -> String { directory.appendingPathComponent(name).path }
+        let media = ["2019-06-03_001.jpg", "2019-06-03_002.HEIC", "2019-06-03_003.jpg", "2019-06-03_004.jpg", "2019-06-03_005.jpg"].map(path)
+
+        let sidecars = DeduplicatePairDetector.detectSidecars(for: media)
+
+        XCTAssertEqual(sidecars[path("2019-06-03_001.jpg")], [path("2019-06-03_001.jpg.json")])
+        XCTAssertEqual(sidecars[path("2019-06-03_002.HEIC")], [path("2019-06-03_002.HEIC.supplemental-metadata.json")])
+        XCTAssertNil(sidecars[path("2019-06-03_003.jpg")], "photo.json is never a sidecar")
+        XCTAssertNil(sidecars[path("2019-06-03_004.jpg")])
+        XCTAssertEqual(
+            sidecars[path("2019-06-03_005.jpg")],
+            [path("2019-06-03_005.jpg.xmp"), path("2019-06-03_005.jpg.json")],
+            "the xmp keeps its place; the json follows"
+        )
+    }
+
+    // AGENTS-INVARIANT: 14
     func testXMPBehaviorUnchanged() {
         // Fake directory: `.xmp` is probed through `sidecarFileExists` exactly
         // as before (replaced form, then appended form) and `.aae` adds no probes.

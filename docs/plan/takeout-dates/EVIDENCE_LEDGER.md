@@ -1,0 +1,31 @@
+# Google Takeout dates — evidence ledger (owner rows)
+
+Status: plan written 2026-12-06. No row is run. Only Nishith marks a row. Never open a real Google account for these rows; use a Takeout export you already downloaded, and never commit any photo or `.json` from it (record file **names** and counts only).
+
+| Row | What to run | Pass when | Status | Evidence |
+|---|---|---|---|---|
+| H-TKO-1 | Take one real Takeout export (about 50 to 200 photos from one album, including at least one long file name, one edited photo, one duplicate-named photo and one video). Extract every zip into **one** folder. Count the sidecar name forms with the command under the table. Then run Organize Preview on the folder and count rows in the Conflicting dates and Unknown date filters | The four counts add up to the number of `.json` files. Every `other` file is either an album `metadata.json`, a numbered duplicate (`name.ext(1).json`) or a name the fixtures TF-01 to TF-08 do not model; list any unmodelled name in the evidence note (file name only) and log it as a proposal, not a fix. Photos with a `name.ext.json` or `name.ext.supplemental-metadata.json` beside them show a Takeout alternative when their date differs by more than a day | todo-hardware | counts and a list of unmodelled names |
+| H-TKO-2 | In the same preview: open a conflicting-date row, read the line, press "Use Google Takeout Date"; do the same on an Unknown date row. Note the new date folder. Start Copying to a temporary destination. `ls` the date folder beside each chosen photo. Then History → Undo that copy | Both rows offer the date and change nothing until chosen; each chosen photo lands in the UTC day shown in the line; every matched sidecar is beside its photo as `<photo name>.json` or `<photo name>.supplemental-metadata.json`; the source folder is byte-for-byte unchanged (`diff -r` against a copy made before); Undo removes each sidecar with its photo and leaves everything else | todo-hardware | 2 screenshots, `ls`, `diff -r` exit code |
+| H-TKO-3 | Organize Preview of a Takeout of about 20,000 photos, once with the `.json` files and once with them moved out of the folder | Preview finishes both times without error; record both times and the difference. The plan sets no threshold; the owner decides whether the difference is acceptable | todo-hardware | two timings |
+| H-TKO-4 | Read every new on-screen string, the FAQ entries, the TROUBLESHOOTING entry and the SAFETY_AND_RECOVERY paragraph between the `takeout:begin` and `takeout:end` markers, as if quoted by a journalist | Nothing says or implies it is safe to delete, remove, close or cancel anything in Google, or that the folder is a complete or backed-up copy. The one FAQ sentence about the Google account (D-TKO-18) is approved or removed | todo-hardware | note |
+| H-TKO-5 | VoiceOver through a conflicting-date row and a no-date row, English and German | The chosen source, the alternative's source and date are read in order; the no-date row reads "No date found. Alternative date Google Takeout, <date>"; no clipped German | todo-hardware | note |
+
+### Command for H-TKO-1
+
+Pipes sit in a code block because a table cell would split on them. Replace `<Takeout>` with the extracted folder.
+
+```bash
+find "<Takeout>/Google Photos" -type f -iname '*.json' ! -iname 'metadata.json' \
+  -exec basename {} \; \
+  | awk '{ n=tolower($0) } n ~ /\.supplemental-metadata\.json$/ {a++; next} n ~ /\.supplemental-[a-z-]*\.json$/ {b++; next} n ~ /\.(jpe?g|heic|png|gif|tiff?|webp|mp4|mov|m4v|avi|3gp)\.json$/ {c++; next} {d++} END {print "supplemental:" a+0, "supplemental-cut:" b+0, "name.ext.json:" c+0, "other:" d+0}'
+```
+
+It prints four counts: `supplemental` (`name.ext.supplemental-metadata.json`), `supplemental-cut` (that suffix shortened), `name.ext.json`, and `other`. The awk part was run against sample names on 2026-12-06 and printed `supplemental:1 supplemental-cut:1 name.ext.json:2 other:2`; the `find` part was not run.
+
+## Merge steps (owner)
+
+1. Assign the invariant number `N` (next free after the highest bullet in `AGENTS.md` on the merge base; 32 was the highest on 2026-12-06, and find-and-account, guardian-verify and batch-clock may take numbers first).
+2. Rename the tags: `grep -rl "AGENTS-INVARIANT: TKO-A" ui/Tests | xargs sed -i '' "s/AGENTS-INVARIANT: TKO-A/AGENTS-INVARIANT: N/"`.
+3. Append the bullet from `CONTRACTS.md` C-09 to `## Safety Invariants` in `AGENTS.md` with `INV-TKO-A` replaced by `INV-N`.
+4. `script/check_agents_invariants_have_tests.sh` must exit 0 and report the new count.
+5. Mark the `docs/plan/release-2.1/PROGRESS.md` row 5 owner-check counts after rows H-TKO-1 to H-TKO-5 are recorded here.

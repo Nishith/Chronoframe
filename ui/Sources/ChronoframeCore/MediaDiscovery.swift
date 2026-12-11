@@ -89,6 +89,32 @@ public enum MediaDiscovery {
         return (media, companions)
     }
 
+    /// `discoverMediaAndCompanions` plus the `.json` files that may be Google
+    /// Takeout sidecars. Each candidate is handed over instead of being
+    /// reported as `unsupportedType`; the caller reports the ones it does not
+    /// use. Hidden, skip-rule, dataless, symlink and package handling is shared.
+    public static func discoverMediaCompanionsAndTakeoutCandidates(
+        at rootURL: URL,
+        isCancelled: @Sendable () -> Bool = { false },
+        onDirectoryIssue: (@Sendable (DirectoryIssue) -> Void)? = nil,
+        onExcluded: ((RunExcludedItem) -> Void)? = nil
+    ) throws -> (media: [String], companions: [String], takeoutCandidates: [String]) {
+        var media: [String] = []
+        var companions: [String] = []
+        var takeoutCandidates: [String] = []
+        try enumerateMediaFiles(
+            at: rootURL,
+            isCancelled: isCancelled,
+            onDirectoryIssue: onDirectoryIssue,
+            onExcluded: onExcluded,
+            visitCompanionPath: { companions.append($0) },
+            visitTakeoutCandidatePath: { takeoutCandidates.append($0) }
+        ) { path in
+            media.append(path)
+        }
+        return (media, companions, takeoutCandidates)
+    }
+
     public static func enumerateMediaFiles(
         at rootURL: URL,
         isCancelled: @Sendable () -> Bool = { false },
@@ -111,11 +137,12 @@ public enum MediaDiscovery {
         onDirectoryIssue: (@Sendable (DirectoryIssue) -> Void)?,
         onExcluded: ((RunExcludedItem) -> Void)?,
         visitCompanionPath: ((String) throws -> Void)?,
+        visitTakeoutCandidatePath: ((String) throws -> Void)? = nil,
         _ body: (String) throws -> Void
     ) throws {
         switch readDropManifest(at: rootURL) {
         case let .present(manifest):
-            try enumerateManifest(manifest, rootURL: rootURL, isCancelled: isCancelled, onDirectoryIssue: onDirectoryIssue, onExcluded: onExcluded, visitFilePath: body, visitCompanionPath: visitCompanionPath)
+            try enumerateManifest(manifest, rootURL: rootURL, isCancelled: isCancelled, onDirectoryIssue: onDirectoryIssue, onExcluded: onExcluded, visitFilePath: body, visitCompanionPath: visitCompanionPath, visitTakeoutCandidatePath: visitTakeoutCandidatePath)
             return
         case let .corrupt(manifestURL, error):
             // The staging directory only contains the manifest; falling
@@ -130,7 +157,7 @@ public enum MediaDiscovery {
         case .absent:
             break
         }
-        try walk(directoryURL: rootURL, isCancelled: isCancelled, onDirectoryIssue: onDirectoryIssue, onExcluded: onExcluded, visitFilePath: body, visitCompanionPath: visitCompanionPath)
+        try walk(directoryURL: rootURL, isCancelled: isCancelled, onDirectoryIssue: onDirectoryIssue, onExcluded: onExcluded, visitFilePath: body, visitCompanionPath: visitCompanionPath, visitTakeoutCandidatePath: visitTakeoutCandidatePath)
     }
 
     private enum DropManifestLookup {
@@ -154,7 +181,8 @@ public enum MediaDiscovery {
         onDirectoryIssue: (@Sendable (DirectoryIssue) -> Void)?,
         onExcluded: ((RunExcludedItem) -> Void)?,
         visitFilePath: (String) throws -> Void,
-        visitCompanionPath: ((String) throws -> Void)? = nil
+        visitCompanionPath: ((String) throws -> Void)? = nil,
+        visitTakeoutCandidatePath: ((String) throws -> Void)? = nil
     ) throws {
         try throwIfCancelled(isCancelled)
         let partition = try partitionedChildren(of: directoryURL, onDirectoryIssue: onDirectoryIssue, onExcluded: onExcluded)
@@ -182,6 +210,9 @@ public enum MediaDiscovery {
                 } else if let visitCompanionPath,
                           MediaLibraryRules.isCompanionFile(path: child.path) {
                     try visitCompanionPath(child.path)
+                } else if let visitTakeoutCandidatePath,
+                          MediaLibraryRules.isTakeoutSidecarCandidate(path: child.path) {
+                    try visitTakeoutCandidatePath(child.path)
                 } else {
                     onExcluded?(RunExcludedItem(path: child.path, reason: .unsupportedType))
                 }
@@ -190,7 +221,7 @@ public enum MediaDiscovery {
 
         for child in partition.directories {
             try throwIfCancelled(isCancelled)
-            try walk(directoryURL: child, isCancelled: isCancelled, onDirectoryIssue: onDirectoryIssue, onExcluded: onExcluded, visitFilePath: visitFilePath, visitCompanionPath: visitCompanionPath)
+            try walk(directoryURL: child, isCancelled: isCancelled, onDirectoryIssue: onDirectoryIssue, onExcluded: onExcluded, visitFilePath: visitFilePath, visitCompanionPath: visitCompanionPath, visitTakeoutCandidatePath: visitTakeoutCandidatePath)
         }
     }
 
@@ -378,7 +409,8 @@ public enum MediaDiscovery {
         onDirectoryIssue: (@Sendable (DirectoryIssue) -> Void)?,
         onExcluded: ((RunExcludedItem) -> Void)?,
         visitFilePath: (String) throws -> Void,
-        visitCompanionPath: ((String) throws -> Void)? = nil
+        visitCompanionPath: ((String) throws -> Void)? = nil,
+        visitTakeoutCandidatePath: ((String) throws -> Void)? = nil
     ) throws {
         var seen = Set<String>()
         for item in manifest.items {
@@ -414,7 +446,7 @@ public enum MediaDiscovery {
             }
 
             if item.isDirectory {
-                try walk(directoryURL: url, isCancelled: isCancelled, onDirectoryIssue: onDirectoryIssue, onExcluded: onExcluded, visitFilePath: visitFilePath, visitCompanionPath: visitCompanionPath)
+                try walk(directoryURL: url, isCancelled: isCancelled, onDirectoryIssue: onDirectoryIssue, onExcluded: onExcluded, visitFilePath: visitFilePath, visitCompanionPath: visitCompanionPath, visitTakeoutCandidatePath: visitTakeoutCandidatePath)
             } else if !url.lastPathComponent.hasPrefix("."),
                       MediaLibraryRules.isSupportedMediaFile(path: url.path) {
                 if isICloudDataless(url) {
@@ -431,6 +463,15 @@ public enum MediaDiscovery {
                     continue
                 }
                 try visitCompanionPath(url.path)
+            } else if let visitTakeoutCandidatePath,
+                      !url.lastPathComponent.hasPrefix("."),
+                      !MediaLibraryRules.shouldSkipDiscoveredFile(named: url.lastPathComponent),
+                      MediaLibraryRules.isTakeoutSidecarCandidate(path: url.path) {
+                if isICloudDataless(url) {
+                    onExcluded?(RunExcludedItem(path: url.path, reason: .cloudDataless))
+                    continue
+                }
+                try visitTakeoutCandidatePath(url.path)
             } else if url.lastPathComponent.hasPrefix(".") {
                 onExcluded?(RunExcludedItem(path: url.path, reason: .hidden))
             } else if MediaLibraryRules.shouldSkipDiscoveredFile(named: url.lastPathComponent) {

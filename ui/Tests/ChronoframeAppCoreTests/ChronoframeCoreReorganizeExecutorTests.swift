@@ -273,6 +273,67 @@ final class ChronoframeCoreReorganizeExecutorTests: XCTestCase {
         )
     }
 
+    // AGENTS-INVARIANT: 4
+    /// A Takeout `.json` copied beside its photo (`<managed name>.<media ext>.json`
+    /// and the `.supplemental-metadata.json` form) moves with the photo, and an
+    /// existing file at its new name is never overwritten.
+    func testPlanAndExecuteMoveACopiedTakeoutJSONWithItsPhoto() throws {
+        let photo = try writeFile(at: ["2024-04-08_001.jpg"])
+        let plain = try writeFile(at: ["2024-04-08_001.jpg.json"])
+        let supplemental = try writeFile(at: ["2024-04-08_001.jpg.supplemental-metadata.json"])
+        let unknownPhoto = try writeFile(at: ["Unknown_002.heic"])
+        let unknownSidecar = try writeFile(at: ["Unknown_002.heic.json"])
+        let secondPhoto = try writeFile(at: ["2024-04-09_001.jpg"])
+        let secondSidecar = try writeFile(at: ["2024-04-09_001.jpg.json"])
+        let blocker = try writeFile(at: ["2024", "04", "09", "2024-04-09_001.jpg.json"])
+        try Data("occupant".utf8).write(to: blocker)
+
+        let plan = try ReorganizeExecutor().plan(destinationRoot: temporaryDirectoryURL, targetStructure: .yyyyMMDD)
+
+        XCTAssertEqual(plan.unrecognizedCount, 0)
+        let destinations = Dictionary(
+            uniqueKeysWithValues: plan.moves.map { (URL(fileURLWithPath: $0.sourcePath).lastPathComponent, $0.destinationPath) }
+        )
+        let day = temporaryDirectoryURL.appendingPathComponent("2024/04/08")
+        XCTAssertEqual(destinations["2024-04-08_001.jpg.json"], day.appendingPathComponent("2024-04-08_001.jpg.json").standardizedFileURL.path)
+        XCTAssertEqual(
+            destinations["2024-04-08_001.jpg.supplemental-metadata.json"],
+            day.appendingPathComponent("2024-04-08_001.jpg.supplemental-metadata.json").standardizedFileURL.path
+        )
+        XCTAssertEqual(
+            destinations["Unknown_002.heic.json"],
+            temporaryDirectoryURL.appendingPathComponent("Unknown_Date/Unknown_002.heic.json").standardizedFileURL.path
+        )
+
+        let result = try ReorganizeExecutor().execute(plan: plan)
+
+        XCTAssertEqual(result.failedCount, 0)
+        for moved in [photo, plain, supplemental, unknownPhoto, unknownSidecar, secondPhoto] {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: moved.path), "\(moved.lastPathComponent) should have moved")
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: day.appendingPathComponent("2024-04-08_001.jpg.json").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: day.appendingPathComponent("2024-04-08_001.jpg.supplemental-metadata.json").path))
+        // Occupied name: skipped, source kept, occupant intact.
+        XCTAssertTrue(FileManager.default.fileExists(atPath: secondSidecar.path))
+        XCTAssertEqual(try Data(contentsOf: blocker), Data("occupant".utf8))
+        XCTAssertEqual(result.skippedCount, 1)
+    }
+
+    /// Only the exact form Chronoframe writes is a companion: other `.json`
+    /// names stay unrecognized and are never moved.
+    func testPlanKeepsLookalikeJSONNamesUnrecognized() throws {
+        try writeFile(at: ["IMG_1234.jpg.json"])
+        try writeFile(at: ["2024-04-08_001.notes.json"])
+        try writeFile(at: ["2024-04-08_notes.jpg.json"])
+        try writeFile(at: ["2024-04-08_001.jpg.other-metadata.json"])
+        try writeFile(at: ["2024-04-08_001.supplemental-metadata.json"])
+
+        let plan = try ReorganizeExecutor().plan(destinationRoot: temporaryDirectoryURL, targetStructure: .yyyyMMDD)
+
+        XCTAssertEqual(plan.moves.count, 0)
+        XCTAssertEqual(plan.unrecognizedCount, 5)
+    }
+
     /// The companion extension strip is narrow: a companion extension on a
     /// name that is not `<managed name>.<media ext>.<companion ext>` stays
     /// unrecognized, and a non-companion double extension is untouched.

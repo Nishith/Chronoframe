@@ -103,10 +103,12 @@ struct DeduplicateView: View {
         }
         .onChange(of: appState.deduplicateDestinationPath) { _, _ in
             refreshSavedReview()
+            appState.refreshDeduplicateFolderRules()
         }
         .onAppear {
             sessionStore.undoManager = undoManager
             refreshSavedReview()
+            appState.refreshDeduplicateFolderRules()
         }
         .onChange(of: undoManager) { _, newUndoManager in
             sessionStore.undoManager = newUndoManager
@@ -186,6 +188,10 @@ struct DeduplicateView: View {
                 }
 
                 destinationCard
+
+                if !appState.deduplicateDestinationPath.isEmpty {
+                    ProtectedFoldersCard(appState: appState, sessionStore: sessionStore)
+                }
 
                 pausedReviewSection
 
@@ -509,7 +515,9 @@ struct DeduplicateView: View {
             onAcceptAndAdvance: advanceToNextCluster,
             onPreview: { path in
                 selectedDedupeItemURL = URL(fileURLWithPath: path)
-            }
+            },
+            rootPath: appState.deduplicateDestinationPath,
+            onProtectFolder: { appState.addProtectedFolder($0) }
         )
     }
 
@@ -519,6 +527,7 @@ struct DeduplicateView: View {
         let bytes = plan.totalBytes
         let hardDelete = false
         let editedVersionsKept = plan.editedVariantsKeptCount
+        let protectedKept = plan.protectedKeptCount
 
         let reviewedCount = sessionStore.reviewedClusters.count
         let unreviewedCount = max(0, sessionStore.clusters.count - reviewedCount)
@@ -544,10 +553,18 @@ struct DeduplicateView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
+            if let block = sessionStore.protectionBlock {
+                Text(ProtectedFoldersCopy.blockNote(for: block.problems))
+                    .font(.callout)
+                    .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier(AccessibilityIdentifiers.dedupeProtectionBlockNote)
+            }
+
             ViewThatFits(in: .horizontal) {
-                commitFooterWide(toDelete: toDelete, bytes: bytes, hardDelete: hardDelete, editedVersionsKept: editedVersionsKept)
-                commitFooterMedium(toDelete: toDelete, bytes: bytes, hardDelete: hardDelete, editedVersionsKept: editedVersionsKept)
-                commitFooterCompact(toDelete: toDelete, bytes: bytes, hardDelete: hardDelete, editedVersionsKept: editedVersionsKept)
+                commitFooterWide(toDelete: toDelete, bytes: bytes, hardDelete: hardDelete, editedVersionsKept: editedVersionsKept, protectedKept: protectedKept)
+                commitFooterMedium(toDelete: toDelete, bytes: bytes, hardDelete: hardDelete, editedVersionsKept: editedVersionsKept, protectedKept: protectedKept)
+                commitFooterCompact(toDelete: toDelete, bytes: bytes, hardDelete: hardDelete, editedVersionsKept: editedVersionsKept, protectedKept: protectedKept)
             }
         }
         .accessibilityElement(children: .contain)
@@ -660,17 +677,17 @@ struct DeduplicateView: View {
             .volumeAvailableCapacityForImportantUsage
     }
 
-    private func commitFooterWide(toDelete: Int, bytes: Int64, hardDelete: Bool, editedVersionsKept: Int) -> some View {
+    private func commitFooterWide(toDelete: Int, bytes: Int64, hardDelete: Bool, editedVersionsKept: Int, protectedKept: Int) -> some View {
         HStack(spacing: DesignTokens.Spacing.md) {
-            commitFooterStatus(toDelete: toDelete, bytes: bytes, hardDelete: hardDelete, editedVersionsKept: editedVersionsKept)
+            commitFooterStatus(toDelete: toDelete, bytes: bytes, hardDelete: hardDelete, editedVersionsKept: editedVersionsKept, protectedKept: protectedKept)
             Spacer()
             commitFooterButtons(toDelete: toDelete, density: .full)
         }
     }
 
-    private func commitFooterMedium(toDelete: Int, bytes: Int64, hardDelete: Bool, editedVersionsKept: Int) -> some View {
+    private func commitFooterMedium(toDelete: Int, bytes: Int64, hardDelete: Bool, editedVersionsKept: Int, protectedKept: Int) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-            commitFooterStatus(toDelete: toDelete, bytes: bytes, hardDelete: hardDelete, editedVersionsKept: editedVersionsKept)
+            commitFooterStatus(toDelete: toDelete, bytes: bytes, hardDelete: hardDelete, editedVersionsKept: editedVersionsKept, protectedKept: protectedKept)
             HStack {
                 Spacer(minLength: 0)
                 commitFooterButtons(toDelete: toDelete, density: .full)
@@ -678,9 +695,9 @@ struct DeduplicateView: View {
         }
     }
 
-    private func commitFooterCompact(toDelete: Int, bytes: Int64, hardDelete: Bool, editedVersionsKept: Int) -> some View {
+    private func commitFooterCompact(toDelete: Int, bytes: Int64, hardDelete: Bool, editedVersionsKept: Int, protectedKept: Int) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-            commitFooterStatus(toDelete: toDelete, bytes: bytes, hardDelete: hardDelete, editedVersionsKept: editedVersionsKept)
+            commitFooterStatus(toDelete: toDelete, bytes: bytes, hardDelete: hardDelete, editedVersionsKept: editedVersionsKept, protectedKept: protectedKept)
             HStack(spacing: DesignTokens.Spacing.sm) {
                 Spacer(minLength: 0)
                 commitFooterButtons(toDelete: toDelete, density: .compact)
@@ -689,7 +706,7 @@ struct DeduplicateView: View {
     }
 
     @ViewBuilder
-    private func commitFooterStatus(toDelete: Int, bytes: Int64, hardDelete: Bool, editedVersionsKept: Int) -> some View {
+    private func commitFooterStatus(toDelete: Int, bytes: Int64, hardDelete: Bool, editedVersionsKept: Int, protectedKept: Int) -> some View {
         let reviewedCount = sessionStore.reviewedClusters.count
         let suggestedCount = max(0, sessionStore.clusters.count - reviewedCount)
         // Beside a free-batch button the status counts that batch, not the whole reviewed plan.
@@ -713,11 +730,8 @@ struct DeduplicateView: View {
                 .font(.body.weight(.medium))
                 .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
                 .lineLimit(2)
-            if let editedKept = Self.editedVersionsKeptLine(count: editedVersionsKept) {
-                Text(editedKept)
-                    .font(.caption)
-                    .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
-                    .lineLimit(1)
+            ForEach(Self.keptNotes(editedVersionsKept: editedVersionsKept, protectedKept: protectedKept)) { note in
+                keptNoteText(note)
             }
             Text(reviewProgress)
                 .font(.caption)
@@ -729,6 +743,20 @@ struct DeduplicateView: View {
                     .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func keptNoteText(_ note: KeptNote) -> some View {
+        let text = Text(note.text)
+            .font(.caption)
+            .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
+            .lineLimit(note.lineLimit)
+            .fixedSize(horizontal: false, vertical: note.lineLimit == nil)
+        if let identifier = note.accessibilityIdentifier {
+            text.accessibilityIdentifier(identifier)
+        } else {
+            text
         }
     }
 
@@ -811,6 +839,7 @@ struct DeduplicateView: View {
                     sessionStore.prepareReviewedCommitPlan()
                     showingCommitReviewedConfirmation = true
                 }
+                .disabled(sessionStore.protectionBlock != nil)
                 .accessibilityIdentifier(AccessibilityIdentifiers.dedupeCommitReviewedButton)
             }
         } label: {
@@ -871,7 +900,7 @@ struct DeduplicateView: View {
             .keyboardShortcut(.return, modifiers: .command)
             .buttonStyle(.prominentMicroDelight(role: .destructive))
             .fixedSize()
-            .disabled(sessionStore.status == .committing)
+            .disabled(sessionStore.status == .committing || sessionStore.protectionBlock != nil)
             .accessibilityIdentifier(AccessibilityIdentifiers.dedupeFreeBatchCommit)
             .accessibilityHint("Moves the files from whole groups to the Trash after confirmation")
         } else {
@@ -882,7 +911,7 @@ struct DeduplicateView: View {
             .keyboardShortcut(.return, modifiers: .command)
             .buttonStyle(.prominentMicroDelight(role: .destructive))
             .fixedSize()
-            .disabled(toDelete == 0 || sessionStore.status == .committing)
+            .disabled(toDelete == 0 || sessionStore.status == .committing || sessionStore.protectionBlock != nil)
             .accessibilityIdentifier(AccessibilityIdentifiers.dedupeCommitButton)
             .accessibilityHint("Moves the selected files to the Trash after confirmation")
         }
@@ -1054,7 +1083,10 @@ struct DeduplicateView: View {
     private var currentDeduplicateConfiguration: DeduplicateConfiguration? {
         let destination = appState.deduplicateDestinationPath
         guard !destination.isEmpty else { return nil }
-        return preferencesStore.makeDeduplicateConfiguration(destinationPath: destination)
+        return preferencesStore.makeDeduplicateConfiguration(
+            destinationPath: destination,
+            folderRules: appState.deduplicateFolderRules
+        )
     }
 
     private var canResumePausedReview: Bool {
@@ -1228,6 +1260,39 @@ extension DeduplicateView {
         return count == 1
             ? AppLocalization.string("1 edited version kept", bundle: .module)
             : AppLocalization.format("%@ edited versions kept", count.formatted(), bundle: .module)
+    }
+
+    /// Footer line for INV-35: files kept only because a protected folder holds them. `nil` when
+    /// none were; the count is the plan's `protectedKeptCount` and is never recomputed here.
+    static func protectedKeptLine(count: Int) -> String? {
+        ProtectedFoldersCopy.keptNote(count: count)
+    }
+
+    /// One line under the footer counts that says what was kept and why.
+    struct KeptNote: Identifiable, Equatable {
+        let id: String
+        let text: String
+        /// nil for the INV-31 line, which has none.
+        let accessibilityIdentifier: String?
+        let lineLimit: Int?
+    }
+
+    /// The kept-file lines in the order they are drawn: edited versions (INV-31), then files kept
+    /// because of protected folders (INV-35). Both come from the plan; each is absent at zero.
+    static func keptNotes(editedVersionsKept: Int, protectedKept: Int) -> [KeptNote] {
+        var notes: [KeptNote] = []
+        if let edited = editedVersionsKeptLine(count: editedVersionsKept) {
+            notes.append(KeptNote(id: "editedVersions", text: edited, accessibilityIdentifier: nil, lineLimit: 1))
+        }
+        if let protected = protectedKeptLine(count: protectedKept) {
+            notes.append(KeptNote(
+                id: "protectedFiles",
+                text: protected,
+                accessibilityIdentifier: AccessibilityIdentifiers.dedupeProtectedKeptNote,
+                lineLimit: nil
+            ))
+        }
+        return notes
     }
 
     static func commitFooterDetail(byteCount: Int64, hardDelete: Bool) -> String {

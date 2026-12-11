@@ -138,6 +138,15 @@ public struct DeduplicateConfiguration: Equatable, Sendable {
     /// `perceptualVideoMatchingEnabled` is true.
     public var videoPerceptualMatchConfiguration: VideoPerceptualMatchConfiguration
 
+    /// Absolute folder paths whose contents Deduplicate never removes (INV-35).
+    /// Empty by default. Not part of `reviewFingerprint`: protection changes no cluster.
+    public var protectedFolders: [String]
+
+    /// The shared matcher for `protectedFolders`.
+    public var protection: DeduplicationProtection {
+        DeduplicationProtection(folders: protectedFolders)
+    }
+
     public init(
         destinationPath: String,
         timeWindowSeconds: Int = 30,
@@ -152,7 +161,8 @@ public struct DeduplicateConfiguration: Equatable, Sendable {
         detectEditVariants: Bool = true,
         additionalSources: [CrossFolderSource] = [],
         perceptualVideoMatchingEnabled: Bool = false,
-        videoPerceptualMatchConfiguration: VideoPerceptualMatchConfiguration = VideoPerceptualMatchConfiguration()
+        videoPerceptualMatchConfiguration: VideoPerceptualMatchConfiguration = VideoPerceptualMatchConfiguration(),
+        protectedFolders: [String] = []
     ) {
         self.destinationPath = destinationPath
         self.timeWindowSeconds = timeWindowSeconds
@@ -168,6 +178,7 @@ public struct DeduplicateConfiguration: Equatable, Sendable {
         self.additionalSources = additionalSources
         self.perceptualVideoMatchingEnabled = perceptualVideoMatchingEnabled
         self.videoPerceptualMatchConfiguration = videoPerceptualMatchConfiguration
+        self.protectedFolders = protectedFolders
     }
 }
 
@@ -713,10 +724,15 @@ public struct DeduplicationPlan: Sendable, Equatable {
     /// Protected edited variants (INV-31) that stay while their original is a
     /// deletion target. Drives the commit footer's "edited versions kept".
     public let editedVariantsKeptCount: Int
+    /// Distinct paths the plan kept only because of protected folders (INV-35),
+    /// including a unit member kept because its partner is protected. A display
+    /// count; never an input to the executor.
+    public let protectedKeptCount: Int
 
-    public init(items: [Item], editedVariantsKeptCount: Int = 0) {
+    public init(items: [Item], editedVariantsKeptCount: Int = 0, protectedKeptCount: Int = 0) {
         self.items = items
         self.editedVariantsKeptCount = editedVariantsKeptCount
+        self.protectedKeptCount = protectedKeptCount
     }
 
     public var pathsToDelete: [String] { items.map(\.path) }
