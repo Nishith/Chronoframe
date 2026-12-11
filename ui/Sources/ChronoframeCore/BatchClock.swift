@@ -266,7 +266,8 @@ public enum BatchClockPlanner {
         // exact twins (other preview items with the same identity) of every row
         // that will be written, the selected items and their partners: the
         // planner gives a lone override to every identical file, so a twin left
-        // out of the preview would still move (rule 3a).
+        // out of the preview would still move (rule 3a). A twin's own partners
+        // and their twins join as well, until nothing new joins (rule 3b).
         var pathsByIdentity: [String: [String]] = [:]
         for path in orderedPaths {
             if let identity = itemsByPath[path]?.identityRawValue {
@@ -287,16 +288,23 @@ public enum BatchClockPlanner {
             guard let item = itemsByPath[path], case .eligible = eligibility(of: item) else { return false }
             return true
         }
-        var listedPartners: [String] = []
-        for path in selectedPaths where isEligible(path) {
-            for partner in partners[path] ?? [] where itemsByPath[partner] != nil && pairedWith[partner] == nil {
-                if !selectedSet.contains(partner) { listedPartners.append(partner) }
-                join(partner, to: path)
-            }
-            for twin in twins(of: path) { join(twin, to: path) }
+        // Joined items are followed too, to a fixpoint: a twin's own RAW or Live
+        // Photo partner joins (and so do that partner's twins), so a pair is
+        // never split across day folders by a twin that moves alone.
+        var queue = selectedPaths.filter(isEligible)
+        var queued = Set(queue)
+        func follow(_ path: String, from owner: String) {
+            join(path, to: owner)
+            if isEligible(path), queued.insert(path).inserted { queue.append(path) }
         }
-        for partner in listedPartners where isEligible(partner) {
-            for twin in twins(of: partner) { join(twin, to: partner) }
+        var head = 0
+        while head < queue.count {
+            let path = queue[head]
+            head += 1
+            for partner in partners[path] ?? [] where itemsByPath[partner] != nil {
+                follow(partner, from: path)
+            }
+            for twin in twins(of: path) { follow(twin, from: path) }
         }
 
         let rowPaths = (selectedPaths + pairedWith.keys).sorted()

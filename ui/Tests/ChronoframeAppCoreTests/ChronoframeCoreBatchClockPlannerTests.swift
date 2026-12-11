@@ -686,6 +686,49 @@ final class ChronoframeCoreBatchClockPlannerTests: XCTestCase {
         XCTAssertEqual(both.partnerCount, 0)
     }
 
+    // AGENTS-INVARIANT: 36
+    func testATwinsOwnPartnerJoinsTheBatchSoThePairIsNotSplit() throws {
+        let day = utc(2024, 6, 14, 20, 0, 0)
+        let lone = item("/src/JPEGs/a.jpg", date: day, identity: .some("10_same"))
+        let twin = item("/src/Card/a.jpg", date: day, identity: .some("10_same"))
+        let cardRaw = item("/src/Card/a.raw", date: day, identity: .some("10_raw"))
+        let cardRawTwin = item("/src/Backup/a.raw", date: day, identity: .some("10_raw"))
+        let partners = [
+            twin.sourcePath: [cardRaw.sourcePath],
+            cardRaw.sourcePath: [twin.sourcePath],
+        ]
+
+        let preview = BatchClockPlanner.preview(
+            items: [lone, twin, cardRaw, cardRawTwin],
+            selection: BatchClockSelection(folders: ["/src/JPEGs"]),
+            correction: .shift(seconds: -3 * 3_600),
+            partners: partners,
+            context: context
+        )
+
+        let byPath = Dictionary(uniqueKeysWithValues: preview.rows.map { ($0.sourcePath, $0) })
+        XCTAssertEqual(Set(byPath.keys), [lone.sourcePath, twin.sourcePath, cardRaw.sourcePath, cardRawTwin.sourcePath])
+        XCTAssertEqual(byPath[cardRaw.sourcePath]?.pairedWith, twin.sourcePath)
+        XCTAssertEqual(byPath[cardRawTwin.sourcePath]?.pairedWith, cardRaw.sourcePath)
+        for row in preview.rows { XCTAssertEqual(row.outcome, .changes, row.sourcePath) }
+        XCTAssertEqual(preview.entries.count, 4)
+
+        // If the twin's partner cannot change, the pair and every identical copy are left as they are.
+        let undated = item("/src/Card/a.raw", date: nil, identity: .some("10_raw"))
+        let blocked = BatchClockPlanner.preview(
+            items: [lone, twin, undated],
+            selection: BatchClockSelection(folders: ["/src/JPEGs"]),
+            correction: .shift(seconds: -3 * 3_600),
+            partners: partners,
+            context: context
+        )
+        XCTAssertTrue(blocked.entries.isEmpty)
+        let outcomes = Dictionary(uniqueKeysWithValues: blocked.rows.map { ($0.sourcePath, $0.outcome) })
+        XCTAssertEqual(outcomes[undated.sourcePath], .skipped(.noDate))
+        XCTAssertEqual(outcomes[twin.sourcePath], .skipped(.identicalCopyBlocks))
+        XCTAssertEqual(outcomes[lone.sourcePath], .skipped(.identicalCopyBlocks))
+    }
+
     func testTwinsOfAnUnselectedItemAreNotPulledIn() throws {
         let day = utc(2024, 6, 14, 20, 0, 0)
         // Neither of these is selected, so their twin relationship is irrelevant.
@@ -695,7 +738,7 @@ final class ChronoframeCoreBatchClockPlannerTests: XCTestCase {
         let jpeg = item("/src/Trip/IMG_1.JPG", date: day, identity: .some("10_jpeg"), camera: "Canon")
         let raw = item("/src/Trip/IMG_1.CR2", date: day, identity: .some("10_raw"))
         let rawTwin = item("/src/Backup/IMG_1.CR2", date: day, identity: .some("10_raw"), camera: "Phone")
-        // The twin's own partner is not pulled in.
+        // The twin's own partner joins too (D-BCL-161), so the pair is not split.
         let rawTwinJpeg = item("/src/Backup/IMG_1.JPG", date: day, identity: .some("10_other_jpeg"), camera: "Phone")
         // A selected item that is not eligible pulls in nothing.
         let there = item("/src/There/b.jpg", date: day, status: .alreadyInDestination, identity: .some("10_there"), camera: "Canon")
@@ -714,13 +757,13 @@ final class ChronoframeCoreBatchClockPlannerTests: XCTestCase {
 
         XCTAssertEqual(
             Set(preview.rows.map(\.sourcePath)),
-            [jpeg.sourcePath, raw.sourcePath, rawTwin.sourcePath, there.sourcePath]
+            [jpeg.sourcePath, raw.sourcePath, rawTwin.sourcePath, rawTwinJpeg.sourcePath, there.sourcePath]
         )
         let rawTwinRow = try XCTUnwrap(preview.rows.first { $0.sourcePath == rawTwin.sourcePath })
         XCTAssertEqual(rawTwinRow.pairedWith, raw.sourcePath)
         XCTAssertEqual(rawTwinRow.outcome, .changes)
         XCTAssertEqual(preview.selectedCount, 2)
-        XCTAssertEqual(preview.partnerCount, 2)
+        XCTAssertEqual(preview.partnerCount, 3)
     }
 
     func testGroupWithAnUnchangedTwinIsSkippedAsAWhole() throws {
