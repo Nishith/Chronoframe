@@ -401,6 +401,31 @@ final class PreviewReviewBatchTests: XCTestCase {
         XCTAssertNil(store.batchMessage)
     }
 
+    // AGENTS-INVARIANT: 36
+    func testLeavingAndReturningToAStalePreviewKeepsItsDatesAndTheCopyGate() async throws {
+        let items = makeItems(2)
+        let store = try await makeLoadedStore(items)
+        _ = try await apply(store, .shift(seconds: 7_200))
+        let corrected = store.items
+        XCTAssertTrue(store.isStale)
+
+        // The Run view's `.task` calls `load` again with the same artifact every time it appears.
+        await store.load(artifactPath: artifactURL.path, destinationRoot: tempDir.path)
+
+        XCTAssertTrue(store.isStale, "no rebuild has happened, so the copy must stay blocked")
+        XCTAssertEqual(store.items, corrected, "the artifact still holds the pre-batch dates")
+        XCTAssertNotNil(store.lastBatch)
+
+        // A real rebuild rewrites the artifact; the next load takes it and lifts the gate.
+        var rebuilt = items
+        rebuilt[0].resolvedDate = baseDate.addingTimeInterval(500_000)
+        _ = try writeArtifact(rebuilt)
+        await store.load(artifactPath: artifactURL.path, destinationRoot: tempDir.path)
+
+        XCTAssertFalse(store.isStale)
+        XCTAssertEqual(store.items, rebuilt)
+    }
+
     func testUndoAfterRebuildStillRestoresTheDatabaseAndMarksStale() async throws {
         let items = makeItems(2)
         let store = try await makeLoadedStore(items)

@@ -88,6 +88,15 @@ public final class PreviewReviewStore: ObservableObject {
         var written: [String: (date: Date, offset: Int?)]
     }
 
+    /// What the loaded artifact file looked like when it was read. An edit or a
+    /// camera-clock batch writes overrides to the database, never to the
+    /// artifact, so only a rebuild changes this.
+    private struct ArtifactStamp: Equatable, Sendable {
+        var modified: Date?
+        var size: Int?
+    }
+    private var loadedArtifactStamp: ArtifactStamp?
+
     private nonisolated static let retainedBatchCount = 20
     private var localBatchStates: [UUID: LocalBatchState] = [:]
 
@@ -147,6 +156,7 @@ public final class PreviewReviewStore: ObservableObject {
         lastBatch = nil
         batchMessage = nil
         localBatchStates = [:]
+        loadedArtifactStamp = nil
     }
 
     public func load(
@@ -173,12 +183,23 @@ public final class PreviewReviewStore: ObservableObject {
             return
         }
 
+        // The Run view calls `load` every time it appears. A stale preview whose
+        // artifact has not been rewritten is still the pre-edit plan: reloading
+        // it would show the dates from before a camera-clock batch and open the
+        // copy gate (INV-36). Only a rebuilt artifact lifts the stale state.
+        let stamp = await Self.artifactStamp(at: artifactPath)
+        if artifactPath == self.artifactPath, isStale, stamp == loadedArtifactStamp {
+            self.destinationRoot = destinationRoot
+            return
+        }
+
         isLoading = true
         isStale = false
         errorMessage = nil
         // A rebuilt preview replaces the items the snapshots were taken from.
         localBatchStates = [:]
 
+        loadedArtifactStamp = stamp
         do {
             let loadedItems = try await Self.decodeItems(at: artifactPath)
             self.items = loadedItems
@@ -897,6 +918,16 @@ public final class PreviewReviewStore: ObservableObject {
             return
         }
         body(&items[index])
+    }
+
+    private nonisolated static func artifactStamp(at path: String) async -> ArtifactStamp {
+        await Task.detached(priority: .userInitiated) {
+            let attributes = try? FileManager.default.attributesOfItem(atPath: path)
+            return ArtifactStamp(
+                modified: attributes?[.modificationDate] as? Date,
+                size: (attributes?[.size] as? NSNumber)?.intValue
+            )
+        }.value
     }
 
     private nonisolated static func decodeItems(at path: String) async throws -> [PreviewReviewItem] {
