@@ -32,7 +32,18 @@ struct RunPreviewHeadline: Equatable {
         if isStale {
             sentence = String(localized: "You changed some dates. Rebuild the preview so the copy matches your changes.", bundle: localizationBundle)
         } else if metrics.plannedCount == 0 {
-            sentence = String(localized: "Everything here is already in your organized library. Nothing needs copying.", bundle: localizationBundle)
+            // "Already in your library" is only true when files were found there
+            // and every file could be read: an empty source or unreadable files
+            // also plan nothing (mirrors the finished-run notification guard).
+            if max(metrics.hashErrorCount, review.hashErrorCount) > 0 {
+                sentence = String(localized: "Nothing can be copied yet. Some files could not be read.", bundle: localizationBundle)
+            } else if metrics.alreadyInDestinationCount > 0 {
+                sentence = String(localized: "Everything here is already in your organized library. Nothing needs copying.", bundle: localizationBundle)
+            } else if metrics.discoveredCount == 0 {
+                sentence = String(localized: "No photos or videos were found in these folders. Nothing needs copying.", bundle: localizationBundle)
+            } else {
+                sentence = String(localized: "Chronoframe found nothing to copy. Your originals were not changed.", bundle: localizationBundle)
+            }
         } else {
             let planned = metrics.plannedCount
             let sidecars = min(max(0, metrics.plannedCompanionCount), planned)

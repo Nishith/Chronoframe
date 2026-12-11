@@ -12,6 +12,9 @@ struct PreviewReviewPanel: View {
 
     @State private var selectedItemPath: String? = nil
     @State private var quickLookURL: URL? = nil
+    @State private var isShowingFixClock = false
+    /// What the last camera-clock apply or undo did, until the preview is rebuilt.
+    @State private var batchNotice: String? = nil
 
     private var reviewFilterPicker: some View {
         Picker("Review Filter", selection: $store.filter) {
@@ -25,30 +28,23 @@ struct PreviewReviewPanel: View {
         VStack(alignment: .leading, spacing: 16) {
             MeridianSurfaceCard(style: .inner, tint: model.context.previewReviewIsStale ? DesignTokens.Color.warning : DesignTokens.Color.sky) {
                 VStack(alignment: .leading, spacing: 12) {
-                    HStack(alignment: .center, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Review Before Copying")
-                                .scaledFont(.cardTitle)
-                            Text(headerMessage)
-                                .scaledFont(.subtitle)
-                                .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .center, spacing: 12) {
+                            headerText
+                            Spacer()
+                            headerButtons
                         }
-
-                        Spacer()
-
-                        Button {
-                            Task { await appState.startPreview() }
-                        } label: {
-                            Label("Rebuild Preview", systemImage: "arrow.triangle.2.circlepath")
+                        VStack(alignment: .leading, spacing: 10) {
+                            headerText
+                            HStack(spacing: 12) { headerButtons }
                         }
-                        .disabled(!model.context.canStartRun)
+                    }
 
-                        Button {
-                            Task { await store.acceptVisibleSuggestions() }
-                        } label: {
-                            Label("Accept Visible Events", systemImage: "text.badge.checkmark")
-                        }
-                        .disabled(!store.filteredItems.contains { $0.eventSuggestion?.suggestedName != nil })
+                    if let message = store.batchMessage ?? batchNotice {
+                        Text(verbatim: message)
+                            .scaledFont(.label)
+                            .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
 
                     HStack(spacing: 10) {
@@ -83,7 +79,7 @@ struct PreviewReviewPanel: View {
             } else if let errorMessage = store.errorMessage {
                 EmptyStateView(
                     title: "Review Could Not Load",
-                    message: errorMessage,
+                    message: .verbatim(errorMessage),
                     systemImage: "exclamationmark.triangle"
                 )
             } else if store.items.isEmpty {
@@ -125,6 +121,76 @@ struct PreviewReviewPanel: View {
                 .quickLookPreview($quickLookURL)
             }
         }
+        .sheet(isPresented: $isShowingFixClock) {
+            if let context = appState.batchClockContext {
+                BatchClockSheet(
+                    items: store.items,
+                    context: context,
+                    store: store,
+                    openSourceScope: { appState.batchClockSourceAccess() }
+                ) { result in
+                    batchNotice = BatchClockCopy.appliedMessage(count: result.applied)
+                }
+            }
+        }
+        .onChange(of: store.isStale) { _, isStale in
+            if !isStale { batchNotice = nil }
+        }
+    }
+
+    private var headerText: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Review Before Copying")
+                .scaledFont(.cardTitle)
+            Text(headerMessage)
+                .scaledFont(.subtitle)
+                .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
+        }
+    }
+
+    @ViewBuilder
+    private var headerButtons: some View {
+        Button {
+            Task { await appState.startPreview() }
+        } label: {
+            Label("Rebuild Preview", systemImage: "arrow.triangle.2.circlepath")
+        }
+        .disabled(!model.context.canStartRun)
+
+        Button {
+            isShowingFixClock = true
+        } label: {
+            Label("Fix Camera Clock…", systemImage: "clock.arrow.2.circlepath")
+        }
+        .disabled(store.items.isEmpty || store.isLoading || appState.batchClockContext == nil)
+        .accessibilityIdentifier(AccessibilityIdentifiers.previewReviewFixClock)
+
+        if store.lastBatch != nil {
+            Button {
+                Task { await undoLastBatch() }
+            } label: {
+                Text("Undo Last Batch")
+            }
+            .disabled(store.isBatchWorkPending)
+            .accessibilityIdentifier(AccessibilityIdentifiers.previewReviewUndoBatch)
+        }
+
+        Button {
+            Task { await store.acceptVisibleSuggestions() }
+        } label: {
+            Label("Accept Visible Events", systemImage: "text.badge.checkmark")
+        }
+        .disabled(!store.filteredItems.contains { $0.eventSuggestion?.suggestedName != nil })
+    }
+
+    private func undoLastBatch() async {
+        batchNotice = nil
+        guard let result = await store.undoLastBatch() else { return }
+        batchNotice = BatchClockCopy.undoMessage(
+            restored: result.restored,
+            removed: result.removed,
+            kept: result.keptBecauseChanged
+        )
     }
 
     private var headerMessage: String {
@@ -153,8 +219,23 @@ private struct PreviewReviewRow: View {
         self.store = store
         self.isSelected = isSelected
         self.onSelect = onSelect
-        self._selectedDate = State(initialValue: item.resolvedDate ?? Date())
+        self._selectedDate = State(initialValue: Self.pickerDay(for: item) ?? Self.todayPickerDay())
         self._eventName = State(initialValue: item.acceptedEventName ?? item.eventSuggestion?.suggestedName ?? "")
+    }
+
+    /// Midnight UTC of the day the row shows, which is the value the picker works in.
+    private static func pickerDay(for item: PreviewReviewItem) -> Date? {
+        item.resolvedDate.map {
+            ReviewDateDay.utcMidnight(
+                of: $0,
+                source: item.dateSource,
+                bucketTimeZoneOffsetSeconds: item.bucketTimeZoneOffsetSeconds
+            )
+        }
+    }
+
+    private static func todayPickerDay() -> Date {
+        ReviewDateDay.utcMidnight(of: Date(), in: .current)
     }
 
     var body: some View {
@@ -184,17 +265,11 @@ private struct PreviewReviewRow: View {
                         .scaledFont(.label)
                         .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
 
-                        if let alternative = item.alternativeDate, let selected = item.resolvedDate {
-                            let selectedText = PreviewReviewDateText.string(
-                                for: selected,
-                                source: item.dateSource,
-                                bucketTimeZoneOffsetSeconds: item.bucketTimeZoneOffsetSeconds
-                            )
-                            let alternativeText = PreviewReviewDateText.string(for: alternative.date, source: alternative.source)
-                            Text("\(AppLocalization.string(item.dateSource.title)): \(selectedText) · \(AppLocalization.string(alternative.source.title)): \(alternativeText)")
+                        if let summary = PreviewReviewDateText.alternativeSummary(for: item) {
+                            Text(summary.text)
                                 .scaledFont(.label)
                                 .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
-                                .accessibilityLabel("Chosen date \(AppLocalization.string(item.dateSource.title)), \(selectedText). Alternative date \(AppLocalization.string(alternative.source.title)), \(alternativeText)")
+                                .accessibilityLabel(summary.accessibility)
                         }
 
                     }
@@ -225,7 +300,7 @@ private struct PreviewReviewRow: View {
         // Using the two-arg `onChange(of:perform:)` form because
         // the package targets macOS 14+.
         .onChange(of: item) { _, newItem in
-            selectedDate = newItem.resolvedDate ?? selectedDate
+            selectedDate = Self.pickerDay(for: newItem) ?? selectedDate
             eventName = newItem.acceptedEventName
                 ?? newItem.eventSuggestion?.suggestedName
                 ?? eventName
@@ -306,8 +381,11 @@ private struct PreviewReviewRow: View {
 
     @ViewBuilder
     private var editorControls: some View {
+        // The picker works in UTC: its value is midnight UTC of the chosen day, which
+        // is exactly what the planner files by (see `ReviewDateDay`).
         DatePicker("Date", selection: $selectedDate, displayedComponents: [.date])
             .labelsHidden()
+            .environment(\.timeZone, ReviewDateDay.bucketTimeZone(for: .userOverride, bucketTimeZoneOffsetSeconds: nil))
             .frame(width: 150)
 
         if let alternative = item.alternativeDate {
@@ -315,7 +393,7 @@ private struct PreviewReviewRow: View {
                 Task {
                     await store.saveOverride(
                         for: item,
-                        captureDate: alternative.date,
+                        captureDate: ReviewDateDay.utcMidnight(of: alternative.date, source: alternative.source),
                         eventName: item.acceptedEventName,
                         actionName: "Use Alternative Date"
                     )
@@ -344,7 +422,7 @@ private struct PreviewReviewRow: View {
 
         Button {
             Task {
-                await store.saveOverride(for: item, captureDate: selectedDate, eventName: eventName)
+                await store.saveRowEdit(for: item, pickedDay: selectedDate, eventName: eventName)
             }
         } label: {
             Label("Save", systemImage: "checkmark.circle")

@@ -176,7 +176,7 @@ struct MediaLookupView: View {
                 ) {
                     EmptyStateView(
                         title: placeholder.title,
-                        message: placeholder.message,
+                        message: .key(placeholder.message),
                         systemImage: "magnifyingglass"
                     )
                 } else if store.hits.isEmpty {

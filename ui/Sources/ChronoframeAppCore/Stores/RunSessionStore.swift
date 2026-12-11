@@ -91,6 +91,10 @@ public final class RunSessionStore: ObservableObject {
 
     /// Whether the run currently streaming is limited to a confirmed batch.
     private var currentRunUsedFreeTestBatch = false
+    /// Whether the current (or most recently finished) run was limited to a
+    /// confirmed free test batch. The Run screen needs it to tell a batch that
+    /// reduced to nothing apart from a library that is genuinely up to date.
+    public var runUsedFreeTestBatch: Bool { currentRunUsedFreeTestBatch }
     /// Scope of the run currently streaming, carried into its completion
     /// record so consumers acknowledge only what the run could have handled.
     ///
@@ -493,9 +497,10 @@ public final class RunSessionStore: ObservableObject {
                         movedCount: result.movedCount
                     )
                 ))
-                self.consume(.complete(RunSummary(
-                    status: stoppedEarly ? .cancelled : .reorganized,
-                    title: stoppedEarly ? CoreL10n.text("Cancelled") : CoreL10n.text("Reorganize undone"),
+                self.consume(.complete(ReorganizeRunSummary.make(
+                    result: result,
+                    cancelled: stoppedEarly,
+                    completeTitle: CoreL10n.text("Reorganize undone"),
                     metrics: RunMetrics(
                         plannedCount: result.totalMoves,
                         failedCount: result.failedCount,
@@ -1032,7 +1037,8 @@ public final class RunSessionStore: ObservableObject {
     /// `@MainActor`, which its statics inherit, and this one has no reason to.
     nonisolated static func completionNotificationText(
         summary: RunSummary,
-        usedFreeTestBatch: Bool
+        usedFreeTestBatch: Bool,
+        mode: RunMode? = nil
     ) -> (title: String, body: String)? {
         switch summary.status {
         case .finished where summary.metrics.failedCount > 0
@@ -1089,7 +1095,12 @@ public final class RunSessionStore: ObservableObject {
             }
             return (CoreL10n.text("Already up to date"), CoreL10n.text("Everything in your folders is already in the destination."))
         case .failed:
-            return (CoreL10n.text("Copy failed"), summary.failureMessage ?? summary.title)
+            // Only a copy (or its preview) is a "Copy"; a failed Reorganize or
+            // Undo must not be announced as one.
+            let title = mode == .reorganize || mode == .revert
+                ? CoreL10n.text("Failed")
+                : CoreL10n.text("Copy failed")
+            return (title, summary.failureMessage ?? summary.title)
         case .cancelled:
             return nil  // user-initiated, no notification needed
         default:
@@ -1101,7 +1112,8 @@ public final class RunSessionStore: ObservableObject {
         guard Self.isRunningInAppBundle, !Self.notificationsDisabledForUITest else { return }
         guard let text = Self.completionNotificationText(
             summary: summary,
-            usedFreeTestBatch: currentRunUsedFreeTestBatch
+            usedFreeTestBatch: currentRunUsedFreeTestBatch,
+            mode: currentMode
         ) else { return }
         let content = UNMutableNotificationContent()
         content.title = text.title

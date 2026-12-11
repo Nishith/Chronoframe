@@ -113,6 +113,7 @@ struct RootSplitView: View {
             if let refusal = unlockRefusal {
                 UnlockSheet(
                     refusal: refusal,
+                    wasRequested: appState.unlockWasRequested,
                     entitlementStore: appState.entitlementStore,
                     offeredBatch: appState.offeredFreeTestBatch,
                     onUnlocked: { Task { await appState.retryAfterUnlock() } },
@@ -134,6 +135,9 @@ struct RootSplitView: View {
             // must never run inside AppState.init.
             await appState.startWatchingSources()
         }
+        .task {
+            await appState.startVerifySchedule()
+        }
     }
 
     @ViewBuilder
@@ -148,6 +152,8 @@ struct RootSplitView: View {
             )
         case .deduplicate:
             DeduplicateView(appState: appState)
+        case .verify:
+            VerifyView(appState: appState)
         case .guardian:
             GuardianView(appState: appState)
         case .profiles:

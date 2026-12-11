@@ -73,6 +73,20 @@ A: When a photo's EXIF metadata includes a timezone offset, Chronoframe files it
 
 A: Yes. In the **Review** tab on the **Preview & Copy** screen, change an item's date with its date picker and click **Save**. Chronoframe saves your correction; click **Rebuild Preview** to see the plan with your changes.
 
+<!-- takeout:begin -->
+**Q: Can Chronoframe use the capture dates from a Google Takeout?**
+
+A: Yes, as a suggestion. A Google Takeout export puts a small `.json` file beside each photo. Chronoframe reads only two things from it: the date the photo was taken and the file name recorded in it. When that date falls more than one calendar day from the date Chronoframe found, the photo appears under **Conflicting dates** in **Preview & Copy**. When Chronoframe found no date at all, it appears under **Unknown date**. Its row then offers a **Use Google Takeout Date** button. Nothing changes until you press that button for that photo, and you can undo your choice.
+
+Chronoframe also copies the matched `.json` beside its photo, named after the photo's new name plus `.json` (or `.supplemental-metadata.json`). It is verified and listed in the receipt like the photo, and undo takes the `.json` away with its photo as long as the `.json` is unchanged.
+
+Extract every Takeout zip into one folder, so each photo and its `.json` sit in the same folder. A `.json` in a different folder is not used. Photos with numbered duplicate names such as `Photo(1).jpg`, and edited copies (`-edited`), get no Takeout date in this version. The date folder uses the UTC day of the recorded time, so the offered day can differ from the day your clock showed. This works for folders you choose (Organize, the command line and Watched Folders) with no setting, and never for Apple Photos imports. See [Technical Documentation](./TECHNICAL.md#takeout-dates) for the matching rules.
+
+**Q: Does Chronoframe check my Google account or Google Photos?**
+
+A: Chronoframe only reads the folder you give it. It does not sign in to Google and does not compare the folder with what is in Google Photos.
+<!-- takeout:end -->
+
 **Q: What does "Low Confidence Date" mean?**
 
 A: It means Chronoframe isn't sure about the date—maybe the filename looks like a date but doesn't match metadata, or it's relying on filesystem dates. You can accept it or override it in Review.
@@ -80,6 +94,10 @@ A: It means Chronoframe isn't sure about the date—maybe the filename looks lik
 **Q: Which folder layout does Chronoframe use, and can I change it?**
 
 A: A new install uses **Year / Month** (`2019/07`). If Chronoframe finds folders saved from earlier use, the default stays **Year / Month / Day** (`2019/07/14`). A layout you chose yourself is never changed. You can change it in **Settings → Layout**, with the **Folder layout** menu on **Choose Folders**, or, once a preview is ready, by clicking **Year / Month**, **Year / Month / Day** or **Year** under **How your library will be arranged**. That rebuilds the preview, and nothing is copied. If the preview came from a watched folder or the Apple Photos app, or you use **Year / Month / Event** or **One folder**, it shows your layout on one line instead, and you change it in **Settings**. To change the layout of a library you have already copied, use Reorganize, which needs the unlock.
+
+**Q: My camera's clock was wrong. Can I fix the dates for a whole trip?**
+
+A: Yes. Build a preview, open the **Review** tab and click **Fix Camera Clock…**. Choose **Shift Time** to move every selected photo by the same amount (for example 3 hours earlier), or **Set Date** to give them one day. Pick the photos by folder, by camera, or by a range of days. The list shows each photo's date and folder now and what they will be afterward, so you can check them before you click the **Apply** button. Photos that belong together (a RAW and its JPEG, a Live Photo and its video) and exact copies of a selected photo change together. Click **Rebuild Preview** afterward to see the final file names. Your original files and their dates are never changed: Chronoframe saves the corrected dates in its own records for the destination folder. **Undo Last Batch** puts the dates back as they were. It leaves alone any photo whose date you changed yourself afterward, and it keeps the last 20 corrections.
 
 **Q: Can I use custom event names?**
 
@@ -165,6 +183,10 @@ A: Yes. Chronoframe detects existing files and won't overwrite them. If a destin
 **Q: Does Chronoframe work with cloud drives (iCloud, Google Photos, OneDrive)?**
 
 A: Yes, but **slowly**. Cloud drives aren't optimized for the file operations Chronoframe does. Use local or external drives for best performance.
+
+**Q: What does "Start Tracking This Folder as It Is Today" mean in Verify?**
+
+A: It records what each photo and video that isn't tracked yet looks like right now, so later checks can tell you which of them changed or went missing. Other files in the folder, including edit sidecars such as `.xmp`, aren't checked. Photos and videos that match a completed Chronoframe copy receipt are recorded from that receipt. One that no longer matches its receipt is recorded from the receipt as well and listed as changed, because it changed after Chronoframe copied it. The rest are recorded as they are today. It does not prove that any file was undamaged before you started tracking, because there is nothing earlier to compare against. It also does not change your files: Verify only reads the folder and keeps its records in Application Support. If some folders couldn't be read, tracking doesn't start. See [Safety and Recovery](./SAFETY_AND_RECOVERY.md#verify).
 
 **Q: Can I import from my Apple Photos library?**
 

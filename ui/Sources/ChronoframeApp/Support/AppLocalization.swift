@@ -15,4 +15,9 @@ enum AppLocalization {
     static func format(_ key: String, _ argument: String, bundle: Bundle = .module) -> String {
         String(format: string(key, bundle: bundle), argument)
     }
+
+    /// Two-argument form of `format` for `%@ of %@` style templates.
+    static func format(_ key: String, _ first: String, _ second: String, bundle: Bundle = .module) -> String {
+        String(format: string(key, bundle: bundle), first, second)
+    }
 }

@@ -518,4 +518,191 @@ final class RunCoordinatorTests: XCTestCase {
         XCTAssertTrue(cleared, "A failed preview invalidates the Photos context")
         XCTAssertEqual(cleaned, [context.importID])
     }
+
+    // MARK: - Where a follow-up preview goes after a finished transfer (PR #321)
+
+    @MainActor
+    private final class RouteLog {
+        var routes: [AppRoute] = []
+    }
+
+    @MainActor
+    private func makeRoutingCoordinator(harness: AppStateHarness, routes: RouteLog) -> RunCoordinator {
+        RunCoordinator(
+            preferencesStore: harness.preferencesStore,
+            setupStore: harness.setupStore,
+            historyStore: harness.historyStore,
+            runSessionStore: harness.runSessionStore,
+            finderService: harness.finderService,
+            showSettingsWindowAction: {},
+            navigate: { routes.routes.append($0) },
+            canStartRun: { true },
+            cleanupPhotosStaging: { try? FileManager.default.removeItem(at: $0.stagingDirectoryURL) }
+        )
+    }
+
+    /// Runs the coordinator's next transfer to completion against `source` and
+    /// `destination`, then waits for the completion sink to record its origin.
+    @MainActor
+    private func finishTransfer(
+        _ coordinator: RunCoordinator,
+        harness: AppStateHarness,
+        source: String,
+        destination: String
+    ) async {
+        harness.engine.preflightResult = .success(RunPreflight(
+            configuration: RunConfiguration(mode: .transfer, sourcePath: source, destinationPath: destination),
+            resolvedSourcePath: source,
+            resolvedDestinationPath: destination
+        ))
+        harness.engine.startMode = .events([
+            .complete(RunSummary(
+                status: .finished,
+                title: "Transfer complete",
+                metrics: RunMetrics(copiedCount: 1),
+                artifacts: RunArtifactPaths(destinationRoot: destination)
+            ))
+        ])
+        await coordinator.startTransfer()
+        coordinator.confirmRunPrompt()
+        _ = await waitForCondition { harness.runSessionStore.summary?.status == .finished }
+        _ = await waitForCondition { coordinator.lastTransferOrigin != nil }
+    }
+
+    @MainActor
+    private func allowFollowUpPreview(_ harness: AppStateHarness, destination: String) {
+        harness.engine.startMode = .events([
+            .complete(RunSummary(
+                status: .dryRunFinished,
+                title: "Preview complete",
+                metrics: RunMetrics(plannedCount: 1),
+                artifacts: RunArtifactPaths(destinationRoot: destination)
+            ))
+        ])
+    }
+
+    @MainActor
+    func testFollowUpAfterWatchedTransferPreviewsTheWatchedSourceNotSetup() async {
+        let harness = AppStateHarness()
+        harness.setupStore.sourcePath = "/tmp/unrelated-setup-src"
+        harness.setupStore.destinationPath = "/tmp/watched-dest"
+        let routes = RouteLog()
+        let coordinator = makeRoutingCoordinator(harness: harness, routes: routes)
+        let context = makeWatchedContext(destinationPath: "/tmp/watched-dest")
+
+        await coordinator.startPreview(importContext: context)
+        _ = await waitForCondition { harness.runSessionStore.summary != nil }
+        await finishTransfer(coordinator, harness: harness, source: "/tmp/watched-src", destination: "/tmp/watched-dest")
+        XCTAssertEqual(coordinator.lastTransferOrigin, .watched(context))
+        XCTAssertNil(coordinator.activeWatchedImportContext, "The finished transfer consumed the context")
+
+        allowFollowUpPreview(harness, destination: "/tmp/watched-dest")
+        let preflightsBefore = harness.engine.preflightConfigurations.count
+        await coordinator.startPreviewOfLastTransferSource()
+        _ = await waitForCondition { harness.runSessionStore.summary?.status == .dryRunFinished }
+
+        XCTAssertEqual(harness.engine.preflightConfigurations.count, preflightsBefore + 1)
+        let requested = harness.engine.preflightConfigurations.last
+        XCTAssertEqual(requested?.mode, .preview)
+        XCTAssertEqual(requested?.sourcePath, "/tmp/watched-src", "Not the unrelated folder Setup points at")
+        XCTAssertEqual(requested?.destinationPath, "/tmp/watched-dest")
+        XCTAssertNil(requested?.profileName)
+        XCTAssertEqual(routes.routes.last, .organize(.run))
+    }
+
+    @MainActor
+    func testFollowUpAfterPhotosTransferOpensPhotosAndStartsNoPreview() async throws {
+        let harness = AppStateHarness()
+        harness.setupStore.sourcePath = "/tmp/unrelated-setup-src"
+        harness.setupStore.destinationPath = "/tmp/photos-dest"
+        let routes = RouteLog()
+        let coordinator = makeRoutingCoordinator(harness: harness, routes: routes)
+        let context = try makePhotosContext(destinationPath: "/tmp/photos-dest")
+        defer { try? FileManager.default.removeItem(at: context.stagingDirectoryURL) }
+
+        await coordinator.startPreview(photosImportContext: context)
+        _ = await waitForCondition { harness.runSessionStore.summary != nil }
+        await finishTransfer(coordinator, harness: harness, source: context.stagingDirectoryURL.path, destination: "/tmp/photos-dest")
+        XCTAssertEqual(coordinator.lastTransferOrigin, .photos)
+
+        let preflightsBefore = harness.engine.preflightConfigurations.count
+        routes.routes.removeAll()
+        await coordinator.startPreviewOfLastTransferSource()
+
+        XCTAssertEqual(routes.routes, [.photos])
+        XCTAssertEqual(harness.engine.preflightConfigurations.count, preflightsBefore, "No Setup preview is substituted")
+    }
+
+    @MainActor
+    func testFollowUpAfterSetupTransferPreviewsSetupWhileSetupIsUnchanged() async {
+        let harness = AppStateHarness()
+        harness.setupStore.sourcePath = "/tmp/source"
+        harness.setupStore.destinationPath = "/tmp/destination"
+        let routes = RouteLog()
+        let coordinator = makeRoutingCoordinator(harness: harness, routes: routes)
+
+        await finishTransfer(coordinator, harness: harness, source: "/tmp/source", destination: "/tmp/destination")
+        XCTAssertEqual(coordinator.lastTransferOrigin, .setup(sourcePath: "/tmp/source", destinationPath: "/tmp/destination"))
+
+        allowFollowUpPreview(harness, destination: "/tmp/destination")
+        let preflightsBefore = harness.engine.preflightConfigurations.count
+        await coordinator.startPreviewOfLastTransferSource()
+        _ = await waitForCondition { harness.runSessionStore.summary?.status == .dryRunFinished }
+
+        XCTAssertEqual(harness.engine.preflightConfigurations.count, preflightsBefore + 1)
+        XCTAssertEqual(harness.engine.preflightConfigurations.last?.mode, .preview)
+        XCTAssertEqual(harness.engine.preflightConfigurations.last?.sourcePath, "/tmp/source")
+    }
+
+    @MainActor
+    func testFollowUpAfterSetupTransferStartsNothingOnceSetupHasChanged() async {
+        let harness = AppStateHarness()
+        harness.setupStore.sourcePath = "/tmp/source"
+        harness.setupStore.destinationPath = "/tmp/destination"
+        let routes = RouteLog()
+        let coordinator = makeRoutingCoordinator(harness: harness, routes: routes)
+        await finishTransfer(coordinator, harness: harness, source: "/tmp/source", destination: "/tmp/destination")
+
+        harness.setupStore.sourcePath = "/tmp/a-different-folder"
+        let preflightsBefore = harness.engine.preflightConfigurations.count
+        routes.routes.removeAll()
+        await coordinator.startPreviewOfLastTransferSource()
+
+        XCTAssertEqual(harness.engine.preflightConfigurations.count, preflightsBefore)
+        XCTAssertTrue(routes.routes.isEmpty)
+
+        harness.setupStore.sourcePath = "/tmp/source"
+        harness.setupStore.destinationPath = "/tmp/a-different-destination"
+        await coordinator.startPreviewOfLastTransferSource()
+        XCTAssertEqual(harness.engine.preflightConfigurations.count, preflightsBefore, "A changed destination also blocks it")
+    }
+
+    @MainActor
+    func testFollowUpWithNoFinishedTransferStartsNothing() async {
+        let harness = AppStateHarness()
+        harness.setupStore.sourcePath = "/tmp/source"
+        harness.setupStore.destinationPath = "/tmp/destination"
+        let routes = RouteLog()
+        let coordinator = makeRoutingCoordinator(harness: harness, routes: routes)
+
+        await coordinator.startPreviewOfLastTransferSource()
+
+        XCTAssertTrue(harness.engine.preflightConfigurations.isEmpty)
+        XCTAssertTrue(routes.routes.isEmpty)
+    }
+
+    @MainActor
+    func testStartingANewRunForgetsTheLastTransferOrigin() async {
+        let harness = AppStateHarness()
+        harness.setupStore.sourcePath = "/tmp/source"
+        harness.setupStore.destinationPath = "/tmp/destination"
+        let coordinator = makeRoutingCoordinator(harness: harness, routes: RouteLog())
+        await finishTransfer(coordinator, harness: harness, source: "/tmp/source", destination: "/tmp/destination")
+        XCTAssertNotNil(coordinator.lastTransferOrigin)
+
+        allowFollowUpPreview(harness, destination: "/tmp/destination")
+        await coordinator.startPreview()
+
+        XCTAssertNil(coordinator.lastTransferOrigin)
+    }
 }

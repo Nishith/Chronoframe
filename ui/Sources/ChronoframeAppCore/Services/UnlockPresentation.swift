@@ -105,6 +105,9 @@ public struct UnlockSheetModel: Equatable, Sendable {
     ///     was refused. This decides the copy and actions: a purchase that could not be CONFIRMED
     ///     must not be invited to buy again — they may already own it — so that
     ///     case leads with Restore.
+    ///   - wasRequested: the person opened the sheet themselves (Unlock to Copy
+    ///     Everything / the Rest), so no run was refused and the copy must not
+    ///     say one was.
     ///   - product: nil means the product has not loaded, or could not be.
     ///   - isLoadingProduct: distinguishes "still loading" from "load failed",
     ///     which is the difference between a spinner and a Retry button.
@@ -114,6 +117,7 @@ public struct UnlockSheetModel: Equatable, Sendable {
     ///     only against a spent dedupe allowance (FRX C-13).
     public static func make(
         refusal: TrialAuthorizationRefusal? = nil,
+        wasRequested: Bool = false,
         product: StoreProductInfo?,
         isLoadingProduct: Bool,
         isPurchasing: Bool,
@@ -132,7 +136,7 @@ public struct UnlockSheetModel: Equatable, Sendable {
         let title = requestedMonth.map { Self.requestedMonthTitle(monthKey: $0.key) }
             ?? Self.title(for: refusal)
         let message = requestedMonth.map { Self.requestedMonthMessage(includedCount: $0.batch.includedCount) }
-            ?? Self.message(for: refusal)
+            ?? Self.message(for: refusal, wasRequested: wasRequested)
         let dedupeBatch = Self.offerableDedupeBatch(offeredDedupeBatch, refusal: refusal)
         let batchAction: [UnlockSheetAction] = batch.map {
             [.runFreeTestBatch(fileCount: $0.includedCount, deferredCount: $0.deferredCount)]
@@ -330,17 +334,31 @@ public struct UnlockSheetModel: Equatable, Sendable {
         return formatter.string(from: date)
     }
 
-    private static func message(for refusal: TrialAuthorizationRefusal?) -> String {
+    private static func message(for refusal: TrialAuthorizationRefusal?, wasRequested: Bool) -> String {
         switch refusal {
         case nil:
             return CoreL10n.text("A one-time lifetime unlock removes the organizing and duplicate cleanup limits and includes Reorganize, with Family Sharing. No subscription.")
         case let .allowanceSpent(details):
-            return Self.allowanceMessage(details)
+            return wasRequested && details.meter == .organize
+                ? Self.requestedAllowanceMessage(details)
+                : Self.allowanceMessage(details)
         case .purchaseUnconfirmed:
             return CoreL10n.text("Chronoframe could not confirm your purchase, so this run did not start. Restoring purchases usually fixes it. Nothing was changed.")
         case .requiresUnlock:
             return CoreL10n.text("Reorganize is available once Chronoframe is unlocked. Nothing was changed.")
         }
+    }
+
+    /// The sheet for an unlock the person asked for. Nothing was refused, and from
+    /// the finished-copy card files were just copied, so this never says "Nothing
+    /// was copied".
+    private static func requestedAllowanceMessage(_ refusal: TrialRefusal) -> String {
+        let requestedItems = CoreL10n.files(refusal.requested)
+        if refusal.remaining == 0 {
+            return CoreL10n.text("Your free allowance is used up. Unlock Chronoframe to copy the \(requestedItems) still waiting.")
+        }
+        let remainingItems = CoreL10n.files(refusal.remaining)
+        return CoreL10n.text("Your free allowance has \(remainingItems) left. Unlock Chronoframe to copy the \(requestedItems) still waiting.")
     }
 
     /// Says how much allowance is actually left.

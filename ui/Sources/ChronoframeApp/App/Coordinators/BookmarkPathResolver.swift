@@ -60,22 +60,6 @@ final class BookmarkPathResolver {
         retainScopedAccess(forProfileName: nil)
     }
 
-    /// Resolves the stored folder list in index order. An item whose bookmark no
-    /// longer resolves has its key removed and is skipped.
-    func resolveSourceItemURLs() -> [URL] {
-        sourceItemKeysInIndexOrder().compactMap { key in
-            guard let bookmark = preferencesStore.bookmark(for: key) else { return nil }
-            guard let resolved = folderAccessService.resolveBookmark(bookmark) else {
-                preferencesStore.removeBookmark(for: key)
-                return nil
-            }
-            if let refreshed = resolved.refreshedBookmark {
-                preferencesStore.storeBookmark(refreshed)
-            }
-            return resolved.url
-        }
-    }
-
     func sourceItemKeysInIndexOrder() -> [String] {
         preferencesStore.bookmarkKeys(withPrefix: Self.sourceItemKeyPrefix)
             .compactMap { key -> (index: Int, key: String)? in

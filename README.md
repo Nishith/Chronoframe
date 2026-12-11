@@ -20,9 +20,11 @@ Chronoframe always shows you a plan before it changes anything. Your source fold
 | Make sense of a messy folder | Copy photos and videos into folders like `2024/06` |
 | Combine old backups | Skip files that are already in the destination |
 | Fix uncertain dates | Review unknown or low-confidence dates before copying |
+| <!-- takeout:begin -->Use the capture dates in a Google Takeout | Offer the date Google recorded for a photo as a suggestion in Preview & Copy, and copy its `.json` beside the photo<!-- takeout:end --> |
 | Keep an eye on the library | Run a Health check for unknown dates, duplicates, and interrupted work |
 | Clean up duplicate files | Find exact photo and video copies by content, not filename |
 | Compare similar shots | Review near-duplicate photos, bursts, RAW+JPEG pairs, and Live Photos |
+| Fix a wrong camera clock | Shift or set the dates of a whole trip's photos in Review, see each old and new folder first, and undo the correction; your originals are never changed |
 | Change the library layout | Safely reorganize an existing destination into a new date structure |
 | Undo a supported run | Revert transfers, dedupe commits, and reorganize runs from History when their receipts still match |
 | Find where a photo went | Type an original file name in History to see where Chronoframe put it, which copy did it, and whether it is still there |

@@ -41,15 +41,19 @@ final class RunPreviewHeadlineTests: XCTestCase {
         keys: [String] = [],
         duplicates: Int = 0,
         already: Int = 0,
+        discovered: Int? = nil,
+        hashErrors: Int = 0,
         review: PreviewReviewSummary = PreviewReviewSummary(),
         stale: Bool = false,
         locale: Locale? = nil
     ) -> RunPreviewHeadline {
         RunPreviewHeadline(
             metrics: RunMetrics(
+                discoveredCount: discovered ?? (planned + already),
                 plannedCount: planned,
                 alreadyInDestinationCount: already,
                 duplicateCount: duplicates,
+                hashErrorCount: hashErrors,
                 dateHistogram: buckets(keys)
             ),
             review: review,
@@ -105,12 +109,53 @@ final class RunPreviewHeadlineTests: XCTestCase {
         )
     }
 
-    func testSentenceNothingToCopy() {
-        let value = headline(planned: 0, keys: ["2009-03"])
+    func testSentenceNothingToCopyOnlyClaimsLibraryWhenFilesAreAlreadyThere() {
+        let value = headline(planned: 0, keys: ["2009-03"], already: 4)
         XCTAssertEqual(
             value.sentence,
             "Everything here is already in your organized library. Nothing needs copying."
         )
+    }
+
+    func testSentenceForEmptySourceDoesNotClaimLibraryHasEverything() {
+        let value = headline(planned: 0, discovered: 0)
+        XCTAssertEqual(
+            value.sentence,
+            "No photos or videos were found in these folders. Nothing needs copying."
+        )
+    }
+
+    func testSentenceWhenEveryFileFailedToHashDoesNotClaimLibraryHasEverything() {
+        let value = headline(planned: 0, discovered: 3, hashErrors: 3)
+        XCTAssertEqual(value.sentence, "Nothing can be copied yet. Some files could not be read.")
+
+        // Reported through the review summary only: same answer.
+        let viaReview = headline(planned: 0, discovered: 3, review: PreviewReviewSummary(hashErrorCount: 3))
+        XCTAssertEqual(viaReview.sentence, "Nothing can be copied yet. Some files could not be read.")
+
+        // Unreadable files outrank files already in the library.
+        let mixed = headline(planned: 0, already: 2, discovered: 5, hashErrors: 3)
+        XCTAssertEqual(mixed.sentence, "Nothing can be copied yet. Some files could not be read.")
+    }
+
+    func testSentenceWhenFilesWereFoundButNothingPlannedStaysNeutral() {
+        let value = headline(planned: 0, discovered: 3)
+        XCTAssertEqual(value.sentence, "Chronoframe found nothing to copy. Your originals were not changed.")
+    }
+
+    func testGermanNothingToCopySentencesAreTranslated() throws {
+        let german = try germanAppBundle()
+        func sentence(already: Int, discovered: Int, hashErrors: Int) -> String {
+            RunPreviewHeadline(
+                metrics: RunMetrics(discoveredCount: discovered, plannedCount: 0, alreadyInDestinationCount: already, hashErrorCount: hashErrors),
+                review: PreviewReviewSummary(),
+                isStale: false,
+                locale: Locale(identifier: "de_DE"),
+                localizationBundle: german
+            ).sentence
+        }
+        XCTAssertEqual(sentence(already: 0, discovered: 0, hashErrors: 0), "In diesen Ordnern wurden keine Fotos oder Videos gefunden. Es muss nichts kopiert werden.")
+        XCTAssertEqual(sentence(already: 0, discovered: 3, hashErrors: 3), "Es kann noch nichts kopiert werden. Einige Dateien konnten nicht gelesen werden.")
     }
 
     func testSentenceStale() {
