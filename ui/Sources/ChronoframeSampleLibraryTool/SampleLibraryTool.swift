@@ -5,6 +5,7 @@ import Foundation
 //
 //   swift run --package-path ui ChronoframeSampleLibraryTool generate <new-folder>
 //   swift run --package-path ui ChronoframeSampleLibraryTool damage <organized-folder>
+//   swift run --package-path ui ChronoframeSampleLibraryTool restore <organized-folder>
 
 @main
 struct SampleLibraryTool {
@@ -14,7 +15,11 @@ struct SampleLibraryTool {
           Writes the reviewer sample library: synthetic pictures, no download.
       ChronoframeSampleLibraryTool damage <organized-folder>
           Changes one byte in one organized sample photo, so Verify has
-          something to find. Run it again to put the byte back.
+          something to find, and records what it changed. Refuses if a
+          change is already recorded.
+      ChronoframeSampleLibraryTool restore <organized-folder>
+          Puts that byte back (only if it is still the byte damage wrote)
+          and deletes the record.
     """
 
     static func main() {
@@ -50,7 +55,14 @@ struct SampleLibraryTool {
             return """
             Changed one byte in \(relative)
               offset \(result.offset): 0x\(String(format: "%02X", result.oldByte)) -> 0x\(String(format: "%02X", result.newByte)); file dates kept.
-            Run Check Now in Verify. Run this command again to put the byte back.
+            Run Check Now in Verify. Run restore on this folder to put the byte back.
+            """
+        case "restore":
+            let result = try SampleLibraryDamager.restore(in: folder)
+            let relative = relativePath(of: result.file, in: folder)
+            return """
+            Put the byte back in \(relative)
+              offset \(result.offset): 0x\(String(format: "%02X", result.oldByte)) -> 0x\(String(format: "%02X", result.newByte)); file dates kept.
             """
         default:
             throw ToolUsage.invalid

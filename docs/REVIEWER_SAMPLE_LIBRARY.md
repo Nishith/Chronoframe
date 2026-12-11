@@ -43,15 +43,19 @@ Use a second, empty folder as the destination, for example `~/Desktop/Sample Lib
       ```bash
       swift run --package-path ui ChronoframeSampleLibraryTool damage ~/Desktop/Sample\ Library\ Organized
       ```
-      The tool names the file it changed (with the default year/month/day folders, `2019/08/03/2019-08-03_001.jpg`). It keeps the file's dates, the way silent disk damage does. It refuses any folder that holds no sample-library photo, so it cannot change a real photo.
-   3. Click **Check Now** again. That file is listed under **Changed**, as *Content changed, date unchanged*. Run the same command again to put the byte back.
+      The tool names the file it changed (with the default year/month/day folders, `2019/08/03/2019-08-03_001.jpg`). It keeps the file's dates, the way silent disk damage does. It writes down what it changed in `.organize_logs/.chronoframe-sample-damage.json` (a hidden file Chronoframe does not count as a photo), and it refuses to run again until you restore. It also refuses any folder that has no `.organize_logs` folder or holds no sample-library photo, so it cannot change a real photo.
+   3. Click **Check Now** again. That file is listed under **Changed**, as *Content changed, date unchanged*. Then put the byte back:
+      ```bash
+      swift run --package-path ui ChronoframeSampleLibraryTool restore ~/Desktop/Sample\ Library\ Organized
+      ```
+      `restore` goes to the file and offset the record names, checks the byte there is still the one `damage` wrote, writes the original back and deletes the record. A further Check Now should list nothing as changed.
 6. **Deduplicate.** Open **Deduplicate**, click **Choose Folder…**, pick the original `Sample Library` folder (not the organized copy) and click **Start Scan**. What it shows:
    - **Exact duplicates**: three groups, one for each backup copy. The Leica JPEG's group keeps the RAW+JPEG pair together.
    - **Bursts**: `IMG_0110`–`IMG_0112`.
    - **Look-alikes**: `IMG_0115` and `IMG_0116`.
 
    Files you remove go to the Trash, and History can undo the removal.
-7. **Undo.** In **History**, choose the copy from step 3 and click **Undo This Copy…**. Chronoframe removes only files whose contents still match the receipt. If you ran step 5 and did not put the byte back, it leaves the changed file where it is.
+7. **Undo.** In **History**, choose the copy from step 3 and click **Undo This Copy…**. Chronoframe removes only files whose contents still match the receipt. If you ran step 5 and did not run `restore`, it leaves the changed file where it is.
 
 ## How this was checked
 
@@ -61,7 +65,7 @@ The generator's tests (`ui/Tests/ChronoframeSampleLibraryToolTests`) read the ge
 - the conflicting-date flag and its filename alternative;
 - which owner each sidecar resolves to;
 - the RAW+JPEG pair, exact copies, and the real Deduplicate scanner's groups;
-- the one-byte change and its undo.
+- the one-byte change, its record, and `restore` putting it back (and refusing when the byte is not the one `damage` wrote).
 
 Steps 1 and 3 match a command-line preview and a real copy on `main`. The #317 and #318 lines match a command-line preview built from those branches. On-screen steps 2, 5 and 6 still need a check in the app.
 

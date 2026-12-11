@@ -341,7 +341,7 @@ final class SampleLibraryToolTests: XCTestCase {
 
     // MARK: - Damage (step two)
 
-    func testDamageChangesOneByteKeepsDatesAndASecondRunPutsItBack() throws {
+    func testDamageChangesOneByteKeepsDatesAndRecordsItOutsideThePhotoSet() throws {
         try generate()
         try markOrganized()
         let target = try XCTUnwrap(SampleLibraryDamager.firstSampleJPEG(in: root))
@@ -349,7 +349,7 @@ final class SampleLibraryToolTests: XCTestCase {
         let datesBefore = try FileManager.default.attributesOfItem(atPath: target.path)
 
         let result = try SampleLibraryDamager.damage(in: root)
-        XCTAssertEqual(result.file, target)
+        XCTAssertEqual(result.file.resolvingSymlinksInPath(), target.resolvingSymlinksInPath())
         let after = try Data(contentsOf: target)
         XCTAssertEqual(after.count, before.count)
         let changed = zip(before, after).enumerated().filter { $0.element.0 != $0.element.1 }.map(\.offset)
@@ -359,9 +359,141 @@ final class SampleLibraryToolTests: XCTestCase {
         XCTAssertEqual(datesAfter[.modificationDate] as? Date, datesBefore[.modificationDate] as? Date)
         XCTAssertTrue(SampleLibraryDamager.isSamplePicture(target), "the file still opens as a sample picture")
 
-        let again = try SampleLibraryDamager.damage(in: root)
-        XCTAssertEqual(again.file, target)
+        // The record names the file (relative), the offset and both bytes.
+        let recordURL = url(".organize_logs/.chronoframe-sample-damage.json")
+        XCTAssertEqual(SampleLibraryDamager.recordURL(in: root), recordURL)
+        let record = try JSONDecoder().decode(SampleDamageRecord.self, from: Data(contentsOf: recordURL))
+        XCTAssertEqual(record.file, relativePath(target.path))
+        XCTAssertEqual(record.offset, result.offset)
+        XCTAssertEqual(record.originalByte, result.oldByte)
+        XCTAssertEqual(record.damagedByte, result.newByte)
+        // It is hidden, inside the logs folder, and not a media or companion file:
+        // Organize, Deduplicate and Verify skip hidden items.
+        XCTAssertFalse(MediaLibraryRules.isSupportedMediaFile(path: recordURL.path))
+        XCTAssertFalse(MediaLibraryRules.isCompanionFile(path: recordURL.path))
+    }
+
+    func testASecondDamageRefusesAndChangesNothing() throws {
+        try generate()
+        try markOrganized()
+        let target = try XCTUnwrap(SampleLibraryDamager.firstSampleJPEG(in: root))
+        let first = try SampleLibraryDamager.damage(in: root)
+        let damaged = try Data(contentsOf: target)
+        let recordBytes = try Data(contentsOf: SampleLibraryDamager.recordURL(in: root))
+
+        XCTAssertThrowsError(try SampleLibraryDamager.damage(in: root)) { error in
+            XCTAssertEqual(
+                error as? SampleLibraryError,
+                .alreadyDamaged(file: relativePath(target.path), offset: first.offset)
+            )
+        }
+        XCTAssertEqual(try Data(contentsOf: target), damaged)
+        XCTAssertEqual(try Data(contentsOf: SampleLibraryDamager.recordURL(in: root)), recordBytes)
+    }
+
+    func testRestorePutsTheRecordedByteBackKeepsDatesAndDeletesTheRecord() throws {
+        try generate()
+        try markOrganized()
+        let target = try XCTUnwrap(SampleLibraryDamager.firstSampleJPEG(in: root))
+        let before = try Data(contentsOf: target)
+        let datesBefore = try FileManager.default.attributesOfItem(atPath: target.path)
+        let damaged = try SampleLibraryDamager.damage(in: root)
+
+        // A different sample photo now sorts first: restore still goes to the recorded file.
+        let earlier = url("0000/earlier.jpg")
+        try FileManager.default.createDirectory(at: earlier.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try SampleImageRenderer.write(SamplePicture(seed: 9, caption: "earlier", make: "Apple", model: "iPhone 15"), to: earlier)
+        let earlierBytes = try Data(contentsOf: earlier)
+        XCTAssertEqual(SampleLibraryDamager.firstSampleJPEG(in: root)?.resolvingSymlinksInPath(), earlier.resolvingSymlinksInPath())
+
+        let restored = try SampleLibraryDamager.restore(in: root)
+        XCTAssertEqual(restored.file.resolvingSymlinksInPath(), target.resolvingSymlinksInPath())
+        XCTAssertEqual(restored.offset, damaged.offset)
         XCTAssertEqual(try Data(contentsOf: target), before)
+        XCTAssertEqual(try Data(contentsOf: earlier), earlierBytes)
+        let datesAfter = try FileManager.default.attributesOfItem(atPath: target.path)
+        XCTAssertEqual(datesAfter[.modificationDate] as? Date, datesBefore[.modificationDate] as? Date)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: SampleLibraryDamager.recordURL(in: root).path))
+
+        // Nothing left to restore; damage is allowed again (and now picks the earlier file).
+        XCTAssertThrowsError(try SampleLibraryDamager.restore(in: root)) { error in
+            XCTAssertEqual(error as? SampleLibraryError, .nothingToRestore(root.path))
+        }
+        XCTAssertEqual(try SampleLibraryDamager.damage(in: root).file.resolvingSymlinksInPath(), earlier.resolvingSymlinksInPath())
+    }
+
+    func testRestoreRefusesWhenTheByteIsNotTheOneDamageWrote() throws {
+        try generate()
+        try markOrganized()
+        let target = try XCTUnwrap(SampleLibraryDamager.firstSampleJPEG(in: root))
+        let damaged = try SampleLibraryDamager.damage(in: root)
+        // The file changed again since (for example restored by hand from a backup).
+        var bytes = try Data(contentsOf: target)
+        bytes[damaged.offset] = damaged.oldByte ^ 0x80
+        try bytes.write(to: target)
+
+        XCTAssertThrowsError(try SampleLibraryDamager.restore(in: root)) { error in
+            XCTAssertEqual(
+                error as? SampleLibraryError,
+                .restoreMismatch(file: relativePath(target.path), offset: damaged.offset)
+            )
+        }
+        XCTAssertEqual(try Data(contentsOf: target), bytes, "nothing was written")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: SampleLibraryDamager.recordURL(in: root).path))
+    }
+
+    func testRestoreNeverFollowsARecordOutOfTheFolder() throws {
+        try generate()
+        try markOrganized()
+        let outside = container.appendingPathComponent("outside.bin")
+        try Data([0x01, 0x02, 0x03]).write(to: outside)
+        let record = SampleDamageRecord(file: "../outside.bin", offset: 1, originalByte: 0x09, damagedByte: 0x02)
+        try JSONEncoder().encode(record).write(to: SampleLibraryDamager.recordURL(in: root))
+
+        XCTAssertThrowsError(try SampleLibraryDamager.restore(in: root)) { error in
+            XCTAssertEqual(
+                error as? SampleLibraryError,
+                .damageRecordUnreadable(SampleLibraryDamager.recordURL(in: root).path)
+            )
+        }
+        XCTAssertEqual(try Data(contentsOf: outside), Data([0x01, 0x02, 0x03]))
+    }
+
+    func testAFailureAfterTheByteChangesNamesTheFileAndOffsetAndRestoreStillWorks() throws {
+        struct DatesRefused: Error {}
+        try generate()
+        try markOrganized()
+        let target = try XCTUnwrap(SampleLibraryDamager.firstSampleJPEG(in: root))
+        let before = try Data(contentsOf: target)
+
+        var thrown: SampleLibraryError?
+        do {
+            _ = try SampleLibraryDamager.damage(in: root, setAttributes: { _, _ in throw DatesRefused() })
+            XCTFail("damage should have reported the failure")
+        } catch let error as SampleLibraryError {
+            thrown = error
+        }
+        let file = relativePath(target.path)
+        let offset = before.count / 2
+        XCTAssertEqual(thrown, .damagedButUnfinished(file: file, offset: offset))
+        let message = try XCTUnwrap(thrown?.description)
+        XCTAssertTrue(message.contains(file) && message.contains("offset \(offset)") && message.contains("restore"), message)
+        XCTAssertNotEqual(try Data(contentsOf: target), before, "the byte was changed")
+
+        _ = try SampleLibraryDamager.restore(in: root)
+        XCTAssertEqual(try Data(contentsOf: target), before)
+
+        // The same on the way back: the byte is restored, the message says what failed.
+        _ = try SampleLibraryDamager.damage(in: root)
+        XCTAssertThrowsError(try SampleLibraryDamager.restore(in: root, setAttributes: { _, _ in throw DatesRefused() })) { error in
+            guard case let .restoredButUnfinished(failedFile, failedOffset, _) = error as? SampleLibraryError else {
+                return XCTFail("\(error)")
+            }
+            XCTAssertEqual(failedFile, file)
+            XCTAssertEqual(failedOffset, offset)
+        }
+        XCTAssertEqual(try Data(contentsOf: target), before)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: SampleLibraryDamager.recordURL(in: root).path))
     }
 
     func testDamageRefusesAFolderWithoutSamplePhotos() throws {
@@ -414,13 +546,22 @@ final class SampleLibraryToolTests: XCTestCase {
         }
     }
 
-    func testCommandLineGenerateThenDamage() throws {
+    func testCommandLineGenerateDamageRefusesAgainThenRestoreRoundTrips() throws {
         let generated = try SampleLibraryTool.run(["generate", root.path])
         XCTAssertTrue(generated.contains("\(SampleLibrarySpec.entries.count) files."))
         try markOrganized()
-        let damaged = try SampleLibraryTool.run(["damage", root.path])
         let target = try XCTUnwrap(SampleLibraryDamager.firstSampleJPEG(in: root))
+        let before = try Data(contentsOf: target)
+
+        let damaged = try SampleLibraryTool.run(["damage", root.path])
         XCTAssertTrue(damaged.hasPrefix("Changed one byte in \(relativePath(target.path))\n"), damaged)
+        XCTAssertNotEqual(try Data(contentsOf: target), before)
+        XCTAssertThrowsError(try SampleLibraryTool.run(["damage", root.path]))
+
+        let restored = try SampleLibraryTool.run(["restore", root.path])
+        XCTAssertTrue(restored.hasPrefix("Put the byte back in \(relativePath(target.path))\n"), restored)
+        XCTAssertEqual(try Data(contentsOf: target), before)
+        XCTAssertThrowsError(try SampleLibraryTool.run(["restore", root.path]))
     }
 
     func testRelativePathAgreesAcrossASymlinkedParent() throws {

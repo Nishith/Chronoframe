@@ -7,6 +7,17 @@ enum SampleLibraryError: Error, CustomStringConvertible, Equatable {
     case notAnOrganizedLibrary(String)
     case noSampleFiles(String)
     case writeFailed(String)
+    /// `damage` ran before: the file and offset it recorded.
+    case alreadyDamaged(file: String, offset: Int)
+    case nothingToRestore(String)
+    case damageRecordUnreadable(String)
+    /// The byte at the recorded offset is not the one `damage` wrote, so
+    /// `restore` changed nothing.
+    case restoreMismatch(file: String, offset: Int)
+    /// The byte was changed (and is recorded), but a step after it failed.
+    case damagedButUnfinished(file: String, offset: Int)
+    /// The byte was put back, but a step after it failed.
+    case restoredButUnfinished(file: String, offset: Int, recordPath: String)
 
     var description: String {
         switch self {
@@ -20,6 +31,18 @@ enum SampleLibraryError: Error, CustomStringConvertible, Equatable {
             return "\(path) holds no sample-library photo, so nothing was changed. Name the folder you organized the sample library into."
         case let .writeFailed(path):
             return "Could not change \(path)."
+        case let .alreadyDamaged(file, offset):
+            return "One byte of \(file) (offset \(offset)) is already changed, so nothing was changed. Run restore on this folder to put it back first."
+        case let .nothingToRestore(path):
+            return "\(path) has no changed byte on record, so nothing was changed. restore only undoes a change that damage made."
+        case let .damageRecordUnreadable(path):
+            return "Could not read the record of the changed byte at \(path), so nothing was changed. If the byte was already put back, delete that file."
+        case let .restoreMismatch(file, offset):
+            return "The byte at offset \(offset) of \(file) is not the one damage wrote, so nothing was changed. The file may already have been put back or changed since; if so, delete .organize_logs/\(SampleLibraryDamager.recordName) in that folder."
+        case let .damagedButUnfinished(file, offset):
+            return "One byte of \(file) was changed (offset \(offset)), but the tool could not finish putting the file's dates back. Run restore on this folder to put the byte back."
+        case let .restoredButUnfinished(file, offset, recordPath):
+            return "The byte at offset \(offset) of \(file) was put back, but a last step failed (the file's dates or the record at \(recordPath)). The photo's content is as it was; delete the record file by hand if it is still there."
         }
     }
 }
@@ -116,8 +139,23 @@ enum SampleLibraryGenerator {
     }
 }
 
+/// What `damage` writes next to the library's logs so `restore` can put the
+/// byte back: the file (relative to the folder), the offset, and both bytes.
+struct SampleDamageRecord: Codable, Equatable {
+    var version = 1
+    var file: String
+    var offset: Int
+    var originalByte: UInt8
+    var damagedByte: UInt8
+}
+
 /// Step two: change one byte of one organized sample photo, so Verify my
-/// archive has something to find.
+/// archive has something to find; `restore` puts it back.
+///
+/// The record lives at `<folder>/.organize_logs/.chronoframe-sample-damage.json`.
+/// `.organize_logs` is hidden and is where Organize keeps its own files, and
+/// Organize, Deduplicate and Verify all skip hidden items, so the record is
+/// never counted as a photo or a file in the library.
 enum SampleLibraryDamager {
     struct Result: Equatable {
         var file: URL
@@ -126,17 +164,25 @@ enum SampleLibraryDamager {
         var newByte: UInt8
     }
 
+    typealias SetAttributes = (_ attributes: [FileAttributeKey: Any], _ path: String) throws -> Void
+
+    static let recordName = ".chronoframe-sample-damage.json"
+
+    static func recordURL(in root: URL) -> URL {
+        root.appendingPathComponent(".organize_logs").appendingPathComponent(recordName)
+    }
+
     /// Flips the lowest bit of the byte halfway through the first sample
-    /// JPEG under `root` (sorted by path), and puts the file's dates back so
-    /// only the content differs. Running it again flips the same bit back.
-    /// Refuses when no file under `root` carries the sample marker, so it can
-    /// never change a real photo.
-    static func damage(in root: URL) throws -> Result {
+    /// JPEG under `root` (sorted by path), records what it did, and puts the
+    /// file's dates back so only the content differs. Refuses when a record
+    /// already exists (run `restore` first), and when no file under `root`
+    /// carries the sample marker, so it can never change a real photo.
+    static func damage(
+        in root: URL,
+        setAttributes: SetAttributes = { try FileManager.default.setAttributes($0, ofItemAtPath: $1) }
+    ) throws -> Result {
         let fileManager = FileManager.default
-        var isDirectory: ObjCBool = false
-        guard fileManager.fileExists(atPath: root.path, isDirectory: &isDirectory), isDirectory.boolValue else {
-            throw SampleLibraryError.notAFolder(root.path)
-        }
+        try requireFolder(root)
         // Cheap check first: Organize always writes `.organize_logs`, so a
         // folder without one is refused before any photo is opened.
         var logsIsDirectory: ObjCBool = false
@@ -144,6 +190,13 @@ enum SampleLibraryDamager {
               logsIsDirectory.boolValue
         else {
             throw SampleLibraryError.notAnOrganizedLibrary(root.path)
+        }
+        let record = recordURL(in: root)
+        if fileManager.fileExists(atPath: record.path) {
+            guard let existing = try? readRecord(record) else {
+                throw SampleLibraryError.damageRecordUnreadable(record.path)
+            }
+            throw SampleLibraryError.alreadyDamaged(file: existing.file, offset: existing.offset)
         }
         guard let target = firstSampleJPEG(in: root) else {
             throw SampleLibraryError.noSampleFiles(root.path)
@@ -156,21 +209,130 @@ enum SampleLibraryDamager {
         defer { try? handle.close() }
         let size = Int((attributes[.size] as? NSNumber)?.int64Value ?? 0)
         let offset = size / 2
-        try handle.seek(toOffset: UInt64(offset))
-        guard let old = try handle.read(upToCount: 1)?.first else {
+        let old: UInt8
+        do {
+            try handle.seek(toOffset: UInt64(offset))
+            guard let byte = try handle.read(upToCount: 1)?.first else {
+                throw SampleLibraryError.writeFailed(target.path)
+            }
+            old = byte
+        } catch {
             throw SampleLibraryError.writeFailed(target.path)
         }
         let new = old ^ 0x01
-        try handle.seek(toOffset: UInt64(offset))
-        try handle.write(contentsOf: Data([new]))
-        try handle.synchronize()
-        try handle.close()
+        let relative = SampleLibraryTool.relativePath(of: target, in: root)
 
-        var restored: [FileAttributeKey: Any] = [:]
-        if let modified = attributes[.modificationDate] { restored[.modificationDate] = modified }
-        if let created = attributes[.creationDate] { restored[.creationDate] = created }
-        try fileManager.setAttributes(restored, ofItemAtPath: target.path)
+        // The record goes down before the byte changes, so a crash between
+        // the two leaves a record `restore` can refuse cleanly rather than a
+        // changed byte nobody wrote down.
+        let entry = SampleDamageRecord(file: relative, offset: offset, originalByte: old, damagedByte: new)
+        do {
+            try writeRecord(entry, to: record)
+        } catch {
+            throw SampleLibraryError.writeFailed(record.path)
+        }
+        do {
+            try handle.seek(toOffset: UInt64(offset))
+            try handle.write(contentsOf: Data([new]))
+        } catch {
+            try? fileManager.removeItem(at: record)
+            throw SampleLibraryError.writeFailed(target.path)
+        }
+        // From here the byte is changed and recorded: any failure says so.
+        do {
+            try handle.synchronize()
+            try handle.close()
+            try setAttributes(keptDates(from: attributes), target.path)
+        } catch {
+            throw SampleLibraryError.damagedButUnfinished(file: relative, offset: offset)
+        }
         return Result(file: target, offset: offset, oldByte: old, newByte: new)
+    }
+
+    /// Puts back the byte `damage` changed, once the byte at the recorded
+    /// offset is still the one `damage` wrote, then deletes the record.
+    static func restore(
+        in root: URL,
+        setAttributes: SetAttributes = { try FileManager.default.setAttributes($0, ofItemAtPath: $1) }
+    ) throws -> Result {
+        let fileManager = FileManager.default
+        try requireFolder(root)
+        let recordPath = recordURL(in: root)
+        guard fileManager.fileExists(atPath: recordPath.path) else {
+            throw SampleLibraryError.nothingToRestore(root.path)
+        }
+        guard let entry = try? readRecord(recordPath), entry.offset >= 0 else {
+            throw SampleLibraryError.damageRecordUnreadable(recordPath.path)
+        }
+        // The record is a file on disk: never follow it out of the folder.
+        let components = entry.file.split(separator: "/", omittingEmptySubsequences: false)
+        guard !entry.file.hasPrefix("/"), !components.contains(".."), !entry.file.isEmpty else {
+            throw SampleLibraryError.damageRecordUnreadable(recordPath.path)
+        }
+        let target = root.appendingPathComponent(entry.file)
+
+        guard let attributes = try? fileManager.attributesOfItem(atPath: target.path),
+              let handle = try? FileHandle(forUpdating: target)
+        else {
+            throw SampleLibraryError.restoreMismatch(file: entry.file, offset: entry.offset)
+        }
+        defer { try? handle.close() }
+        let current: UInt8?
+        do {
+            try handle.seek(toOffset: UInt64(entry.offset))
+            current = try handle.read(upToCount: 1)?.first
+        } catch {
+            throw SampleLibraryError.writeFailed(target.path)
+        }
+        guard current == entry.damagedByte else {
+            throw SampleLibraryError.restoreMismatch(file: entry.file, offset: entry.offset)
+        }
+        do {
+            try handle.seek(toOffset: UInt64(entry.offset))
+            try handle.write(contentsOf: Data([entry.originalByte]))
+        } catch {
+            throw SampleLibraryError.writeFailed(target.path)
+        }
+        // The byte is back: finish, and say so if a later step fails.
+        var unfinished = false
+        do {
+            try handle.synchronize()
+            try handle.close()
+        } catch {
+            unfinished = true
+        }
+        do { try setAttributes(keptDates(from: attributes), target.path) } catch { unfinished = true }
+        do { try fileManager.removeItem(at: recordPath) } catch { unfinished = true }
+        if unfinished {
+            throw SampleLibraryError.restoredButUnfinished(
+                file: entry.file, offset: entry.offset, recordPath: recordPath.path
+            )
+        }
+        return Result(file: target, offset: entry.offset, oldByte: entry.damagedByte, newByte: entry.originalByte)
+    }
+
+    private static func requireFolder(_ root: URL) throws {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: root.path, isDirectory: &isDirectory), isDirectory.boolValue else {
+            throw SampleLibraryError.notAFolder(root.path)
+        }
+    }
+
+    private static func keptDates(from attributes: [FileAttributeKey: Any]) -> [FileAttributeKey: Any] {
+        var kept: [FileAttributeKey: Any] = [:]
+        if let modified = attributes[.modificationDate] { kept[.modificationDate] = modified }
+        if let created = attributes[.creationDate] { kept[.creationDate] = created }
+        return kept
+    }
+
+    private static func writeRecord(_ record: SampleDamageRecord, to url: URL) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(record).write(to: url, options: .withoutOverwriting)
+    }
+
+    private static func readRecord(_ url: URL) throws -> SampleDamageRecord {
+        try JSONDecoder().decode(SampleDamageRecord.self, from: Data(contentsOf: url))
     }
 
     /// How many JPEG headers `firstSampleJPEG` opens, and how many directory
