@@ -87,6 +87,10 @@ public enum GuardianVerifyEngineError: LocalizedError, Equatable {
     /// Some of the folder's Organize receipts couldn't be read or understood, so what
     /// Chronoframe copied there can't be told apart from what changed later.
     case receiptsUnreadable
+    /// The folder's Organize receipts exist but none of what they recorded can be
+    /// placed in the folder as it is now (renamed, moved, remounted), or the place is
+    /// ambiguous, so the copies can't be told apart from later changes.
+    case receiptsDontMatchFolder
     /// Any I/O or store failure; never raw text.
     case failed
 
@@ -102,6 +106,8 @@ public enum GuardianVerifyEngineError: LocalizedError, Equatable {
             return CoreL10n.text("This folder holds Chronoframe's own records, so it can't be checked. Choose the folder that holds your photos and videos. Nothing was changed.")
         case .receiptsUnreadable:
             return CoreL10n.text("Some of this folder's copy receipts couldn't be read, so Chronoframe didn't start tracking. Nothing was changed.")
+        case .receiptsDontMatchFolder:
+            return CoreL10n.text("This folder's copy receipts don't match where its files are now, so Chronoframe didn't start tracking. Nothing was changed.")
         case .failed:
             return CoreL10n.text("Chronoframe couldn't finish checking this folder. Your files were not changed.")
         }

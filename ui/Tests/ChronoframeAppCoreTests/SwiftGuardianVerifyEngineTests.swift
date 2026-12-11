@@ -355,6 +355,51 @@ final class SwiftGuardianVerifyEngineTests: XCTestCase {
         }
     }
 
+    // AGENTS-INVARIANT: 33
+    func testReceiptsStillApplyAfterTheFolderIsRenamedOrRemounted() async throws {
+        try standardLibrary()
+        // The receipts were written when the folder lived somewhere else, under another
+        // name and case; their `dest` paths no longer start with the folder's own path.
+        let old = URL(fileURLWithPath: "/Volumes/PHOTOS old", isDirectory: true)
+        try writeReceipt(transfers: [
+            (old.appendingPathComponent("a.jpg"), try identityRawValue(of: "a.jpg")),
+            (old.appendingPathComponent("sub/c.jpg"), try identityRawValue(of: "sub/c.jpg")),
+        ])
+        try flipByte("a.jpg", to: "ALPHA-bytes")
+
+        let outcome = try await verify()
+        XCTAssertEqual(outcome.receiptMatchCount, 1, "sub/c.jpg still matches its receipt")
+        XCTAssertEqual(outcome.receiptMismatchCount, 1, "a.jpg changed since it was copied")
+
+        clock.now = t1
+        let result = try await engine.startTracking(libraryURL: libraryURL, outcome: outcome, libraryIdentity: identity)
+        XCTAssertEqual(result.receiptMismatches, 1)
+        XCTAssertEqual(result.trackedFromReceipts, 1)
+        XCTAssertEqual(result.trackedAsToday, 1)
+        let manifest = try loadManifest()
+        XCTAssertEqual(manifest["a.jpg"]?.trustState, .changedPendingReview)
+        XCTAssertEqual(manifest["sub/c.jpg"]?.provenance, .verifiedTransfer)
+    }
+
+    // AGENTS-INVARIANT: 33
+    func testStartTrackingRefusesWhenReceiptsMatchNothingInTheFolder() async throws {
+        try standardLibrary()
+        // Receipts exist, but none of their transfers can be placed under this folder.
+        let elsewhere = URL(fileURLWithPath: "/Volumes/Somewhere", isDirectory: true)
+        try writeReceipt(transfers: [(elsewhere.appendingPathComponent("2020/never-here.jpg"), "10_abc")])
+        try flipByte("a.jpg", to: "ALPHA-bytes")
+
+        let outcome = try await verify()
+        clock.now = t1
+        do {
+            _ = try await engine.startTracking(libraryURL: libraryURL, outcome: outcome, libraryIdentity: identity)
+            XCTFail("receipts that can't be placed in the folder are not 'no provenance'")
+        } catch let error as GuardianVerifyEngineError {
+            XCTAssertEqual(error, .receiptsDontMatchFolder)
+        }
+        XCTAssertTrue(try loadManifest().values.allSatisfy { $0.trustState == .unprotected })
+    }
+
     func testVerifyOfUnavailableFolderSaysSoAndReportsNothingMissing() async throws {
         try standardLibrary()
         let outcome = try await verify()

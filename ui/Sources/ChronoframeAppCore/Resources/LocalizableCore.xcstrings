@@ -3238,6 +3238,23 @@
         }
       }
     },
+    "This folder's copy receipts don't match where its files are now, so Chronoframe didn't start tracking. Nothing was changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Kopierbelege dieses Ordners passen nicht zu den Dateien, wie sie jetzt dort liegen, daher hat Chronoframe die Erfassung nicht gestartet. Es wurde nichts verändert."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This folder's copy receipts don't match where its files are now, so Chronoframe didn't start tracking. Nothing was changed."
+          }
+        }
+      }
+    },
     "This import was prepared for a different destination. Choose that destination again to resume, or discard it.": {
       "extractionState": "manual",
       "localizations": {

@@ -446,6 +446,77 @@ final class ChronoframeCoreGuardianVerifyBaselineTests: XCTestCase {
         XCTAssertEqual(provenance, ["agree.jpg": FileIdentity(size: 10, digest: "aaa")])
     }
 
+    // AGENTS-INVARIANT: 33
+    func testReceiptProvenanceFollowsARenamedMovedOrRecasedRoot() {
+        let library = URL(fileURLWithPath: "/Volumes/Photos 1/Archive", isDirectory: true)
+        let known: Set<String> = ["2024/a.jpg", "2024/b.jpg", "2023/c.jpg"]
+        for recorded in ["/Volumes/Photos/Archive", "/volumes/photos 1/archive", "/Users/me/Pictures/Archive", "/Archive"] {
+            let resolved = GuardianVerifyBaseline.resolveReceiptProvenance(
+                receipts: [receipt(transfers: [
+                    ("\(recorded)/2024/a.jpg", "10_aaa"),
+                    ("\(recorded)/2024/b.jpg", "11_bbb"),
+                    ("\(recorded)/2023/c.jpg", "12_ccc"),
+                ])],
+                libraryRoot: library,
+                libraryPaths: known
+            )
+            XCTAssertEqual(
+                resolved.identities,
+                [
+                    "2024/a.jpg": FileIdentity(size: 10, digest: "aaa"),
+                    "2024/b.jpg": FileIdentity(size: 11, digest: "bbb"),
+                    "2023/c.jpg": FileIdentity(size: 12, digest: "ccc"),
+                ],
+                recorded
+            )
+            XCTAssertFalse(resolved.requiresRefusal, recorded)
+        }
+    }
+
+    // AGENTS-INVARIANT: 33
+    func testReceiptProvenanceRefusesWhenNoTransferCanBePlacedUnderTheRoot() {
+        let library = URL(fileURLWithPath: "/Volumes/Photos 1", isDirectory: true)
+        let resolved = GuardianVerifyBaseline.resolveReceiptProvenance(
+            receipts: [receipt(transfers: [("/Volumes/Photos/2024/gone.jpg", "10_aaa")])],
+            libraryRoot: library,
+            libraryPaths: ["2024/a.jpg"]
+        )
+        XCTAssertTrue(resolved.identities.isEmpty)
+        XCTAssertEqual(resolved.reason, .noTransferMapsUnderRoot)
+        XCTAssertTrue(resolved.requiresRefusal)
+
+        // No receipts, or receipts with nothing usable in them, are plainly "no provenance".
+        for receipts in [[], [receipt(transfers: [])], [receipt(transfers: [("relative.jpg", "10_aaa"), ("/x/y.jpg", "bad")])]] {
+            let none = GuardianVerifyBaseline.resolveReceiptProvenance(receipts: receipts, libraryRoot: library, libraryPaths: ["a.jpg"])
+            XCTAssertFalse(none.requiresRefusal)
+        }
+    }
+
+    // AGENTS-INVARIANT: 33
+    func testReceiptProvenanceRefusesWhenTheRecordedRootIsAmbiguous() {
+        let library = URL(fileURLWithPath: "/Volumes/Moved", isDirectory: true)
+        // "x/a.jpg" under one root and "a.jpg" under another both exist in the folder.
+        let resolved = GuardianVerifyBaseline.resolveReceiptProvenance(
+            receipts: [receipt(transfers: [("/Old/x/a.jpg", "10_aaa")])],
+            libraryRoot: library,
+            libraryPaths: ["x/a.jpg", "a.jpg"]
+        )
+        XCTAssertTrue(resolved.identities.isEmpty)
+        XCTAssertEqual(resolved.reason, .recordedRootIsAmbiguous)
+        XCTAssertTrue(resolved.requiresRefusal)
+    }
+
+    func testReceiptProvenanceKeepsTheExactRootWhenItMatches() {
+        let root = libraryRoot.path
+        let resolved = GuardianVerifyBaseline.resolveReceiptProvenance(
+            receipts: [receipt(transfers: [("\(root)/a.jpg", "10_aaa"), ("/other/b.jpg", "10_bbb")])],
+            libraryRoot: libraryRoot,
+            libraryPaths: ["b.jpg"]
+        )
+        XCTAssertEqual(resolved.identities, ["a.jpg": FileIdentity(size: 10, digest: "aaa")])
+        XCTAssertFalse(resolved.requiresRefusal)
+    }
+
     func testReceiptProvenanceKeysAreNFC() {
         let decomposed = "caf\u{0065}\u{0301}.jpg"
         let composed = "caf\u{00E9}.jpg"

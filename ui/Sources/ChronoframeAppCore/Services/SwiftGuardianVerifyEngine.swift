@@ -91,10 +91,11 @@ public struct SwiftGuardianVerifyEngine: GuardianVerifyEngine {
             try writeChangeLog(changeLog, to: paths.changeLogURL)
 
             let baseline = GuardianVerifyBaseline.plan(report: report, manifest: reloaded)
-            let provenance = GuardianVerifyBaseline.receiptProvenance(
+            let provenance = GuardianVerifyBaseline.resolveReceiptProvenance(
                 receipts: receiptReader.loadCompletedOrganizeReceipts(libraryRoot: libraryURL).receipts,
-                libraryRoot: libraryURL
-            )
+                libraryRoot: libraryURL,
+                libraryPaths: Self.relativePaths(of: report)
+            ).identities
             var receiptMatchCount = 0
             for finding in report.findings where baseline.startTrackingPaths.contains(finding.relativePath) {
                 if let observed = finding.observedIdentity, provenance[finding.relativePath] == observed {
@@ -152,10 +153,15 @@ public struct SwiftGuardianVerifyEngine: GuardianVerifyEngine {
             // they are today would re-bless that change (INV-33). Refuse instead.
             let loadedReceipts = receiptReader.loadCompletedOrganizeReceipts(libraryRoot: libraryURL)
             guard loadedReceipts.skippedCount == 0 else { throw GuardianVerifyEngineError.receiptsUnreadable }
-            let provenance = GuardianVerifyBaseline.receiptProvenance(
+            let resolved = GuardianVerifyBaseline.resolveReceiptProvenance(
                 receipts: loadedReceipts.receipts,
-                libraryRoot: libraryURL
+                libraryRoot: libraryURL,
+                libraryPaths: Self.relativePaths(of: outcome.report)
             )
+            // Receipts that exist but can't be placed in this folder (it was renamed or
+            // moved and nothing they record is left) are not "no provenance" either.
+            guard !resolved.requiresRefusal else { throw GuardianVerifyEngineError.receiptsDontMatchFolder }
+            let provenance = resolved.identities
             let seeded = updater.seedTrusted(
                 provenanceDigests: provenance.filter { eligible.contains($0.key) },
                 report: outcome.report,
@@ -250,6 +256,12 @@ public struct SwiftGuardianVerifyEngine: GuardianVerifyEngine {
     }
 
     // MARK: - State
+
+    /// Canonical relative keys of every file the check saw or expected, for placing
+    /// receipts whose recorded folder path is no longer this folder's path.
+    private static func relativePaths(of report: GuardianIntegrityReport) -> Set<String> {
+        Set(report.findings.map { GuardianPathNormalization.canonicalKey($0.relativePath) })
+    }
 
     private struct StatePaths {
         let stateDirectory: URL

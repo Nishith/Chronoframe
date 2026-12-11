@@ -141,37 +141,127 @@ public enum GuardianVerifyBaseline {
         }
     }
 
-    /// Path → identity from usable Organize receipts, keyed like the manifest.
+    /// Path → identity from usable Organize receipts, keyed like the manifest, for a
+    /// receipt whose recorded root is the library's current path.
     /// A `dest` outside the root, a `hash` that does not parse as `FileIdentity`, or a
     /// path that two receipts map to different identities is dropped (fail closed).
     public static func receiptProvenance(
         receipts: [RevertReceipt],
         libraryRoot: URL
     ) -> [String: FileIdentity] {
+        resolveReceiptProvenance(receipts: receipts, libraryRoot: libraryRoot, libraryPaths: []).identities
+    }
+
+    /// Why provenance can't be trusted to be complete (see `requiresRefusal`).
+    public enum ProvenanceRefusal: Equatable, Sendable {
+        /// Receipts have usable transfers, but none of them can be placed under the
+        /// folder: it was renamed, moved or remounted and nothing recorded is left.
+        case noTransferMapsUnderRoot
+        /// Two different recorded roots would each fit the folder equally well.
+        case recordedRootIsAmbiguous
+    }
+
+    public struct ResolvedProvenance: Equatable, Sendable {
+        public let identities: [String: FileIdentity]
+        public let reason: ProvenanceRefusal?
+        /// Tracking must not go on as if these receipts said nothing (INV-33).
+        public var requiresRefusal: Bool { reason != nil }
+    }
+
+    /// `receiptProvenance`, also for a folder that is no longer at the path its receipts
+    /// recorded (renamed, moved, remounted as `/Volumes/Photos 1`, a different case or a
+    /// symlink).
+    ///
+    /// A receipt does not store its destination root, so a receipt whose `dest` paths do
+    /// not start with the current root is placed by finding the one prefix depth at which
+    /// the most of its transfers name a file that is in the folder now
+    /// (`libraryPaths`, canonical relative keys). Placing a transfer wrongly can only
+    /// hold a file for review, never accept one: a path is trusted from a receipt only
+    /// when its bytes equal the receipt's identity.
+    public static func resolveReceiptProvenance(
+        receipts: [RevertReceipt],
+        libraryRoot: URL,
+        libraryPaths: Set<String>
+    ) -> ResolvedProvenance {
         var identities: [String: FileIdentity] = [:]
         var conflicted = Set<String>()
+        var receiptsWithTransfers = 0
+        var mappedTransfers = 0
+        var ambiguous = false
+
+        func record(_ key: String, _ identity: FileIdentity) {
+            if let existing = identities[key], existing != identity {
+                conflicted.insert(key)
+            } else {
+                identities[key] = identity
+            }
+            mappedTransfers += 1
+        }
 
         for receipt in receipts where isUsableOrganizeReceiptStatus(receipt.status) {
+            var parsed: [(components: [String], identity: FileIdentity)] = []
+            var exact: [(key: String, identity: FileIdentity)] = []
             for transfer in receipt.transfers {
                 guard transfer.dest.hasPrefix("/"),
-                      let identity = FileIdentity(rawValue: transfer.hash),
-                      let key = GuardianPathNormalization.relativeKey(
-                          of: URL(fileURLWithPath: transfer.dest),
-                          underRoot: libraryRoot
-                      )
+                      let identity = FileIdentity(rawValue: transfer.hash)
                 else { continue }
-                if let existing = identities[key], existing != identity {
-                    conflicted.insert(key)
-                } else {
-                    identities[key] = identity
+                let url = URL(fileURLWithPath: transfer.dest)
+                if let key = GuardianPathNormalization.relativeKey(of: url, underRoot: libraryRoot) {
+                    exact.append((key, identity))
+                }
+                let components = url.standardizedFileURL.pathComponents
+                // A path that climbs out of itself says nothing about where it lives.
+                if !transfer.dest.split(separator: "/").contains("..") {
+                    parsed.append((components, identity))
                 }
             }
+            guard !parsed.isEmpty else { continue }
+            receiptsWithTransfers += 1
+
+            // The receipt's own root is where the library is now.
+            if !exact.isEmpty {
+                for (key, identity) in exact { record(key, identity) }
+                continue
+            }
+
+            // Otherwise: which prefix depth puts the most transfers on files in the folder?
+            let shortest = parsed.map(\.components.count).min() ?? 0
+            var commonDepth = 0
+            while commonDepth < shortest - 1,
+                  parsed.allSatisfy({ $0.components[commonDepth] == parsed[0].components[commonDepth] }) {
+                commonDepth += 1
+            }
+            func key(_ components: [String], dropping depth: Int) -> String {
+                GuardianPathNormalization.canonicalKey(components.dropFirst(depth).joined(separator: "/"))
+            }
+            var scores: [Int: Int] = [:]
+            if commonDepth >= 1 {
+                for depth in 1...commonDepth {
+                    scores[depth] = parsed.filter { libraryPaths.contains(key($0.components, dropping: depth)) }.count
+                }
+            }
+            let best = scores.values.max() ?? 0
+            guard best > 0 else { continue }
+            let winners = scores.filter { $0.value == best }.map(\.key)
+            guard winners.count == 1, let depth = winners.first else {
+                ambiguous = true
+                continue
+            }
+            for item in parsed { record(key(item.components, dropping: depth), item.identity) }
         }
 
         for key in conflicted {
             identities.removeValue(forKey: key)
         }
-        return identities
+        let reason: ProvenanceRefusal?
+        if ambiguous {
+            reason = .recordedRootIsAmbiguous
+        } else if receiptsWithTransfers > 0, mappedTransfers == 0 {
+            reason = .noTransferMapsUnderRoot
+        } else {
+            reason = nil
+        }
+        return ResolvedProvenance(identities: identities, reason: reason)
     }
 }
 
