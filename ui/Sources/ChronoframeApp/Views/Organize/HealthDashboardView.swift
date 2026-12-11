@@ -97,7 +97,7 @@ struct HealthDashboardView: View {
         return false
     }
 
-    private var heroMessage: String {
+    private var heroMessage: MeridianMessage {
         if hasNoOrganizedHistory {
             return "Nothing has been organized into this folder yet. Health checks become useful after your first copy."
         }
@@ -162,7 +162,7 @@ struct HealthDashboardView: View {
         if !appState.setupStore.destinationPath.isEmpty {
             return appState.setupStore.destinationPath
         }
-        return appState.historyStore.destinationRoot.isEmpty ? String(localized: "Choose a destination in Setup", bundle: .module) : appState.historyStore.destinationRoot
+        return appState.historyStore.destinationRoot.isEmpty ? String(localized: "Choose a destination in Organize › Choose Folders", bundle: .module) : appState.historyStore.destinationRoot
     }
 
     private var lastCheckSummary: String {

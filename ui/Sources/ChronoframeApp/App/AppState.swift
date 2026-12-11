@@ -191,6 +191,9 @@ final class AppState: ObservableObject {
         },
         didReplaceSourceList: { [weak self] in
             self?.setupCoordinator.forgetUnreachableSavedItems()
+        },
+        replaceSourceList: { [weak self] replace in
+            await self?.setupCoordinator.replaceSourceList(replace)
         }
     )
 
@@ -346,6 +349,7 @@ final class AppState: ObservableObject {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.deduplicateSessionStore.flushPendingReviewSave()
+                self?.photosImportStore.flushPendingProgress()
             }
         }
         activationObserver = NotificationCenter.default.addObserver(
@@ -570,6 +574,18 @@ final class AppState: ObservableObject {
     /// refused, so no store holds it; it lives here until the sheet closes.
     @Published private(set) var requestedUnlockRefusal: TrialAuthorizationRefusal?
 
+    /// The requested unlock came from the finished-copy card, which has no Start
+    /// Copying button to press once the person has unlocked.
+    private var requestedUnlockCameFromFinishedRun = false
+
+    /// True when the open unlock sheet is one the person asked for, not one an
+    /// operation was refused for, so its copy must not describe a refused run.
+    var unlockWasRequested: Bool {
+        runSessionStore.lastRefusal == nil
+            && deduplicateSessionStore.lastRefusal == nil
+            && requestedUnlockRefusal != nil
+    }
+
     /// Free organize copies left, for the preview and the actions it offers; nil
     /// when the allowance does not apply or is not known (FRX C-07).
     var organizeAllowanceRemaining: Int? {
@@ -589,8 +605,11 @@ final class AppState: ObservableObject {
     }
 
     /// Open the unlock sheet for the plan on screen, without starting anything.
-    func requestUnlockForPlan(requested: Int? = nil) {
+    /// `fromFinishedRun` marks the card after a free copy, where unlocking has to
+    /// lead to a fresh preview of what is left (see `retryAfterUnlock`).
+    func requestUnlockForPlan(requested: Int? = nil, fromFinishedRun: Bool = false) {
         guard let remaining = organizeAllowanceRemaining else { return }
+        requestedUnlockCameFromFinishedRun = fromFinishedRun
         requestedUnlockRefusal = .allowanceSpent(
             TrialRefusal(
                 meter: .organize,
@@ -661,6 +680,7 @@ final class AppState: ObservableObject {
         runSessionStore.dismissRefusal()
         deduplicateSessionStore.dismissRefusal()
         requestedUnlockRefusal = nil
+        requestedUnlockCameFromFinishedRun = false
     }
 
     /// Start over after an unlock, from preflight.
@@ -682,8 +702,28 @@ final class AppState: ObservableObject {
         guard unlockRefusal != nil else { return }
 
         // A requested unlock started no operation, so there is nothing to
-        // retry: the person presses Start Copying, now shown again.
+        // retry: from a preview the person presses Start Copying, now shown again.
+        let wasRequestedFromFinishedRun = requestedUnlockCameFromFinishedRun
+        requestedUnlockCameFromFinishedRun = false
         requestedUnlockRefusal = nil
+
+        // The finished-copy card has no Start Copying, and its unlock button is
+        // gone now, so lead to a fresh preview of what is left, from where that
+        // copy came: a Watched Sources import goes back to its source, a Photos
+        // import back to Photos, and a Setup run only while Setup still points at
+        // the same folders. Copying stays the person's next click; a re-plan also
+        // sees the files copied a moment ago.
+        if wasRequestedFromFinishedRun,
+           runSessionStore.lastRefusal == nil,
+           deduplicateSessionStore.lastRefusal == nil {
+            guard !deduplicateSessionStore.isWorking else {
+                transientErrorMessage = String(localized: "Finish the duplicate cleanup before organizing.", bundle: .module)
+                return
+            }
+            previewReviewStore.reset()
+            await runCoordinator.startPreviewOfLastTransferSource()
+            return
+        }
 
         // The sheet shows the Organize refusal ahead of the Deduplicate one
         // (see `unlockRefusal`), so that is the one the customer just unlocked.
@@ -1434,9 +1474,9 @@ final class AppState: ObservableObject {
 
     /// Repopulates the Setup view with a previously-used source path and switches to it.
     /// Clears any active profile selection so the manual source path takes effect.
-    func useHistoricalSource(_ record: TransferredSourceRecord) {
+    func useHistoricalSource(_ record: TransferredSourceRecord) async {
         runCoordinator.invalidateWatchedImportContext()
-        historyCoordinator.useHistoricalSource(record)
+        await historyCoordinator.useHistoricalSource(record)
     }
 
     // MARK: - Watched sources

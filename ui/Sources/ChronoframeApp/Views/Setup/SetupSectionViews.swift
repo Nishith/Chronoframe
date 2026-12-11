@@ -330,7 +330,7 @@ struct SetupSourceStepSection: View {
 
     private func setupStepCard<Content: View>(
         stepTitle: String,
-        message: String,
+        message: MeridianMessage,
         stepState: SetupStepState,
         @ViewBuilder content: () -> Content
     ) -> some View {
@@ -556,7 +556,7 @@ struct SetupReadinessSection: View {
             VStack(alignment: .leading, spacing: DesignTokens.Layout.cardSpacing) {
                 SectionHeading(
                     title: "3. Preview",
-                    message: model.readinessMessage
+                    message: .verbatim(model.readinessMessage)
                 )
 
                 ViewThatFits(in: .horizontal) {

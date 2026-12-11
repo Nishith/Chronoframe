@@ -298,4 +298,120 @@ final class PreviewReviewUndoTests: XCTestCase {
         XCTAssertEqual(store.items[0], before)
         runAsync { await store.drainPendingPersists() }
     }
+
+    // MARK: - Row Save path (CR #272 Keep-then-Save, CR #261 time zone)
+
+    private func utc(_ iso: String) throws -> Date {
+        try XCTUnwrap(ISO8601DateFormatter().date(from: iso))
+    }
+
+    func testSavingAnEventNameAfterKeepKeepsTheDateTheBucketAndTheDestination() throws {
+        // Offset EXIF date: 2026-01-01 02:00 +05:30 is 2025-12-31 20:30 UTC. It shows (and
+        // files) as Jan 1; an override would re-bucket it to Dec 31 by its UTC day.
+        var conflict = makeConflictItem()
+        conflict.resolvedDate = try utc("2025-12-31T20:30:00Z")
+        conflict.bucketTimeZoneOffsetSeconds = 19_800
+        let store = try makeLoadedStore(conflict)
+        runAsync { await store.keepCurrentDate(for: store.items[0]) }
+        // What the row's DatePicker holds: the day on the row, as midnight UTC.
+        let picker = try utc("2026-01-01T00:00:00Z")
+
+        runAsync { await store.saveRowEdit(for: store.items[0], pickedDay: picker, eventName: "Trip") }
+
+        let item = store.items[0]
+        XCTAssertEqual(item.resolvedDate, conflict.resolvedDate)
+        XCTAssertEqual(item.dateSource, .photoMetadata)
+        XCTAssertEqual(item.bucketTimeZoneOffsetSeconds, 19_800)
+        XCTAssertEqual(item.dateConflictAccepted, true)
+        XCTAssertEqual(item.acceptedEventName, "Trip")
+        XCTAssertEqual(item.plannedDestinationPath, conflict.plannedDestinationPath)
+        let saved = try XCTUnwrap(savedOverride(for: item))
+        XCTAssertNil(saved.captureDate)
+        XCTAssertTrue(saved.dateConflictAccepted)
+        XCTAssertEqual(saved.eventName, "Trip")
+    }
+
+    func testSavingAnEventNameKeepsAnEarlierEnteredDate() throws {
+        // A row that is not kept: Save with the shown day unchanged still writes that
+        // day, so an earlier entered date is not dropped back to the file's own date.
+        let store = try makeLoadedStore(makeConflictItem())
+        let entered = try utc("2019-07-20T00:00:00Z")
+        runAsync { await store.saveRowEdit(for: store.items[0], pickedDay: entered, eventName: nil) }
+
+        runAsync { await store.saveRowEdit(for: store.items[0], pickedDay: entered, eventName: "Trip") }
+
+        let item = store.items[0]
+        XCTAssertEqual(item.resolvedDate, entered)
+        XCTAssertEqual(item.dateSource, .userOverride)
+        XCTAssertEqual(item.acceptedEventName, "Trip")
+        XCTAssertEqual(try savedOverride(for: item)?.captureDate, entered)
+    }
+
+    func testSavingADifferentPickedDayWritesAUTCMidnightOverride() throws {
+        let store = try makeLoadedStore(makeConflictItem())
+        let picked = try utc("2019-07-20T00:00:00Z")
+
+        runAsync { await store.saveRowEdit(for: store.items[0], pickedDay: picked, eventName: nil) }
+
+        let item = store.items[0]
+        XCTAssertEqual(item.resolvedDate, picked)
+        XCTAssertEqual(item.dateSource, .userOverride)
+        XCTAssertNil(item.bucketTimeZoneOffsetSeconds)
+        XCTAssertEqual(try savedOverride(for: item)?.captureDate, picked)
+        XCTAssertEqual(DateClassification.bucket(for: picked), "2019-07-20")
+    }
+
+    func testFilenameAlternativeAndPickerAgreeOnTheCalendarDayWestOfUTC() throws {
+        // IMG_20190714: the filename parser yields midnight UTC. In Los Angeles that
+        // instant is Jul 13 17:00 local, which is what the old row showed.
+        let filenameDate = try utc("2019-07-14T00:00:00Z")
+        let losAngeles = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
+        var local = Calendar(identifier: .gregorian)
+        local.timeZone = losAngeles
+        XCTAssertEqual(local.component(.day, from: filenameDate), 13)
+
+        // The value saved for "Use Filename Date" buckets into the filename's day...
+        let stored = ReviewDateDay.utcMidnight(of: filenameDate, source: .filename)
+        XCTAssertEqual(stored, filenameDate)
+        XCTAssertEqual(DateClassification.bucket(for: stored), "2019-07-14")
+
+        // ...and after the save the row shows, and the picker holds, that same day.
+        var conflict = makeConflictItem(alternative: DateReviewAlternative(date: filenameDate, source: .filename))
+        conflict.bucketTimeZoneOffsetSeconds = nil
+        let store = try makeLoadedStore(conflict)
+        runAsync {
+            await store.saveOverride(for: store.items[0], captureDate: stored, eventName: nil, actionName: "Use Alternative Date")
+        }
+        let item = store.items[0]
+        let shown = ReviewDateDay.utcMidnight(
+            of: try XCTUnwrap(item.resolvedDate),
+            source: item.dateSource,
+            bucketTimeZoneOffsetSeconds: item.bucketTimeZoneOffsetSeconds
+        )
+        XCTAssertEqual(shown, filenameDate)
+
+        // Picking Jul 20 afterwards files under Jul 20, not Jul 21 (the old local-time
+        // picker value 17:00 PDT on Jul 20 is Jul 21 00:00Z).
+        let picked = try utc("2019-07-20T00:00:00Z")
+        runAsync { await store.saveRowEdit(for: store.items[0], pickedDay: picked, eventName: nil) }
+        XCTAssertEqual(DateClassification.bucket(for: try XCTUnwrap(store.items[0].resolvedDate)), "2019-07-20")
+        runAsync { await store.drainPendingPersists() }
+    }
+
+    func testUTCMidnightOfNormalizesAnyInstantToTheDayOnTheRowInAnyZone() throws {
+        let instant = try utc("2026-01-01T02:00:00+05:00")  // 2025-12-31 21:00Z
+        XCTAssertEqual(
+            ReviewDateDay.utcMidnight(of: instant, source: .photoMetadata, bucketTimeZoneOffsetSeconds: 18_000),
+            try utc("2026-01-01T00:00:00Z")
+        )
+        XCTAssertEqual(
+            ReviewDateDay.utcMidnight(of: instant, source: .photoMetadata),
+            try utc("2025-12-31T00:00:00Z")
+        )
+        // A legacy override saved at 17:00 PDT is the planner's UTC day, Jul 21.
+        XCTAssertEqual(
+            ReviewDateDay.utcMidnight(of: try utc("2019-07-21T00:00:00Z"), source: .userOverride),
+            try utc("2019-07-21T00:00:00Z")
+        )
+    }
 }

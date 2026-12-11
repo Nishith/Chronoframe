@@ -298,6 +298,18 @@ final class UserFacingErrorMessageTests: XCTestCase {
         }
     }
 
+    /// The engine's own cleanup issue (singular and plural) must reach the user
+    /// without the ".tmp" jargon, whatever the language: the wording is
+    /// friendly at the source rather than rewritten by matching English text.
+    func testCleanedTemporaryFilesIssueNeverShowsTmpJargon() {
+        for count in [1, 2] {
+            let issue = CorePlurals.cleanedTemporaryFiles(count)
+            let message = UserFacingErrorMessage.runIssueMessage(issue, severity: .info)
+            XCTAssertFalse(message.contains(".tmp"), message)
+            XCTAssertTrue(message.contains("interrupted run"), message)
+        }
+    }
+
     func testRunIssueMessageParsingHandlesMalformedPayloadsWithoutTechnicalFallbacks() {
         let verificationMessage = UserFacingErrorMessage.runIssueMessage(
             "Verification failed: /Volumes/Card/IMG_0001.JPG",

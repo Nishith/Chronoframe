@@ -227,7 +227,7 @@ public struct PhotosImportFileCheckpointStore: PhotosImportCheckpointStoring {
         try FileManager.default.createDirectory(at: stagingDirectory, withIntermediateDirectories: true)
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
+        encoder.outputFormatting = [.sortedKeys]
         let data = try encoder.encode(checkpoint)
         try data.write(to: fileURL(in: stagingDirectory), options: .atomic)
     }

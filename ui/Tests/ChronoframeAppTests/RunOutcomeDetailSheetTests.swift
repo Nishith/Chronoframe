@@ -46,6 +46,21 @@ final class RunOutcomeDetailSheetTests: XCTestCase {
         )
     }
 
+    func testRebuildPreviewOnlyForARecordOfTheFoldersInSetup() {
+        let rec = record(items: [])  // source "/Source", destination "/Dest"
+
+        XCTAssertTrue(RunOutcomeDetailSheet.canRebuildPreview(record: rec, setupSourcePath: "/Source", setupDestinationPath: "/Dest"))
+        XCTAssertTrue(
+            RunOutcomeDetailSheet.canRebuildPreview(record: rec, setupSourcePath: " /Source/ ", setupDestinationPath: "/Dest/./"),
+            "Trailing slashes and surrounding spaces are not a different folder"
+        )
+        XCTAssertFalse(RunOutcomeDetailSheet.canRebuildPreview(record: rec, setupSourcePath: "/Other", setupDestinationPath: "/Dest"))
+        XCTAssertFalse(RunOutcomeDetailSheet.canRebuildPreview(record: rec, setupSourcePath: "/Source", setupDestinationPath: "/Elsewhere"))
+        XCTAssertFalse(RunOutcomeDetailSheet.canRebuildPreview(record: rec, setupSourcePath: "/Source-old", setupDestinationPath: "/Dest"))
+        XCTAssertFalse(RunOutcomeDetailSheet.canRebuildPreview(record: rec, setupSourcePath: "", setupDestinationPath: "/Dest"))
+        XCTAssertFalse(RunOutcomeDetailSheet.canRebuildPreview(record: rec, setupSourcePath: "/Source", setupDestinationPath: "  "))
+    }
+
     private func sampleItems() -> [RunOutcomeItem] {
         [
             item("IMG_0001.JPG", outcome: .copiedVerified, destination: "/Dest/2024/01/IMG_0001.JPG"),

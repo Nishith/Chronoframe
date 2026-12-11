@@ -199,13 +199,14 @@ public final class NASAssessmentStore: @unchecked Sendable {
         try locked {
             try inTransaction {
                 try runBatch(
-                    "INSERT OR REPLACE INTO Items (generation, relativePath, kind, size, modificationTime, fileID, digest, hashState, unresolvedReason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);",
+                    "INSERT OR REPLACE INTO Items (generation, relativePath, kind, size, modificationTime, fileID, digest, hashState, unresolvedReason, onDiskRelativePath) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);",
                     rows.map { row in
                         [
                             .int(generation), .text(row.relativePath), .text(row.kind.rawValue), .int(row.size),
                             .double(row.modificationTime), .int(Int64(bitPattern: row.fileID)),
                             row.digest.map { .text($0) } ?? .null, .text(row.hashState.rawValue),
                             row.unresolvedReason.map { .text($0.rawValue) } ?? .null,
+                            row.onDiskRelativePath.map { .text($0) } ?? .null,
                         ]
                     }
                 )
@@ -438,6 +439,7 @@ public final class NASAssessmentStore: @unchecked Sendable {
               digest TEXT,
               hashState TEXT NOT NULL,
               unresolvedReason TEXT,
+              onDiskRelativePath TEXT,
               PRIMARY KEY (generation, relativePath)
             );
             """,
@@ -451,7 +453,13 @@ public final class NASAssessmentStore: @unchecked Sendable {
             for statement in statements {
                 try execute(statement)
             }
-            try run("INSERT OR IGNORE INTO Meta (key, value) VALUES ('schemaVersion', '1');", [])
+            // Schema 2 added Items.onDiskRelativePath. Databases created at schema 1 keep every row
+            // and get the nullable column (NULL = the NFC path is the on-disk path).
+            let itemColumns = try query("PRAGMA table_info(Items);", []) { Self.text($0, 1) ?? "" }
+            if !itemColumns.contains("onDiskRelativePath") {
+                try execute("ALTER TABLE Items ADD COLUMN onDiskRelativePath TEXT;")
+            }
+            try run("INSERT OR REPLACE INTO Meta (key, value) VALUES ('schemaVersion', '2');", [])
         }
     }
 
@@ -472,10 +480,11 @@ public final class NASAssessmentStore: @unchecked Sendable {
             var size: Int64
             var kind: NASItemKind
             var relativePath: String
+            var onDiskRelativePath: String?
         }
         let members = try query(
             """
-            SELECT digest, size, kind, relativePath FROM Items
+            SELECT digest, size, kind, relativePath, onDiskRelativePath FROM Items
             WHERE generation = ? AND hashState = 'hashed' AND digest IS NOT NULL
               AND digest IN (SELECT digest FROM Items WHERE generation = ? AND hashState = 'hashed' AND digest IS NOT NULL GROUP BY digest HAVING COUNT(*) >= 2)
             ORDER BY digest, relativePath;
@@ -485,15 +494,20 @@ public final class NASAssessmentStore: @unchecked Sendable {
             guard let kind = NASItemKind(rawValue: Self.text(statement, 2) ?? "") else {
                 throw NASAssessmentError.storeFailed(message: "Unrecognized item kind.")
             }
-            return Member(digest: Self.text(statement, 0) ?? "", size: Self.int64(statement, 1), kind: kind, relativePath: Self.text(statement, 3) ?? "")
+            return Member(digest: Self.text(statement, 0) ?? "", size: Self.int64(statement, 1), kind: kind, relativePath: Self.text(statement, 3) ?? "", onDiskRelativePath: Self.text(statement, 4))
         }
 
         var groups: [NASExactGroup] = []
         for member in members {
             if let last = groups.last, last.digest == member.digest {
                 groups[groups.count - 1].memberRelativePaths.append(member.relativePath)
+                if let onDisk = member.onDiskRelativePath { groups[groups.count - 1].memberOnDiskPaths[member.relativePath] = onDisk }
             } else {
-                groups.append(NASExactGroup(digest: member.digest, size: member.size, kind: member.kind, memberRelativePaths: [member.relativePath]))
+                groups.append(NASExactGroup(
+                    digest: member.digest, size: member.size, kind: member.kind,
+                    memberRelativePaths: [member.relativePath],
+                    memberOnDiskPaths: member.onDiskRelativePath.map { [member.relativePath: $0] } ?? [:]
+                ))
             }
         }
         return groups.sorted {
@@ -506,7 +520,7 @@ public final class NASAssessmentStore: @unchecked Sendable {
 
     private func itemRows(where condition: String, orderBy: String, _ values: [Value]) throws -> [NASItemRow] {
         try query(
-            "SELECT relativePath, kind, size, modificationTime, fileID, digest, hashState, unresolvedReason FROM Items WHERE \(condition) ORDER BY \(orderBy);",
+            "SELECT relativePath, kind, size, modificationTime, fileID, digest, hashState, unresolvedReason, onDiskRelativePath FROM Items WHERE \(condition) ORDER BY \(orderBy);",
             values
         ) { statement in
             guard let kind = NASItemKind(rawValue: Self.text(statement, 1) ?? ""),
@@ -531,7 +545,8 @@ public final class NASAssessmentStore: @unchecked Sendable {
                 fileID: UInt64(bitPattern: Self.int64(statement, 4)),
                 digest: Self.text(statement, 5),
                 hashState: hashState,
-                unresolvedReason: reason
+                unresolvedReason: reason,
+                onDiskRelativePath: Self.text(statement, 8)
             )
         }
     }

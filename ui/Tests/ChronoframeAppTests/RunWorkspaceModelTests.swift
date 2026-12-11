@@ -385,7 +385,8 @@ final class RunWorkspaceModelTests: XCTestCase {
             heroModel(status: .finished).outcomeSummaryMessage,
             "Your originals were not changed. The report and the receipt for undoing this copy are in History."
         )
-        XCTAssertEqual(heroModel(status: .nothingToCopy).outcomeSummaryMessage, "Nothing needed copying.")
+        // No metrics means nothing was found in the library, which is not "up to date".
+        XCTAssertEqual(heroModel(status: .nothingToCopy).outcomeSummaryMessage, "No files to copy were found.")
         XCTAssertEqual(
             heroModel(status: .reverted).outcomeSummaryMessage,
             "Copies changed since the original copy were kept."

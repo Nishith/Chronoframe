@@ -166,6 +166,45 @@ final class UnlockPresentationTests: XCTestCase {
         XCTAssertFalse(message.localizedCaseInsensitiveContains("copied"), message)
     }
 
+    /// CR #307: the unlock the person asked for (preview or finished-copy card) refused
+    /// nothing, and from the finished card files were just copied.
+    func testRequestedUnlockNeverSaysNothingWasCopied() {
+        for remaining in [0, 120] {
+            let requestedModel = UnlockSheetModel.make(
+                refusal: spent(remaining: remaining, requested: 6_000),
+                wasRequested: true,
+                product: product,
+                isLoadingProduct: false,
+                isPurchasing: false,
+                isRestoring: false
+            )
+            XCTAssertFalse(requestedModel.message.contains("Nothing was copied"), requestedModel.message)
+            XCTAssertFalse(requestedModel.message.contains("this run would"), requestedModel.message)
+            XCTAssertTrue(requestedModel.message.contains("6,000 files still waiting"), requestedModel.message)
+            XCTAssertEqual(requestedModel.message.contains("120 files left"), remaining == 120, requestedModel.message)
+
+            // The refused path keeps its wording.
+            let refusedModel = model(refusal: spent(remaining: remaining, requested: 6_000), product: product)
+            XCTAssertTrue(refusedModel.message.contains("Nothing was copied and your originals were left untouched."), refusedModel.message)
+        }
+    }
+
+    func testRequestedUnlockSingularFileAndDedupeKeepTheirOwnWording() {
+        let single = UnlockSheetModel.make(
+            refusal: spent(remaining: 0, requested: 1),
+            wasRequested: true,
+            product: product, isLoadingProduct: false, isPurchasing: false, isRestoring: false
+        )
+        XCTAssertTrue(single.message.contains("the 1 file still waiting"), single.message)
+
+        let dedupe = UnlockSheetModel.make(
+            refusal: .allowanceSpent(TrialRefusal(meter: .dedupe, requested: 9, remaining: 0)),
+            wasRequested: true,
+            product: product, isLoadingProduct: false, isPurchasing: false, isRestoring: false
+        )
+        XCTAssertTrue(dedupe.message.contains("Nothing was moved to the Trash."), dedupe.message)
+    }
+
     // MARK: - The title names the outcome (FRX C-06)
 
     func testAllowanceSpentOrganizeTitleNamesFileCount() {

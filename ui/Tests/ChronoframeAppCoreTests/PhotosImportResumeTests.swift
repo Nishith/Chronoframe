@@ -156,6 +156,14 @@ private final class ScriptedCheckpointStore: PhotosImportCheckpointStoring, @unc
     func remove(in stagingDirectory: URL) { inner.remove(in: stagingDirectory) }
 }
 
+private final class LockedBox<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Value
+    init(_ value: Value) { self.value = value }
+    func get() -> Value { lock.withLock { value } }
+    func set(_ new: Value) { lock.withLock { value = new } }
+}
+
 private final class CallCounter: @unchecked Sendable {
     private let lock = NSLock()
     private var count = 0
@@ -202,7 +210,8 @@ final class PhotosImportResumeTests: XCTestCase {
         staging: URL,
         authorization: PhotosAuthorizationStatus = .authorized,
         checkpointStore: any PhotosImportCheckpointStoring = PhotosImportFileCheckpointStore(),
-        factory: ((any PhotosResourceExporting) -> PhotosExportExecutor)? = nil
+        factory: ((any PhotosResourceExporting) -> PhotosExportExecutor)? = nil,
+        progressSaveInterval: TimeInterval = 0
     ) -> PhotosImportStore {
         let album = PhotosAlbumSummary(id: "all", title: "all", kind: .allPhotos, approximateCount: ids.count)
         let store = PhotosImportStore(
@@ -213,7 +222,9 @@ final class PhotosImportResumeTests: XCTestCase {
             pageSize: 50,
             checkpointStore: checkpointStore,
             exportExecutorFactory: factory ?? { [self] in plentyOfSpaceExecutor($0) },
-            now: { Date(timeIntervalSince1970: 1_700_000_000) }
+            now: { Date(timeIntervalSince1970: 1_700_000_000) },
+            progressSaveInterval: progressSaveInterval,
+            uptime: { 100 }
         )
         store.loadAlbumsIfAuthorized()
         for id in ids { store.toggleSelection(id) }
@@ -1283,6 +1294,151 @@ final class PhotosImportResumeTests: XCTestCase {
         XCTAssertEqual(finished.completed.last?.editedFile.map { URL(fileURLWithPath: $0.path).lastPathComponent }, "c-edited.jpg")
         XCTAssertEqual(context.sourceDateHints.count, 6)
         XCTAssertTrue(finished.variantFailures.isEmpty)
+    }
+
+    // MARK: CR #268 findings
+
+    @MainActor
+    func testProgressSavesAreCoalescedButTerminalStatesAreAlwaysWritten() async throws {
+        let staging = makeTempParent()
+        let exporter = ScriptedExporter()
+        let spy = SpyCheckpointStore()
+        // The test clock never advances, so no per-asset write is ever due.
+        let store = makeStore(ids: ["a", "b", "c"], exporter: exporter, staging: staging,
+                              checkpointStore: spy, progressSaveInterval: 3600)
+
+        let context = await store.prepareImport(destination: destinationA)
+
+        XCTAssertEqual(spy.saves, [
+            .init(state: .inProgress, completed: 0, failures: 0),
+            .init(state: .ready, completed: 3, failures: 0),
+        ])
+        let checkpoint = try XCTUnwrap(fileStore.load(in: try XCTUnwrap(context).stagingDirectoryURL))
+        XCTAssertEqual(checkpoint.completed.map(\.assetID), ["a", "b", "c"])
+    }
+
+    @MainActor
+    func testStopFlushesCoalescedProgress() async throws {
+        let staging = makeTempParent()
+        let exporter = ScriptedExporter()
+        let store = makeStore(ids: ["a", "b", "c"], exporter: exporter, staging: staging, progressSaveInterval: 3600)
+        exporter.beforeWrite = { id in
+            if id == "c" { await MainActor.run { store.cancelPreparation() } }
+        }
+
+        _ = await store.prepareImport(destination: destinationA)
+
+        let checkpoint = try XCTUnwrap(fileStore.load(in: onlyImportDirectory(in: staging)))
+        XCTAssertEqual(checkpoint.state, .stopped)
+        XCTAssertEqual(checkpoint.completed.map(\.assetID), ["a", "b"], "Stop writes what coalescing held back")
+    }
+
+    @MainActor
+    func testFlushPendingProgressWritesHeldBackRecords() async throws {
+        let staging = makeTempParent()
+        let exporter = ScriptedExporter()
+        let store = makeStore(ids: ["a", "b", "c"], exporter: exporter, staging: staging, progressSaveInterval: 3600)
+        let onDisk = LockedBox<[String]?>(nil)
+        exporter.beforeWrite = { id in
+            guard id == "c" else { return }
+            // Let the event consumer apply a and b before flushing.
+            for _ in 0..<500 {
+                if await MainActor.run(body: { store.preparation?.completed }) == 2 { break }
+                await Task.yield()
+            }
+            await MainActor.run {
+                store.flushPendingProgress()
+                let dir = (try? FileManager.default.contentsOfDirectory(at: staging, includingPropertiesForKeys: nil))?.first
+                onDisk.set(dir.flatMap { PhotosImportFileCheckpointStore().load(in: $0) }?.completed.map(\.assetID))
+                store.cancelPreparation()
+            }
+        }
+
+        _ = await store.prepareImport(destination: destinationA)
+
+        XCTAssertEqual(onDisk.get(), ["a", "b"], "Termination flush persists progress that coalescing held back")
+    }
+
+    // AGENTS-INVARIANT: 22
+    @MainActor
+    func testCrashLosingCoalescedProgressResumesWithoutDuplicatesOrCollisions() async throws {
+        let staging = makeTempParent()
+        let exporter = ScriptedExporter()
+        let store = makeStore(ids: ["a", "b", "c"], exporter: exporter, staging: staging, progressSaveInterval: 3600)
+        let snapshot = LockedBox<PhotosImportCheckpoint?>(nil)
+        exporter.beforeWrite = { id in
+            guard id == "c" else { return }
+            for _ in 0..<500 {
+                if await MainActor.run(body: { store.preparation?.completed }) == 2 { break }
+                await Task.yield()
+            }
+            // What a crash right now would leave on disk: only the first save.
+            snapshot.set(await MainActor.run {
+                (try? FileManager.default.contentsOfDirectory(at: staging, includingPropertiesForKeys: nil))?.first
+                    .flatMap { PhotosImportFileCheckpointStore().load(in: $0) }
+            })
+            await MainActor.run { store.cancelPreparation() }
+        }
+        _ = await store.prepareImport(destination: destinationA)
+        let dir = onlyImportDirectory(in: staging)
+        var stale = try XCTUnwrap(snapshot.get())
+        XCTAssertTrue(stale.completed.isEmpty, "The crash-time checkpoint lags the staged files")
+        XCTAssertTrue(exists(dir.appendingPathComponent("a.jpg").path))
+        stale.setState(.inProgress, at: fixedDate(0))
+        try fileStore.save(stale, in: dir)
+
+        exporter.beforeWrite = nil
+        exporter.resetRecording()
+        let relaunched = makeStore(ids: ["a", "b", "c"], exporter: exporter, staging: staging)
+        relaunched.refreshResumableImport(destination: destinationA)
+        XCTAssertNotNil(relaunched.resumable)
+        let context = await relaunched.resumeImport(destination: destinationA)
+
+        let unwrapped = try XCTUnwrap(context)
+        XCTAssertEqual(unwrapped.assetIDs, ["a", "b", "c"])
+        XCTAssertEqual(exporter.writes.sorted(), ["a", "b", "c"], "Each lost asset is exported again exactly once")
+        let names = try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted()
+        XCTAssertEqual(names, ["a.jpg", "b.jpg", "c.jpg", PhotosImportCheckpoint.filename].sorted(), "No collision suffixes or leftovers")
+    }
+
+    @MainActor
+    func testResumedContextUsesTheCurrentDestinationBookmarkKeys() async throws {
+        let staging = makeTempParent()
+        let exporter = ScriptedExporter()
+        let store = makeStore(ids: ["a", "b", "c"], exporter: exporter, staging: staging)
+        exporter.beforeWrite = { id in
+            if id == "c" { await MainActor.run { store.cancelPreparation() } }
+        }
+        _ = await store.prepareImport(destination: destinationA)
+        exporter.beforeWrite = nil
+
+        // The same folder, now reached through a different bookmark (a profile
+        // after the manual key was re-pointed).
+        let repointed = PhotosImportStore.DestinationCapture(path: destinationA.path, bookmarkKeys: ["profile.destination"])
+        store.refreshResumableImport(destination: repointed)
+        let resumed = await store.resumeImport(destination: repointed)
+        let context = try XCTUnwrap(resumed)
+
+        XCTAssertEqual(context.destinationBookmarkKeys, ["profile.destination"])
+    }
+
+    @MainActor
+    func testOfferedResumeShowsTheCheckpointsEditedVersionsChoice() async throws {
+        let staging = makeTempParent()
+        let exporter = ScriptedExporter()
+        let first = makeStore(ids: ["a", "b", "c"], exporter: exporter, staging: staging)
+        exporter.beforeWrite = { id in
+            if id == "c" { await MainActor.run { first.cancelPreparation() } }
+        }
+        _ = await first.prepareImport(destination: destinationA, includeEditedVersions: true)
+        exporter.beforeWrite = nil
+
+        let relaunched = makeStore(ids: ["a", "b", "c"], exporter: exporter, staging: staging)
+        XCTAssertFalse(relaunched.includeEditedVersions)
+        relaunched.refreshResumableImport(destination: destinationA)
+
+        XCTAssertNotNil(relaunched.resumable)
+        XCTAssertTrue(relaunched.includeEditedVersions, "The toggle shows what Resume will do")
     }
 
     @MainActor

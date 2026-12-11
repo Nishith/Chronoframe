@@ -148,6 +148,33 @@ public final class PreviewReviewStore: ObservableObject {
         isLoading = false
     }
 
+    /// The row's Save button. `pickedDay` is the date picker's value (midnight UTC of
+    /// the chosen day, see `ReviewDateDay`). On a row whose date was kept (Keep This
+    /// Date) and whose picked day is unchanged, no date override is written, so naming
+    /// an event never replaces the kept date (or its bucket offset). Every other Save
+    /// writes the picked day, as before: it confirms a low-confidence date and keeps an
+    /// earlier entered date when only the event name changes.
+    public func saveRowEdit(
+        for item: PreviewReviewItem,
+        pickedDay: Date,
+        eventName: String?
+    ) async {
+        let current = items.first(where: { $0.sourcePath == item.sourcePath }) ?? item
+        let shownDay = current.resolvedDate.map {
+            ReviewDateDay.utcMidnight(
+                of: $0,
+                source: current.dateSource,
+                bucketTimeZoneOffsetSeconds: current.bucketTimeZoneOffsetSeconds
+            )
+        }
+        let pickedDate = ReviewDateDay.utcMidnight(of: pickedDay, in: TimeZone(secondsFromGMT: 0)!)
+        await saveOverride(
+            for: item,
+            captureDate: current.dateConflictAccepted == true && shownDay == pickedDate ? nil : pickedDate,
+            eventName: eventName
+        )
+    }
+
     public func saveOverride(
         for item: PreviewReviewItem,
         captureDate: Date?,
@@ -170,7 +197,7 @@ public final class PreviewReviewStore: ObservableObject {
             sourcePath: item.sourcePath,
             captureDate: captureDate,
             eventName: eventName,
-            // A kept date survives an event-name edit; an entered date replaces it.
+            // A kept date survives an event-name edit (nil captureDate); an entered date replaces it.
             dateConflictAccepted: captureDate == nil && previous?.dateConflictAccepted == true
         )
 

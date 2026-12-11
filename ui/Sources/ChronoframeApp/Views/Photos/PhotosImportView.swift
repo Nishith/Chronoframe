@@ -111,7 +111,7 @@ struct PhotosImportView: View {
                 }
                 .toggleStyle(.checkbox)
                 .scaledFont(.label)
-                .disabled(store.isPreparingImport)
+                .disabled(store.isPreparingImport || store.resumable != nil)
                 .padding(.top, 2)
             }
             Spacer()
