@@ -437,6 +437,61 @@ struct MeridianMark: View {
     }
 }
 
+// MARK: - Message copy
+
+/// Message text for the shared hero, heading and empty-state components. A
+/// string literal is a catalog key and is localized, so literal call sites are
+/// unchanged. Use `.verbatim` for text that is already localized or built at
+/// runtime (error messages that can embed file paths): it is shown exactly as
+/// given, never Markdown-parsed and never looked up as a catalog key.
+struct MeridianMessage: ExpressibleByStringLiteral, Equatable {
+    private enum Source: Equatable {
+        case key(String)
+        case verbatim(String)
+    }
+
+    private let source: Source
+
+    init(stringLiteral value: String) {
+        source = .key(value)
+    }
+
+    /// A catalog key held in a variable. Prefer a string literal.
+    static func key(_ value: String) -> MeridianMessage {
+        MeridianMessage(source: .key(value))
+    }
+
+    /// Already-localized or dynamic text, shown as is.
+    static func verbatim(_ value: String) -> MeridianMessage {
+        MeridianMessage(source: .verbatim(value))
+    }
+
+    private init(source: Source) {
+        self.source = source
+    }
+
+    var isEmpty: Bool {
+        switch source {
+        case .key(let value), .verbatim(let value): return value.isEmpty
+        }
+    }
+
+    var text: Text {
+        switch source {
+        case .key(let value): return Text(LocalizedStringKey(value), bundle: .module)
+        case .verbatim(let value): return Text(verbatim: value)
+        }
+    }
+
+    /// The string `text` displays, for tests and accessibility composition.
+    func resolved(bundle: Bundle = .module) -> String {
+        switch source {
+        case .key(let value): return AppLocalization.string(value, bundle: bundle)
+        case .verbatim(let value): return value
+        }
+    }
+}
+
 // MARK: - Status badge
 
 struct MeridianStatusBadge: View {
@@ -478,9 +533,9 @@ struct MeridianStatusBadge: View {
 struct SectionHeading: View {
     let eyebrow: String?
     let title: String
-    let message: String
+    let message: MeridianMessage
 
-    init(eyebrow: String? = nil, title: String, message: String) {
+    init(eyebrow: String? = nil, title: String, message: MeridianMessage) {
         self.eyebrow = eyebrow
         self.title = title
         self.message = message
@@ -501,7 +556,7 @@ struct SectionHeading: View {
                 .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
 
             if !message.isEmpty {
-                Text(LocalizedStringKey(message), bundle: .module)
+                message.text
                     .scaledFont(.body, weight: .medium)
                     .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -524,7 +579,7 @@ struct DetailHeroCard<Summary: View, Actions: View>: View {
     /// tell the app-authored card title apart from the system-drawn toolbar
     /// title by identifier rather than by text content alone.
     let titleAccessibilityIdentifier: String?
-    let message: String
+    let message: MeridianMessage
     let badgeTitle: String
     let badgeSystemImage: String?
     let tint: SwiftUI.Color
@@ -537,7 +592,7 @@ struct DetailHeroCard<Summary: View, Actions: View>: View {
         eyebrow: String? = nil,
         title: String,
         titleAccessibilityIdentifier: String? = nil,
-        message: String,
+        message: MeridianMessage,
         badgeTitle: String,
         badgeSystemImage: String? = nil,
         tint: SwiftUI.Color,
@@ -589,7 +644,7 @@ struct DetailHeroCard<Summary: View, Actions: View>: View {
                         titleText
 
                         if !message.isEmpty {
-                            Text(LocalizedStringKey(message), bundle: .module)
+                            message.text
                                 .scaledFont(.subtitle)
                                 .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -733,7 +788,7 @@ struct PathValueView: View {
 
 struct EmptyStateView: View {
     let title: String
-    let message: String
+    let message: MeridianMessage
     let systemImage: String
     var actionLabel: String? = nil
     var action: (() -> Void)? = nil
@@ -751,7 +806,7 @@ struct EmptyStateView: View {
                 Text(LocalizedStringKey(title), bundle: .module)
                     .scaledFont(.cardTitle)
                     .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
-                Text(LocalizedStringKey(message), bundle: .module)
+                message.text
                     .scaledFont(.subtitle)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)

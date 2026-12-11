@@ -186,8 +186,9 @@ final class PhotosImportCheckpointTests: XCTestCase {
         // Wrong version: save a valid checkpoint, then rewrite its version field.
         try store.save(makeCheckpoint(), in: tempRoot)
         let text = try String(contentsOf: url, encoding: .utf8)
-        XCTAssertTrue(text.contains("\"version\" : \(PhotosImportCheckpoint.version)"))
-        try text.replacingOccurrences(of: "\"version\" : \(PhotosImportCheckpoint.version)", with: "\"version\" : 99")
+        XCTAssertTrue(text.contains("\"version\":\(PhotosImportCheckpoint.version)"))
+        XCTAssertFalse(text.contains("\n"), "The checkpoint is rewritten after every asset, so it is stored compact")
+        try text.replacingOccurrences(of: "\"version\":\(PhotosImportCheckpoint.version)", with: "\"version\":99")
             .write(to: url, atomically: true, encoding: .utf8)
         XCTAssertNil(store.load(in: tempRoot))
     }

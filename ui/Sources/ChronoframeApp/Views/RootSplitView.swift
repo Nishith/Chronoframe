@@ -113,6 +113,7 @@ struct RootSplitView: View {
             if let refusal = unlockRefusal {
                 UnlockSheet(
                     refusal: refusal,
+                    wasRequested: appState.unlockWasRequested,
                     entitlementStore: appState.entitlementStore,
                     offeredBatch: appState.offeredFreeTestBatch,
                     onUnlocked: { Task { await appState.retryAfterUnlock() } },

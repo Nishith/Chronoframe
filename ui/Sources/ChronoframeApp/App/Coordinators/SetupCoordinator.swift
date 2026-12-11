@@ -200,6 +200,17 @@ final class SetupCoordinator {
         return await task.value
     }
 
+    /// Runs `replace`, which swaps the whole folder list from outside Setup
+    /// (History's "Use Again"), after any list edit in flight has finished, so
+    /// a suspended add or remove cannot write its stale list over it. A profile
+    /// that `replace` leaves keeps the destination Setup shows, as add/remove do.
+    func replaceSourceList(_ replace: @escaping @MainActor () -> Void) async {
+        await serializedListEdit {
+            self.adoptProfileDestination()
+            replace()
+        }
+    }
+
     /// Editing the list while a profile is active leaves profile mode. The
     /// destination Setup shows becomes the manual destination, so a run, which
     /// no longer reads the profile's keys, and a relaunch both reach the folder
@@ -437,8 +448,8 @@ final class SetupCoordinator {
     }
 
     /// Resolves the saved folder list in index order without removing anything:
-    /// unlike `BookmarkPathResolver.resolveSourceItemURLs`, a bookmark that does
-    /// not resolve is reported, not deleted.
+    /// a bookmark that does not resolve is reported, not deleted (an
+    /// inaccessible folder is not a missing one).
     private func resolveSavedSourceItems() -> [SavedSourceItem] {
         let prefix = Self.sourceItemKeyPrefix
         let keys = preferencesStore.bookmarkKeys(withPrefix: prefix)
@@ -510,7 +521,10 @@ final class SetupCoordinator {
             return
         }
 
-        if let conflict = SourceItemList(items: setupStore.sourceItems).firstConflict(withDestination: url.path) {
+        // Check the folders the run would use. While a profile is active the
+        // store's list is the hidden manual one, not what Setup shows.
+        let sources = setupStore.usingProfile ? currentSourceItemList() : SourceItemList(items: setupStore.sourceItems)
+        if let conflict = sources.firstConflict(withDestination: url.path) {
             setTransientErrorMessage(conflict.localizedDescription)
             return
         }

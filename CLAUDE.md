@@ -10,7 +10,7 @@ All commands run from the repo root unless noted.
 
 ### SwiftPM tests (authoritative unit-test lane)
 
-CI uses fresh-process XCTest shards because the hosted Swift 6.0.3 runner can stop advancing in one long-lived test process. Use the same lane for final validation:
+CI uses fresh-process XCTest shards because a hosted Swift 6 runner (Swift 6.0.3 on the retired macos-14 image) could stop advancing in one long-lived test process. Use the same lane for final validation:
 
 ```bash
 /bin/zsh -lc "HOME=$PWD/.tmp/home XDG_CACHE_HOME=$PWD/.tmp/home/Library/Caches CLANG_MODULE_CACHE_PATH=$PWD/.tmp/modulecache SWIFTPM_MODULECACHE_OVERRIDE=$PWD/.tmp/modulecache script/run_swift_test_suites.sh"
@@ -180,7 +180,7 @@ python3 script/check_german_localization.py --baseline-ref origin/main --strings
 
 Baseline catalog keys must be preserved (the script fails if one disappears), so retire a key by leaving it in place.
 
-**CI toolchain gap.** CI compiles with Swift 6.0.3; local toolchains are newer and more lenient. Actor-isolation errors (for example reading `@MainActor` view properties in an `XCTAssert` autoclosure of a non-isolated `XCTestCase`) can pass locally and fail in CI: mark such test classes `@MainActor`. Guard cross-module imports with `#if canImport(...)` so the single-target Xcode build compiles, and use the `Motion` helpers instead of raw `withAnimation` (`script/check_no_raw_animations.sh`).
+**CI toolchain gap.** CI selects the newest installed Xcode that ships Swift 6 on `macos-15` (Swift 6.1.2 as of December 2026; the job log prints the choice); local toolchains are newer and more lenient. Actor-isolation errors (for example reading `@MainActor` view properties in an `XCTAssert` autoclosure of a non-isolated `XCTestCase`) can pass locally and fail in CI: mark such test classes `@MainActor`. Guard cross-module imports with `#if canImport(...)` so the single-target Xcode build compiles, and use the `Motion` helpers instead of raw `withAnimation` (`script/check_no_raw_animations.sh`).
 
 **CI guards.** `script/check_*.sh` run in CI and are cheap to run locally: invariant tags, raw animations, Photos import read-only, Guardian restore verification, authorizer has no default, no `await` inside `XCTAssert`, App Intents never purchase, recovery goes through the helper, UI-test membership, MAS build lane, StoreKit config matches policy, test dirs are targets, detail views set a navigation title, and app-layer changes have tests.
 

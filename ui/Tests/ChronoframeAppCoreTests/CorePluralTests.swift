@@ -39,8 +39,8 @@ final class CorePluralTests: XCTestCase {
     }
 
     func testCleanedTemporaryFilesIssue() {
-        XCTAssertEqual(CorePlurals.cleanedTemporaryFiles(1), "Cleaned 1 orphaned .tmp file")
-        XCTAssertEqual(CorePlurals.cleanedTemporaryFiles(2), "Cleaned 2 orphaned .tmp files")
+        XCTAssertEqual(CorePlurals.cleanedTemporaryFiles(1), "Cleaned up 1 temporary file left by an interrupted run")
+        XCTAssertEqual(CorePlurals.cleanedTemporaryFiles(2), "Cleaned up 2 temporary files left by an interrupted run")
     }
 
     func testUnreadableSourceFilesFailure() {
@@ -90,8 +90,8 @@ final class CorePluralTests: XCTestCase {
         XCTAssertEqual(CorePlurals.runningFileCount(phaseTitle: "Durchsuche", completed: 3, bundle: de), "Durchsuche 3 Dateien…")
         XCTAssertEqual(CorePlurals.fileProgress(completed: 1, total: 1, bundle: de), "1 von 1 Datei")
         XCTAssertEqual(CorePlurals.fileProgress(completed: 1, total: 4, bundle: de), "1 von 4 Dateien")
-        XCTAssertEqual(CorePlurals.cleanedTemporaryFiles(1, bundle: de), "1 verwaiste .tmp-Datei bereinigt")
-        XCTAssertEqual(CorePlurals.cleanedTemporaryFiles(2, bundle: de), "2 verwaiste .tmp-Dateien bereinigt")
+        XCTAssertEqual(CorePlurals.cleanedTemporaryFiles(1, bundle: de), "1 temporäre Datei eines abgebrochenen Durchlaufs bereinigt")
+        XCTAssertEqual(CorePlurals.cleanedTemporaryFiles(2, bundle: de), "2 temporäre Dateien eines abgebrochenen Durchlaufs bereinigt")
         XCTAssertTrue(CorePlurals.unreadableSourceFiles(1, bundle: de).hasPrefix("Chronoframe konnte 1 Quelldatei nicht lesen."))
         XCTAssertTrue(CorePlurals.unreadableSourceFiles(3, bundle: de).hasPrefix("Chronoframe konnte 3 Quelldateien nicht lesen."))
         XCTAssertTrue(CorePlurals.photosItemsUnreadable(1, bundle: de).hasPrefix("1 Objekt konnte nicht gelesen werden und wurde übersprungen."))

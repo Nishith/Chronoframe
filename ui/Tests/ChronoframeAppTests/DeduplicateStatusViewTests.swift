@@ -597,4 +597,40 @@ final class DeduplicateStatusViewTests: XCTestCase {
         let summary = DeduplicateSummary(totalCandidatesScanned: 12_345)
         XCTAssertTrue(DeduplicateView.emptyResultsMessage(summary).contains("Scanned \(grouped) files"))
     }
+
+    // MARK: - Localized progress copy (CR #277/#280)
+
+    func testProgressDetailLooksUpTheTemplateAndFillsItIn() throws {
+        let german = try germanAppBundle()
+        XCTAssertNil(DeduplicateView.progressDetail(completed: 3, total: 0, bundle: german))
+        XCTAssertEqual(
+            DeduplicateView.progressDetail(completed: 12, total: 480, bundle: german),
+            "12 von 480"
+        )
+        XCTAssertEqual(DeduplicateView.progressDetail(completed: 12, total: 480), "12 of 480")
+    }
+
+    func testGroupsFoundSoFarIsPluralCorrectAndTranslated() throws {
+        let german = try germanAppBundle()
+        XCTAssertEqual(PluralPhrases.groupsFoundSoFar(1), "Found 1 group so far…")
+        XCTAssertEqual(PluralPhrases.groupsFoundSoFar(4), "Found 4 groups so far…")
+        XCTAssertEqual(PluralPhrases.groupsFoundSoFar(1, bundle: german), "Bisher 1 Gruppe gefunden…")
+        XCTAssertEqual(PluralPhrases.groupsFoundSoFar(4, bundle: german), "Bisher 4 Gruppen gefunden…")
+    }
+
+    // MARK: - Dynamic message text (CR #277)
+
+    /// A message that equals a catalog key or contains Markdown must be shown
+    /// exactly as given; only a literal key is translated.
+    func testVerbatimMessageIsNeverLookedUpOrParsed() throws {
+        let german = try germanAppBundle()
+        XCTAssertEqual(MeridianMessage.key("Cancel").resolved(bundle: german), "Abbrechen")
+        XCTAssertEqual(MeridianMessage.verbatim("Cancel").resolved(bundle: german), "Cancel")
+        let path = "File: /Volumes/Photos/_trip_/*IMG*.HEIC"
+        XCTAssertEqual(MeridianMessage.verbatim(path).resolved(bundle: german), path)
+        let literal: MeridianMessage = "Cancel"
+        XCTAssertEqual(literal, .key("Cancel"))
+        XCTAssertNotEqual(literal, .verbatim("Cancel"))
+        XCTAssertTrue(MeridianMessage.verbatim("").isEmpty)
+    }
 }

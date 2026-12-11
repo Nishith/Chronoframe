@@ -31902,6 +31902,533 @@
           }
         }
       }
+    },
+    "Nothing can be copied yet. Some files could not be read." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing can be copied yet. Some files could not be read."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es kann noch nichts kopiert werden. Einige Dateien konnten nicht gelesen werden."
+          }
+        }
+      }
+    },
+    "No photos or videos were found in these folders. Nothing needs copying." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No photos or videos were found in these folders. Nothing needs copying."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In diesen Ordnern wurden keine Fotos oder Videos gefunden. Es muss nichts kopiert werden."
+          }
+        }
+      }
+    },
+    "The files in that batch have moved or changed, so nothing was copied. Your originals were not changed. See Problems for why." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The files in that batch have moved or changed, so nothing was copied. Your originals were not changed. See Problems for why."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Dateien in diesem Testlauf wurden verschoben oder verändert, daher wurde nichts kopiert. Deine Originale wurden nicht verändert. Den Grund findest du unter „Probleme“."
+          }
+        }
+      }
+    },
+    "Finished, but some files were not copied. See Problems for details." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finished, but some files were not copied. See Problems for details."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fertig, aber einige Dateien wurden nicht kopiert. Details findest du unter „Probleme“."
+          }
+        }
+      }
+    },
+    "Nothing was copied. See Problems for why." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing was copied. See Problems for why."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wurde nichts kopiert. Den Grund findest du unter „Probleme“."
+          }
+        }
+      }
+    },
+    "No files to copy were found in these folders." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No files to copy were found in these folders."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In diesen Ordnern wurden keine Dateien zum Kopieren gefunden."
+          }
+        }
+      }
+    },
+    "No files to copy were found." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No files to copy were found."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wurden keine Dateien zum Kopieren gefunden."
+          }
+        }
+      }
+    },
+    "Waiting for Chronoframe to stop. Your originals are not changed and nothing has been copied." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for Chronoframe to stop. Your originals are not changed and nothing has been copied."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe wird angehalten. Deine Originale wurden nicht verändert und es wurde noch nichts kopiert."
+          }
+        }
+      }
+    },
+    "Waiting for Chronoframe to stop. Your originals are not changed. Copies already undone stay undone." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for Chronoframe to stop. Your originals are not changed. Copies already undone stay undone."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe wird angehalten. Deine Originale wurden nicht verändert. Bereits rückgängig gemachte Kopien bleiben entfernt."
+          }
+        }
+      }
+    },
+    "Waiting for Chronoframe to stop. Your originals are not changed. Files already moved stay where they are." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for Chronoframe to stop. Your originals are not changed. Files already moved stay where they are."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe wird angehalten. Deine Originale wurden nicht verändert. Bereits verschobene Dateien bleiben, wo sie sind."
+          }
+        }
+      }
+    },
+    "Selected month: %@." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selected month: %@."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausgewählter Monat: %@."
+          }
+        }
+      }
+    },
+    "Unselected." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unselected."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Auswahl."
+          }
+        }
+      }
+    },
+    "%lld copied so far for the run as a whole." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld copied so far for the run as a whole."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld davon bisher für den gesamten Vorgang kopiert."
+          }
+        }
+      }
+    },
+    "%lld copied for the run as a whole." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld copied for the run as a whole."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld davon für den gesamten Vorgang kopiert."
+          }
+        }
+      }
+    },
+    "%lld copied before the run stopped." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld copied before the run stopped."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld davon kopiert, bevor der Vorgang angehalten wurde."
+          }
+        }
+      }
+    },
+    "Found 1 group so far…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Found 1 group so far…"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bisher 1 Gruppe gefunden…"
+          }
+        }
+      }
+    },
+    "Found %@ groups so far…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Found %@ groups so far…"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bisher %@ Gruppen gefunden…"
+          }
+        }
+      }
+    },
+    "group" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "group"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gruppe"
+          }
+        }
+      }
+    },
+    "groups" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "groups"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gruppen"
+          }
+        }
+      }
+    },
+    "recoverable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "recoverable"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "freigebbar"
+          }
+        }
+      }
+    },
+    "file removed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "file removed"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Datei entfernt"
+          }
+        }
+      }
+    },
+    "files removed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "files removed"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dateien entfernt"
+          }
+        }
+      }
+    },
+    "saved" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "saved"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "gespart"
+          }
+        }
+      }
+    },
+    "failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "failed"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "fehlgeschlagen"
+          }
+        }
+      }
+    },
+    "Choose a destination in Organize › Choose Folders" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a destination in Organize › Choose Folders"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle unter „Organisieren › Ordner wählen“ ein Ziel"
+          }
+        }
+      }
+    },
+    "Choose a destination in Organize › Choose Folders, then a preview will create the first report here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a destination in Organize › Choose Folders, then a preview will create the first report here."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle unter „Organisieren › Ordner wählen“ ein Ziel. Eine Vorschau erstellt dann hier den ersten Bericht."
+          }
+        }
+      }
+    },
+    "Return to Choose Folders" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Return to Choose Folders"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zurück zu „Ordner wählen“"
+          }
+        }
+      }
+    },
+    "Capture the source and destination set in Choose Folders." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capture the source and destination set in Choose Folders."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Übernimm Quelle und Ziel aus „Ordner wählen“."
+          }
+        }
+      }
+    },
+    "Use applies a profile to Choose Folders. Overwrite refreshes it with the current paths." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use applies a profile to Choose Folders. Overwrite refreshes it with the current paths."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Verwenden“ übernimmt ein Profil in „Ordner wählen“. „Überschreiben“ aktualisiert es mit den aktuellen Pfaden."
+          }
+        }
+      }
+    },
+    "Open in Choose Folders" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open in Choose Folders"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In „Ordner wählen“ öffnen"
+          }
+        }
+      }
+    },
+    "%@ free here, and your folder holds at least %@. It may not all fit. Pick a bigger drive, or continue: the copy pauses safely if space runs out." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ free here, and your folder holds at least %@. It may not all fit. Pick a bigger drive, or continue: the copy pauses safely if space runs out."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hier sind %1$@ frei, und dein Ordner enthält mindestens %2$@. Möglicherweise passt nicht alles. Wähle ein größeres Laufwerk oder fahre fort: Der Kopiervorgang pausiert sicher, wenn der Speicherplatz ausgeht."
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

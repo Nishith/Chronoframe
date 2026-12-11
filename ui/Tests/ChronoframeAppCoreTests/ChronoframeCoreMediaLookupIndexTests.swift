@@ -816,6 +816,98 @@ final class ChronoframeCoreMediaLookupIndexTests: XCTestCase {
         XCTAssertTrue(reopened.hasRecord(destinationRoot: destinationA, runID: runID))
     }
 
+    // MARK: - Source folder prefix (CR #315)
+
+    func testSourceFolderPrefixStopsAtAPathBoundaryAndIsCaseSensitive() throws {
+        let index = try makeIndex()
+        try index.ingest(record: record(items: [
+            item("in.jpg", folder: "/Photos/2020"),
+            item("deep.jpg", folder: "/Photos/2020/Trip"),
+            item("sibling.jpg", folder: "/Photos/2020-old"),
+            item("lower.jpg", folder: "/photos/2020"),
+        ]), relativePath: "r.json", fileSize: 1)
+
+        func found(_ prefix: String) throws -> Set<String> {
+            Set(names(try index.search(MediaLookupQuery(nameContains: ".jpg", sourceFolderPrefix: prefix))))
+        }
+        XCTAssertEqual(try found("/Photos/2020"), ["in.jpg", "deep.jpg"])
+        XCTAssertEqual(try found("/Photos/2020/"), ["in.jpg", "deep.jpg"], "A trailing slash is the same folder")
+        XCTAssertEqual(try found("/Photos/2020/Trip"), ["deep.jpg"])
+        XCTAssertEqual(try found("/Photos/202"), [], "A partial folder name matches nothing")
+        XCTAssertEqual(try found("/photos/2020"), ["lower.jpg"])
+    }
+
+    // MARK: - Unreadable index recovery (CR #315)
+
+    func testUnreadableIndexFileIsMovedAsideAndRebuilt() throws {
+        try FileManager.default.createDirectory(at: indexURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let garbage = Data("this is definitely not a database, just some text padded out to look big enough".utf8)
+        try garbage.write(to: indexURL)
+        try garbage.write(to: URL(fileURLWithPath: indexURL.path + "-wal"))
+
+        let index = try makeIndex()
+        try index.ingest(record: record(items: [item("fresh.jpg")]), relativePath: "r.json", fileSize: 1)
+        XCTAssertEqual(names(try index.search(MediaLookupQuery(nameContains: "fresh"))), ["fresh.jpg"])
+
+        let siblings = try FileManager.default.contentsOfDirectory(atPath: indexURL.deletingLastPathComponent().path)
+        let aside = siblings.filter { $0.hasPrefix("index.db.unreadable-") }
+        XCTAssertTrue(aside.contains { !$0.hasSuffix("-wal") && !$0.hasSuffix("-shm") }, "The unreadable file is kept under a new name: \(siblings)")
+        XCTAssertTrue(aside.contains { $0.hasSuffix("-wal") }, "Its -wal file moves with it")
+    }
+
+    func testUnreadableIndexThatCannotBeMovedAsideStillThrowsPlainError() throws {
+        try FileManager.default.createDirectory(at: indexURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("this is definitely not a database, just some text padded out to look big enough".utf8).write(to: indexURL)
+        // A read-only folder: the file cannot be renamed and no new one created.
+        chmod(indexURL.deletingLastPathComponent().path, 0o555)
+        defer { chmod(indexURL.deletingLastPathComponent().path, 0o755) }
+
+        XCTAssertThrowsError(try MediaLookupIndex(url: indexURL)) { error in
+            XCTAssertTrue(error is MediaLookupIndexError, "Got \(type(of: error))")
+        }
+    }
+
+    // MARK: - Name normalisation (CR #315)
+
+    func testSearchMatchesAcrossUnicodeNormalisationForms() throws {
+        let index = try makeIndex()
+        let decomposed = "Cafe\u{301}.JPG"
+        let precomposed = "Se\u{f1}or.jpg"
+        try index.ingest(record: record(items: [item(decomposed), item(precomposed)]), relativePath: "r.json", fileSize: 1)
+
+        XCTAssertEqual(names(try index.search(MediaLookupQuery(nameContains: "caf\u{e9}"))), [decomposed], "NFC query finds an NFD name")
+        XCTAssertEqual(names(try index.search(MediaLookupQuery(nameContains: "CAFE\u{301}"))), [decomposed])
+        XCTAssertEqual(names(try index.search(MediaLookupQuery(nameContains: "sen\u{303}or"))), [precomposed], "NFD query finds an NFC name")
+    }
+
+    func testLegacyReceiptNameIsNormalisedToo() throws {
+        let index = try makeIndex()
+        let receipt = RevertReceipt(
+            transfers: [RevertReceiptTransfer(source: "/Users/test/Camera/Cafe\u{301}.jpg", dest: "\(destinationA)/2024/Cafe\u{301}.jpg", hash: "h")],
+            runID: UUID()
+        )
+        try index.ingestLegacyReceipt(receipt, destinationRoot: destinationA, relativePath: ".organize_logs/audit_receipt_x.json", fileSize: 1, finishedAt: date(1))
+        XCTAssertEqual(try index.search(MediaLookupQuery(nameContains: "caf\u{e9}")).count, 1)
+    }
+
+    func testIndexWrittenBeforeNameNormalisationIsRebuilt() throws {
+        do {
+            let index = try makeIndex()
+            try index.ingest(record: record(items: [item("old.jpg")]), relativePath: "r.json", fileSize: 1)
+            XCTAssertTrue(index.isIndexed(destinationRoot: destinationA, relativePath: "r.json", fileSize: 1))
+        }
+        // Put the file back to what the first version of the index left behind.
+        rawExecute("PRAGMA user_version = 0;")
+
+        let reopened = try makeIndex()
+        XCTAssertFalse(reopened.isIndexed(destinationRoot: destinationA, relativePath: "r.json", fileSize: 1), "Marks are dropped so History reads the record again")
+        XCTAssertTrue(try reopened.search(MediaLookupQuery(nameContains: "old")).isEmpty)
+
+        try reopened.ingest(record: record(items: [item("old.jpg")]), relativePath: "r.json", fileSize: 1)
+        let current = try makeIndex()
+        XCTAssertEqual(names(try current.search(MediaLookupQuery(nameContains: "old"))), ["old.jpg"], "A current index is not dropped on reopening")
+    }
+
     // MARK: - Errors
 
     func testErrorsCarryNoSQLiteText() throws {
@@ -825,17 +917,12 @@ final class ChronoframeCoreMediaLookupIndexTests: XCTestCase {
         var errors: [Error] = []
         do { _ = try MediaLookupIndex(url: blocker.appendingPathComponent("index.db")) } catch { errors.append(error) }
 
-        // A file that is not an index.
-        let corrupt = directory.appendingPathComponent("corrupt.db")
-        try Data("this is definitely not a database, just some text padded out to look big enough".utf8).write(to: corrupt)
-        do { _ = try MediaLookupIndex(url: corrupt) } catch { errors.append(error) }
-
         // A location that is a directory.
         let folder = directory.appendingPathComponent("folder.db", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         do { _ = try MediaLookupIndex(url: folder) } catch { errors.append(error) }
 
-        XCTAssertEqual(errors.count, 3, "Every unusable location must throw")
+        XCTAssertEqual(errors.count, 2, "Every unusable location must throw")
         for error in errors {
             XCTAssertTrue(error is MediaLookupIndexError, "Got \(type(of: error))")
             let text = [error.localizedDescription, String(describing: error), "\(error)"].joined(separator: " ").lowercased()

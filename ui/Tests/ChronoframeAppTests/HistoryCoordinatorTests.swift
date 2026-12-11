@@ -7,7 +7,7 @@ import XCTest
 
 final class HistoryCoordinatorTests: XCTestCase {
     @MainActor
-    func testHistoryActionsOpenRevealReuseAndForgetRecords() {
+    func testHistoryActionsOpenRevealReuseAndForgetRecords() async {
         let harness = AppStateHarness()
         var route: AppRoute?
         let coordinator = HistoryCoordinator(
@@ -37,7 +37,7 @@ final class HistoryCoordinatorTests: XCTestCase {
 
         coordinator.openHistoryEntry(entry)
         coordinator.revealHistoryEntry(entry)
-        coordinator.useHistoricalSource(record)
+        await coordinator.useHistoricalSource(record)
         coordinator.revealTransferredSource(record)
         coordinator.forgetTransferredSource(record)
 
@@ -51,7 +51,7 @@ final class HistoryCoordinatorTests: XCTestCase {
     }
 
     @MainActor
-    func testUseHistoricalSourceReplacesAStaleFolderList() {
+    func testUseHistoricalSourceReplacesAStaleFolderList() async {
         let harness = AppStateHarness()
         let coordinator = HistoryCoordinator(
             preferencesStore: harness.preferencesStore,
@@ -85,7 +85,7 @@ final class HistoryCoordinatorTests: XCTestCase {
             lastCopiedCount: 10,
             totalCopiedCount: 10
         )
-        coordinator.useHistoricalSource(record)
+        await coordinator.useHistoricalSource(record)
 
         XCTAssertEqual(harness.setupStore.sourceItems.map(\.path), ["/Volumes/Card"])
         XCTAssertFalse(harness.setupStore.usingDroppedSource)
@@ -98,7 +98,7 @@ final class HistoryCoordinatorTests: XCTestCase {
     /// bookmark. It must become `manual.source` before the list keys go, or
     /// the folder cannot be reopened after the session scope is dropped.
     @MainActor
-    func testUseHistoricalSourceKeepsTheListBookmarkOfTheChosenFolder() {
+    func testUseHistoricalSourceKeepsTheListBookmarkOfTheChosenFolder() async {
         let harness = AppStateHarness()
         let coordinator = HistoryCoordinator(
             preferencesStore: harness.preferencesStore,
@@ -129,7 +129,7 @@ final class HistoryCoordinatorTests: XCTestCase {
             lastCopiedCount: 10,
             totalCopiedCount: 10
         )
-        coordinator.useHistoricalSource(record)
+        await coordinator.useHistoricalSource(record)
 
         let manual = harness.preferencesStore.bookmark(for: "manual.source")
         XCTAssertEqual(manual?.path, "/Volumes/Old/B")
@@ -141,7 +141,7 @@ final class HistoryCoordinatorTests: XCTestCase {
     /// Replacing the list from History tells Setup to drop the saved list's
     /// unreachable entries too, or its next edit would write them back.
     @MainActor
-    func testUseHistoricalSourceReportsTheReplacedList() {
+    func testUseHistoricalSourceReportsTheReplacedList() async {
         let harness = AppStateHarness()
         var replacements = 0
         let coordinator = HistoryCoordinator(
@@ -163,7 +163,7 @@ final class HistoryCoordinatorTests: XCTestCase {
             totalCopiedCount: 10
         )
 
-        coordinator.useHistoricalSource(record)
+        await coordinator.useHistoricalSource(record)
 
         XCTAssertEqual(replacements, 1)
     }

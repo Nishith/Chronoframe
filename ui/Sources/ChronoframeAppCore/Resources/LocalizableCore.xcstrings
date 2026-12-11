@@ -4836,6 +4836,22 @@
         }
       }
     },
+    "This network folder can't guarantee that a move never replaces an existing file, so Chronoframe stopped. Your files were left where they were.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This network folder can't guarantee that a move never replaces an existing file, so Chronoframe stopped. Your files were left where they were."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Netzwerkordner kann nicht garantieren, dass ein Verschieben nie eine vorhandene Datei ersetzt. Chronoframe hat deshalb angehalten. Deine Dateien sind dort geblieben, wo sie waren."
+          }
+        }
+      }
+    },
     "%@ of %@ files": {
       "localizations": {
         "en": {
@@ -5972,6 +5988,38 @@
         }
       }
     },
+    "Your free allowance is used up. Unlock Chronoframe to copy the %@ still waiting.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your free allowance is used up. Unlock Chronoframe to copy the %@ still waiting."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein kostenloses Kontingent ist aufgebraucht. Schalte Chronoframe frei, um die noch wartenden %@ zu kopieren."
+          }
+        }
+      }
+    },
+    "Your free allowance has %@ left. Unlock Chronoframe to copy the %@ still waiting.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your free allowance has %@ left. Unlock Chronoframe to copy the %@ still waiting."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein kostenloses Kontingent umfasst noch %1$@. Schalte Chronoframe frei, um die noch wartenden %2$@ zu kopieren."
+          }
+        }
+      }
+    },
     "Your free allowance has %@ left, and this run would %@ %lld. %@": {
       "localizations": {
         "en": {
@@ -7103,6 +7151,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "O Chronoframe não pôde atualizar o Histórico de Execuções. Verifique se o disco de destino está conectado e tente novamente."
+          }
+        }
+      }
+    },
+    "Cleaned up 1 temporary file left by an interrupted run": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleaned up 1 temporary file left by an interrupted run"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 temporäre Datei eines abgebrochenen Durchlaufs bereinigt"
+          }
+        }
+      }
+    },
+    "Cleaned up %lld temporary files left by an interrupted run": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleaned up %lld temporary files left by an interrupted run"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld temporäre Dateien eines abgebrochenen Durchlaufs bereinigt"
           }
         }
       }

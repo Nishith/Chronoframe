@@ -1035,6 +1035,95 @@ final class SetupCoordinatorTests: XCTestCase {
         XCTAssertEqual(relaunched.setupStore.destinationPath, "/Volumes/YAML-Trips", "Relaunch restores the same destination")
     }
 
+    /// While a profile is active Setup shows the profile's folder; the hidden
+    /// manual list must not reject a destination, and the profile's own
+    /// folder must.
+    @MainActor
+    func testSelectDestinationWhileProfileActiveChecksTheProfileSourceNotTheHiddenList() async throws {
+        let fixture = try SetupCoordinatorFixture()
+        defer { fixture.tearDown() }
+        let hidden = try fixture.makeFolder("Hidden")
+        let insideHidden = try fixture.makeFolder("Hidden/Out")
+        let profileSource = try fixture.makeFolder("ProfileSource")
+        let insideProfile = try fixture.makeFolder("ProfileSource/Out")
+        let safe = try fixture.makeFolder("Safe")
+        let setup = fixture.harness.setupStore
+
+        await fixture.coordinator.addSourceItems([hidden])
+        fixture.harness.repository.profiles = [
+            Profile(name: "travel", sourcePath: profileSource.path, destinationPath: safe.path)
+        ]
+        fixture.coordinator.refreshProfiles()
+        fixture.coordinator.useProfile(named: "travel")
+        XCTAssertTrue(setup.usingProfile, "Setup for the test")
+        fixture.errors.all.removeAll()
+
+        await fixture.coordinator.selectDestinationFolder(insideHidden)
+        XCTAssertNil(fixture.errors.last ?? nil, "A folder Setup does not show must not reject the destination")
+        XCTAssertEqual(setup.destinationPath, insideHidden.path)
+
+        await fixture.coordinator.selectDestinationFolder(insideProfile)
+        XCTAssertEqual(
+            fixture.errors.last,
+            "\u{201C}ProfileSource\u{201D} and the destination overlap. Choose a destination outside the folders you are organizing; nothing was changed."
+        )
+        XCTAssertEqual(setup.destinationPath, insideHidden.path, "A refused destination leaves the previous one")
+    }
+
+    /// Use Again from History while a profile is active leaves profile mode;
+    /// like add and remove, it must keep the destination Setup shows.
+    @MainActor
+    func testUseHistoricalSourceWhileProfileActiveKeepsTheProfileDestination() async throws {
+        let fixture = try SetupCoordinatorFixture()
+        defer { fixture.tearDown() }
+        let profileFolder = try fixture.makeFolder("ProfileCard")
+        let setup = fixture.harness.setupStore
+        let preferences = fixture.harness.preferencesStore
+        let history = HistoryCoordinator(
+            preferencesStore: preferences,
+            setupStore: setup,
+            historyStore: fixture.harness.historyStore,
+            runSessionStore: fixture.harness.runSessionStore,
+            deduplicateSessionStore: fixture.harness.deduplicateSessionStore,
+            finderService: fixture.harness.finderService,
+            navigate: { _ in },
+            replaceSourceList: { [coordinator = fixture.coordinator!] replace in
+                await coordinator.replaceSourceList(replace)
+            }
+        )
+
+        preferences.lastManualDestinationPath = "/Volumes/ManualArchive"
+        preferences.storeBookmark(
+            FolderBookmark(key: "manual.destination", path: "/Volumes/ManualArchive", data: Data([0x01]))
+        )
+        preferences.storeBookmark(
+            FolderBookmark(key: "profile.travel.destination", path: "/Volumes/YAML-Trips", data: Data([0x04]))
+        )
+        fixture.harness.repository.profiles = [
+            Profile(name: "travel", sourcePath: profileFolder.path, destinationPath: "/Volumes/YAML-Trips")
+        ]
+        fixture.coordinator.refreshProfiles()
+        fixture.coordinator.useProfile(named: "travel")
+        XCTAssertEqual(setup.destinationPath, "/Volumes/YAML-Trips", "Setup for the test")
+
+        await history.useHistoricalSource(TransferredSourceRecord(
+            sourcePath: "/Volumes/Card",
+            firstTransferredAt: Date(),
+            lastTransferredAt: Date(),
+            runCount: 1,
+            lastCopiedCount: 10,
+            totalCopiedCount: 10
+        ))
+
+        XCTAssertFalse(setup.usingProfile)
+        XCTAssertEqual(setup.sourcePath, "/Volumes/Card")
+        XCTAssertEqual(setup.destinationPath, "/Volumes/YAML-Trips", "The destination shown does not change")
+        XCTAssertEqual(preferences.lastManualDestinationPath, "/Volumes/YAML-Trips")
+        let manual = preferences.bookmark(for: "manual.destination")
+        XCTAssertEqual(manual?.path, "/Volumes/YAML-Trips", "A run outside the profile must reach the destination it shows")
+        XCTAssertEqual(manual?.data, Data([0x04]))
+    }
+
     /// A destination chosen while the profile was active is already the
     /// manual one; leaving the profile must not replace it with the
     /// profile's older bookmark.

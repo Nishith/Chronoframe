@@ -280,7 +280,12 @@ public struct NASItemRow: Codable, Sendable, Equatable {
     public var digest: String?
     public var hashState: NASItemHashState
     public var unresolvedReason: NASUnresolvedReason?
-    public init(relativePath: String, kind: NASItemKind, size: Int64, modificationTime: TimeInterval, fileID: UInt64, digest: String? = nil, hashState: NASItemHashState = .notCandidate, unresolvedReason: NASUnresolvedReason? = nil) {
+    /// The relative path exactly as the share spells it, recorded only where that differs from the
+    /// NFC `relativePath` (a byte-exact share holding decomposed names). `nil` means the NFC path is
+    /// the on-disk path, which is also what rows from older assessments carry.
+    public var onDiskRelativePath: String?
+    public init(relativePath: String, kind: NASItemKind, size: Int64, modificationTime: TimeInterval, fileID: UInt64, digest: String? = nil, hashState: NASItemHashState = .notCandidate, unresolvedReason: NASUnresolvedReason? = nil, onDiskRelativePath: String? = nil) {
+        self.onDiskRelativePath = onDiskRelativePath
         self.relativePath = relativePath
         self.kind = kind
         self.size = size
@@ -298,13 +303,35 @@ public struct NASExactGroup: Codable, Sendable, Equatable, Identifiable {
     public var kind: NASItemKind
     /// Sorted ascending by relativePath (plain String `<` on NFC strings).
     public var memberRelativePaths: [String]
+    /// NFC member path -> on-disk spelling, only for members whose on-disk name differs. Used to
+    /// open files; display, grouping and sorting keep using `memberRelativePaths`.
+    public var memberOnDiskPaths: [String: String]
     public var id: String { digest }
     public var redundantLogicalBytes: Int64 { size * Int64(max(0, memberRelativePaths.count - 1)) }
-    public init(digest: String, size: Int64, kind: NASItemKind, memberRelativePaths: [String]) {
+    public init(digest: String, size: Int64, kind: NASItemKind, memberRelativePaths: [String], memberOnDiskPaths: [String: String] = [:]) {
         self.digest = digest
         self.size = size
         self.kind = kind
         self.memberRelativePaths = memberRelativePaths
+        self.memberOnDiskPaths = memberOnDiskPaths
+    }
+
+    /// The path to open for a member: the recorded on-disk spelling, else the NFC path itself.
+    public func onDiskRelativePath(for relativePath: String) -> String {
+        memberOnDiskPaths[relativePath] ?? relativePath
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case digest, size, kind, memberRelativePaths, memberOnDiskPaths
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        digest = try container.decode(String.self, forKey: .digest)
+        size = try container.decode(Int64.self, forKey: .size)
+        kind = try container.decode(NASItemKind.self, forKey: .kind)
+        memberRelativePaths = try container.decode([String].self, forKey: .memberRelativePaths)
+        memberOnDiskPaths = try container.decodeIfPresent([String: String].self, forKey: .memberOnDiskPaths) ?? [:]
     }
 }
 

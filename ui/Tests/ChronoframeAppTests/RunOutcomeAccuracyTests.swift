@@ -17,7 +17,8 @@ final class RunOutcomeAccuracyTests: XCTestCase {
         warnings: Int = 0,
         errors: Int = 0,
         isCancelling: Bool = false,
-        mode: RunMode = .transfer
+        mode: RunMode = .transfer,
+        usedFreeTestBatch: Bool = false
     ) -> RunWorkspaceModel {
         RunWorkspaceModel(
             context: RunWorkspaceContext(
@@ -44,7 +45,8 @@ final class RunOutcomeAccuracyTests: XCTestCase {
                 historyDestinationRoot: "",
                 currentSourceRoot: "",
                 canStartRun: true,
-                isCancelling: isCancelling
+                isCancelling: isCancelling,
+                usedFreeTestBatch: usedFreeTestBatch
             )
         )
     }
@@ -129,6 +131,49 @@ final class RunOutcomeAccuracyTests: XCTestCase {
         XCTAssertEqual(hero.primaryAction, .showIssues)
     }
 
+    func testFreeTestBatchReducedToNothingIsNotUpToDateWithTheRealEngineShape() {
+        // What SwiftOrganizerEngine emits when a confirmed batch matches no
+        // planned transfer: one warning issue, no error, no failed or hash-error
+        // counts, and a non-zero library count from the re-plan.
+        let m = model(
+            status: .nothingToCopy,
+            summaryMetrics: RunMetrics(alreadyInDestinationCount: 12),
+            warnings: 1,
+            usedFreeTestBatch: true
+        )
+        XCTAssertFalse(m.hasOutcomeIssues, "the real flow does not raise outcome issues for a warning")
+        XCTAssertTrue(m.nothingToCopyIsNotUpToDate)
+        let hero = m.heroState
+        XCTAssertEqual(hero.title, "Nothing was copied")
+        XCTAssertEqual(hero.tone, .warning)
+        XCTAssertEqual(hero.primaryAction, .showIssues)
+        XCTAssertTrue(hero.message.contains("moved or changed"), hero.message)
+        XCTAssertFalse(hero.message.contains("already in your organized library"))
+    }
+
+    func testSummaryTileAndOutcomeMessageDoNotCallAProblemRunDone() {
+        let failed = model(status: .finished, summaryMetrics: RunMetrics(copiedCount: 98, failedCount: 2))
+        XCTAssertEqual(failed.throughputSummaryValue, "Needs attention")
+
+        let clean = model(status: .finished, summaryMetrics: RunMetrics(copiedCount: 100))
+        XCTAssertEqual(clean.throughputSummaryValue, "Done")
+
+        let batch = model(
+            status: .nothingToCopy,
+            summaryMetrics: RunMetrics(alreadyInDestinationCount: 12),
+            warnings: 1,
+            usedFreeTestBatch: true
+        )
+        XCTAssertEqual(batch.throughputSummaryValue, "Needs attention")
+        XCTAssertEqual(batch.outcomeSummaryMessage, "Nothing was copied. See Problems for why.")
+
+        let empty = model(status: .nothingToCopy, summaryMetrics: RunMetrics())
+        XCTAssertEqual(empty.outcomeSummaryMessage, "No files to copy were found.")
+
+        let upToDate = model(status: .nothingToCopy, summaryMetrics: RunMetrics(alreadyInDestinationCount: 12))
+        XCTAssertEqual(upToDate.outcomeSummaryMessage, "Nothing needed copying.")
+    }
+
     // MARK: Stopping
 
     // AGENTS-INVARIANT: 10
@@ -137,6 +182,24 @@ final class RunOutcomeAccuracyTests: XCTestCase {
         XCTAssertEqual(hero.title, "Stopping…")
         XCTAssertTrue(hero.message.contains("Your originals are not changed."), hero.message)
         XCTAssertEqual(hero.badgeTitle, "Stopping…")
+    }
+
+    func testStoppingMessageMatchesTheRunKind() {
+        let preview = model(status: .running, isCancelling: true, mode: .preview).heroState.message
+        XCTAssertFalse(preview.contains("receipt"), preview)
+        XCTAssertFalse(preview.contains("already copied"), preview)
+        XCTAssertTrue(preview.contains("Your originals are not changed"), preview)
+        XCTAssertTrue(preview.contains("nothing has been copied"), preview)
+
+        let transfer = model(status: .running, isCancelling: true, mode: .transfer).heroState.message
+        XCTAssertTrue(transfer.contains("save its receipt"), transfer)
+        XCTAssertTrue(transfer.contains("Files already copied stay in place"), transfer)
+
+        for mode in [RunMode.revert, .reorganize] {
+            let message = model(status: .running, isCancelling: true, mode: mode).heroState.message
+            XCTAssertFalse(message.contains("already copied"), message)
+            XCTAssertTrue(message.contains("Your originals are not changed"), message)
+        }
     }
 
     func testRunningHeroIsUnchangedWhenNotCancelling() {
@@ -155,6 +218,37 @@ final class RunOutcomeAccuracyTests: XCTestCase {
             RunAnnouncementPlanner.announcement(from: old, to: problems),
             "Copy finished with problems. Your original files were left untouched."
         )
+    }
+
+    func testNothingToCopyAnnouncementAgreesWithTheHero() {
+        let old = RunAnnouncementPlanner.Snapshot(status: .running, phase: .copy, progress: 1)
+        let upToDate = RunAnnouncementPlanner.Snapshot(status: .nothingToCopy, phase: nil, progress: 1)
+        XCTAssertEqual(RunAnnouncementPlanner.announcement(from: old, to: upToDate), "Nothing new to copy.")
+
+        // Built from the model, so the real flow's flags reach the planner: a
+        // free test batch that reduced to nothing has only a warning.
+        let batch = RunAnnouncementPlanner.Snapshot(model: model(
+            status: .nothingToCopy,
+            summaryMetrics: RunMetrics(alreadyInDestinationCount: 12),
+            warnings: 1,
+            usedFreeTestBatch: true
+        ))
+        XCTAssertEqual(RunAnnouncementPlanner.announcement(from: old, to: batch), "Nothing was copied. See Problems for why.")
+
+        let withProblems = RunAnnouncementPlanner.Snapshot(model: model(
+            status: .nothingToCopy,
+            summaryMetrics: RunMetrics(alreadyInDestinationCount: 12, hashErrorCount: 1)
+        ))
+        XCTAssertEqual(RunAnnouncementPlanner.announcement(from: old, to: withProblems), "Nothing was copied. See Problems for why.")
+
+        let empty = RunAnnouncementPlanner.Snapshot(model: model(status: .nothingToCopy, summaryMetrics: RunMetrics()))
+        XCTAssertEqual(RunAnnouncementPlanner.announcement(from: old, to: empty), "No files to copy were found.")
+
+        let genuinelyUpToDate = RunAnnouncementPlanner.Snapshot(model: model(
+            status: .nothingToCopy,
+            summaryMetrics: RunMetrics(alreadyInDestinationCount: 12)
+        ))
+        XCTAssertEqual(RunAnnouncementPlanner.announcement(from: old, to: genuinelyUpToDate), "Nothing new to copy.")
     }
 
     func testStoppingIsAnnouncedOnceWhenCancellationBegins() {
