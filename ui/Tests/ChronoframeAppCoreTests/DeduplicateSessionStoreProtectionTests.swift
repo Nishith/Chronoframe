@@ -10,6 +10,10 @@ private final class ProtectionTestEngine: DeduplicateEngine {
     let clusters: [DuplicateCluster]
     let summary: DeduplicateSummary
     var holdsCommitOpen = false
+    /// Thrown from `commit` itself (the real engine's guard throws before any stream exists).
+    var commitThrows: Error?
+    /// Finishes the commit stream with this error instead of completing.
+    var commitStreamFails: Error?
     private(set) var scanCount = 0
     private(set) var commitCount = 0
     private(set) var commitPlans: [DeduplicationPlan] = []
@@ -46,9 +50,13 @@ private final class ProtectionTestEngine: DeduplicateEngine {
         commitCount += 1
         commitPlans.append(plan)
         commitConfigurations.append(configuration)
+        if let commitThrows { throw commitThrows }
         let holds = holdsCommitOpen
+        let failure = commitStreamFails
         return AsyncThrowingStream { continuation in
-            if holds {
+            if let failure {
+                continuation.finish(throwing: failure)
+            } else if holds {
                 self.heldContinuation = continuation
             } else {
                 continuation.yield(.complete(Self.completion))
@@ -782,6 +790,61 @@ final class DeduplicateSessionStoreProtectionTests: XCTestCase {
         XCTAssertFalse(store.confirmedPlanWasInvalidated, "Nothing is pending confirmation any more")
         XCTAssertTrue(store.commitReviewed(configuration: configuration()))
         XCTAssertEqual(engine.commitCount, 1)
+    }
+
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testEngineRefusalOfAProtectedPlanReturnsToThePausedReviewNotAFailure() async throws {
+        let (store, engine) = await scannedStore()
+        store.acceptSuggestions(in: .identical)
+        let reviewed = store.reviewedClusters.map(\.id)
+        let decisionsBefore = store.decisions
+        let refusal = DeduplicateProtectionRefusal(itemCount: 1)
+        engine.commitThrows = refusal
+
+        let started = store.commitReviewed(configuration: configuration())
+
+        XCTAssertFalse(started)
+        XCTAssertEqual(engine.commitCount, 1, "The engine was asked, and refused")
+        XCTAssertEqual(store.status, .idle, "A refusal is not a failure")
+        XCTAssertFalse(store.clusters.isEmpty, "The groups are kept")
+        XCTAssertEqual(store.reviewedClusters.map(\.id), reviewed, "Approvals are kept")
+        XCTAssertEqual(store.decisions, decisionsBefore)
+        XCTAssertTrue(store.hasPausedReview, "The review can be resumed")
+        XCTAssertEqual(store.lastErrorMessage, refusal.errorDescription, "The reason is available to show")
+        XCTAssertNil(store.commitSummary)
+
+        store.resumePausedReview()
+        XCTAssertEqual(store.status, .readyToReview)
+        XCTAssertEqual(store.reviewedClusters.map(\.id), reviewed)
+    }
+
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testRefusalDeliveredThroughTheCommitStreamAlsoReturnsToThePausedReview() async throws {
+        let (store, engine) = await scannedStore()
+        store.acceptSuggestions(in: .identical)
+        engine.commitStreamFails = DeduplicateProtectionRefusal(itemCount: 2)
+
+        XCTAssertTrue(store.commitReviewed(configuration: configuration()), "The stream started; it then refused")
+        let settled = await waitForCondition { store.status != .committing }
+        XCTAssertTrue(settled)
+
+        XCTAssertEqual(store.status, .idle)
+        XCTAssertTrue(store.hasPausedReview)
+        XCTAssertFalse(store.clusters.isEmpty)
+        XCTAssertEqual(store.lastErrorMessage, DeduplicateProtectionRefusal(itemCount: 2).errorDescription)
+    }
+
+    @MainActor
+    func testOtherCommitErrorsStillFail() async throws {
+        let (store, engine) = await scannedStore()
+        store.acceptSuggestions(in: .identical)
+        engine.commitThrows = NSError(domain: "test", code: 1, userInfo: [NSLocalizedDescriptionKey: "boom"])
+
+        store.commitReviewed(configuration: configuration())
+
+        XCTAssertEqual(store.status, .failed("boom"), "Only a protection refusal returns to the review")
     }
 
     // AGENTS-INVARIANT: 35

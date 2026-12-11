@@ -2123,6 +2123,30 @@ final class AppStateTests: XCTestCase {
         XCTAssertNil(rig.appState.transientErrorMessage)
     }
 
+    /// The engine's own guard refused a plan that named a protected file. The review is not lost to a
+    /// failure screen: it is paused with its groups, and the person is told nothing was moved.
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testEngineRefusalKeepsThePausedReviewAndShowsItsMessage() async throws {
+        let rig = try protectedFoldersRig()
+        let group = protectedFolderGroup(rig)
+        rig.harness.deduplicateEngine.clustersToEmit = [group]
+        rig.appState.startDeduplicateScan()
+        let ready = await waitForCondition { rig.harness.deduplicateSessionStore.status == .readyToReview }
+        XCTAssertTrue(ready)
+        rig.harness.deduplicateSessionStore.acceptSuggestionsForCluster(group)
+        let refusal = DeduplicateProtectionRefusal(itemCount: 1)
+        rig.harness.deduplicateEngine.commitError = refusal
+
+        rig.appState.commitDeduplicateDecisions()
+
+        let store = rig.harness.deduplicateSessionStore
+        XCTAssertEqual(store.status, .idle, "A refusal is not a failure")
+        XCTAssertTrue(store.hasPausedReview)
+        XCTAssertFalse(store.clusters.isEmpty)
+        XCTAssertEqual(rig.appState.transientErrorMessage, refusal.errorDescription)
+    }
+
     // AGENTS-INVARIANT: 35
     @MainActor
     func testCommitIsRefusedWhileTheProtectionBlockIsSet() async throws {

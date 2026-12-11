@@ -915,10 +915,13 @@ final class AppState: ObservableObject {
             configuration: configuration,
             securityScope: deduplicateSecurityScope(destination: destination)
         )
-        // The list changed after the person confirmed a plan. Nothing was removed and the review is
-        // as they left it; they look at what will be removed now and confirm again.
+        // Nothing was removed and the review is kept. Either the list changed after the person
+        // confirmed a plan (they look at what will be removed now and confirm again), or the engine
+        // refused a plan that named a protected file (its own message says nothing was moved).
         if !started, deduplicateSessionStore.protectionBlock == nil {
-            transientErrorMessage = ProtectedFoldersCopy.changedBeforeCleanUp
+            transientErrorMessage = deduplicateSessionStore.confirmedPlanWasInvalidated
+                ? ProtectedFoldersCopy.changedBeforeCleanUp
+                : (deduplicateSessionStore.lastErrorMessage ?? ProtectedFoldersCopy.changedBeforeCleanUp)
         }
     }
 

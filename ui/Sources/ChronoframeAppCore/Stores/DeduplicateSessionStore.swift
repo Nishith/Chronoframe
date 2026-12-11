@@ -447,9 +447,10 @@ public final class DeduplicateSessionStore: ObservableObject {
     /// Commits delete decisions for reviewed clusters only; unreviewed clusters
     /// remain in the session untouched.
     ///
-    /// Returns false, having changed nothing, when no commit started: the protected folders are
-    /// blocked, or they changed after the person was shown a plan to confirm (the review stays
-    /// as it is and the person confirms again).
+    /// Returns false, having removed nothing and kept the review, when no commit started: the
+    /// protected folders are blocked, they changed after the person was shown a plan to confirm
+    /// (the person confirms again), or the engine refused a plan that named a protected file
+    /// (the review is then paused, `lastErrorMessage` says why).
     @discardableResult
     public func commitReviewed(
         configuration: DeduplicateConfiguration,
@@ -497,6 +498,7 @@ public final class DeduplicateSessionStore: ObservableObject {
             }
         } catch {
             applyStreamError(error)
+            if error is DeduplicateProtectionRefusal { return false }
         }
         return true
     }
@@ -516,6 +518,15 @@ public final class DeduplicateSessionStore: ObservableObject {
         }
         if let refusal = (error as? TrialAuthorizationError)?.refusal {
             applyRefusal(refusal, message: error.localizedDescription)
+            return
+        }
+        // INV-35: the engine refused a plan that named a protected file, before any lock,
+        // reservation or write. Nothing was removed, so this is not a failure: back to the paused
+        // review with the groups, decisions and approvals as they were.
+        if error is DeduplicateProtectionRefusal {
+            status = .idle
+            lastErrorMessage = error.localizedDescription
+            closeSecurityScope()
             return
         }
         status = .failed(error.localizedDescription)
