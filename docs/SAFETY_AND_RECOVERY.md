@@ -423,9 +423,9 @@ a count, not file paths.
 **Where it lives.** One small file per folder, at
 `Application Support/Chronoframe/dedupe_folder_rules/<key>.json`. It holds the
 protected folders as paths relative to the folder you are deduplicating. The
-file is named for the path of that folder, so if you rename or move that folder,
-Chronoframe treats it as a new folder with no protected folders until you add
-them again. A protected folder inside it that is renamed or missing pauses
+file is named for the identity of that folder (not its path), so if you rename
+that folder or remount its drive under another name, it keeps its protected
+folders; a folder you delete and create again starts with none. A protected folder inside it that is renamed or missing pauses
 removal (see above). It is stored on this Mac,
 outside your photo folder, and Chronoframe never writes anything into a protected
 folder or into the folder you deduplicate for this feature. It holds no photo

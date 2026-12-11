@@ -64,6 +64,21 @@ final class DeduplicateFolderRulesStoreTests: XCTestCase {
             .appendingPathExtension("json")
     }
 
+    /// The file a root with a readable identity is saved under.
+    private func identityFileURL(for folderPath: String) throws -> URL {
+        let key = try XCTUnwrap(DeduplicateFolderRulesFileStore.folderIdentityKey(for: folderPath))
+        return storeDirectory
+            .appendingPathComponent("id-\(key)")
+            .appendingPathExtension("json")
+    }
+
+    /// A file as an earlier build wrote it: keyed by the path alone.
+    private func writeLegacy(_ rules: DeduplicateFolderRules) throws {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try writeRaw(String(decoding: try encoder.encode(rules), as: UTF8.self), for: root.path)
+    }
+
     private func writeRaw(_ text: String, for folderPath: String) throws {
         try FileManager.default.createDirectory(at: storeDirectory, withIntermediateDirectories: true)
         try Data(text.utf8).write(to: ruleFileURL(for: folderPath))
@@ -127,10 +142,10 @@ final class DeduplicateFolderRulesStoreTests: XCTestCase {
     func testEmptyRulesRemoveTheFile() throws {
         let store = makeStore()
         try store.save(makeRules(protected: ["Family"]))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: ruleFileURL(for: root.path).path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: try identityFileURL(for: root.path).path))
 
         try store.save(makeRules())
-        XCTAssertFalse(FileManager.default.fileExists(atPath: ruleFileURL(for: root.path).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: try identityFileURL(for: root.path).path))
         XCTAssertEqual(store.load(folderPath: root.path), .none)
 
         try store.save(makeRules(protected: ["Family"]))
@@ -142,15 +157,89 @@ final class DeduplicateFolderRulesStoreTests: XCTestCase {
         try makeFolder("Family")
         try makeStore().save(makeRules(protected: ["Family"]))
 
-        XCTAssertTrue(FileManager.default.fileExists(atPath: ruleFileURL(for: root.path).path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: try identityFileURL(for: root.path).path))
         let rootContents = try FileManager.default.contentsOfDirectory(atPath: root.path)
         XCTAssertEqual(rootContents, ["Family"])
     }
 
-    func testFileNameUsesTheReviewFolderKey() throws {
+    func testFileNameUsesTheFolderIdentityKey() throws {
         try makeStore().save(makeRules(protected: ["Family"]))
         let names = try FileManager.default.contentsOfDirectory(atPath: storeDirectory.path)
-        XCTAssertEqual(names, ["\(DeduplicateReviewKeys.folderKey(for: root.path)).json"])
+        XCTAssertEqual(names, [try identityFileURL(for: root.path).lastPathComponent])
+    }
+
+    // AGENTS-INVARIANT: 35
+    func testRenamedRootKeepsItsRules() throws {
+        let store = makeStore()
+        try store.save(makeRules(protected: ["Family"]))
+        let renamed = base.appendingPathComponent("Library 1", isDirectory: true)
+        try FileManager.default.moveItem(at: root, to: renamed)
+
+        guard case .loaded(let loaded) = store.load(folderPath: renamed.path) else {
+            return XCTFail("A renamed root must keep its protected folders, not load as no rules")
+        }
+        XCTAssertEqual(loaded.protectedRelativePaths, ["Family"])
+        XCTAssertEqual(loaded.folderPath, renamed.path, "Saved rules follow the root's current path")
+
+        // Editing after the rename updates the same list, not a second one under the new name.
+        var edited = loaded
+        edited.protectedRelativePaths.append("Albums")
+        try store.save(edited)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: storeDirectory.path).count, 1)
+        guard case .loaded(let reloaded) = store.load(folderPath: renamed.path) else { return XCTFail() }
+        XCTAssertEqual(reloaded.protectedRelativePaths, ["Family", "Albums"])
+    }
+
+    // AGENTS-INVARIANT: 35
+    func testLegacyPathKeyedFileLoadsAndMigratesSoALaterRenameKeepsIt() throws {
+        let store = makeStore()
+        let rules = makeRules(protected: ["Family"])
+        try writeLegacy(rules)
+
+        XCTAssertEqual(store.load(folderPath: root.path), .loaded(rules))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: try identityFileURL(for: root.path).path))
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: ruleFileURL(for: root.path).path),
+            "The old path-keyed file is retired once the identity-keyed copy exists"
+        )
+
+        let renamed = base.appendingPathComponent("Library 1", isDirectory: true)
+        try FileManager.default.moveItem(at: root, to: renamed)
+        guard case .loaded(let loaded) = store.load(folderPath: renamed.path) else {
+            return XCTFail("A migrated list must survive a rename")
+        }
+        XCTAssertEqual(loaded.protectedRelativePaths, ["Family"])
+    }
+
+    // AGENTS-INVARIANT: 35
+    func testRootWithoutReadableIdentityFallsBackToThePathKey() throws {
+        let missingRoot = base.appendingPathComponent("NotMounted", isDirectory: true)
+        XCTAssertNil(DeduplicateFolderRulesFileStore.folderIdentityKey(for: missingRoot.path))
+        let store = makeStore()
+        let rules = DeduplicateFolderRules(
+            folderPath: missingRoot.path, protectedRelativePaths: ["Family"], savedAt: now
+        )
+        try store.save(rules)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: ruleFileURL(for: missingRoot.path).path))
+        XCTAssertEqual(store.load(folderPath: missingRoot.path), .loaded(rules))
+    }
+
+    // AGENTS-INVARIANT: 35
+    func testCorruptIdentityKeyedFileIsUnreadableEvenWhenALegacyFileLoads() throws {
+        let store = makeStore()
+        try store.save(makeRules(protected: ["Family"]))
+        try Data("{ not json".utf8).write(to: try identityFileURL(for: root.path))
+        try writeLegacy(makeRules(protected: ["Old"]))
+        XCTAssertEqual(store.load(folderPath: root.path), .unreadable)
+    }
+
+    func testRemoveDeletesBothTheIdentityAndLegacyFiles() throws {
+        let store = makeStore()
+        try store.save(makeRules(protected: ["Family"]))
+        try writeLegacy(makeRules(protected: ["Family"]))
+        store.remove(folderPath: root.path)
+        XCTAssertEqual(store.load(folderPath: root.path), .none)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: storeDirectory.path).isEmpty)
     }
 
     func testDefaultDirectoryIsTemporaryUnderXCTest() {

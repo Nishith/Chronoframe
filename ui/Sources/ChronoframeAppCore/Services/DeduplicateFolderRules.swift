@@ -7,7 +7,8 @@ import Foundation
 // MARK: - Deduplicate folder rules
 //
 // The folders a person has marked as protected for one dedupe root (INV-35, working id).
-// Paths are stored relative to the root so a renamed or remounted root keeps its rules.
+// Paths are stored relative to the root, and the file is keyed by the root's identity (volume
+// UUID and inode, see `DeduplicateFolderRulesFileStore`), so a renamed or remounted root keeps its rules.
 // This is app-side state under Application Support, never a record inside the root.
 
 public struct DeduplicateFolderRules: Codable, Equatable, Sendable {
