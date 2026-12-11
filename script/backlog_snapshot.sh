@@ -13,8 +13,8 @@
 #   script/backlog_snapshot.sh          # backlog, plus the issue this branch names
 #   script/backlog_snapshot.sh 12       # backlog, plus issue 12 in full
 #
-# The active issue is taken from the argument, or else from the newest commit on
-# this branch that mentions "chronoframe-planning#N".
+# The active issue is taken from the argument, or else from the first (oldest)
+# commit on this branch that names "<owner>/chronoframe-planning#N" in full.
 #
 # It never fails a session: when the tracker cannot be reached it removes any old
 # snapshot (a stale one would mislead), says why on stderr, and exits 0.
@@ -39,15 +39,30 @@ if [[ -n "$active" && ! "$active" =~ ^[0-9]+$ ]]; then
     exit 2
 fi
 
+# The GitHub API serves at most 100 items a page. A non-number is rejected like
+# a bad issue argument; a number outside 1..100 is clamped, because 0 would loop
+# forever and anything above 100 would be read as a short page and stop early.
+if [[ ! "$page_size" =~ ^[0-9]+$ ]]; then
+    echo "backlog_snapshot: CHRONOFRAME_BACKLOG_PAGE_SIZE must be a number, got '$page_size'" >&2
+    exit 2
+fi
+page_size=$((10#$page_size))
+(( page_size < 1 )) && page_size=1
+(( page_size > 100 )) && page_size=100
+
 command -v gh >/dev/null 2>&1 || give_up "the gh CLI is not installed"
 
 if [[ -z "$active" ]]; then
-    tracker_name="${tracker##*/}"
+    # Match the full "owner/repo#N", escaped so the repo name is literal, and not
+    # preceded or followed by a name character ("old-<repo>#4" must not match).
+    tracker_re="$(printf '%s' "$tracker" | sed 's#[][\\.^$*+?(){}|/]#\\&#g')"
     if ! git -C "$repo_root" rev-parse --verify --quiet "$base_ref" >/dev/null; then
         base_ref="main"
     fi
-    active="$(git -C "$repo_root" log --format=%B "$base_ref..HEAD" 2>/dev/null \
-        | grep -oE "${tracker_name}#[0-9]+" | head -n 1 | grep -oE '[0-9]+$' || true)"
+    # --reverse: the first commit on the branch names the issue (see AGENTS.md).
+    active="$(git -C "$repo_root" log --reverse --format=%B "$base_ref..HEAD" 2>/dev/null \
+        | grep -ioE "(^|[^A-Za-z0-9_./-])${tracker_re}#[0-9]+([^A-Za-z0-9]|$)" \
+        | head -n 1 | grep -oE '#[0-9]+' | tr -d '#' || true)"
 fi
 
 rows="$(mktemp)"
@@ -102,16 +117,21 @@ mkdir -p "$(dirname "$out")"
     echo
 
     if [[ -n "$active" ]]; then
-        gh api "repos/$tracker/issues/$active" --jq '
+        # Captured, not streamed: on an HTTP error gh skips --jq and prints the
+        # raw JSON error body, which must not end up in the snapshot.
+        if issue_text="$(gh api "repos/$tracker/issues/$active" --jq '
             "## Active issue " + (.number | tostring) + ": " + .title + "\n\n"
             + "State: " + .state
             + " · Milestone: " + (.milestone.title // "none")
             + " · Labels: " + ([.labels[].name] | join(", ")) + "\n\n"
-            + (.body // "(no description)") + "\n"' 2>/dev/null \
-            || echo "## Active issue $active could not be read"
+            + (.body // "(no description)") + "\n"' 2>/dev/null)"; then
+            printf '%s\n' "$issue_text"
+        else
+            echo "## Active issue $active could not be read"
+        fi
         echo
     else
-        echo "No active issue: no commit on this branch mentions \`${tracker##*/}#N\`."
+        echo "No active issue: no commit on this branch names \`$tracker#N\`."
         echo
     fi
 
