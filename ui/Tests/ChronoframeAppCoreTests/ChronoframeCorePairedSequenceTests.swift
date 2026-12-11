@@ -157,6 +157,35 @@ final class ChronoframeCorePairedSequenceTests: XCTestCase {
         )
     }
 
+    // AGENTS-INVARIANT: 37
+    func testSharedPairsSizeTheSequenceWidthByDistinctNumbers() {
+        // Existing _995 plus three RAW+JPEG pairs use 996...998: still 3 digits, no overflow.
+        let result = CopyPlanBuilder.build(
+            sourceFiles: (1...3).flatMap { index in
+                [
+                    candidate("/source/a/IMG_\(index).CR3", identity: "7_r\(index)"),
+                    candidate("/source/a/IMG_\(index).JPG", identity: "7_j\(index)"),
+                ]
+            },
+            destinationSnapshot: DestinationIndexSnapshot(
+                pathsByIdentity: [:],
+                sequenceState: SequenceCounterState(primaryByDate: ["2024-06-15": 995], duplicatesByDate: [:])
+            ),
+            destinationRoot: "/dest"
+        )
+
+        XCTAssertEqual(
+            result.copyJobs.map { URL(fileURLWithPath: $0.destinationPath).lastPathComponent },
+            [
+                "2024-06-15_996.CR3", "2024-06-15_996.JPG",
+                "2024-06-15_997.CR3", "2024-06-15_997.JPG",
+                "2024-06-15_998.CR3", "2024-06-15_998.JPG",
+            ]
+        )
+        XCTAssertEqual(result.warningMessages, [])
+        XCTAssertEqual(result.infoMessages, [])
+    }
+
     // MARK: - DryRunPlanner (both paths), then Deduplicate's pair detector
 
     // AGENTS-INVARIANT: 37
@@ -181,6 +210,35 @@ final class ChronoframeCorePairedSequenceTests: XCTestCase {
             let rawDestination = try XCTUnwrap(destinations.first { $0.hasSuffix(".CR3") })
             XCTAssertEqual(pairs[rawDestination]?.kind, .rawJpeg, "the organized RAW and JPEG must still be a pair")
             XCTAssertEqual(Set(pairs.keys).count, 2)
+        }
+    }
+
+    // AGENTS-INVARIANT: 37
+    func testPlannerSizesWidthByDistinctNumbersOnBothPaths() async throws {
+        let sourceRoot = temporaryDirectoryURL.appendingPathComponent("width-source", isDirectory: true)
+        let destinationRoot = temporaryDirectoryURL.appendingPathComponent("width-dest", isDirectory: true)
+        try FileManager.default.createDirectory(at: destinationRoot, withIntermediateDirectories: true)
+        let existing = destinationRoot.appendingPathComponent("2024/06/15/2024-06-15_995.jpg")
+        try FileManager.default.createDirectory(at: existing.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("existing".utf8).write(to: existing)
+        for index in 0..<3 {
+            for ext in ["JPG", "CR3"] {
+                let url = sourceRoot.appendingPathComponent("trip/IMG_20240615_10300\(index).\(ext)")
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data("\(index)-\(ext)".utf8).write(to: url)
+            }
+        }
+
+        let serial = try DryRunPlanner().plan(sourceRoot: sourceRoot, destinationRoot: destinationRoot)
+        let async = try await DryRunPlanner().planAsync(sourceRoot: sourceRoot, destinationRoot: destinationRoot)
+
+        for result in [serial, async] {
+            let stems = Set(result.copyJobs.map {
+                URL(fileURLWithPath: $0.destinationPath).deletingPathExtension().lastPathComponent
+            })
+            XCTAssertEqual(stems, ["2024-06-15_996", "2024-06-15_997", "2024-06-15_998"])
+            XCTAssertEqual(result.warningMessages, [])
+            XCTAssertEqual(result.infoMessages, [])
         }
     }
 

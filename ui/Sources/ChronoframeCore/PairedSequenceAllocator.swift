@@ -35,6 +35,22 @@ struct PairedSequenceAllocator {
         lastAssignedSequence = nil
     }
 
+    /// How many distinct numbers `dateBucket` will use: its file count less the partners that
+    /// share a RAW's number. It replays the allocation itself, so sizing (width, overflow
+    /// warning, info text) and numbering cannot disagree. `enumeratePaths` visits every primary
+    /// file of the day in planning order; it is not called when the day has no RAW to pair with.
+    func distinctNumberCount(
+        dateBucket: String,
+        fileCount: Int,
+        enumeratePaths: (_ visit: (String) -> Void) throws -> Void
+    ) rethrows -> Int {
+        guard rawPairKeysByDate[dateBucket]?.isEmpty == false else { return fileCount }
+        var replay = self
+        replay.startDay(dateBucket: dateBucket, firstSequence: 1)
+        try enumeratePaths { replay.sequence(for: $0) }
+        return replay.lastAssignedSequence ?? 0
+    }
+
     mutating func sequence(for sourcePath: String) -> Int {
         let fileExtension = MediaLibraryRules.normalizedExtension(for: sourcePath)
         guard Self.isPairable(fileExtension) else { return takeNext() }

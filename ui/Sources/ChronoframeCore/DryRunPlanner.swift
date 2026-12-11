@@ -368,7 +368,13 @@ public struct DryRunPlanner: Sendable {
 
         for dateBucket in planningSpool.primaryDateBuckets.sorted() {
             try Self.throwIfCancelled(isCancelled)
-            let groupedFileTotal = planningSpool.primaryCount(for: dateBucket)
+            // Sized by distinct numbers: RAW+JPEG partners share one (INV-37).
+            let groupedFileTotal = try pairAllocator.distinctNumberCount(
+                dateBucket: dateBucket,
+                fileCount: planningSpool.primaryCount(for: dateBucket)
+            ) { visit in
+                try planningSpool.enumeratePrimaryRecords(for: dateBucket) { visit($0.sourcePath) }
+            }
             let existingMaxSequence = primarySequences[dateBucket] ?? 0
             let startSequence = existingMaxSequence + 1
             let dayWidth = CopyPlanBuilder.plannedSequenceWidth(
@@ -769,7 +775,13 @@ public struct DryRunPlanner: Sendable {
 
         for dateBucket in planningSpool.primaryDateBuckets.sorted() {
             try Self.throwIfCancelled(isCancelled)
-            let groupedFileTotal = planningSpool.primaryCount(for: dateBucket)
+            // Sized by distinct numbers: RAW+JPEG partners share one (INV-37).
+            let groupedFileTotal = try pairAllocator.distinctNumberCount(
+                dateBucket: dateBucket,
+                fileCount: planningSpool.primaryCount(for: dateBucket)
+            ) { visit in
+                try planningSpool.enumeratePrimaryRecords(for: dateBucket) { visit($0.sourcePath) }
+            }
             let existingMaxSequence = primarySequences[dateBucket] ?? 0
             let startSequence = existingMaxSequence + 1
             let dayWidth = CopyPlanBuilder.plannedSequenceWidth(

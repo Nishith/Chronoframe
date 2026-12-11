@@ -161,10 +161,16 @@ public enum CopyPlanBuilder {
             let groupedFiles = newFilesByDate[dateBucket] ?? []
             let existingMaxSequence = primarySequences[dateBucket] ?? 0
             let startSequence = existingMaxSequence + 1
-            // The width is sized for one number per file; pairs sharing a number only use fewer.
+            // Sized by distinct numbers: RAW+JPEG partners share one (INV-37).
+            let numberCount = allocator.distinctNumberCount(
+                dateBucket: dateBucket,
+                fileCount: groupedFiles.count
+            ) { visit in
+                for item in groupedFiles { visit(item.0.sourcePath) }
+            }
             let dayWidth = plannedSequenceWidth(
                 existingMaxSequence: existingMaxSequence,
-                newItemCount: groupedFiles.count,
+                newItemCount: numberCount,
                 defaultWidth: namingRules.sequenceWidth
             )
 
@@ -182,7 +188,7 @@ public enum CopyPlanBuilder {
                 infoMessages.append(
                     sequenceWidthInfoMessage(
                         dateBucket: dateBucket,
-                        count: groupedFiles.count,
+                        count: numberCount,
                         width: dayWidth
                     )
                 )
