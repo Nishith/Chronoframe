@@ -204,6 +204,32 @@ final class SampleLibraryToolTests: XCTestCase {
         }
     }
 
+    func testCompanionTakesTheDateOfItsExactOwnerNotWhicheverSameStemFileComesFirst() {
+        let dng = utc(2024, 6, 15, 9)
+        let jpg = utc(2024, 6, 15, 17)
+        let heic = utc(2024, 6, 15, 12)
+        // Fresh dictionaries each time, in both insertion orders: Swift seeds
+        // hashing per instance, so a lookup that leans on dictionary order
+        // disagrees with itself within a few tries.
+        for attempt in 0..<200 {
+            var dates: [String: Date] = [:]
+            let pairs = [("Leica/L1000042.DNG", dng), ("Leica/L1000042.JPG", jpg), ("Other/L1000042.DNG", utc(2000, 1, 1))]
+            for (path, date) in attempt.isMultiple(of: 2) ? pairs : pairs.reversed() {
+                dates[path] = date
+            }
+            XCTAssertEqual(
+                SampleLibraryGenerator.companionDate(for: "Leica/L1000042.DNG.xmp", in: dates), dng,
+                "name.ext.xmp belongs to name.ext"
+            )
+
+            // No exact owner: the same-stem photo that sorts first by path.
+            var aae: [String: Date] = ["iPhone/IMG_0107.JPG": jpg, "iPhone/IMG_0107.HEIC": heic]
+            if attempt.isMultiple(of: 2) { aae["iPhone/IMG_0107.PNG"] = dng }
+            XCTAssertEqual(SampleLibraryGenerator.companionDate(for: "iPhone/IMG_0107.AAE", in: aae), heic)
+        }
+        XCTAssertNil(SampleLibraryGenerator.companionDate(for: "iPhone/IMG_0999.AAE", in: ["iPhone/IMG_0107.JPG": jpg]))
+    }
+
     func testConflictingDateFileIsFlaggedWithTheFilenameDateAsTheAlternative() throws {
         try generate()
         let resolved = FileDateResolver().resolveResolvedDate(for: url("From friends/IMG_20190814_103000.JPG").path)

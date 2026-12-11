@@ -62,16 +62,25 @@ enum SampleLibraryGenerator {
     }
 
     /// A companion gets its photo's date, as a camera or Photos would write it.
-    private static func companionDate(for path: String, in dateByPath: [String: Date]) -> Date? {
+    /// `name.ext.xmp` belongs to the exact `name.ext` (the owner
+    /// `CompanionResolver` picks); `name.xmp` and `name.AAE` fall back to
+    /// the same-stem photo that sorts first by path, so the answer never
+    /// depends on dictionary order.
+    static func companionDate(for path: String, in dateByPath: [String: Date]) -> Date? {
         let directory = (path as NSString).deletingLastPathComponent
         var stem = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+        if let exactOwner = dateByPath[(directory as NSString).appendingPathComponent(stem)],
+           (stem as NSString).pathExtension.isEmpty == false {
+            return exactOwner
+        }
         if (stem as NSString).pathExtension.isEmpty == false {
             stem = (stem as NSString).deletingPathExtension
         }
-        return dateByPath.first { key, _ in
+        let match = dateByPath.keys.sorted().first { key in
             (key as NSString).deletingLastPathComponent == directory
                 && (((key as NSString).lastPathComponent as NSString).deletingPathExtension) == stem
-        }?.value
+        }
+        return match.flatMap { dateByPath[$0] }
     }
 }
 
