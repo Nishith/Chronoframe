@@ -438,6 +438,7 @@ public final class RunSessionStore: ObservableObject {
         let cancellation = TaskCancellationCheck()
         directOperationCancellation = cancellation
         let executor = reorganizeRevertExecutor
+        let boundaryURL = URL(fileURLWithPath: destinationRoot, isDirectory: true)
         let epoch = currentRunEpoch
         streamTask = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -478,6 +479,7 @@ public final class RunSessionStore: ObservableObject {
                     cont.resume(returning: Result {
                         try executor.revert(
                             receiptURL: receiptURL,
+                            destinationBoundary: boundaryURL,
                             observer: observer,
                             isCancelled: { cancellation.isCancelled }
                         )

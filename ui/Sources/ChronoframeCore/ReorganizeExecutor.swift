@@ -72,6 +72,17 @@ public struct ReorganizeExecutionResult: Equatable, Sendable {
     }
 }
 
+public enum ReorganizeRevertError: LocalizedError, Equatable, Sendable {
+    case missingDestinationBoundary(receiptPath: String)
+
+    public var errorDescription: String? {
+        switch self {
+        case let .missingDestinationBoundary(receiptPath):
+            return "Chronoframe could not determine the destination library for this reorganize receipt (\(receiptPath)), so nothing was moved."
+        }
+    }
+}
+
 public struct ReorganizeAuditReceipt: Codable, Equatable, Sendable {
     public enum MutationState: String, Codable, Sendable {
         case intended = "INTENDED"
@@ -567,6 +578,7 @@ public struct ReorganizeExecutor: Sendable {
     @discardableResult
     public func revert(
         receiptURL: URL,
+        destinationBoundary: URL? = nil,
         observer: ReorganizeExecutionObserver = ReorganizeExecutionObserver(),
         isCancelled: @escaping @Sendable () -> Bool = { false }
     ) throws -> ReorganizeExecutionResult {
@@ -578,9 +590,22 @@ public struct ReorganizeExecutor: Sendable {
             ProcessInfo.processInfo.endActivity(activity)
         }
 
+        // INV-08 / INV-28: Never trust `receipt.destinationRoot` from the
+        // user-writable JSON file for either path containment or remote-volume
+        // policy classification. Require an explicit caller boundary or infer
+        // it only when the receipt resides directly inside `.organize_logs/`.
+        let resolvedBoundary: URL
+        if let destinationBoundary {
+            resolvedBoundary = destinationBoundary
+        } else if let inferred = Self.inferredDestinationBoundary(for: receiptURL) {
+            resolvedBoundary = inferred
+        } else {
+            throw ReorganizeRevertError.missingDestinationBoundary(receiptPath: receiptURL.path)
+        }
+
         let data = try Data(contentsOf: receiptURL)
         let receipt = try JSONDecoder().decode(ReorganizeAuditReceipt.self, from: data)
-        let rootURL = URL(fileURLWithPath: receipt.destinationRoot, isDirectory: true).standardizedFileURL
+        let rootURL = resolvedBoundary.standardizedFileURL
         let policy = remotePolicyProvider(rootURL)
         let completedItems = receipt.items.filter(\.completed).reversed()
         observer.onTaskStart(completedItems.count)
@@ -705,6 +730,14 @@ public struct ReorganizeExecutor: Sendable {
             return nil
         }
         return (datePart, false)
+    }
+
+    static func inferredDestinationBoundary(for receiptURL: URL) -> URL? {
+        let logsDirectory = receiptURL.deletingLastPathComponent()
+        guard logsDirectory.lastPathComponent == EngineArtifactLayout.chronoframeDefault.logsDirectoryName else {
+            return nil
+        }
+        return logsDirectory.deletingLastPathComponent()
     }
 
     private func computeDestinationPath(

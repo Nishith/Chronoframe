@@ -1069,6 +1069,107 @@ final class ChronoframeCoreReorganizeExecutorTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: originalURL.path))
     }
 
+    // AGENTS-INVARIANT: 8
+    // AGENTS-INVARIANT: 28
+    func testRevertIgnoresTamperedReceiptDestinationRootForBoundaryAndRemotePolicy() throws {
+        let outsideDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ReorganizeOutside-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: outsideDir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: outsideDir) }
+
+        let movedOutside = outsideDir.appendingPathComponent("moved.jpg")
+        let targetOutside = outsideDir.appendingPathComponent("restored.jpg")
+        try Data("outside-photo".utf8).write(to: movedOutside)
+        let hash = try FileIdentityHasher().hashIdentity(at: movedOutside).rawValue
+
+        let logsDir = temporaryDirectoryURL.appendingPathComponent(".organize_logs", isDirectory: true)
+        try FileManager.default.createDirectory(at: logsDir, withIntermediateDirectories: true)
+        let receiptURL = logsDir.appendingPathComponent("reorganize_audit_receipt_tampered.json")
+        let receipt = ReorganizeAuditReceipt(
+            schemaVersion: 2,
+            runID: UUID(),
+            operation: "reorganize",
+            status: "COMPLETED",
+            startedAt: Date(),
+            finishedAt: Date(),
+            destinationRoot: outsideDir.standardizedFileURL.path,
+            items: [
+                ReorganizeAuditReceipt.Item(
+                    sourcePath: targetOutside.path,
+                    destinationPath: movedOutside.path,
+                    hash: hash,
+                    completed: true
+                ),
+            ],
+            abortReason: nil
+        )
+        try JSONEncoder().encode(receipt).write(to: receiptURL)
+
+        let policyQueriedPaths = Recorder<String>()
+        let executor = ReorganizeExecutor(
+            fileOperations: InjectableReorganizeFileOperations { _, _ in nil },
+            remotePolicyProvider: { url in
+                policyQueriedPaths.append(url.standardizedFileURL.path)
+                return .local
+            }
+        )
+        let result = try executor.revert(receiptURL: receiptURL)
+
+        XCTAssertEqual(result.movedCount, 0, "Tampered receipt.destinationRoot must not authorize moves outside the library boundary")
+        XCTAssertEqual(result.skippedCount, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: movedOutside.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: targetOutside.path))
+        XCTAssertEqual(
+            policyQueriedPaths.values,
+            [temporaryDirectoryURL.standardizedFileURL.path],
+            "remotePolicyProvider must classify the trusted boundary, not receipt.destinationRoot"
+        )
+    }
+
+    // AGENTS-INVARIANT: 8
+    func testRevertRefusesReceiptOutsideOrganizeLogsWithoutExplicitBoundary() throws {
+        let moved = try writeFile(at: ["2024", "04", "08", "2024-04-08_001.HEIC"])
+        let original = temporaryDirectoryURL.appendingPathComponent("2024-04-08_001.HEIC")
+        let hash = try FileIdentityHasher().hashIdentity(at: moved).rawValue
+        let receipt = ReorganizeAuditReceipt(
+            schemaVersion: 2,
+            runID: UUID(),
+            operation: "reorganize",
+            status: "COMPLETED",
+            startedAt: Date(),
+            finishedAt: Date(),
+            destinationRoot: temporaryDirectoryURL.standardizedFileURL.path,
+            items: [
+                ReorganizeAuditReceipt.Item(
+                    sourcePath: original.path,
+                    destinationPath: moved.path,
+                    hash: hash,
+                    completed: true
+                ),
+            ],
+            abortReason: nil
+        )
+        let strayReceiptURL = temporaryDirectoryURL.appendingPathComponent("stray-reorganize-receipt.json")
+        try JSONEncoder().encode(receipt).write(to: strayReceiptURL)
+
+        XCTAssertThrowsError(try ReorganizeExecutor().revert(receiptURL: strayReceiptURL)) { error in
+            XCTAssertEqual(
+                error as? ReorganizeRevertError,
+                .missingDestinationBoundary(receiptPath: strayReceiptURL.path)
+            )
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: moved.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: original.path))
+
+        // With an explicit boundary, reverting the same stray receipt succeeds within that boundary.
+        let result = try ReorganizeExecutor().revert(
+            receiptURL: strayReceiptURL,
+            destinationBoundary: temporaryDirectoryURL
+        )
+        XCTAssertEqual(result.movedCount, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: original.path))
+    }
+
     private static func remotePolicy() -> NASRemoteCopyPolicy {
         NASRemoteCopyPolicy(
             isRemote: true,
@@ -1167,7 +1268,9 @@ final class ChronoframeCoreReorganizeExecutorTests: XCTestCase {
             items: items,
             abortReason: nil
         )
-        let receiptURL = temporaryDirectoryURL.appendingPathComponent("reorganize-test-receipt-\(UUID().uuidString).json")
+        let logsDirectory = temporaryDirectoryURL.appendingPathComponent(".organize_logs", isDirectory: true)
+        try FileManager.default.createDirectory(at: logsDirectory, withIntermediateDirectories: true)
+        let receiptURL = logsDirectory.appendingPathComponent("reorganize-test-receipt-\(UUID().uuidString).json")
         try JSONEncoder().encode(receipt).write(to: receiptURL)
         return receiptURL
     }
