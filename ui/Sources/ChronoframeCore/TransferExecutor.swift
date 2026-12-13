@@ -397,7 +397,9 @@ public struct TransferExecutor: Sendable {
         let spoolBody: String
         do {
             if let data = try DestinationMetadataFile.readContentsIfPresent(at: spoolURL) {
-                spoolBody = String(data: data, encoding: .utf8) ?? ""
+                // Each kept line keeps its newline so the `,\n` framing that
+                // `sanitizedSpoolBody` splits on survives a dropped line.
+                spoolBody = JournalLines.validUTF8(in: data).map { $0 + "\n" }.joined()
             } else {
                 spoolBody = ""
             }

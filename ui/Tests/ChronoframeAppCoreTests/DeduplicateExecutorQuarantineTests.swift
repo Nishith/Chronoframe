@@ -733,6 +733,60 @@ final class DeduplicateExecutorQuarantineTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: spoolURL.path))
     }
 
+    /// A crash mid-append can cut the journal's last line inside a multi-byte
+    /// character. Every complete record before it must still be read, so a
+    /// file already in the Trash keeps its recorded location.
+    // AGENTS-INVARIANT: 9
+    // AGENTS-INVARIANT: 20
+    func testJournalReadersKeepCompleteRecordsWhenTornTailSplitsAMultiByteCharacter() throws {
+        let (receiptURL, spoolURL, aPath, bPath) = try writePendingDedupeReceiptWithTwoItems()
+        try appendSpoolRecords([
+            DeduplicateSpoolRecord(state: .trashed, originalPath: aPath, actualTrashURL: "file:///Users/test/.Trash/Caf%C3%A9.jpg"),
+            DeduplicateSpoolRecord(state: .untouched, originalPath: bPath),
+        ], to: spoolURL)
+        var torn = try Data(contentsOf: spoolURL)
+        torn.append(Data(#"{"schemaVersion":2,"state":"trashed","originalPath":"/x/Caf"#.utf8))
+        torn.append(0xC3)
+        try torn.write(to: spoolURL)
+        XCTAssertNil(String(data: torn, encoding: .utf8), "precondition: the journal is not valid UTF-8 as a whole")
+
+        XCTAssertEqual(
+            try DeduplicateExecutor.loadSpoolRecords(from: spoolURL),
+            [aPath: "file:///Users/test/.Trash/Caf%C3%A9.jpg"]
+        )
+        let latest = try DeduplicateExecutor.loadLatestJournalRecords(from: spoolURL)
+        XCTAssertEqual(latest[aPath]?.state, .trashed)
+        XCTAssertEqual(latest[bPath]?.state, .untouched)
+        XCTAssertEqual(latest.count, 2, "the torn record must be dropped, not repaired")
+
+        XCTAssertTrue(try DeduplicateExecutor.consolidatePendingReceipt(pendingURL: receiptURL, spoolURL: spoolURL))
+        let decoded = try JSONDecoder.dedupe.decode(DeduplicateAuditReceipt.self, from: Data(contentsOf: receiptURL))
+        XCTAssertEqual(decoded.status, "ABORTED")
+        XCTAssertEqual(decoded.items.map(\.originalPath), [aPath])
+        XCTAssertEqual(decoded.items.first?.trashURL, "file:///Users/test/.Trash/Caf%C3%A9.jpg")
+    }
+
+    /// A torn tail must not hide a record that is still mid-move: the
+    /// consolidation refusal has to see every complete line.
+    // AGENTS-INVARIANT: 9
+    // AGENTS-INVARIANT: 20
+    func testTornMultiByteTailDoesNotHideAMidMoveRecordFromConsolidation() throws {
+        let (receiptURL, spoolURL, aPath, bPath) = try writePendingDedupeReceiptWithTwoItems()
+        try appendSpoolRecords([
+            DeduplicateSpoolRecord(state: .trashed, originalPath: aPath, actualTrashURL: "file:///Users/test/.Trash/a.jpg"),
+            DeduplicateSpoolRecord(state: .quarantined, originalPath: bPath, quarantinePath: bPath + ".q"),
+        ], to: spoolURL)
+        var torn = try Data(contentsOf: spoolURL)
+        torn.append(Data(#"{"state":"trashed","originalPath":"/x/Caf"#.utf8))
+        torn.append(0xC3)
+        try torn.write(to: spoolURL)
+
+        XCTAssertFalse(try DeduplicateExecutor.consolidatePendingReceipt(pendingURL: receiptURL, spoolURL: spoolURL))
+        let decoded = try JSONDecoder.dedupe.decode(DeduplicateAuditReceipt.self, from: Data(contentsOf: receiptURL))
+        XCTAssertEqual(decoded.status, "PENDING")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: spoolURL.path))
+    }
+
     private func writePendingDedupeReceiptWithTwoItems() throws -> (URL, URL, String, String) {
         let root = try makeRoot()
         let logs = root.appendingPathComponent(".organize_logs", isDirectory: true)

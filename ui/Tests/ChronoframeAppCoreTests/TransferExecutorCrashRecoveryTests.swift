@@ -127,6 +127,47 @@ final class TransferExecutorCrashRecoveryTests: XCTestCase {
         XCTAssertEqual(receipt.transfers.count, 2)
     }
 
+    /// A crash mid-object can cut the final fragment inside a multi-byte
+    /// character, leaving bytes that are not valid UTF-8. That must cost only
+    /// the torn fragment, not every complete transfer before it.
+    // AGENTS-INVARIANT: 9
+    func testRecoveryKeepsCompleteEntriesWhenTornTailSplitsAMultiByteCharacter() throws {
+        let cafe = #"{"dest":"/dst/Café_01.jpg","hash":"100_aaa","source":"/src/Café_01.jpg"}"#
+        var spool = Data(framedSpool([cafe, Self.obj2]).utf8)
+        // `,\n    {"dest":"/dst/Caf` then the first byte of the two-byte "é" only.
+        spool.append(Data((",\n    " + #"{"dest":"/dst/Caf"#).utf8))
+        spool.append(0xC3)
+        XCTAssertNil(String(data: spool, encoding: .utf8), "precondition: the spool is not valid UTF-8 as a whole")
+        let receiptURL = try writePendingRun(spoolData: spool)
+
+        let recovered = makeExecutor().recoverInterruptedRuns(at: temporaryDirectoryURL)
+        XCTAssertEqual(recovered, 1)
+
+        let transfers = try transfers(in: receiptURL)
+        XCTAssertEqual(transfers.count, 2, "only the torn third entry may be dropped")
+        XCTAssertEqual(transfers[0]["dest"] as? String, "/dst/Café_01.jpg", "complete entries must keep their exact paths")
+        XCTAssertEqual(transfers[1]["dest"] as? String, "/dst/IMG_02.jpg")
+        let receipt = try RevertExecutor().loadReceipt(at: receiptURL)
+        XCTAssertEqual(receipt.transfers.count, 2)
+    }
+
+    /// An invalid byte sequence inside an earlier entry drops that entry only;
+    /// it is never repaired into a different path.
+    // AGENTS-INVARIANT: 9
+    func testRecoveryDropsOnlyTheEntryWithInvalidUTF8AndNeverRewritesIt() throws {
+        var corrupt = Data(#"{"dest":"/dst/Bad"#.utf8)
+        corrupt.append(contentsOf: [0xFF, 0xFE])
+        corrupt.append(Data(#".jpg","hash":"9_zz","source":"/src/Bad.jpg"}"#.utf8))
+        var spool = Data(("    " + Self.obj1 + ",\n    ").utf8)
+        spool.append(corrupt)
+        spool.append(Data((",\n    " + Self.obj2).utf8))
+        let receiptURL = try writePendingRun(spoolData: spool)
+
+        XCTAssertEqual(makeExecutor().recoverInterruptedRuns(at: temporaryDirectoryURL), 1)
+        let dests = try transfers(in: receiptURL).compactMap { $0["dest"] as? String }
+        XCTAssertEqual(dests, ["/dst/IMG_01.jpg", "/dst/IMG_02.jpg"])
+    }
+
     /// Frame JSON objects exactly as `StreamingAuditReceiptWriter.appendTransfer`
     /// does: each entry indented four spaces, entries joined by `,\n`.
     private func framedSpool(_ objects: [String]) -> String {
@@ -167,6 +208,11 @@ final class TransferExecutorCrashRecoveryTests: XCTestCase {
     /// and return the receipt URL.
     @discardableResult
     private func writePendingRun(spoolBody: String) throws -> URL {
+        try writePendingRun(spoolData: Data(spoolBody.utf8))
+    }
+
+    @discardableResult
+    private func writePendingRun(spoolData: Data) throws -> URL {
         let logsDirectory = temporaryDirectoryURL.appendingPathComponent(".organize_logs", isDirectory: true)
         try FileManager.default.createDirectory(at: logsDirectory, withIntermediateDirectories: true)
 
@@ -187,7 +233,7 @@ final class TransferExecutorCrashRecoveryTests: XCTestCase {
         ]
         try JSONSerialization.data(withJSONObject: pendingHeader, options: [.prettyPrinted])
             .write(to: receiptURL, options: [.atomic])
-        try Data(spoolBody.utf8).write(to: spoolURL, options: [.atomic])
+        try spoolData.write(to: spoolURL, options: [.atomic])
         return receiptURL
     }
 

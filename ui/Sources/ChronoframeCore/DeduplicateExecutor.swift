@@ -1172,9 +1172,8 @@ public final class DeduplicateExecutor: @unchecked Sendable {
         guard let data = try DestinationMetadataFile.readContentsIfPresent(at: spoolURL, expecting: journalID) else {
             return [:]
         }
-        guard let raw = String(data: data, encoding: .utf8) else { return [:] }
         var records: [String: String] = [:]
-        for line in raw.split(separator: "\n", omittingEmptySubsequences: true) {
+        for line in JournalLines.validUTF8(in: data) {
             // A process can terminate in the middle of the final append. Keep
             // every complete prior line and ignore only the malformed tail.
             guard let record = try? JSONDecoder.dedupe.decode(
@@ -1216,9 +1215,8 @@ public final class DeduplicateExecutor: @unchecked Sendable {
         expecting journalID: DestinationMetadataFile.FileID? = nil
     ) throws -> [String: DeduplicateSpoolRecord] {
         guard let data = try DestinationMetadataFile.readContentsIfPresent(at: spoolURL, expecting: journalID) else { return [:] }
-        guard let raw = String(data: data, encoding: .utf8) else { return [:] }
         var records: [String: DeduplicateSpoolRecord] = [:]
-        for line in raw.split(separator: "\n", omittingEmptySubsequences: true) {
+        for line in JournalLines.validUTF8(in: data) {
             guard let record = try? JSONDecoder.dedupe.decode(
                 DeduplicateSpoolRecord.self,
                 from: Data(line.utf8)
