@@ -1402,6 +1402,87 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
         )
     }
 
+    // AGENTS-INVARIANT: 2
+    // AGENTS-INVARIANT: 11
+    func testReadOnlySourceFiles0444And0400CopyAndFlushAcrossLocalCloneCopyAllAndRemotePaths() throws {
+        guard geteuid() != 0 else { return }
+
+        enum CopyLane: String, CaseIterable {
+            case localClone
+            case localCopyAll
+            case remote
+        }
+
+        for lane in CopyLane.allCases {
+            let env = try makeEnvironment(jobCount: 6)
+            defer {
+                for job in env.jobs {
+                    _ = chmod(job.sourcePath, 0o644)
+                    _ = chmod(job.destinationPath, 0o644)
+                }
+                env.database.close()
+                env.logger.close()
+            }
+
+            // Mark all 6 source files read-only (alternating 0444 and 0400, exceeding
+            // INV-11's 5-consecutive-failure abort threshold if fsyncFile fails with EACCES).
+            for (index, job) in env.jobs.enumerated() {
+                let mode: mode_t = index.isMultiple(of: 2) ? 0o444 : 0o400
+                XCTAssertEqual(chmod(job.sourcePath, mode), 0, "chmod failed for \(job.sourcePath)")
+            }
+
+            var strategy = TransferFileCopyStrategy.system
+            if lane == .localCopyAll {
+                strategy.clone = { _, _ in
+                    errno = EXDEV
+                    return -1
+                }
+            }
+
+            var executor = TransferExecutor(fileCopyStrategy: strategy)
+            if lane == .remote {
+                let remotePolicy = NASRemoteCopyPolicy(
+                    isRemote: true,
+                    volume: NASVolumeObservation(
+                        kind: .remote,
+                        fileSystemType: "smbfs",
+                        mountPoint: env.destinationRoot.path,
+                        serverHost: "nas.local",
+                        shareName: "Photos",
+                        fileSystemID: 1,
+                        observedPath: env.destinationRoot.path
+                    )
+                )
+                executor.remotePolicyProvider = { _ in remotePolicy }
+                executor.volumeFileSystemID = { _ in 1 }
+            }
+
+            let result = try executor.executeQueuedJobs(
+                database: env.database,
+                destinationRoot: env.destinationRoot,
+                verifyCopies: true,
+                runLogger: env.logger,
+                status: .pending,
+                maxConcurrentCopies: 1,
+                observer: TransferExecutionObserver(),
+                isCancelled: { false },
+                runID: UUID()
+            )
+
+            XCTAssertEqual(result.copiedCount, 6, "All 6 read-only files must copy on lane \(lane.rawValue)")
+            XCTAssertEqual(result.failedCount, 0, "No read-only file may fail on lane \(lane.rawValue)")
+            XCTAssertNil(result.abortReason, "Run must not abort on read-only files on lane \(lane.rawValue)")
+            XCTAssertEqual(temporaryFilesUnder(env.destinationRoot), [], "No orphaned .tmp files on lane \(lane.rawValue)")
+            for job in env.jobs {
+                XCTAssertEqual(
+                    FileManager.default.contents(atPath: job.destinationPath),
+                    FileManager.default.contents(atPath: job.sourcePath),
+                    "Copied bytes must match source for \(job.sourcePath) on lane \(lane.rawValue)"
+                )
+            }
+        }
+    }
+
     /// A volume with a fixed amount of free space that records how many copies
     /// run at once. The first copy to start is held open until either another
     /// copy overlaps it (what a missing reservation allows) or free space has
