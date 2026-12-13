@@ -33,9 +33,9 @@ open "/Users/nishithnand/ChronoframeTestFixtures/Builds/Chronoframe (main).app"
 
 Reply with your answers in one message. My recommendation comes first in each.
 
-1. **Verify is switched on in `main`, but its checks (Section 6) haven't run.** Its plan wanted Section 6 to pass before it merged; it merged on 2026-12-11.
-   - (Recommended) Leave it on. Do Section 6 before anything else, and before any build goes to the App Store.
-   - Switch it off in `main` until Section 6 passes. I'll do it.
+1. **Verify is switched on in `main`, but its checks (Section 7) haven't run.** Its plan wanted Section 7 to pass before it merged; it merged on 2026-12-11.
+   - (Recommended) Leave it on. Do Section 7 before anything else, and before any build goes to the App Store.
+   - Switch it off in `main` until Section 7 passes. I'll do it.
 2. **Keeper preference** (let you choose a favourite folder whose copy is kept when duplicates are found). It was planned as a second stage of protected folders and hasn't been built.
    - (Recommended) Leave it out of 2.1.
    - Build it for 2.1.
@@ -431,7 +431,7 @@ These are 20 iPhone photos taken in Tokyo between 11 pm and 1 am. IMG_7000 to 70
   - the Live Photo's video groups under "Unknown camera" and lands with its photo.
 - [ ] **An old destination still works.** Copy the `.organize_cache.db` from one of your real destinations into a new empty folder. Preview the same source into that folder. **Check:**
   - your old date edits still show;
-  - this command shows two new columns and the version `5`:
+  - this command lists the columns `batch_id`, `bucket_tz_offset` and `date_conflict_accepted_source`, and shows the version `6`:
 
 ```bash
 sqlite3 <that folder>/.organize_cache.db "PRAGMA table_info(ReviewOverrides); SELECT value FROM Meta WHERE key='schema_version';"
