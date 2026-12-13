@@ -141,6 +141,38 @@ final class DroppedItemStagerTests: XCTestCase {
     }
 
     // AGENTS-INVARIANT: 30
+    func testStageKeepsDroppedItemsThatTheFolderWalkSkips() throws {
+        let trip = temporaryDirectory.appendingPathComponent("Trip", isDirectory: true)
+        let bundle = trip.appendingPathComponent("Foo.bundle", isDirectory: true)
+        let hidden = trip.appendingPathComponent(".hidden", isDirectory: true)
+        try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: hidden, withIntermediateDirectories: true)
+        let insideBundle = bundle.appendingPathComponent("IMG_20240501_120000.jpg")
+        let insideHidden = hidden.appendingPathComponent("IMG_20240502_120000.jpg")
+        let visible = trip.appendingPathComponent("IMG_20240503_120000.jpg")
+        try Data("bundle".utf8).write(to: insideBundle)
+        try Data("hidden".utf8).write(to: insideHidden)
+        try Data("visible".utf8).write(to: visible)
+
+        let stager = DroppedItemStager(stagingRoot: stagingRoot)
+        let staged = try stager.stage(urls: [trip, insideBundle, insideHidden])
+
+        // The walk of Trip/ skips Foo.bundle and .hidden, so the explicitly
+        // dropped files inside them must stay in the drop and be found.
+        XCTAssertFalse(staged.wasSingleFolder)
+        XCTAssertEqual(staged.itemCount, 3)
+        let discovered = Set(
+            try MediaDiscovery.discoverMediaFiles(at: staged.sourceDirectory)
+                .map { URL(fileURLWithPath: $0).lastPathComponent }
+        )
+        XCTAssertEqual(discovered, [
+            "IMG_20240501_120000.jpg",
+            "IMG_20240502_120000.jpg",
+            "IMG_20240503_120000.jpg",
+        ])
+    }
+
+    // AGENTS-INVARIANT: 30
     func testStageDoesNotPruneSiblingFolderWithSharedNamePrefix() throws {
         let trip = temporaryDirectory.appendingPathComponent("Trip", isDirectory: true)
         let trip2 = temporaryDirectory.appendingPathComponent("Trip2", isDirectory: true)

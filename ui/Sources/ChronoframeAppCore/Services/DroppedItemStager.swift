@@ -167,8 +167,8 @@ public struct DroppedItemStager {
     }
 
     /// Expands a list of URLs, resolving aliases, filtering out duplicates,
-    /// entries contained inside another dropped directory, and entries that
-    /// don't exist on disk.
+    /// entries the walk of another dropped directory will reach anyway, and
+    /// entries that don't exist on disk.
     private func dedupedResolved(urls: [URL]) -> [URL] {
         var seen: Set<String> = []
         var resolvedURLs: [URL] = []
@@ -179,15 +179,29 @@ public struct DroppedItemStager {
                 resolvedURLs.append(resolved)
             }
         }
-        let directoryPrefixes = resolvedURLs
-            .filter { isDirectory($0) }
-            .map { $0.path == "/" ? "/" : $0.path + "/" }
-        guard !directoryPrefixes.isEmpty else { return resolvedURLs }
+        let directories = resolvedURLs.filter { isDirectory($0) }
+        guard !directories.isEmpty else { return resolvedURLs }
         return resolvedURLs.filter { url in
-            !directoryPrefixes.contains { prefix in
-                url.path.hasPrefix(prefix)
+            !directories.contains { directory in
+                discoveryWalkReaches(url, from: directory)
             }
         }
+    }
+
+    /// `true` when walking `directory` visits `url` itself, so dropping both
+    /// is redundant. Discovery skips hidden, symlinked and package folders, so
+    /// an item under one of those is kept as its own drop: the user chose it.
+    private func discoveryWalkReaches(_ url: URL, from directory: URL) -> Bool {
+        let prefix = directory.path == "/" ? "/" : directory.path + "/"
+        guard url.path.hasPrefix(prefix) else { return false }
+        var current = directory
+        for component in url.path.dropFirst(prefix.count).split(separator: "/") {
+            guard !component.hasPrefix(".") else { return false }
+            current.appendPathComponent(String(component))
+            let values = try? current.resourceValues(forKeys: [.isSymbolicLinkKey, .isPackageKey])
+            guard let values, values.isSymbolicLink != true, values.isPackage != true else { return false }
+        }
+        return true
     }
 
     private func createFreshStagingDirectory(at date: Date) throws -> URL {
