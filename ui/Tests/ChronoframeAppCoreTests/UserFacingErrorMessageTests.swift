@@ -149,6 +149,15 @@ final class UserFacingErrorMessageTests: XCTestCase {
         XCTAssertTrue(message.contains("Run a new preview or transfer"), message)
     }
 
+    func testUnrequestedCancellationUsesPlainRunCopyWithoutSwiftDetails() {
+        let message = UserFacingErrorMessage.message(for: CancellationError(), context: .run)
+
+        XCTAssertFalse(message.contains("Swift"), message)
+        XCTAssertFalse(message.contains("CancellationError"), message)
+        XCTAssertFalse(message.contains("Details:"), message)
+        XCTAssertTrue(message.contains("source files were left untouched"), message)
+    }
+
     func testKnownChronoframeErrorsPassThroughPlainLanguageDescriptions() {
         let cases: [(Error, String)] = [
             (OrganizerEngineError.destinationMissing, "Choose a destination folder"),
