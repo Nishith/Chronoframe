@@ -242,6 +242,20 @@ final class DeduplicatePairDetectorTests: XCTestCase {
         )
     }
 
+    // AGENTS-INVARIANT: 14
+    func testXMPSidecarUsesOnDiskSpellingAcrossMixedCaseOwners() throws {
+        let directory = try makeTemporaryDirectory()
+        try touch(["Photo.jpg", "photo.dng", "photo.xmp"], in: directory)
+
+        let jpg = directory.appendingPathComponent("Photo.jpg").path
+        let dng = directory.appendingPathComponent("photo.dng").path
+        let onDiskXMP = directory.appendingPathComponent("photo.xmp").path
+        let sidecars = DeduplicatePairDetector.detectSidecars(for: [jpg, dng])
+
+        XCTAssertEqual(sidecars[jpg], [onDiskXMP], "Photo.jpg must resolve to on-disk photo.xmp spelling")
+        XCTAssertEqual(sidecars[dng], [onDiskXMP], "photo.dng must resolve to on-disk photo.xmp spelling")
+    }
+
     // MARK: - Edited variants (edit preservation WP-08, INV-31)
 
     // AGENTS-INVARIANT: 31

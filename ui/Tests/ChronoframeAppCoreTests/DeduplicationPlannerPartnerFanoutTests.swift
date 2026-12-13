@@ -282,6 +282,33 @@ final class DeduplicationPlannerPartnerFanoutTests: XCTestCase {
         XCTAssertEqual(plan.items.map(\.path), [paired.path], "the RAW stays, so the sidecar it shares stays")
     }
 
+    // AGENTS-INVARIANT: 14
+    func testMixedCaseSharedSidecarSurvivesWhenAnyOwnerIsKept() {
+        let dropped = candidate("/lib/a/Photo.jpg", sidecarPaths: ["/lib/a/Photo.xmp"])
+        let kept = candidate("/lib/b/Photo.jpg")
+        let cluster = exactCluster([dropped, kept], keeper: kept)
+        let snapshot = testScanSnapshot(
+            for: [cluster],
+            sidecarOwners: [
+                "/lib/a/Photo.xmp": ["/lib/a/Photo.jpg"],
+                "/lib/a/photo.xmp": ["/lib/a/photo.dng"],
+            ]
+        )
+
+        let plan = DeduplicationPlanner.plan(
+            decisions: DedupeDecisions(byPath: [dropped.path: .delete, kept.path: .keep]),
+            clusters: [cluster],
+            configuration: configuration(),
+            snapshot: snapshot
+        )
+
+        XCTAssertEqual(
+            plan.items.map(\.path),
+            [dropped.path],
+            "photo.dng survives and owns the same sidecar path case-insensitively on APFS"
+        )
+    }
+
     // MARK: Helpers
 
     private func candidate(
