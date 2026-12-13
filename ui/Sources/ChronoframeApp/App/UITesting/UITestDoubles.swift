@@ -220,7 +220,11 @@ final class MockFolderAccessService: FolderAccessServicing {
         return FolderBookmark(key: key, path: url.path, data: Data(url.path.utf8))
     }
 
+    /// Snapshot of `openScopedAccessKeys` recorded on each `resolveBookmark` call.
+    var openScopesAtResolve: [[[String]]] = []
+
     func resolveBookmark(_ bookmark: FolderBookmark) -> ResolvedFolderBookmark? {
+        openScopesAtResolve.append(openScopedAccessKeys)
         if bookmarkResolutionFailures.contains(bookmark.key) {
             return nil
         }
