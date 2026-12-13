@@ -109,6 +109,14 @@ final class GermanLocalizationTests: XCTestCase {
         )
     }
 
+    func testUnexpectedStreamStopMessageIsGermanAndSaysSourcesUntouched() throws {
+        let bundle = try germanBundle()
+        XCTAssertEqual(
+            CoreL10n.text("The operation stopped unexpectedly before finishing. Your source files were untouched.", bundle: bundle),
+            "Der Vorgang wurde unerwartet vor dem Abschluss beendet. Deine Quelldateien blieben unangetastet."
+        )
+    }
+
     func testEnglishPendingPromptRemainsUnchanged() throws {
         let bundle = try localizedBundle("en")
         XCTAssertEqual(

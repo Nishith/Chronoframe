@@ -7426,6 +7426,22 @@
           }
         }
       }
+    },
+    "The operation stopped unexpectedly before finishing. Your source files were untouched.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The operation stopped unexpectedly before finishing. Your source files were untouched."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Vorgang wurde unerwartet vor dem Abschluss beendet. Deine Quelldateien blieben unangetastet."
+          }
+        }
+      }
     }
   }
 }
