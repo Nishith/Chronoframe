@@ -567,9 +567,11 @@ struct ComparisonTaskKey: Hashable, Sendable {
 /// Runs an asynchronous comparison image load and applies the result only if
 /// the task was not cancelled while loading (CF-45).
 enum ComparisonImageLoadRunner {
+    // `load` stays on the main actor, so `Result` never crosses an actor boundary and
+    // need not be Sendable: NSImage is not Sendable in the CI toolchain's SDK.
     @MainActor
-    static func run<Result: Sendable>(
-        load: () async -> Result,
+    static func run<Result>(
+        load: @MainActor () async -> Result,
         apply: @MainActor (Result) -> Void
     ) async {
         guard !Task.isCancelled else { return }
