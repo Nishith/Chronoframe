@@ -482,4 +482,26 @@ final class ChronoframeCoreDatabaseExtraTests: XCTestCase {
         let msg = OrganizerDatabase.errorMessage(from: nil)
         XCTAssertEqual(msg, "Unknown SQLite error")
     }
+
+    func testDestinationIndexSnapshotIgnoresDuplicateAncestorAndPrefersPrimaryPath() throws {
+        let destRoot = temporaryDirectoryURL
+            .appendingPathComponent("Duplicate", isDirectory: true)
+            .appendingPathComponent("Organized", isDirectory: true)
+        try FileManager.default.createDirectory(at: destRoot, withIntermediateDirectories: true)
+        let db = try OrganizerDatabase(url: destRoot.appendingPathComponent(".organize_cache.db"))
+        defer { db.close() }
+
+        let sharedID = FileIdentity(size: 10, digest: "same")
+        let primaryPath = destRoot.appendingPathComponent("2024/05/01/2024-05-01_003.jpg").path
+        let duplicatePath = destRoot.appendingPathComponent("Duplicate/2024/05/01/2024-05-01_001.jpg").path
+        try db.saveCacheRecords([
+            FileCacheRecord(namespace: .destination, path: primaryPath, identity: sharedID, size: 10, modificationTime: 0),
+            FileCacheRecord(namespace: .destination, path: duplicatePath, identity: sharedID, size: 10, modificationTime: 0),
+        ])
+
+        let snapshot = try db.destinationIndexSnapshot()
+        XCTAssertEqual(snapshot.sequenceState.primaryByDate["2024-05-01"], 3)
+        XCTAssertEqual(snapshot.sequenceState.duplicatesByDate["2024-05-01"], 1)
+        XCTAssertEqual(snapshot.pathsByIdentity[sharedID], primaryPath)
+    }
 }

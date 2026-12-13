@@ -283,6 +283,83 @@ final class DryRunPlannerExtraTests: XCTestCase {
             XCTFail("Expected OrganizerDatabaseError, got \(error)")
         }
     }
+
+    func testDestinationUnderAncestorNamedDuplicateContinuesPrimarySequence() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DryRunPlannerCF24-Ancestor-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let source = root.appendingPathComponent("source", isDirectory: true)
+        let dest = root
+            .appendingPathComponent("Duplicate", isDirectory: true)
+            .appendingPathComponent("Organized", isDirectory: true)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: dest.appendingPathComponent("2024/05/01", isDirectory: true),
+            withIntermediateDirectories: true
+        )
+
+        let existingPrimary = dest.appendingPathComponent("2024/05/01/2024-05-01_001.jpg")
+        try Data("existing-primary".utf8).write(to: existingPrimary)
+
+        let newSource = source.appendingPathComponent("IMG_20240501_120000.jpg")
+        try Data("new-photo-bytes".utf8).write(to: newSource)
+
+        let planner = DryRunPlanner()
+        for result in [
+            try planner.plan(sourceRoot: source, destinationRoot: dest),
+            try await planner.planAsync(sourceRoot: source, destinationRoot: dest),
+        ] {
+            XCTAssertEqual(result.copyPlan.sequenceState.primaryByDate["2024-05-01"], 2)
+            XCTAssertEqual(result.transfers.count, 1)
+            XCTAssertTrue(
+                result.transfers[0].destinationPath.hasSuffix("/2024/05/01/2024-05-01_002.jpg"),
+                "Expected sequence _002 under Duplicate ancestor, got \(result.transfers[0].destinationPath)"
+            )
+        }
+    }
+
+    func testDestinationIndexPrefersPrimaryPathOverDuplicateForEditedVariantRelink() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DryRunPlannerCF24-PrefersPrimary-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let source = root.appendingPathComponent("source", isDirectory: true)
+        let dest = root.appendingPathComponent("dest", isDirectory: true)
+        let primaryDir = dest.appendingPathComponent("2024/05/01", isDirectory: true)
+        let duplicateDir = dest.appendingPathComponent("Duplicate/2024/05/01", isDirectory: true)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: primaryDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: duplicateDir, withIntermediateDirectories: true)
+
+        let originalBytes = Data("original-photo-bytes".utf8)
+        let existingPrimary = primaryDir.appendingPathComponent("2024-05-01_001.jpg")
+        let existingDuplicate = duplicateDir.appendingPathComponent("2024-05-01_001.jpg")
+        try originalBytes.write(to: existingPrimary)
+        try originalBytes.write(to: existingDuplicate)
+
+        try originalBytes.write(to: source.appendingPathComponent("IMG_20240501_120000.jpg"))
+        try Data("edited-photo-bytes".utf8).write(to: source.appendingPathComponent("IMG_20240501_120000-edited.jpg"))
+
+        let planner = DryRunPlanner()
+        for result in [
+            try planner.plan(sourceRoot: source, destinationRoot: dest),
+            try await planner.planAsync(sourceRoot: source, destinationRoot: dest),
+        ] {
+            let editedTransfer = try XCTUnwrap(result.transfers.first)
+            XCTAssertTrue(
+                editedTransfer.destinationPath.hasSuffix("/2024/05/01/2024-05-01_001-edited.jpg"),
+                "Expected -edited variant beside primary copy, got \(editedTransfer.destinationPath)"
+            )
+            XCTAssertFalse(
+                editedTransfer.destinationPath.contains("/Duplicate/"),
+                "Must not relink -edited variant into Duplicate/: \(editedTransfer.destinationPath)"
+            )
+            XCTAssertFalse(editedTransfer.isDuplicate)
+        }
+    }
 }
 
 private final class LockedEvents: @unchecked Sendable {

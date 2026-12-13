@@ -1233,7 +1233,10 @@ public struct DryRunPlanner: Sendable {
         isCancelled: @escaping @Sendable () -> Bool,
         onEvent: (@Sendable (RunEvent) -> Void)? = nil
     ) throws -> DestinationIndexBuildResult {
-        var snapshotBuilder = DestinationIndexSnapshotBuilder(namingRules: namingRules)
+        var snapshotBuilder = DestinationIndexSnapshotBuilder(
+            destinationRoot: destinationRoot,
+            namingRules: namingRules
+        )
         var indexedFileCount = 0
 
         guard FileManager.default.fileExists(atPath: destinationRoot.path) else {
@@ -1355,7 +1358,10 @@ public struct DryRunPlanner: Sendable {
         isCancelled: @escaping @Sendable () -> Bool,
         onEvent: (@Sendable (RunEvent) -> Void)? = nil
     ) async throws -> DestinationIndexBuildResult {
-        var snapshotBuilder = DestinationIndexSnapshotBuilder(namingRules: namingRules)
+        var snapshotBuilder = DestinationIndexSnapshotBuilder(
+            destinationRoot: destinationRoot,
+            namingRules: namingRules
+        )
         var indexedFileCount = 0
 
         let destinationPaths = try MediaDiscovery.discoverMediaFiles(
@@ -1577,22 +1583,37 @@ private final class FileCacheCheckpointWriter: @unchecked Sendable {
 }
 
 private struct DestinationIndexSnapshotBuilder {
+    private let destinationRoot: URL
     private let namingRules: PlannerNamingRules
     // Compile-time constant pattern — try! ensures a typo crashes loudly at
     // startup rather than silently disabling sequence-number tracking.
     private let filenamePattern = try! NSRegularExpression(pattern: #"^(\d{4}-\d{2}-\d{2}|Unknown)_(\d+)"#)
 
     private(set) var pathsByIdentity: [FileIdentity: String] = [:]
+    private var duplicateIdentities: Set<FileIdentity> = []
     private(set) var primaryByDate: [String: Int] = [:]
     private(set) var duplicatesByDate: [String: Int] = [:]
 
-    init(namingRules: PlannerNamingRules) {
+    init(destinationRoot: URL, namingRules: PlannerNamingRules) {
+        self.destinationRoot = destinationRoot
         self.namingRules = namingRules
     }
 
     mutating func consume(path: String, identity: FileIdentity?) {
+        let isDuplicate = DestinationIndexSnapshot.isDuplicateDestinationPath(
+            path,
+            destinationRoot: destinationRoot,
+            namingRules: namingRules
+        )
         if let identity {
-            pathsByIdentity[identity] = path
+            if pathsByIdentity[identity] == nil || (!isDuplicate && duplicateIdentities.contains(identity)) {
+                pathsByIdentity[identity] = path
+                if isDuplicate {
+                    duplicateIdentities.insert(identity)
+                } else {
+                    duplicateIdentities.remove(identity)
+                }
+            }
         }
 
         let filename = URL(fileURLWithPath: path).lastPathComponent
@@ -1612,7 +1633,6 @@ private struct DestinationIndexSnapshotBuilder {
         let dateBucket = String(filename[prefixRange]) == "Unknown"
             ? namingRules.unknownDateDirectoryName
             : String(filename[prefixRange])
-        let isDuplicate = URL(fileURLWithPath: path).pathComponents.contains(namingRules.duplicateDirectoryName)
 
         if isDuplicate {
             duplicatesByDate[dateBucket] = max(duplicatesByDate[dateBucket] ?? 0, sequence)

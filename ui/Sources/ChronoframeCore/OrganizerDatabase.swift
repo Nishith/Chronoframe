@@ -53,36 +53,88 @@ public struct DestinationIndexSnapshot: Equatable, Sendable {
 
     public static func fromCacheRecords(
         _ records: [FileCacheRecord],
-        namingRules: PlannerNamingRules = .chronoframeDefault
+        namingRules: PlannerNamingRules = .chronoframeDefault,
+        destinationRoot: URL? = nil
     ) -> DestinationIndexSnapshot {
-        fromRawCacheRecords(records.map(RawFileCacheRecord.init(cacheRecord:)), namingRules: namingRules)
+        fromRawCacheRecords(
+            records.map(RawFileCacheRecord.init(cacheRecord:)),
+            namingRules: namingRules,
+            destinationRoot: destinationRoot
+        )
     }
 
     public static func fromRawCacheRecords(
         _ records: [RawFileCacheRecord],
-        namingRules: PlannerNamingRules = .chronoframeDefault
+        namingRules: PlannerNamingRules = .chronoframeDefault,
+        destinationRoot: URL? = nil
     ) -> DestinationIndexSnapshot {
         fromIndexedPaths(
             records
                 .filter { $0.namespace == .destination }
                 .map { (path: $0.path, identity: $0.parsedIdentity) },
-            namingRules: namingRules
+            namingRules: namingRules,
+            destinationRoot: destinationRoot
         )
+    }
+
+    static func isDuplicateDestinationPath(
+        _ path: String,
+        destinationRoot: URL?,
+        namingRules: PlannerNamingRules
+    ) -> Bool {
+        let fileURL = URL(fileURLWithPath: path).standardizedFileURL
+        if let destinationRoot {
+            let rootPath = destinationRoot.standardizedFileURL.path
+            let filePath = fileURL.path
+            let prefix = rootPath == "/" ? "/" : rootPath + "/"
+            let relativePath: String?
+            if filePath.hasPrefix(prefix) {
+                relativePath = String(filePath.dropFirst(prefix.count))
+            } else {
+                let resolvedRoot = destinationRoot.resolvingSymlinksInPath().standardizedFileURL.path
+                let resolvedFile = fileURL.resolvingSymlinksInPath().standardizedFileURL.path
+                let resolvedPrefix = resolvedRoot == "/" ? "/" : resolvedRoot + "/"
+                if resolvedFile.hasPrefix(resolvedPrefix) {
+                    relativePath = String(resolvedFile.dropFirst(resolvedPrefix.count))
+                } else {
+                    relativePath = nil
+                }
+            }
+            if let relativePath {
+                let relativeComponents = relativePath.split(separator: "/").map(String.init)
+                return relativeComponents.count >= 2 && relativeComponents.first == namingRules.duplicateDirectoryName
+            }
+        }
+        return fileURL.deletingLastPathComponent().pathComponents.contains(namingRules.duplicateDirectoryName)
     }
 
     static func fromIndexedPaths(
         _ records: [(path: String, identity: FileIdentity?)],
-        namingRules: PlannerNamingRules = .chronoframeDefault
+        namingRules: PlannerNamingRules = .chronoframeDefault,
+        destinationRoot: URL? = nil
     ) -> DestinationIndexSnapshot {
         let filenamePattern = try? NSRegularExpression(pattern: #"^(\d{4}-\d{2}-\d{2}|Unknown)_(\d+)"#)
 
         var pathsByIdentity: [FileIdentity: String] = [:]
+        var duplicateIdentities: Set<FileIdentity> = []
         var primaryByDate: [String: Int] = [:]
         var duplicatesByDate: [String: Int] = [:]
 
         for record in records {
+            let isDuplicate = isDuplicateDestinationPath(
+                record.path,
+                destinationRoot: destinationRoot,
+                namingRules: namingRules
+            )
             if let identity = record.identity {
-                pathsByIdentity[identity] = record.path
+                if pathsByIdentity[identity] == nil || (!isDuplicate && duplicateIdentities.contains(identity)) {
+                    pathsByIdentity[identity] = record.path
+                    if isDuplicate {
+                        duplicateIdentities.insert(identity)
+                    } else {
+                        duplicateIdentities.remove(identity)
+                    }
+                }
             }
 
             guard let filenamePattern else { continue }
@@ -101,7 +153,6 @@ public struct DestinationIndexSnapshot: Equatable, Sendable {
             let dateBucket = String(filename[prefixRange]) == "Unknown"
                 ? namingRules.unknownDateDirectoryName
                 : String(filename[prefixRange])
-            let isDuplicate = URL(fileURLWithPath: record.path).pathComponents.contains(namingRules.duplicateDirectoryName)
 
             if isDuplicate {
                 duplicatesByDate[dateBucket] = max(duplicatesByDate[dateBucket] ?? 0, sequence)
@@ -1232,7 +1283,8 @@ public final class OrganizerDatabase: @unchecked Sendable {
     ) throws -> DestinationIndexSnapshot {
         DestinationIndexSnapshot.fromRawCacheRecords(
             try loadRawCacheRecords(namespace: .destination),
-            namingRules: namingRules
+            namingRules: namingRules,
+            destinationRoot: url.deletingLastPathComponent()
         )
     }
 
