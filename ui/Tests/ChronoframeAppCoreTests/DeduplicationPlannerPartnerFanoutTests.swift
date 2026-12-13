@@ -309,6 +309,72 @@ final class DeduplicationPlannerPartnerFanoutTests: XCTestCase {
         )
     }
 
+    /// On case-insensitive APFS `Photo.xmp` and `photo.xmp` are one file. When the scan reaches it
+    /// under both spellings, the plan must name it once: a second item double-counts the footer and
+    /// fails or goes stale after the first one moved the file to the Trash.
+    // AGENTS-INVARIANT: 14
+    func testOneSidecarReachedUnderTwoSpellingsIsPlannedOnce() {
+        let jpeg = candidate("/lib/a/Photo.jpg", sidecarPaths: ["/lib/a/Photo.xmp"])
+        let jpegKept = candidate("/lib/b/Photo.jpg")
+        let raw = candidate("/lib/a/photo.dng", isRaw: true, sidecarPaths: ["/lib/a/photo.xmp"])
+        let rawKept = candidate("/lib/c/photo.dng", isRaw: true)
+        let clusters = [exactCluster([jpeg, jpegKept], keeper: jpegKept), exactCluster([raw, rawKept], keeper: rawKept)]
+        let sameFile = FileIdentity(size: 42, digest: "one-xmp")
+        let snapshot = testScanSnapshot(
+            for: clusters,
+            additionalIdentities: ["/lib/a/Photo.xmp": sameFile, "/lib/a/photo.xmp": sameFile]
+        )
+
+        let plan = DeduplicationPlanner.plan(
+            decisions: DedupeDecisions(byPath: [
+                jpeg.path: .delete, jpegKept.path: .keep, raw.path: .delete, rawKept.path: .keep,
+            ]),
+            clusters: clusters,
+            configuration: configuration(),
+            snapshot: snapshot
+        )
+
+        let sidecarItems = plan.items.filter { $0.pairOrigin == .sidecar }
+        XCTAssertEqual(sidecarItems.map(\.path), ["/lib/a/Photo.xmp"], "one file, one plan item")
+        XCTAssertEqual(
+            Set(sidecarItems.first?.sidecarOwnerPaths ?? []),
+            [jpeg.path, raw.path],
+            "the item still records every owner, so revert and the executor see both"
+        )
+    }
+
+    /// On a case-sensitive volume the two spellings are separate files with different contents,
+    /// and both go when every owner goes.
+    // AGENTS-INVARIANT: 14
+    func testTwoDistinctSidecarsDifferingOnlyInCaseAreBothPlanned() {
+        let jpeg = candidate("/lib/a/Photo.jpg", sidecarPaths: ["/lib/a/Photo.xmp"])
+        let jpegKept = candidate("/lib/b/Photo.jpg")
+        let raw = candidate("/lib/a/photo.dng", isRaw: true, sidecarPaths: ["/lib/a/photo.xmp"])
+        let rawKept = candidate("/lib/c/photo.dng", isRaw: true)
+        let clusters = [exactCluster([jpeg, jpegKept], keeper: jpegKept), exactCluster([raw, rawKept], keeper: rawKept)]
+        let snapshot = testScanSnapshot(
+            for: clusters,
+            additionalIdentities: [
+                "/lib/a/Photo.xmp": FileIdentity(size: 42, digest: "upper"),
+                "/lib/a/photo.xmp": FileIdentity(size: 43, digest: "lower"),
+            ]
+        )
+
+        let plan = DeduplicationPlanner.plan(
+            decisions: DedupeDecisions(byPath: [
+                jpeg.path: .delete, jpegKept.path: .keep, raw.path: .delete, rawKept.path: .keep,
+            ]),
+            clusters: clusters,
+            configuration: configuration(),
+            snapshot: snapshot
+        )
+
+        XCTAssertEqual(
+            plan.items.filter { $0.pairOrigin == .sidecar }.map(\.path).sorted(),
+            ["/lib/a/Photo.xmp", "/lib/a/photo.xmp"]
+        )
+    }
+
     // MARK: Helpers
 
     private func candidate(

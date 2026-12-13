@@ -330,12 +330,17 @@ public enum DeduplicationPlanner {
             guard !anyOwnerHasSurvivingPartner else { continue }
             guard let anchorPath = owners.sorted().first,
                   let anchorItem = planItems[anchorPath] else { continue }
+            // Spellings that differ only in case are one file on case-insensitive APFS. The plan
+            // names a file once: a spelling whose contents match one already planned is the same
+            // file there, and on a case-sensitive volume leaving it is the safe side.
+            var plannedIdentities: Set<FileIdentity> = []
             for sidecar in (sidecarPathsByCanonicalKey[key] ?? []).sorted() {
                 guard !protection.contains(sidecar) else { continue }
                 guard planItems[sidecar] == nil else { continue }
                 guard let sidecarIdentity = snapshot.identitiesByPath[sidecar] else {
                     continue
                 }
+                guard plannedIdentities.insert(sidecarIdentity).inserted else { continue }
                 planItems[sidecar] = DeduplicationPlan.Item(
                     path: sidecar,
                     sizeBytes: sidecarIdentity.size,
