@@ -233,6 +233,20 @@ final class DeduplicateFolderRulesStoreTests: XCTestCase {
         XCTAssertEqual(store.load(folderPath: root.path), .unreadable)
     }
 
+    // AGENTS-INVARIANT: 35
+    func testUnavailableRootWithIdentityKeyedRulesLoadsAsUnreadableNotNone() throws {
+        let store = makeStore()
+        // Saving on a real root writes `id-<sha256>.json` and removes any legacy path-keyed file.
+        try store.save(makeRules(protected: ["Family"]))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ruleFileURL(for: root.path).path))
+
+        // Simulate the volume disconnecting or the root becoming unavailable so
+        // `folderIdentityKey(for:)` returns nil (CF-21). Fail closed as `.unreadable`.
+        try FileManager.default.removeItem(at: root)
+        XCTAssertNil(DeduplicateFolderRulesFileStore.folderIdentityKey(for: root.path))
+        XCTAssertEqual(store.load(folderPath: root.path), .unreadable)
+    }
+
     func testRemoveDeletesBothTheIdentityAndLegacyFiles() throws {
         let store = makeStore()
         try store.save(makeRules(protected: ["Family"]))
