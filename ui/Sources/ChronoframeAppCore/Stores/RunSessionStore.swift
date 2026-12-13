@@ -993,9 +993,16 @@ public final class RunSessionStore: ObservableObject {
                 artifacts: artifacts
             )))
         } else {
+            // A blocking prompt the engine raised before ending is the real
+            // reason the run stopped: fail with its message and keep it up.
+            let blockingPrompt = prompt?.kind == .blockingError ? prompt : nil
             handleFailure(
-                message: CoreL10n.text("The operation stopped unexpectedly before finishing. Your source files were untouched.")
+                message: blockingPrompt?.message
+                    ?? CoreL10n.text("The operation stopped unexpectedly before finishing. Your source files were untouched.")
             )
+            if let blockingPrompt {
+                prompt = blockingPrompt
+            }
         }
     }
 

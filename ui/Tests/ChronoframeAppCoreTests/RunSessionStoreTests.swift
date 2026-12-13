@@ -1302,6 +1302,13 @@ final class RunSessionStoreTests: XCTestCase {
             store.prompt?.message,
             "Chronoframe needs attention before it can continue. Review the message below, then try again. Details: Need confirmation"
         )
+
+        // The stream then ends without `.complete`: the run fails with the
+        // prompt's own message, and the prompt stays up for the person.
+        let failed = await waitForCondition { store.status == .failed }
+        XCTAssertTrue(failed)
+        XCTAssertEqual(store.prompt?.kind, .blockingError)
+        XCTAssertEqual(store.summary?.failureMessage, store.prompt?.message)
     }
 
     @MainActor
