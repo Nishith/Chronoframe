@@ -1,46 +1,61 @@
-# Chronoframe Project Memory
+# Chronoframe Agent Guide
 
-This file is project context for future coding agents. Keep it current when architecture, build commands, CI behavior, or workflow assumptions change.
+Project context for coding agents (Claude Code imports this file through `CLAUDE.md`; Codex reads it directly). Keep it current when architecture, commands, CI behavior or workflow assumptions change, and keep it short: area-specific detail belongs in `docs/agents/` (see **Feature Notes**).
 
 ## Project Purpose
 
-Chronoframe is a safe photo/video organizer. It scans an unsorted source folder, resolves each media file's date, and copies files into a date-based destination layout. The central promise is that originals are never modified, moved, or deleted.
-
-Chronoframe is now Swift-first:
-
-- A native macOS SwiftUI app under `ui/`, using Swift package targets and an Xcode project.
-- A SwiftPM command-line executable, `ChronoframeCLI`, backed by the same Swift organizing engine.
+Chronoframe is a safe photo/video organizer for macOS. It scans an unsorted source folder, resolves each media file's date, and copies files into a date-based destination layout. The central promise is that originals are never modified, moved, or deleted. It is Swift-only: a native SwiftUI app and a SwiftPM CLI (`ChronoframeCLI`) share one engine. The old Python backend is retired.
 
 ## Architecture
 
-The macOS app lives in `ui/`.
+```
+ui/Sources/
+  ChronoframeCore/       Pure domain engine — no AppKit/SwiftUI deps
+  ChronoframeAppCore/    Stores, services, and the OrganizerEngine protocol
+  ChronoframeApp/        SwiftUI views and app entry point
+  ChronoframeCLIKit/     CLI parser and runners (shares ChronoframeCore)
+  ChronoframeCLI/        CLI executable entry point
+  ChronoframePackaging/  App bundle validation helpers (+ ChronoframePackagingTool)
+  ChronoframeIconTool/   Procedural renderer for the retired hexagon icon (local-only)
+  ChronoframeVideoCalibrationTool/  Video-dedupe threshold calibration (local-only, not CI)
+  ChronoframeNASProbeTool/          Real-share NAS qualification evidence (local-only, not CI)
+  ChronoframeSampleLibraryTool/     Reviewer sample library generator (local-only; its tests run in CI)
+ui/Tests/                Five SwiftPM test targets: AppCore, App, CLIKit, Packaging, SampleLibraryTool
+ui/Xcode/UITests/        Xcode-only UI tests (see Project Files)
+```
 
-- `ui/Sources/ChronoframeCore/`: native Swift organizing engine (no AppKit/SwiftUI).
-- `ui/Sources/ChronoframeAppCore/`: app state, stores, and user-facing services.
-- `ui/Sources/ChronoframeApp/`: SwiftUI views and app entry point.
-- `ui/Sources/ChronoframeCLIKit/` and `ChronoframeCLI/`: reusable CLI parser/runners and the SwiftPM CLI executable.
-- `ui/Sources/ChronoframePackaging/` and `ChronoframePackagingTool/`: app-bundle validation.
-- Local-only tools, never run in CI: `ChronoframeVideoCalibrationTool` (video dedupe calibration), `ChronoframeNASProbeTool` (real-share qualification), `ChronoframeIconTool` (renders a retired icon design; it does not write the shipping icon). `ChronoframeSampleLibraryTool` writes the reviewer sample library from synthetic pictures (`docs/REVIEWER_SAMPLE_LIBRARY.md`). CI runs its tests but never the tool.
-- `ui/Tests/`: `ChronoframeAppCoreTests`, `ChronoframeAppTests`, `ChronoframeCLIKitTests`, `ChronoframePackagingTests`, `ChronoframeSampleLibraryToolTests`.
-- `ui/Chronoframe.xcodeproj/`: Xcode project used by CodeQL and app builds.
+Targets are declared in `ui/Package.swift`; read it rather than trusting this list.
 
-Targets are declared in `ui/Package.swift`; read it rather than trusting a list here.
+`ChronoframeCore` holds the stateless domain algorithms: `MediaDiscovery`, `MediaDateResolver`, `DryRunPlanner`, `CopyPlanBuilder`, `TransferExecutor`, `RevertExecutor`, `ReorganizeExecutor`, `DeduplicateScanner`, `DeduplicationPlanner`, `DeduplicateExecutor`, `LibraryHealthScanner`, `MutationRecoveryCoordinator` and `DestinationOperationLock`; Watched Sources freshness (`WatchedSourceFreshness`, `FileSystemMonitor`, `WatchedSourceCheckpointDatabase`); Photos export planning (`PhotosExportPlanner`); the NAS classifier and remote copy policy (`NASAssessmentScanner`, `NASVolumeClassifier`, `NASRemoteCopyPolicy`, `NASCopyDestinationQualifier`); and Library Guardian's engine: `GuardianLibraryProbe` (I/O) → `GuardianIntegrityClassifier` (pure) → `GuardianManifestUpdater`, plus `GuardianMirrorPlanner`/`Executor`, `GuardianRestorePlanner`/`Executor`, `GuardianManifestStore` (SQLite) and `GuardianMultiRootLock`. It has no AppKit dependency and is tested entirely with SwiftPM.
 
-The app uses `SwiftOrganizerEngine` for preview, transfer, revert, and reorganize. The retired backend, hybrid engine selector, and shell-out flows have been removed.
+`ChronoframeAppCore` wraps the core in `@MainActor` stores (`RunSessionStore`, `SetupStore`, `HistoryStore`, `PreviewReviewStore`, `DeduplicateSessionStore`, `WatchedSourcesStore`, `PhotosImportStore`, `NASWorkspaceStore`, `GuardianStore`, …) and defines the `OrganizerEngine` protocol (`SwiftOrganizerEngine` concrete, `MockOrganizerEngine` in tests). `GuardianEngine` (`SwiftGuardianEngine`) follows the same pattern, with `GuardianBookmarkResolving`/`GuardianNotifying` seams the App target implements.
 
-Shared on-disk artifacts include:
+`ChronoframeApp` holds the SwiftUI views. `AppState` is the root `@MainActor ObservableObject`; it holds all stores and wires `SetupCoordinator`, `RunCoordinator` and `HistoryCoordinator`. The sidebar puts Setup / Run / Run History under one **Organize** destination (`Views/Organize/OrganizeContainerView.swift`) beside **Deduplicate**, **Photos**, **Verify** and the others. Deduplicate shares the active organize destination by default or uses a dedicated folder.
 
-- `.organize_cache.db` (organize source/destination file identity hashes are checkpointed during planning; also hosts `DedupeFeatures` for per-photo Vision/dHash/quality data and `DedupeVideoFeatures` for versioned video frame hashes, decode outcomes, dimensions, and keeper metadata so dedupe re-scans are incremental)
-- `.organize_logs/dry_run_report_*.csv`
-- `.organize_logs/audit_receipt_*.json` (organize transfer audit receipt; versioned, UUID-suffixed, status-aware)
-- `.organize_logs/dedupe_audit_receipt_*.json` (Deduplicate run audit receipt — used by Run History → Revert)
-- `.organize_logs/reorganize_audit_receipt_*.json` (Reorganize move audit receipt — used by Run History → Revert)
-- `.organize_logs/.chronoframe-operation.lock` (cross-process destination mutation lock; diagnostic JSON is advisory only). The lock is `flock`-based and only guarantees mutual exclusion on a single machine — `flock` is unreliable over SMB/AFP, so concurrent multi-host use of a network destination is unsupported. `DestinationOperationLock.isRemoteVolume` detects network destinations and `NetworkDestinationAdvisory` surfaces a one-time per-destination warning (organize and dedupe entry points); it does not change locking behavior.
-- `.organize_log.txt`
+Feature flags:
 
-State kept **outside** the destination, under Application Support: `dedupe_reviews/*.json` (saved Deduplicate review state, INV-29), `watched_sources.db`, `photos_import_staging/<uuid>/`, `guardian/<libraryID>/` (Library Guardian) and `nas/` (NAS assessment, INV-27).
+- **Verify** (scrub-only Guardian) ships on in release builds (`GuardianVerifyCapability.isEnabled`).
+- **Library Guardian** (mirror and restore) stays off (`GuardianCapability.isEnabled = false`) until its UI lands.
+- **NAS Library** workspace is off in release builds (`NASCapability.isEnabled`; DEBUG with `CHRONOFRAME_ENABLE_NAS=1`). The remote copy policy is always active (INV-28).
 
-The macOS app sidebar consolidates the original Setup / Run / Run History flows under a single **Organize** destination (`ui/Sources/ChronoframeApp/Views/Organize/OrganizeContainerView.swift`) and adds a peer **Deduplicate** destination (`ui/Sources/ChronoframeApp/Views/Deduplicate/`). Both share the active organize destination by default; Deduplicate may also point at a user-picked dedicated folder.
+### On-disk artifacts (inside the destination folder)
+
+| Path | Purpose |
+|------|---------|
+| `.organize_cache.db` | SQLite: `FileCache`, `CopyJobs`, `DedupeFeatures`, `DedupeVideoFeatures`, `ReviewOverrides`, `ReviewOverrideBatches`, `ReviewOverrideBatchItems` |
+| `.organize_logs/audit_receipt_*.json` | Organize transfer receipt (used by revert) |
+| `.organize_logs/dedupe_audit_receipt_*.json` | Deduplicate receipt |
+| `.organize_logs/dedupe_audit_receipt_*.json.spool` | Versioned append-only dedupe recovery journal, retained when needed |
+| `.organize_logs/reorganize_audit_receipt_*.json` | Reorganize receipt |
+| `.organize_logs/.chronoframe-operation.lock` | Cross-process destination mutation lock and diagnostics |
+| `.organize_logs/dry_run_report_*.csv` | Dry-run plan export |
+| `.organize_logs/preview_review_*.jsonl` | Review tab data |
+| `.organize_logs/run_outcome_*.json` | Copy Summary: one outcome per file found, bound to the receipt (INV-30) |
+| `.organize_log.txt` | Plain run log |
+
+The operation lock is `flock`-based (its diagnostic JSON is advisory only) and only guarantees mutual exclusion on one machine; `flock` is unreliable over SMB/AFP, so concurrent multi-host use of a network destination is unsupported. `DestinationOperationLock.isRemoteVolume` detects network destinations, and `NetworkDestinationAdvisory` shows a one-time per-destination warning at the organize and dedupe entry points; it does not change locking.
+
+State kept **outside** the destination, under Application Support: Library Guardian under `guardian/<libraryID>/` (`manifest.db`, mirror/restore receipts and journals, `schedule.json`, `verify_schedule.json`, `verify_changes.json`); NAS assessment under `nas/` (INV-27); `dedupe_reviews/*.json` (review state, never execution authority, INV-29); `dedupe_folder_rules/*.json` (protected folders, INV-35); `watched_sources.db`; `photos_import_staging/<uuid>/`; and `lookup/index.db` (History's Find a Photo, a cache rebuilt from Copy Summary records and receipts). See `docs/SAFETY_AND_RECOVERY.md` for the trust model and crash-recovery states.
 
 ## Safety Invariants
 
@@ -86,87 +101,27 @@ Do not weaken these unless the user explicitly asks for a product change.
 
 Invariant IDs are permanent: do not renumber or reuse them. Add new invariants with a new unused ID; `// AGENTS-INVARIANT: N` test tags refer to that explicit ID, not list position.
 
-## Deduplicate Workspace
+## Change Discipline
 
-`ui/Sources/ChronoframeCore/DeduplicateScanner.swift` runs the scan; `DeduplicationPlanner.plan` is the single source of truth for "what files will the executor mutate". Both the commit-footer preview and `DeduplicateExecutor.commit` consume the same `DeduplicationPlan` so what the user sees in the footer is exactly what happens.
+- **Surgical changes in safety-critical code.** When editing executor, revert, recovery or deduplication code, every changed line must trace directly to the request. Don't tighten error handling, rename variables, or clean up adjacent logic in the same change; safety-critical diffs are audited, and noise hides what changed. Flag what you notice nearby instead of folding it in.
+- **Invariant work is done when the check passes.** For any change to a safety invariant's behavior: identify the `INV-NN` id(s); write or update a test tagged `// AGENTS-INVARIANT: N` that fails before the fix; make the change; confirm `script/check_agents_invariants_have_tests.sh` passes. Weaken an invariant only on an explicit product decision from the owner.
+- **Bug fixes start with a failing test** that reproduces the bug.
+- **Lock and recovery lifecycle.** Every destination-changing surface acquires `DestinationOperationLock` and holds its lease through prompts, execution, receipt finalization and recovery. Use `MutationRecoveryCoordinator` for pending-state reconciliation. Never infer that an inaccessible path is missing, and never delete pending receipts, journals or quarantine paths as generic cleanup.
+- **Dedupe plan integrity.** `DeduplicationPlanner.plan` is the single source of truth for the commit footer and the executor. Plans derive from immutable scan snapshots, and every mutation target needs an expected identity.
+- **App-layer changes need a test.** Views, view-models, coordinators and stores (`ChronoframeApp/**`, `ChronoframeAppCore/Stores/**`) are where bugs slip past the coverage gate. If a value is correct but renders stale, suspect observation wiring (a view reading a computed property that crosses into an `ObservableObject` it does not observe; see `Views/Deduplicate/DeduplicateView.swift`). For a genuinely test-free edit (copy, styling, asset, comment), put `[skip-app-test-check]` in the commit message and say why.
+- Preserve the owner's uncommitted changes; never reset or check out files you did not change. Small commits with clear messages.
 
-- Exact hashes and valid Vision feature-print confirmation can produce high-confidence automatic suggestions. dHash-only clusters are intentionally excluded from automatic deletion and must remain review-only.
-- Perceptual video matching is an explicit, off-by-default preference. Its cold scan probes duration/dimensions before decoding frames, caches all decode outcomes separately from photo features, and structurally caps every non-exact video cluster at medium confidence so it can never be accepted automatically.
-- Per-pair-kind toggles (`treatRawJpegPairsAsUnit`, `treatLivePhotoPairsAsUnit`) are honored independently. Disabling RAW pairing must not affect Live Photo behaviour and vice versa.
-- The plan carries owning-cluster metadata for **every** mutation, including pair partners that aren't cluster members on their own (Live Photo MOV halves, mainly), so the audit receipt is exhaustive and Run History → Revert can restore everything the executor touched.
-- A Deduplicate review is saved per folder under Application Support and restored after the next scan only where file content is unchanged; it is review state, never execution authority (INV-29).
-- `DeduplicateExecutor` preflights `.organize_logs/`, writes a `PENDING` receipt before moving anything to Trash, updates the same receipt as each item moves, and finalizes it to `COMPLETED` or `ABORTED`.
-- Dedupe journal v2 is newline-delimited and records intent, quarantine, expected identity, predicted/actual Trash locations, and bookmark recovery data. `MutationRecoveryCoordinator` reconciles it under the destination lock and never treats sandbox denial as absence.
-- Organize crash recovery has two independent tracks with slightly different reach. (1) The `CopyJobs` mutation-state track (`MutationRecoveryCoordinator.recoverTransferJobs`) reconciles every job whose file was finalized on disk, so a crashed run is never re-copied. (2) The audit-receipt track (`recoverInterruptedRuns` + the `.transfers.tmp` spool) is what makes a recovered run revertable from Run History. A file renamed into its final destination but crashed *before* its spool append lands is recovered by track 1 (won't re-copy) but is absent from the receipt, so it is not separately revertable — only the last in-flight file per crash, and the originals are always untouched. Don't "fix" this by inferring receipt entries from the DB: the receipt must only ever list transfers whose bytes were confirmed written.
-- Thumbnails go through `ui/Sources/ChronoframeApp/Views/Components/ThumbnailRenderer.swift` (single QuickLook entry point shared by ContactSheet and DedupeThumbnailLoader). Full-size still comparison previews currently use a separate ImageIO path in `ClusterDetailPane.loadPreviewCGImage`; there is not yet one shared entry point for all previews. The dedupe loader uses `NSCache<NSString, NSImage>` with `countLimit = 256` for steady-state memory and bumps a `@Published version` so SwiftUI redraws after each insert. `cancelAll()` is called on `.onDisappear` to drop in-flight renders when the user leaves the workspace.
-- The dedicated dedupe folder picker stores its bookmark under key `deduplicate.destination`. If the bookmark fails to resolve at bootstrap, both the bookmark and the path are dropped so `deduplicateDestinationPath` falls back to the organize destination instead of silently scanning a dead path.
+## Needs The Owner's OK
 
-## Watched Sources
+The owner is the only maintainer. Prepare these, then stop and ask; an approval covers that one action, not later ones:
 
-The Organize workspace's **Sources** tab (`ui/Sources/ChronoframeApp/Views/Organize/WatchedSourcesView.swift`) watches registered source folders via FSEvents and shows a standing "About N new items" **estimate** per source. Design rules that must hold:
-
-- **Review-gated only.** Every import goes through the existing preview → consent → verified-transfer pipeline via a `WatchedImportContext` that pins the source bookmark and the destination captured at click time. The run configuration is built from the context — never from Setup and never with a profile name — so a watched import can never be retargeted by profile resolution or manual-path restoration. `RunCoordinator.startTransfer` revalidates the context and cancels (does not retarget) if the active destination changed.
-- **The standing freshness path never touches a destination.** `WatchedSourceFreshness.scan` is discovery-only (MediaDiscovery filters, lstat, no hashing); checkpoints live in an app-side SQLite store at Application Support `watched_sources.db` (`WatchedSourceCheckpointDatabase`, quarantined-not-emptied on corruption); the watch path never opens `.organize_cache.db` or takes `DestinationOperationLock`. A locked test pins this (`testWatchCycleNeverTouchesDestination`).
-- **Estimates are conservative.** Partial scans (unreadable subtrees) never update counts or checkpoints — the UI says "Couldn't fully check this folder." Checkpoints advance only by merging stamps frozen when a transfer was *requested*, and only on `.finished`/`.nothingToCopy`; mid-run arrivals, failures, aborts, and cancellations stay pending. A free test batch acknowledges only the files the execution re-plan actually retained (`RunSummary.copiedBatchSourcePaths`, carried into `RunCompletionRecord.batchSourcePaths`) — not the originally confirmed selection, since a confirmed path whose identity changed or vanished before execution drops out of `FreeTestBatchSelection.apply` and is never copied — and a run that resumed an interrupted queue acknowledges nothing (`resumedPendingJobs`), because neither planned the rest of what was frozen. Overcounting is acceptable; hiding work is not.
-- **Monitor contract.** `FileSystemMonitor` (WatchRoot, dropped-event/MustScanSubDirs/root-change reconcile signals, modification-aware polling fallback with `isDegraded`) must be started BEFORE the catch-up scan, and scans are generation-tagged so a stale scan can never overwrite a newer result. `WatchedScanScheduler` bounds work: per-source debounce, global 2-scan cap, adaptive backoff for churning sources.
-- **Overlap guard.** Registration and destination changes run `WatchedSourcesStore.registrationConflict` (destination overlap, watched-folder nesting, duplicates) for early feedback; the engine preflight independently enforces safety invariant #21 at run time.
-- **v1.1 auto-import prerequisite:** any future non-review-gated import must add arrival-debounce/batch windows first — the organize pipeline writes one receipt per run, and per-arrival runs would flood `.organize_logs/`.
-
-### Perceptual video matching
-
-Exact (byte-identical) video duplicates are always detected. **Perceptual** video matching — surfacing re-encodes, container re-wraps, and resizes of the same recording — is an opt-in lane.
-
-- Enabled by the `dedupePerceptualVideoMatchingEnabled` preference (Settings → Deduplicate → Video → "Find similar videos"), which `PreferencesStore.makeDeduplicateConfiguration` plumbs into `DeduplicateConfiguration.perceptualVideoMatchingEnabled`. Off by default: when off the scanner does no video decoding at all. Only the Balanced and Similar Shots similarity presets allow it (`allowsPerceptualVideoMatching`); Exact Copies keeps video matching byte-identical, and Balanced uses the calibrated defaults below.
-- Live Photo movie metadata uses an async bounded loader (4 outstanding loads, 10-second item deadline, circuit breaker after 4 timeouts). Disabling Live Photo pairing performs no movie metadata work. Metadata and perceptual assets forbid external media references.
-- Always **review-only**. Perceptual video clusters are medium-capped by `ClusterConfidenceScorer` and rejected by `DeduplicationPlanner.isAutomaticCommitEligible` (AGENTS-INVARIANT 6) — nothing is ever auto-selected for deletion. A video already in an exact-duplicate cluster is held out of this lane (exact wins) until exacts are cleaned and the user rescans.
-- Evidence surfaces in the UI via `VideoMatchEvidence` on the cluster annotation: `MatchReasonFormatter` renders frame-agreement copy ("4 of 5 sample frames matched · 0.8s duration difference") instead of the photo vision-distance percentage. Per-scan `VideoPerceptualAnalysisMetrics` (analyzed / unsupported / decodeFailed / insufficientVisualEvidence) ride on `DeduplicateSummary.videoPerceptualMetrics`; the empty-results view reports how many videos were analyzed or failed to decode.
-- **Frame sampling.** Frames are sampled at the requested PTS with a small symmetric generator tolerance, `VideoFeatureExtractionConfiguration.frameTimeToleranceSeconds` (default 0.25s). This value is load-bearing: infinite tolerance snaps to the nearest *keyframe* (whose timestamp differs between codecs, so re-encodes never align), while exactly-zero tolerance makes B-frame HEVC-in-MP4 seeks fail or return the wrong frame. 0.25s is the proven center of the safe band — see the calibration note below. Changing how frames are sampled requires bumping `VideoPerceptualAnalysis.sampleStrategyVersion` to invalidate cached hashes.
-- **Calibration (done 2026-06-20).** `ChronoframeVideoCalibrationTool` chose the operating point against a local labeled corpus (5 duplicate groups × 7 variants + 12 hard negatives; local-only, not in the repo). The Balanced defaults in `VideoPerceptualMatchConfiguration` (`durationToleranceSeconds=1.0`, `frameHammingThreshold=8`, `aggregateMedianThreshold=6`, `aspectRatioTolerance=0.10`) and `frameTimeToleranceSeconds=0.25` are those values: candidate and pair recall 100%, pair precision 99.1%, hard-negative false positives 0.1%. The corpus is small for *threshold* confidence. Re-run `script/video_calibration/run_calibration.sh --corpus <dir> --explode-underscore` and record the corpus, commit and metrics in any PR that changes a default, per `docs/video-dedupe-calibration-rubric.md` §6.
-
-## Apple Photos Import
-
-The **Photos** sidebar destination (`ui/Sources/ChronoframeApp/Views/Photos/PhotosImportView.swift`) imports copies of photos and videos out of the user's Apple Photos library into the active organize destination. It is **read-only, one-directional, and review-gated** — the same shape as Watched Sources. Design rules that must hold (safety invariant #22 is the load-bearing one):
-
-- **Strictly read-only (invariant #22).** The whole path only ever reads PhotoKit: authorization (`PhotosLibraryAccessService`), album/asset enumeration (`PhotosCatalogService`, fetch-only), and resource export (`PhotosResourceExportService` via `PHAssetResourceManager`: originals, plus the opt-in edited still render). The export seam `PhotosResourceExporting` has **no** mutating method, so read-only is enforced by construction, and `script/check_photos_import_readonly.sh` (CI) fails if a mutating PhotoKit symbol appears in any file that imports Photos. Never add `performChanges`/`PHAssetChangeRequest`.
-- **Export then reuse the pipeline unchanged.** `PhotosExportPlanner` (pure, `ChronoframeCore`) turns the selection into a deterministic, collision-free staging plan; `PhotosExportExecutor` copies each asset's **original** resources (and, with *Include edited versions* on, an edited still's render as a separate `<stem>-edited.<ext>` file) into a per-import staging directory under Application Support (`photos_import_staging/<uuid>/`). That staging directory is then fed to the normal verified-transfer pipeline as the run `sourcePath` — zero surgery to safety-critical Core. Originals are only `.photo`, `.video`, and `.pairedVideo` resources. The opt-in edited render is only `.fullSizePhoto` for a still without a paired video; edited videos and Live Photos are not exported and are counted as not included. A failed render is recorded as a variant failure and the original still imports. Resume repeats the choice stored in the checkpoint.
-- **Per-asset transactional export.** A multi-resource asset (Live Photo still + paired movie) is published to staging only after **every** one of its resources writes successfully; a partial failure rolls the asset's files back out, so the transfer pipeline never sees a half-exported Live Photo. Stems are shared across an asset's resources so the pair travels together by basename.
-- **Capture dates survive staging.** `PhotosExportPlanner` carries the asset creation instant as a fallback. After exporting all originals, `PhotosExportExecutor` pins one `ResolvedMediaDate` per asset: still metadata, then movie metadata, then filename, then valid Photos asset date, otherwise Unknown. A still's capture date and recorded offset win over a differing paired-movie timestamp, including midnight boundaries. Staging creation/mtime never count as capture dates. Content-bound `SourceDateHint` snapshots pass through `PhotosImportContext` → `RunConfiguration` → both planner lanes and the execution re-plan; changed or newly added staging bytes abort planning. User review overrides still win. Native video date reads use restricted AVFoundation metadata with a four-load cap, ten-second deadline and cancellation polling; explicit QuickTime creation-date offsets steer local-day buckets. Original resource bytes and content identifiers are never rewritten, so final renamed Live Photos still pair by metadata in their shared directory.
-- **Review-gated, destination pinned at click time.** `PhotosImportStore.prepareImport` captures the active organize destination and returns a `PhotosImportContext` (mirrors `WatchedImportContext`); `RunCoordinator.startPreview(photosImportContext:)` runs preview → consent → transfer against the pinned staging source and destination, never Setup/profile. The transfer revalidates the destination and cancels (does not retarget) on a mismatch. Staging is deleted when a transfer run consumes it (a failed or cancelled preview counts), when the user discards an interrupted import or starts a new one, or when a prepare produced nothing; a prepare that finished but was never copied is not resumable and its staging is removed at the next launch. A stopped, paused or crashed prepare keeps its completely exported assets with a checkpoint (`.chronoframe_photos_checkpoint.json`) so the import can resume; a partially written asset is rolled back, or, if the app died mid-write, removed before the resume exports anything. The Photos library is never modified regardless of outcome.
-- **Limited-library authorization is honored.** macOS has no read-only Photos level, so Chronoframe requests `.readWrite` and simply never writes; `.limited` grants a user-chosen subset, which the browser imports as-is.
-
-## NAS Assessment And Remote Copy
-
-- `NASCapability.isEnabled` gates the NAS Library workspace: false in release builds, and in DEBUG only with `CHRONOFRAME_ENABLE_NAS=1`. The remote copy policy is **not** gated by it (INV-28).
-- Assessment (`NASAssessmentScanner`, `NASAssessmentStore`) is read-only on the library and keeps its state under Application Support `nas/` (INV-27).
-- Remote copy policy: `NASVolumeClassifier` and `NASRemoteCopyPolicy` decide what a destination is; `NASCopyDestinationQualifier` with `NASCopyDestinationRefusal` / `NASDeduplicateFolderRefusal` produce the plain-language refusals.
-- Requirements, gates and ADRs are in `docs/NAS_REQUIREMENTS.md`. `ChronoframeNASProbeTool` is local-only qualification evidence, not a CI dependency.
-
-## Sandbox Status
-
-Run cancellation stays busy ("Stopping…") until the engine finishes and finalizes its receipt. Keep the stream consumer, security scope and destination lease alive; final counts/outcomes come from the execution result, including a successful completion already committed before the cancel click. Undo Reorganize runs directly through `ReorganizeExecutor.revert`, so `RunSessionStore` supplies its own per-operation cancellation flag and reports cancellation only when the executor stops before processing all items. Never publish a cancelled summary from the last progress sample or close import staging while workers are stopping.
-
-`ui/Packaging/Chronoframe.entitlements` enables the App Sandbox with user-selected read/write file access and security-scoped bookmarks for Developer ID distribution. Organize and dedupe rely on stored folder bookmarks; keep scoped access lifecycle changes synchronized across both flows so one mutating path is not sandbox-ready while another is not.
-
-Release packaging defaults to Developer ID signed, hardened-runtime, notarized, stapled artifacts. Local ad hoc archives require the explicit `ui/archive.sh --local` mode and must not be treated as releasable assets.
-
-## Documentation Sources Of Truth
-
-**Release state (approved and live; snapshot 2026-10-22, US listing rechecked 2026-11-21):** 2.0 (511) and Chronoframe Unlock were approved and released, and the US listing shows **Free** with the **$14.99 US** unlock (Family Sharing on). History: App Review rejected 2.0 (507) on 2026-10-19 under 2.1(b) because Chronoframe Unlock could not be found; the fix, Settings → License → Unlock Chronoframe… (PR #251), shipped through 510 and 511. The evidence is in `docs/app-review-*.md` and `docs/release-2.0-*-manual-session.md`; treat those as records, not instructions. Never infer purchase or Restore results from UI fixtures, and never reset a user's allowance or purchase to prepare evidence.
-
-- `README.md`, `docs/QUICK_START.md`, `docs/FAQ.md`, and `docs/TROUBLESHOOTING.md` are the public product guidance.
-- `docs/SAFETY_AND_RECOVERY.md` is the shared plain-language and technical contract for locking, content verification, journals, interruption states, and artifact retention.
-- `docs/TECHNICAL.md` is the current developer architecture and artifact reference.
-- `docs/production-readiness-certification.md` is the release-gate evidence ledger.
-- `docs/release-2.0-*-manual-session.md` and `docs/app-review-*.md` are the signed-session and App Review evidence for each build (500 through 511).
-- `docs/remaining-work-plan.md` lists only unfinished certification and product-decision work.
-- `docs/free-trial-plan.md` is the access-policy source of truth. On October 16, 2026 the owner confirmed no existing customers and approved a direct free V2 launch: 500 organized files and 100 duplicates trashed cumulatively per Apple Account per Mac, $14.99 US non-consumable lifetime unlock with Family Sharing, unlimited scanning/preview/review/history, and ungated revert that refunds allowance. `ChronoframeUnlock.defaultPolicy()` disables live and cached legacy grants; there is no acquisition cutoff or seven-day paid rollout. Keep the historical migration policy opt-in for tests only. Read the plan before entitlement, trial-allowance, or pricing work.
-
-The accessibility audit exercises metered IAP presentation without StoreKit: selected debug
-`UITestScenario` cases inject a locked entitlement and partial ledger balance through `AppState`.
-Keep that seam deterministic; do not run the audit under `MAS_BUILD` or make CI depend on an App
-Store account. `LiveAppTransactionClient` uses `AppTransaction.appTransactionID` when compiled by
-Swift 6.1+ and retains the original-purchase-date fallback for the Swift 6.0 CI toolchain.
-- `prodsec/Chronoframe/` contains historical review artifacts. Keep their findings for audit traceability, but do not treat old proposed implementations as current architecture.
+- `git push`, force-push, and anything that rewrites shared history. (Opening a pull request for a branch the owner already approved pushing does not need a second OK.)
+- Uploading a build to App Store Connect or TestFlight, submitting for review, and changing the listing, price or in-app purchase.
+- Running the **Deploy Site** workflow or merging a publishing PR for `site/`.
+- Any real StoreKit purchase or Restore, and resetting a trial allowance or purchase. Never infer purchase or Restore results from UI fixtures.
+- Posting anywhere public (Reddit, social, press, forums) and sending email.
+- Ticking an `owner-check` row, or setting `pass-hardware` in a plan ledger. Those record what the owner watched pass on a real Mac.
+- Driving the real app on the owner's Mac: only in a test window on test folders, with the owner nearby.
 
 ## Work Tracking
 
@@ -179,15 +134,71 @@ Pending work is tracked as issues in the private repository `Nishith/chronoframe
 - An issue labelled `proposal` is not accepted; do not start it until the owner removes the label. An `owner-check` issue needs the owner's hands: prepare what you can, but never tick a row you did not watch pass on a real Mac.
 - A cloud session reads the tracker only after `Nishith/chronoframe-planning` is attached to it. When the tracker cannot be reached the script says so, removes any old snapshot, and exits 0; carry on and say that status could not be read.
 
-## User-Facing Error Handling
+## Commands
 
-License settings purchases and restores must dismiss pending operation refusals before the shared entitlement store publishes ownership. `UnlockSheet.onBeforeUnlock` handles both actions in the voluntary sheet; the License pane's direct restore follows the same rule. `AppState.retryAfterUnlock` requires a still-active refusal, so a queued callback after dismissal cannot start work. `SettingsUnlockSafetyTests` covers both windows' shared state and preserves normal operation-triggered retries.
+All commands run from the repo root. `script/swift_local.sh` sets the isolated `HOME` and module cache that CI uses; prefer it over hand-written environment prefixes.
 
-History owns a per-load destination security scope, including recovery and indexing. Destination bookmarks are also retained persistently by archive root under `history.destination.<base64 canonical path>` in `PreferencesStore`, independently of the current manual/profile/dedupe destination, so changing Setup during a captured run does not revoke later receipt access. Receipt detail sheets hold a scope while visible and verification holds a separate lease through completion. History refresh failures preserve the same archive's loaded snapshot; permission failures show **Reconnect your archive folder → Choose Folder…**, not empty-history claims. Reconnection must select the same canonical root, preserve Setup/profile selection, save refreshed access and reload automatically. A different root is rejected with an explanation; never silently retarget a recovery action.
+```bash
+script/swift_local.sh suite                 # authoritative unit-test lane: fresh-process XCTest shards, as CI runs it
+script/swift_local.sh test                  # one SwiftPM run, for iterating
+script/swift_local.sh test SomeTestClass    # or SomeTestClass/testMethod
+script/swift_local.sh build                 # build sources and tests
+script/swift_local.sh coverage              # meaningful coverage gate (95%+ on domain logic)
+script/swift_local.sh guards [BASE_REF]     # every script/check_*.sh guard CI runs
+script/swift_local.sh xcode                 # unsigned Xcode build (CodeQL and the app target)
+script/swift_local.sh cli --source ~/Photos/Unsorted --dest ~/Photos/Organized --dry-run
+script/build_and_run.sh                     # build then launch the app (cd ui && ./build.sh to build only)
+git diff --check                            # before every commit
+```
 
-Receipt sheets read and decode off the main actor while holding an independent worker security scope. Large receipts render through a bounded-height `LazyVStack`; never instantiate every receipt row eagerly. The DEBUG-only `CHRONOFRAME_UI_TEST_LARGE_RECEIPT=1` history fixture and `testLargeReceiptRendersBoundedRowsAndRemainsDismissible` exercise 10,000 app-owned fixture records without touching user media.
+Xcode UI tests (do not force `CODE_SIGNING_ALLOWED=NO`; the XCTest runner needs local signing or Gatekeeper rejects it):
 
-Recent work improved error handling for nontechnical users. Preserve that tone.
+```bash
+xcodebuild -project ui/Chronoframe.xcodeproj -scheme Chronoframe -configuration Debug -derivedDataPath .tmp/ChronoframeXcodeTestDerivedData -destination "platform=macOS" test
+```
+
+German localization check:
+
+```bash
+xcodebuild -project ui/Chronoframe.xcodeproj -scheme Chronoframe -configuration Debug -derivedDataPath .tmp/ChronoframeDerivedData -destination "platform=macOS,arch=arm64" CODE_SIGNING_ALLOWED=NO SWIFT_EMIT_LOC_STRINGS=YES build
+python3 script/check_german_localization.py --baseline-ref origin/main --stringsdata-directory .tmp/ChronoframeDerivedData/Build/Intermediates.noindex/Chronoframe.build/Debug/ChronoframeApp.build/Objects-normal/arm64
+```
+
+Git pre-commit hook: `git config core.hooksPath script/git-hooks` once per clone. It runs the sub-second guards (staged whitespace, invariant tags, raw animations, `await` in `XCTAssert`, UI-test membership, Photos read-only, test dirs, Verify isolation, recovery helper) on every commit, whichever agent or person makes it. Slow checks stay in CI.
+
+Icon: the source of truth is the committed 1024px master `ui/Resources/Assets.xcassets/AppIcon.appiconset/icon_512x512@2x.png` (raster artwork). Regenerate smaller sizes with `swift ui/Tools/RestoreIconAlpha.swift <master-1024.png> <output-dir>`; it also repairs artwork flattened onto white and refuses artwork whose corners are already transparent. `ChronoframeIconTool` renders a **retired** hexagon design and refuses to write into `AppIcon.appiconset`.
+
+## Project Files And Targets
+
+SwiftPM and Xcode both discover sources from disk, so most new files need no project edits:
+
+| What you're adding | What to edit |
+|---|---|
+| A Swift file under `ui/Sources/` (any target) | **Nothing.** No target in `ui/Package.swift` uses a `sources:` list, and `ui/Chronoframe.xcodeproj` (`objectVersion = 70`) uses `PBXFileSystemSynchronizedRootGroup` for `ChronoframeApp`, `ChronoframeAppCore` and `ChronoframeCore`. |
+| A Swift test file under `ui/Tests/…` | **Nothing.** All five are SwiftPM test targets with a `path:` and no `sources:` list. |
+| A Swift file under **`ui/Xcode/UITests/`** | **`ui/Chronoframe.xcodeproj/project.pbxproj`.** It is not a SwiftPM target and Xcode compiles only what the project references, so an unregistered file is silently never built. `script/check_uitest_membership.sh` fails CI if you forget. |
+| A new SwiftPM target, or changed target settings | **`ui/Package.swift`.** |
+
+Do not hand-edit `project.pbxproj` for app or library sources; inventing UUIDs risks corrupting the project. `ui/Tests/ChronoframeAppTests/` files are also listed in `project.pbxproj`, but that is vestigial: the shared scheme's only `TestableReference` is `ChronoframeUITests.xctest`, so SwiftPM runs those tests, not Xcode.
+
+Do not put non-Swift files (Markdown notes, agent files) inside `ui/Sources/**`: the synchronized groups would copy them into the app bundle, and SwiftPM warns about unhandled files.
+
+## CI
+
+- Default branch is `main`. Branch names describe the change (`fix/…`, `docs/…`, `feature/…`).
+- **CI selects the newest installed Xcode with Swift 6 on `macos-15` (Swift 6.1.2 as of December 2026, per the job log); local toolchains are newer and more lenient.** A test can pass locally and fail to compile in CI, typically on actor isolation (reading `@MainActor` view properties inside an `XCTAssert` autoclosure of a non-isolated `XCTestCase`: mark such test classes `@MainActor`). Guard cross-module imports with `#if canImport(...)` so the single-target Xcode build compiles. Be careful with non-Sendable AppKit types (for example `NSImage?`) crossing async boundaries.
+- Use the `Motion` helpers, never raw `withAnimation` (`script/check_no_raw_animations.sh`).
+- **Guards** (`script/check_*.sh`, all run in CI, all cheap locally; `script/swift_local.sh guards` runs them): invariant tags, raw animations, Photos import read-only, Guardian restore verification, Verify never reaches mirror or restore, authorizer has no default, no `await` inside `XCTAssert`, App Intents never purchase, recovery goes through the helper, UI-test membership, MAS build lane, StoreKit config matches policy, test dirs are targets, detail views set a navigation title, and (PRs only) app-layer changes have tests.
+- `check_detail_views_set_navigation_title.sh` reads the view types `RootSplitView.detailView` switches to and fails if one never applies `.navigationTitle(`. Its parser recognizes only a single-line `TypeName(appState:` call per `case` and fails loudly on a count mismatch.
+- SwiftPM CI and the coverage script run groups of at most five XCTestCase suites in fresh processes (`script/run_swift_test_suites.sh`). The sharding was added for Swift 6.0.3 on the retired `macos-14-arm64` image, whose long-lived XCTest process could stop advancing; keep it until a combined run is verified on `macos-15`.
+- CodeQL (`.github/workflows/codeql.yml`) analyzes Swift with a manual SwiftPM build (`swift build --package-path ui --product ChronoframeApp --arch arm64 --disable-index-store` under `$RUNNER_TEMP` homes). The traced Xcode build used to hit the 60-minute timeout; if CodeQL times out, optimize the SwiftPM build path before narrowing scope or restoring the Xcode build.
+- Debug CI failures from the `gh` logs, then reproduce locally with the closest matching command.
+
+## Coverage
+
+`script/swift_meaningful_coverage.sh` enforces 95%+ on deterministic domain logic only: planning and path building, hashing, indexing, destructive executors, receipt writers and user-facing formatting. Raw SwiftPM aggregate coverage (about 62%) is misleading because SwiftUI view bodies are counted but not unit-tested. Never claim project-wide coverage above 95% without saying which metric.
+
+## User-Facing Text
 
 - `ui/Sources/ChronoframeAppCore/Support/UserFacingErrorMessage.swift` is the shared formatter for technical errors.
 - Error text should be plain, specific, action-oriented, and reassuring when appropriate.
@@ -196,138 +207,11 @@ Recent work improved error handling for nontechnical users. Preserve that tone.
 - `RunLogStore.append(issue:)` rewrites backend issue strings before showing them.
 - `HistoryStore` keeps failed cleanup entries visible and reports manual cleanup guidance when automatic cleanup cannot finish.
 - Tests should cover both the user-visible wording and the technical detail retention where useful for diagnostics.
-
-## Build And Test Commands
-
-Use a local cache/home when running SwiftPM tests. It avoids sandbox and module-cache noise.
-
-```bash
-/bin/zsh -lc "HOME=$PWD/.tmp/home XDG_CACHE_HOME=$PWD/.tmp/home/Library/Caches CLANG_MODULE_CACHE_PATH=$PWD/.tmp/modulecache SWIFTPM_MODULECACHE_OVERRIDE=$PWD/.tmp/modulecache swift test --package-path ui"
-```
-
-Swift coverage:
-
-```bash
-/bin/zsh -lc "HOME=$PWD/.tmp/home XDG_CACHE_HOME=$PWD/.tmp/home/Library/Caches CLANG_MODULE_CACHE_PATH=$PWD/.tmp/modulecache SWIFTPM_MODULECACHE_OVERRIDE=$PWD/.tmp/modulecache swift test --enable-code-coverage --package-path ui"
-jq '.data[0].totals.lines' ui/.build/arm64-apple-macosx/debug/codecov/ChronoframeUI.json
-```
-
-Meaningful Swift coverage gate (excludes SwiftUI view bodies, app entry points, and OS bridge wrappers; fails below 95%):
-
-```bash
-script/swift_meaningful_coverage.sh
-```
-
-Local Xcode build:
-
-```bash
-xcodebuild -project ui/Chronoframe.xcodeproj -scheme Chronoframe -configuration Debug -derivedDataPath .tmp/ChronoframeDerivedData -destination "generic/platform=macOS" CODE_SIGNING_ALLOWED=NO build
-```
-
-Xcode UI tests:
-
-```bash
-xcodebuild -project ui/Chronoframe.xcodeproj -scheme Chronoframe -configuration Debug -derivedDataPath .tmp/ChronoframeXcodeTestDerivedData -destination "platform=macOS" test
-```
-
-Do not force `CODE_SIGNING_ALLOWED=NO` for Xcode UI tests. The macOS XCTest runner needs Xcode's local/ad hoc signing path or Gatekeeper can reject the runner before it connects.
-
-The shared Xcode scheme runs the macOS UI-test target only. SwiftPM remains the authoritative lane for unit tests across `ChronoframeCore`, `ChronoframeAppCore`, and `ChronoframeApp`.
-
-CI-like Swift CodeQL build:
-
-```bash
-/bin/zsh -lc "HOME=$PWD/.tmp/home XDG_CACHE_HOME=$PWD/.tmp/home/Library/Caches CLANG_MODULE_CACHE_PATH=$PWD/.tmp/modulecache SWIFTPM_MODULECACHE_OVERRIDE=$PWD/.tmp/modulecache swift build --package-path ui --product ChronoframeApp --arch arm64 --disable-index-store"
-```
-
-Before committing, also run:
-
-```bash
-git diff --check
-```
-
-## Coverage Reality
-
-Be precise when discussing coverage.
-
-- `UserFacingErrorMessage.swift` had 98.2% line coverage.
-- Raw SwiftPM aggregate coverage was around 62% after the April 2026 meaningful coverage pass because SwiftUI view files are counted but are not all exercised by unit tests.
-- `script/swift_meaningful_coverage.sh` enforces 95%+ on deterministic domain algorithms, planning/path building, hashing, indexing, destructive executors, receipt writers, and user-facing formatting. Do not claim project-wide Swift coverage over 95% unless the metric excludes SwiftUI view rendering or includes a broader UI-test coverage story.
-
-## GitHub And CI
-
-- Default branch is `main`, not `master`.
-- Use `codex/...` branch names for Codex work unless the user asks otherwise.
-- The `app-layer-test-check` CI job (PRs only) runs `script/check_app_layer_changes_have_tests.sh` against the PR base. It fails if the diff touches App-layer source (`ChronoframeApp/**` or `ChronoframeAppCore/Stores/**`) with no test change. This backstops the coverage gate, which only reaches `ChronoframeCore`. Escape hatch for genuinely test-free edits: `[skip-app-test-check]` in a commit message.
-- The `detail-view-title-check` CI job runs `script/check_detail_views_set_navigation_title.sh`. It reads the view types `RootSplitView.detailView` switches to and fails if one of them never applies a `.navigationTitle(` modifier, so a new destination cannot ship with its header under the titlebar. It matches the applied modifier rather than the bare identifier, so a view that keeps a `navigationTitle` constant but drops the modifier is still caught. Its parser only recognizes a single-line `TypeName(appState:` call per `case`, so it cross-checks the parsed view count against the switch's `case` count and fails loudly on a mismatch rather than silently skipping a case it can't parse.
-- SwiftPM CI and the meaningful coverage script use `script/run_swift_test_suites.sh` to run groups of at most five XCTestCase suites in fresh processes. The sharding was added for Swift 6.0.3 on GitHub's retired `macos-14-arm64` image, whose long-lived XCTest process could stop advancing mid-suite. CI now runs on `macos-15`; keep the sharding until a combined run is verified on the current runner.
-- **CI selects the newest installed Xcode with Swift 6 on `macos-15` (Swift 6.1.2 as of December 2026, per the CI log); local toolchains are newer and more lenient.** A test can pass locally and fail to compile in CI, typically on actor isolation (for example reading `@MainActor` view properties inside an `XCTAssert` autoclosure of a non-isolated `XCTestCase`; mark such test classes `@MainActor`). Also guard cross-module imports with `#if canImport(...)` so the single-target Xcode build compiles.
-- GitHub authentication is configured for `gh` in this workspace.
-- CodeQL workflow is `.github/workflows/codeql.yml`.
-- CodeQL analyzes Swift on macOS.
-- Swift CodeQL uses manual build mode with SwiftPM. Push CodeQL previously used
-  Xcode manual build mode, but the traced Xcode build could hit the 60 minute
-  workflow timeout during Swift module emission. The build command currently
-  uses:
-
-```bash
-mkdir -p "$RUNNER_TEMP/swiftpm-home" "$RUNNER_TEMP/swiftpm-cache" "$RUNNER_TEMP/modulecache"
-HOME="$RUNNER_TEMP/swiftpm-home" \
-XDG_CACHE_HOME="$RUNNER_TEMP/swiftpm-cache" \
-CLANG_MODULE_CACHE_PATH="$RUNNER_TEMP/modulecache" \
-SWIFTPM_MODULECACHE_OVERRIDE="$RUNNER_TEMP/modulecache" \
-  swift build --package-path ui --product ChronoframeApp --arch arm64 --disable-index-store
-```
-
-Swift CodeQL can look stuck for a long time while compiling under tracing. If it
-times out, prefer optimizing the full app SwiftPM CodeQL build path before
-considering narrower build scope or restoring the slower traced Xcode build on
-push.
-
-Xcode project membership is mostly automatic. `ui/Chronoframe.xcodeproj` is
-`objectVersion = 70` and declares a `PBXFileSystemSynchronizedRootGroup` for
-`ChronoframeApp`, `ChronoframeAppCore`, and `ChronoframeCore`, so a new Swift
-file under any of those three source roots is compiled without any project edit.
-`ui/Package.swift` likewise uses no explicit `sources:` lists, so SwiftPM
-auto-discovers both sources and the four `ui/Tests/…` test targets. Do not
-hand-edit `project.pbxproj` for app, library, or SwiftPM test sources.
-
-`ui/Xcode/UITests/` is the one place that still needs manual registration in
-`project.pbxproj`. It is not a SwiftPM target, so `swift test` never sees it,
-and Xcode compiles only what the project references — so an unregistered UI-test
-file would be silently never built or run while every other lane passed.
-`script/check_uitest_membership.sh` guards it: it resolves the
-`ChronoframeUITests` target's own Sources build phase and follows each build
-file through its `fileRef` to a path, so neither a wrong-target registration nor
-a same-basename file in a subdirectory can produce a false pass. It also flags
-references to files that no longer exist.
-
-Note that `ui/Tests/ChronoframeAppTests/` files are also individually listed in
-`project.pbxproj`, but that is vestigial. The shared scheme's only
-`TestableReference` is `ChronoframeUITests.xctest`, so CI's Xcode lane never runs
-`ChronoframeAppTests`; SwiftPM does. Registering new files there changes nothing.
-
-Past Swift CodeQL failures included Swift 6 sendability issues, especially around `NSImage?` crossing async boundaries. Be careful with non-Sendable AppKit types in async groups and actor/nonisolated contexts.
-
-## Release Scope
-
-Version 2.0 shipped through the Mac App Store only (owner decision 2026-09-28), so the Developer ID, notarization and 1-TB benchmark gates in the June certification are out of scope for 2.0; see `docs/remaining-work-plan.md` and `docs/production-readiness-certification.md`. Verify freshness before relying on release or CI details for a new task.
-
-## Packaging And Launch Notes
-
-- For a manually assigned Mac App Store build number, set `CHRONOFRAME_BUILD_NUMBER` in the build environment. `ui/Packaging/stamp_version.sh` overrides `CURRENT_PROJECT_VERSION` with the Git commit count unless that environment override is present. Check the actual archived and exported `Info.plist` before upload; Xcode command-line settings alone do not prove the final build number.
-
-- `.codex/environments/environment.toml` is autogenerated. Do not edit it manually.
-- Codex's configured Run action calls `./script/build_and_run.sh`.
-- `ui/archive.sh` defaults to release mode and must fail without Developer ID identity, team ID, notarization credentials, and successful stapling. Use `--local` only for non-release ad hoc archives.
-- `ChronoframePackagingTool` validates packaged app bundles.
-- `ui/Tests/ChronoframePackagingTests/` uses injectable command runners so signing and Gatekeeper tests stay deterministic.
-
-## UI And Design Notes
-
-Chronoframe is a native macOS SwiftUI app with a restrained, work-focused Meridian visual language. The amber waypoint dot is a key brand motif.
+- When changing user-visible failure behavior, add tests that assert the wording a nontechnical user will see.
 
 ### Localization
+
+German ships in both catalogs. Look up a template with `%@` first (`AppLocalization.format`) and fill it in afterwards; never look up an interpolated sentence. Baseline catalog keys must be preserved (the check script fails if one disappears), so retire a key by leaving it in place. A punctuation-only key (a lone em dash) breaks the SwiftPM build only.
 
 - App copy lives in `ChronoframeApp/Resources/Localizable.xcstrings`; AppCore uses `LocalizableCore.xcstrings` through `CoreL10n.text`, which explicitly selects that table and its resource bundle. German is covered in both catalogs, including shared native Core model display keys consumed by App views. Keep user paths, names, persisted identifiers and protocol/diagnostic prefixes verbatim.
 - SwiftUI literals localize automatically, but `String` values and AppKit controls do not. Use localized construction for dynamic sentences, complete singular/plural phrases, and explicit app-bundle lookups for model-supplied static keys. Do not assemble English plural suffixes. `AppLocalization.string` resolves app-authored dynamic keys; never apply it to arbitrary user content.
@@ -336,7 +220,9 @@ Chronoframe is a native macOS SwiftUI app with a restrained, work-focused Meridi
 - German Photos permission/copyright text is in `ChronoframeApp/Resources/de.lproj/InfoPlist.strings`. `GermanLocalizationTests` in both App and AppCore check real compiled lookups, interpolation and catalog coverage; `LibraryHealthCopyTests` checks typed German health messages.
 - For a localization audit, build with `SWIFT_EMIT_LOC_STRINGS=YES` and compare the emitted arm64 `.stringsdata` keys against the appropriate catalog by source module. Normal builds keep extraction off. Runtime checks remain necessary for model-supplied keys and AppKit controls that extraction cannot discover.
 
-When editing UI:
+## UI And Accessibility
+
+Chronoframe is a native macOS SwiftUI app with a restrained, work-focused "Meridian" visual language. The amber waypoint dot is the brand motif.
 
 - Keep it native and practical. This is an operational desktop app, not a marketing page.
 - Prefer native controls and predictable macOS workflows.
@@ -353,46 +239,35 @@ Chronoframe targets the Apple "sets the standard" bar. Treat these as expectatio
 - **Reduced-sensory settings:** motion through `Motion`/`.motion(_:value:)` (guarded by `check_no_raw_animations.sh`), plus `accessibilityReduceTransparency` and `accessibilityDifferentiateWithoutColor` where color/translucency carries meaning.
 - **Dynamic Type:** size text with `.scaledFont(_:)`, not fixed `Font.system(size:)`.
 - **Live announcements:** route VoiceOver announcements through a pure planner that assigns a priority (`RunAnnouncementPlanner`); only terminal outcomes use `.high`. Routine progress must not interrupt.
-- **Audit gate:** `ChronoframeUITests.testAccessibilityAuditAcrossScenarios` runs Apple's `performAccessibilityAudit` across every scenario and logs each finding with its element identity. It is warn-only until the backlog is cleared, then a hard gate; do not regress it. New top-level surfaces should be added as audited scenarios.
+- **Audit gate:** `ChronoframeUITests.testAccessibilityAuditAcrossScenarios` runs Apple's `performAccessibilityAudit` across every scenario and logs each finding with its element identity. It is a hard gate: the `xcode-accessibility-audit` CI job fails on any issue not in `accessibilityAuditAllowlist` (keep that list for verified Apple false positives only). `CHRONOFRAME_A11Y_AUDIT_WARN_ONLY=1` turns failures into log lines for local exploration; never set it in CI. Add new top-level surfaces as audited scenarios.
 
-## Files And Directories To Avoid
+## Feature Notes
 
-- `.claude/worktrees/` contains stale generated worktrees. Do not treat it as source of truth.
-- `.codex/environments/environment.toml` is autogenerated.
-- Ignore generated caches and build outputs unless the task explicitly concerns them:
-  - `.coverage`
-  - `.tmp/`
-  - `ui/.build/`
-  - `ui/build/`
+Read the matching note before changing an area; each is short.
 
-## Development Habits That Matter Here
+| Before you change… | Read |
+|---|---|
+| Deduplicate: `DeduplicateScanner`, `DeduplicationPlanner`, `DeduplicateExecutor`, dedupe journals, thumbnails, perceptual video matching, `Views/Deduplicate/` | `docs/agents/deduplicate.md` |
+| Watched Sources: `WatchedSourceFreshness`, `FileSystemMonitor`, `WatchedSourcesStore`, `WatchedSourcesView` | `docs/agents/watched-sources.md` |
+| Apple Photos import: `Photos*` services, `PhotosExportPlanner`/`Executor`, `PhotosImportStore`, `Views/Photos/` | `docs/agents/photos-import.md` |
+| NAS assessment or the remote copy policy: `NAS*` types, `Views/NAS/` | `docs/agents/nas.md` (requirements and ADRs: `docs/NAS_REQUIREMENTS.md`) |
+| Run cancellation, sandbox and security-scoped access, History, receipt sheets | `docs/agents/run-history-and-access.md` |
+| Unlock, trial allowance, StoreKit, License settings, `Views/Purchase/` | `docs/agents/purchases.md` and `docs/free-trial-plan.md` |
+| Archiving, signing, build numbers, App Store upload, release history | `docs/agents/release-packaging.md` |
+| The marketing website under `site/` | `docs/agents/site.md` |
 
-- Prefer `rg` and `rg --files` for searching.
-- Use `apply_patch` for manual file edits.
-- Preserve user changes in the worktree; do not reset or checkout files unless explicitly asked.
-- When debugging CI, inspect the GitHub logs with `gh` if auth is available, then reproduce locally with the closest matching command.
-- When adding Swift code, files under `ui/Sources/` and `ui/Tests/` need no project edits (SwiftPM and Xcode both auto-discover); only `ui/Xcode/UITests/` files must be added to `ui/Chronoframe.xcodeproj/project.pbxproj` by hand, and `script/check_uitest_membership.sh` fails CI if you forget.
-- When changing user-visible failure behavior, add tests that assert the wording a nontechnical user will see.
-- App-layer fixes (views, view-models, coordinators, stores) need a regression test, not just a code change. The `app-layer-test-check` guard enforces this on PRs. If a value is correct but renders stale, suspect observation wiring (a view reading a computed property that crosses into an `ObservableObject` it does not observe) — see `ChronoframeApp/Views/Deduplicate/DeduplicateView.swift`.
+## Documentation Sources Of Truth
 
+- `README.md`, `docs/QUICK_START.md`, `docs/FAQ.md` and `docs/TROUBLESHOOTING.md` are the public product guidance.
+- `docs/SAFETY_AND_RECOVERY.md` is the shared plain-language and technical contract for locking, content verification, journals, interruption states and artifact retention.
+- `docs/TECHNICAL.md` is the developer architecture and artifact reference.
+- `docs/free-trial-plan.md` is the access-policy source of truth.
+- `docs/production-readiness-certification.md`, `docs/release-2.0-*-manual-session.md` and `docs/app-review-*.md` are release evidence: records, not instructions.
+- `docs/plan/<topic>/` folders say how something will be built and `DECISIONS.md` says why; neither says whether it is done (that is the tracker).
+- `prodsec/Chronoframe/` holds historical review artifacts. Keep their findings for audit traceability, but do not treat old proposed implementations as current architecture.
 
-## Marketing Website
+## Files To Ignore
 
-`site/` is a static GitHub Pages site (no framework/build step). `site/README.md` documents
-preview, publishing, and the offer verification checklist. Run `python3 script/check_site.py`
-for HTML/link/media checks; use `python3 script/preview_site.py` for a local preview with
-MP4 byte-range support. `Check Website` runs on site PRs, including
-`python3 script/test_site_release_gate.py`, which exercises the actual Pages validation
-command against isolated publication states. `Deploy Site` runs `check_site.py --release`
-before artifact upload and deployment. Run that release check immediately before
-merging the publishing PR; it accepts verified proof or recorded explicit owner
-approval for early website publication. Draft PR checks permit held work.
-The owner approved publishing ahead of public V2 on 2026-10-18 (recorded in `site/assets/product-proof.json`). Asset checksums, approval and release observations live in
-`site/assets/product-proof.json`. The self-hosted one-minute demo has native controls, WebVTT and
-an HTML transcript; optional `site.js` adds chapter shortcuts. Keep playback user-initiated.
-Keep visible pricing and JSON-LD in sync. Early website publication does not authorize
-changing the submitted app or its storefront. Development requirements and features
-can differ from the live App Store.
-`site/quick-start.html` is the concise on-site Organize guide; keep its steps aligned
-with public product docs. Support topic anchors (including `#purchases`) and the
-homepage's linked full-size preview are native keyboard paths; preserve them.
+- `.claude/worktrees/`: agent worktrees; never a source of truth.
+- `.codex/environments/environment.toml`: autogenerated; do not edit.
+- Generated caches and build outputs: `.tmp/`, `ui/.build/`, `ui/build/`.
