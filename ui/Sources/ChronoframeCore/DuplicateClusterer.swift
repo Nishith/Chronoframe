@@ -18,14 +18,20 @@ public enum DuplicateClusterer {
         featurePrintDistance: FeaturePrintDistance? = nil,
         featurePrintDataProvider: FeaturePrintDataProvider? = nil
     ) -> [DuplicateCluster] {
-        // Pair members are committed alongside their primary, so we cluster
-        // only on primaries (those with no partner OR who are listed first
-        // in their pair). We attach the secondary back when emitting.
+        // Pair members are committed alongside their primary, so when BOTH
+        // halves are present in `candidates` (e.g. RAW+JPEG), we cluster only
+        // on the lexicographically first half and attach its partner back when
+        // emitting. When a partner is NOT in `candidates` (e.g. Live Photo
+        // `.MOV` files, which are excluded from photo clustering), the sole
+        // present half MUST still participate regardless of path ordering
+        // (CF-19: `IMG_1.heic > IMG_1.MOV` in ASCII).
+        let candidatesByPath = Dictionary(uniqueKeysWithValues: candidates.map { ($0.path, $0) })
         let primaries = candidates.filter { candidate in
-            guard let partner = candidate.pairedPath else { return true }
+            guard let partner = candidate.pairedPath, candidatesByPath[partner] != nil else {
+                return true
+            }
             return candidate.path < partner
         }
-        let candidatesByPath = Dictionary(uniqueKeysWithValues: candidates.map { ($0.path, $0) })
 
         let sorted = primaries.sorted { lhs, rhs in
             (lhs.captureDate ?? .distantPast) < (rhs.captureDate ?? .distantPast)

@@ -290,6 +290,47 @@ final class DeduplicateTests: XCTestCase {
         XCTAssertEqual(clusters.first?.kind, .nearDuplicate)
     }
 
+    func testLowercaseHeicLivePhotosWithExcludedMovPartnersStillClusterInNearAndBurst() {
+        let baseDate = Date(timeIntervalSinceReferenceDate: 0)
+        // Live Photo `.MOV` partners are excluded from `candidates` by `DeduplicateScanner`.
+        // ASCII `'h' > 'M'` makes `IMG_1.heic > IMG_1.MOV`; the still must still be clustered (CF-19).
+        let candidates = [
+            candidate(
+                path: "/dest/IMG_0001.heic",
+                captureDate: baseDate,
+                dhash: 0xAAAA,
+                featurePrintData: Data([1]),
+                qualityScore: 0.8,
+                pairedPath: "/dest/IMG_0001.MOV",
+                isLivePhotoStill: true
+            ),
+            candidate(
+                path: "/dest/IMG_0001_2.HEIC",
+                captureDate: baseDate.addingTimeInterval(2),
+                dhash: 0xAAAA,
+                featurePrintData: Data([2]),
+                qualityScore: 0.5,
+                pairedPath: "/dest/IMG_0001.MOV",
+                isLivePhotoStill: true
+            ),
+        ]
+        let config = DeduplicateConfiguration(destinationPath: "/dest", timeWindowSeconds: 30, dhashHammingThreshold: 5)
+
+        let clusters = DuplicateClusterer.cluster(
+            candidates: candidates,
+            configuration: config,
+            burstWindowSeconds: 10,
+            featurePrintDistance: { _, _ in 0.1 }
+        )
+
+        XCTAssertEqual(clusters.count, 1, "Live Photo stills whose .MOV partners are absent from candidates must cluster")
+        XCTAssertEqual(clusters.first?.kind, .burst)
+        XCTAssertEqual(
+            Set(clusters.first?.members.map(\.path) ?? []),
+            ["/dest/IMG_0001.heic", "/dest/IMG_0001_2.HEIC"]
+        )
+    }
+
     func testClustererDoesNotCreateMutableClusterFromDhashOnlyMatch() {
         let baseDate = Date(timeIntervalSinceReferenceDate: 0)
         let candidates = [
