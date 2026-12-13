@@ -1,5 +1,6 @@
-import ChronoframeCLIKit
-import ChronoframeCore
+@testable import ChronoframeAppCore
+@testable import ChronoframeCLIKit
+@testable import ChronoframeCore
 import Foundation
 import XCTest
 
@@ -502,6 +503,223 @@ final class CLIIntegrationTests: XCTestCase {
         XCTAssertEqual(secondExit, 0)
         let complete = try lastJSONPayload(ofType: "complete", in: second.lines)
         XCTAssertEqual(complete["status"] as? String, "nothing_to_copy")
+    }
+
+    // AGENTS-INVARIANT: 8
+    @MainActor
+    func testRevertProgrammaticEmptyDestDoesNotResolveToCWD() async throws {
+        let receiptURL = temporaryDirectory.appendingPathComponent("audit_receipt_test.json")
+        try Data(#"{"schemaVersion":3,"status":"COMPLETED","transfers":[]}"#.utf8).write(to: receiptURL)
+
+        let options = CLIOptions(
+            destinationPath: "",
+            revertReceiptPath: receiptURL.path
+        )
+        do {
+            _ = try await ChronoframeCLI.run(options: options, output: { _ in })
+            XCTFail("Expected CLIError.usage for empty --dest on --revert")
+        } catch let error as CLIError {
+            guard case .usage = error else {
+                XCTFail("Expected CLIError.usage, got \(error)")
+                return
+            }
+        }
+    }
+
+    // AGENTS-INVARIANT: 19
+    // AGENTS-INVARIANT: 21
+    @MainActor
+    func testRebuildCacheDoesNotClearCacheWhenDestinationIsLockedOrOverlapsSource() async throws {
+        let source = try makeDirectory("source")
+        let destination = try makeDirectory("destination")
+        try writeFile(source.appendingPathComponent("IMG_1.jpg"), contents: "photo")
+        let dbURL = destination.appendingPathComponent(".organize_cache.db")
+
+        // Seed a cache entry we can inspect afterwards.
+        try withDatabase(at: dbURL) { db in
+            try db.saveCacheRecords([
+                FileCacheRecord(
+                    namespace: .destination,
+                    path: destination.appendingPathComponent("existing.jpg").path,
+                    identity: FileIdentity(size: 5, digest: "deadbeef"),
+                    size: 5,
+                    modificationTime: 100
+                ),
+            ])
+        }
+
+        // Case 1: Destination is locked by another process/operation (INV-19).
+        let lockLease = try DestinationOperationLock.acquire(
+            destinationRoot: destination,
+            surface: "test",
+            operation: "competing"
+        )
+        let lockedExit = await ChronoframeCLI.run(
+            arguments: ["--source", source.path, "--dest", destination.path, "--dry-run", "--rebuild-cache"],
+            output: { _ in }
+        )
+        lockLease.release()
+
+        XCTAssertNotEqual(lockedExit, 0, "CLI must fail when destination is locked")
+        let remainingAfterLock = try withDatabase(at: dbURL) { try $0.cacheRecordCount(namespace: .destination) }
+        XCTAssertEqual(
+            remainingAfterLock,
+            1,
+            "--rebuild-cache must NOT mutate .organize_cache.db before acquiring DestinationOperationLock"
+        )
+
+        // Case 2: Source overlaps destination (INV-21).
+        let overlappingSource = destination.appendingPathComponent("inside", isDirectory: true)
+        try FileManager.default.createDirectory(at: overlappingSource, withIntermediateDirectories: true)
+        let overlapExit = await ChronoframeCLI.run(
+            arguments: ["--source", overlappingSource.path, "--dest", destination.path, "--dry-run", "--rebuild-cache"],
+            output: { _ in }
+        )
+
+        XCTAssertNotEqual(overlapExit, 0, "CLI must reject overlapping source/destination")
+        let remainingAfterOverlap = try withDatabase(at: dbURL) { try $0.cacheRecordCount(namespace: .destination) }
+        XCTAssertEqual(
+            remainingAfterOverlap,
+            1,
+            "--rebuild-cache must NOT mutate .organize_cache.db when source overlaps destination"
+        )
+    }
+
+    // AGENTS-INVARIANT: 19
+    @MainActor
+    func testCancelledCLITransferAndRevertHoldLockUntilEngineWorkersFinish() async throws {
+        let savedFactory = ChronoframeCLI.engineFactory
+        addTeardownBlock {
+            Task { @MainActor in ChronoframeCLI.engineFactory = savedFactory }
+        }
+
+        // 1. Transfer cancellation
+        let source = try makeDirectory("cancel-src")
+        let destination = try makeDirectory("cancel-dst")
+        try writeFile(source.appendingPathComponent("IMG_20240501_120000.jpg"), contents: "photo-bytes")
+
+        let enteredCopy = DispatchSemaphore(value: 0)
+        let allowCopyToFinish = DispatchSemaphore(value: 0)
+        ChronoframeCLI.engineFactory = { authorizer, profiles in
+            var transferExecutor = TransferExecutor()
+            transferExecutor.exclusiveRename = { src, dst in
+                enteredCopy.signal()
+                allowCopyToFinish.wait()
+                return TransferExecutor.systemExclusiveRename(from: src, to: dst)
+            }
+            return SwiftOrganizerEngine(
+                authorizer: authorizer,
+                profilesRepository: profiles,
+                transferExecutor: transferExecutor
+            )
+        }
+
+        let transferTask = Task { @MainActor in
+            try await ChronoframeCLI.run(
+                options: CLIOptions(
+                    sourcePath: source.path,
+                    destinationPath: destination.path,
+                    workerCount: 1,
+                    assumeYes: true
+                ),
+                output: { _ in }
+            )
+        }
+
+        let didEnterCopy: Bool = await withCheckedContinuation { cont in
+            DispatchQueue.global(qos: .userInitiated).async {
+                cont.resume(returning: enteredCopy.wait(timeout: .now() + 5) == .success)
+            }
+        }
+        XCTAssertTrue(didEnterCopy, "Transfer worker should have entered exclusiveRename")
+
+        transferTask.cancel()
+        try await Task.sleep(nanoseconds: 100_000_000)
+
+        XCTAssertThrowsError(
+            try DestinationOperationLock.acquire(
+                destinationRoot: destination,
+                surface: "test",
+                operation: "competing"
+            ),
+            "CLI must NOT release DestinationOperationLock while cancelled transfer workers are still running"
+        )
+
+        allowCopyToFinish.signal()
+        _ = try? await transferTask.value
+
+        let leaseAfterTransfer = try DestinationOperationLock.acquire(
+            destinationRoot: destination,
+            surface: "test",
+            operation: "after-cancel"
+        )
+        leaseAfterTransfer.release()
+
+        // 2. Revert cancellation
+        let logs = destination.appendingPathComponent(".organize_logs", isDirectory: true)
+        let receiptURL = try XCTUnwrap(
+            try FileManager.default.contentsOfDirectory(at: logs, includingPropertiesForKeys: nil)
+                .first { $0.lastPathComponent.hasPrefix("audit_receipt_") && $0.pathExtension == "json" }
+        )
+
+        let enteredRevert = DispatchSemaphore(value: 0)
+        let allowRevertToFinish = DispatchSemaphore(value: 0)
+        let signalledOnce = LineRecorder()
+        ChronoframeCLI.engineFactory = { authorizer, profiles in
+            var revertExecutor = RevertExecutor()
+            revertExecutor._boundaryPathResolver = { url in
+                if signalledOnce.lines.isEmpty {
+                    signalledOnce.append("entered")
+                    enteredRevert.signal()
+                    allowRevertToFinish.wait()
+                }
+                return SafePathContainment.resolvedPath(for: url, treatAsDirectory: false)
+            }
+            return SwiftOrganizerEngine(
+                authorizer: authorizer,
+                profilesRepository: profiles,
+                revertExecutor: revertExecutor
+            )
+        }
+
+        let revertTask = Task { @MainActor in
+            try await ChronoframeCLI.run(
+                options: CLIOptions(
+                    destinationPath: destination.path,
+                    revertReceiptPath: receiptURL.path
+                ),
+                output: { _ in }
+            )
+        }
+
+        let didEnterRevert: Bool = await withCheckedContinuation { cont in
+            DispatchQueue.global(qos: .userInitiated).async {
+                cont.resume(returning: enteredRevert.wait(timeout: .now() + 5) == .success)
+            }
+        }
+        XCTAssertTrue(didEnterRevert, "Revert worker should have entered revertExecutor")
+
+        revertTask.cancel()
+        try await Task.sleep(nanoseconds: 100_000_000)
+
+        XCTAssertThrowsError(
+            try DestinationOperationLock.acquire(
+                destinationRoot: destination,
+                surface: "test",
+                operation: "competing-revert"
+            ),
+            "CLI must NOT release DestinationOperationLock while cancelled revert workers are still running"
+        )
+
+        allowRevertToFinish.signal()
+        _ = try? await revertTask.value
+
+        let leaseAfterRevert = try DestinationOperationLock.acquire(
+            destinationRoot: destination,
+            surface: "test",
+            operation: "after-revert-cancel"
+        )
+        leaseAfterRevert.release()
     }
 
     private func makeDirectory(_ name: String) throws -> URL {

@@ -259,7 +259,15 @@ public enum CLIParser {
             throw CLIError.usage("--workers must be between 1 and \(maxWorkers) (got \(options.workerCount)).")
         }
 
-        if options.revertReceiptPath != nil {
+        if let receiptPath = options.revertReceiptPath {
+            guard !receiptPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw CLIError.usage("--revert requires a non-empty receipt path.")
+            }
+            if let destination = options.destinationPath,
+               destination.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            {
+                throw CLIError.usage("--dest must not be empty.")
+            }
             // Positive whitelist: `--revert` is compatible only with the
             // explicitly-listed flags. The previous deny-list missed
             // `--skip-verify` and `--folder-structure`, which the revert
@@ -314,6 +322,10 @@ public struct ChronoframeCLI {
 
     #if DEBUG
     nonisolated(unsafe) static var volumeClassifier: NASVolumeClassifier = .live
+    @MainActor
+    static var engineFactory: (any TrialAuthorizing, ProfilesRepository) -> SwiftOrganizerEngine = {
+        SwiftOrganizerEngine(authorizer: $0, profilesRepository: $1)
+    }
     #else
     static let volumeClassifier: NASVolumeClassifier = .live
     #endif
@@ -394,21 +406,34 @@ public struct ChronoframeCLI {
             return try await runRevert(options: options, receiptPath: receiptPath, output: output)
         }
 
-        if options.rebuildCache {
-            let destination = try destinationForCacheRebuild(options: options, profilesRepository: profilesRepository)
-            try clearHashCache(destinationRoot: destination)
-            if !options.jsonOutput {
-                output("Rebuilt hash cache for \(destination).")
-            }
-        }
-
+        #if DEBUG
+        let engine = engineFactory(authorizer, profilesRepository)
+        #else
         let engine = SwiftOrganizerEngine(
             authorizer: authorizer,
             profilesRepository: profilesRepository
         )
+        #endif
         let configuration = options.runConfiguration()
+        // INV-19 / INV-21: Always resolve profile, verify source/destination
+        // disjointness, and acquire DestinationOperationLock before mutating
+        // `.organize_cache.db` (e.g. `--rebuild-cache`) or starting a run.
         let preparedRun = try await engine.prepare(configuration)
+        var leaseHandedToStream = false
+        defer {
+            if !leaseHandedToStream {
+                preparedRun.lease.release()
+            }
+        }
         let preflight = preparedRun.preflight
+
+        if options.rebuildCache {
+            try clearHashCache(destinationRoot: preflight.resolvedDestinationPath)
+            if !options.jsonOutput {
+                output("Rebuilt hash cache for \(preflight.resolvedDestinationPath).")
+            }
+        }
+
         let stream: AsyncThrowingStream<RunEvent, Error>
 
         if configuration.mode == .transfer {
@@ -428,12 +453,14 @@ public struct ChronoframeCLI {
             stream = try engine.start(preflight.configuration)
         }
 
-        return try await withTaskCancellationHandler {
-            defer { preparedRun.lease.release() }
-            return try await consume(stream: stream, jsonOutput: options.jsonOutput, output: output)
-        } onCancel: {
-            preparedRun.lease.release()
-        }
+        leaseHandedToStream = true
+        return try await consumeHoldingLease(
+            stream: stream,
+            engine: engine,
+            lease: preparedRun.lease,
+            jsonOutput: options.jsonOutput,
+            output: output
+        )
     }
 
     static func resumePrompt(pendingJobCount: Int) -> String {
@@ -502,15 +529,57 @@ public struct ChronoframeCLI {
             surface: "CLI",
             operation: "revert"
         )
-        _ = DestinationRecovery.recoverAndReconcile(destinationRoot: rootURL)
-        let engine = SwiftOrganizerEngine(authorizer: authorizer)
-        let stream = try engine.revert(receiptURL: receiptURL, destinationRoot: destinationRoot)
-        return try await withTaskCancellationHandler {
-            defer { lease.release() }
-            return try await consume(stream: stream, jsonOutput: options.jsonOutput, output: output)
-        } onCancel: {
-            lease.release()
+        var leaseHandedToStream = false
+        defer {
+            if !leaseHandedToStream {
+                lease.release()
+            }
         }
+        _ = DestinationRecovery.recoverAndReconcile(destinationRoot: rootURL)
+        #if DEBUG
+        let engine = engineFactory(authorizer, ProfilesRepository())
+        #else
+        let engine = SwiftOrganizerEngine(authorizer: authorizer)
+        #endif
+        let stream = try engine.revert(receiptURL: receiptURL, destinationRoot: destinationRoot)
+        leaseHandedToStream = true
+        return try await consumeHoldingLease(
+            stream: stream,
+            engine: engine,
+            lease: lease,
+            jsonOutput: options.jsonOutput,
+            output: output
+        )
+    }
+
+    @MainActor
+    private static func consumeHoldingLease(
+        stream: AsyncThrowingStream<RunEvent, Error>,
+        engine: SwiftOrganizerEngine,
+        lease: DestinationOperationLease,
+        jsonOutput: Bool,
+        output: Output
+    ) async throws -> RunStatus? {
+        let cancelTrigger = engine.makeCancellationTrigger()
+        var terminalStatus: RunStatus?
+        var streamError: Error?
+        await withTaskCancellationHandler {
+            do {
+                terminalStatus = try await consume(stream: stream, jsonOutput: jsonOutput, output: output)
+            } catch {
+                streamError = error
+            }
+        } onCancel: {
+            cancelTrigger()
+        }
+        // INV-19: Never release the destination lock while engine workers are
+        // still finishing an in-flight file mutation or finalizing a receipt.
+        await engine.waitForActiveRunToFinish()
+        lease.release()
+        if let streamError {
+            throw streamError
+        }
+        return terminalStatus
     }
 
     /// Streams events to `output` and returns the run's terminal status (from
@@ -574,23 +643,6 @@ public struct ChronoframeCLI {
         return nil
     }
 
-    private static func destinationForCacheRebuild(
-        options: CLIOptions,
-        profilesRepository: ProfilesRepository
-    ) throws -> String {
-        if let destination = options.destinationPath, !destination.isEmpty {
-            return destination
-        }
-
-        guard let profileName = options.profileName, !profileName.isEmpty else {
-            throw CLIError.usage("--rebuild-cache requires --dest or --profile.")
-        }
-        guard let profile = try profilesRepository.loadProfiles().first(where: { $0.name == profileName }) else {
-            throw OrganizerEngineError.profileNotFound(profileName)
-        }
-        return profile.destinationPath
-    }
-
     private static func clearHashCache(destinationRoot: String) throws {
         let databaseURL = URL(fileURLWithPath: destinationRoot, isDirectory: true)
             .appendingPathComponent(EngineArtifactLayout.chronoframeDefault.queueDatabaseFilename)
@@ -616,6 +668,9 @@ public struct ChronoframeCLI {
     /// folder authorise deletions anywhere under it.
     private static func revertDestinationRoot(options: CLIOptions, receiptPath: String) throws -> String {
         if let destination = options.destinationPath {
+            guard !destination.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw CLIError.usage("--dest must not be empty.")
+            }
             return destination
         }
         let directory = URL(fileURLWithPath: receiptPath).deletingLastPathComponent()
