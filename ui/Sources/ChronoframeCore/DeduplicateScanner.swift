@@ -101,6 +101,10 @@ public final class DeduplicateScanner: @unchecked Sendable {
                         movieMetadataLoader: livePhotoMetadataLoader
                     )
                     let pairs = pairDetection.pairs
+                    var livePhotoPartnerOwners: [String: Set<String>] = [:]
+                    for (path, pair) in pairs where pair.kind == .livePhoto && path == pair.primaryPath {
+                        livePhotoPartnerOwners[pair.secondaryPath, default: []].insert(pair.primaryPath)
+                    }
                     for path in pairDetection.unsupportedMoviePaths.sorted() {
                         continuation.yield(.issue(DeduplicateIssue(
                             severity: .info,
@@ -535,7 +539,8 @@ public final class DeduplicateScanner: @unchecked Sendable {
 
                     let scanSnapshot = DeduplicateScanSnapshot(
                         identitiesByPath: identityByPath.filter { mutationTargets.contains($0.key) },
-                        sidecarOwners: sidecarOwners
+                        sidecarOwners: sidecarOwners,
+                        livePhotoPartnerOwners: livePhotoPartnerOwners
                     )
 
                     for cluster in emittedClusters {

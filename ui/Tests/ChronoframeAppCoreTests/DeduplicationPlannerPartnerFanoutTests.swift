@@ -155,6 +155,111 @@ final class DeduplicationPlannerPartnerFanoutTests: XCTestCase {
         XCTAssertEqual(plan.items.map(\.path), [dropped.path])
     }
 
+    // AGENTS-INVARIANT: 14
+    func testSharedLivePhotoMovSurvivesWhenDuplicateStillInSameClusterIsDeleted() {
+        let kept = candidate("/lib/a/IMG_0001.HEIC", pairedPath: "/lib/a/IMG_0001.MOV", isLivePhotoStill: true)
+        let dropped = candidate("/lib/a/IMG_0001 2.HEIC", pairedPath: "/lib/a/IMG_0001.MOV", isLivePhotoStill: true)
+        let cluster = exactCluster([kept, dropped], keeper: kept)
+
+        let plan = DeduplicationPlanner.plan(
+            decisions: DedupeDecisions(byPath: [kept.path: .keep, dropped.path: .delete]),
+            clusters: [cluster],
+            configuration: configuration(),
+            snapshot: testScanSnapshot(for: [cluster])
+        )
+
+        XCTAssertEqual(plan.items.map(\.path), [dropped.path], "the surviving still shares IMG_0001.MOV, so the video must stay")
+    }
+
+    // AGENTS-INVARIANT: 14
+    func testSharedLivePhotoMovSurvivesWhenAnotherClusterKeepsCoOwner() {
+        let keptCoOwner = candidate("/lib/a/IMG_0001.HEIC", pairedPath: "/lib/a/IMG_0001.MOV", isLivePhotoStill: true)
+        let otherDropped = candidate("/lib/c/IMG_0001.HEIC")
+        let cluster1 = exactCluster([keptCoOwner, otherDropped], keeper: keptCoOwner)
+
+        let keptWithOwnMov = candidate("/lib/b/IMG_0001.HEIC", pairedPath: "/lib/b/IMG_0001.MOV", isLivePhotoStill: true)
+        let droppedCoOwner = candidate("/lib/a/IMG_0001 2.HEIC", pairedPath: "/lib/a/IMG_0001.MOV", isLivePhotoStill: true)
+        let cluster2 = exactCluster([keptWithOwnMov, droppedCoOwner], keeper: keptWithOwnMov)
+
+        let plan = DeduplicationPlanner.plan(
+            decisions: DedupeDecisions(byPath: [
+                keptCoOwner.path: .keep,
+                otherDropped.path: .delete,
+                keptWithOwnMov.path: .keep,
+                droppedCoOwner.path: .delete,
+            ]),
+            clusters: [cluster1, cluster2],
+            configuration: configuration(),
+            snapshot: testScanSnapshot(for: [cluster1, cluster2])
+        )
+
+        XCTAssertEqual(
+            Set(plan.items.map(\.path)),
+            [otherDropped.path, droppedCoOwner.path],
+            "IMG_0001.MOV is still referenced by a surviving still in another cluster"
+        )
+    }
+
+    // AGENTS-INVARIANT: 14
+    func testSharedLivePhotoMovSurvivesWhenSingletonCoOwnerOutsideClustersSurvives() {
+        let keptWithOwnMov = candidate("/lib/b/IMG_0001.HEIC", pairedPath: "/lib/b/IMG_0001.MOV", isLivePhotoStill: true)
+        let droppedCoOwner = candidate("/lib/a/IMG_0001 2.HEIC", pairedPath: "/lib/a/IMG_0001.MOV", isLivePhotoStill: true)
+        let cluster = exactCluster([keptWithOwnMov, droppedCoOwner], keeper: keptWithOwnMov)
+
+        let snapshot = testScanSnapshot(
+            for: [cluster],
+            livePhotoPartnerOwners: [
+                "/lib/a/IMG_0001.MOV": ["/lib/a/IMG_0001.HEIC", "/lib/a/IMG_0001 2.HEIC"],
+                "/lib/b/IMG_0001.MOV": ["/lib/b/IMG_0001.HEIC"],
+            ]
+        )
+
+        let plan = DeduplicationPlanner.plan(
+            decisions: DedupeDecisions(byPath: [keptWithOwnMov.path: .keep, droppedCoOwner.path: .delete]),
+            clusters: [cluster],
+            configuration: configuration(),
+            snapshot: snapshot
+        )
+
+        XCTAssertEqual(
+            plan.items.map(\.path),
+            [droppedCoOwner.path],
+            "singleton IMG_0001.HEIC outside clusters still owns IMG_0001.MOV"
+        )
+    }
+
+    // AGENTS-INVARIANT: 14
+    func testSharedLivePhotoMovGoesWhenAllCoOwnersDeletedAndKeptStillHasOwnMov() {
+        let keptWithOwnMov = candidate("/lib/b/IMG_0001.HEIC", pairedPath: "/lib/b/IMG_0001.MOV", isLivePhotoStill: true)
+        let dropped1 = candidate("/lib/a/IMG_0001.HEIC", pairedPath: "/lib/a/IMG_0001.MOV", isLivePhotoStill: true)
+        let dropped2 = candidate("/lib/a/IMG_0001 2.HEIC", pairedPath: "/lib/a/IMG_0001.MOV", isLivePhotoStill: true)
+        let cluster = exactCluster([keptWithOwnMov, dropped1, dropped2], keeper: keptWithOwnMov)
+
+        let snapshot = testScanSnapshot(
+            for: [cluster],
+            livePhotoPartnerOwners: [
+                "/lib/a/IMG_0001.MOV": [dropped1.path, dropped2.path],
+                "/lib/b/IMG_0001.MOV": [keptWithOwnMov.path],
+            ]
+        )
+
+        let plan = DeduplicationPlanner.plan(
+            decisions: DedupeDecisions(byPath: [
+                keptWithOwnMov.path: .keep,
+                dropped1.path: .delete,
+                dropped2.path: .delete,
+            ]),
+            clusters: [cluster],
+            configuration: configuration(),
+            snapshot: snapshot
+        )
+
+        XCTAssertEqual(
+            Set(plan.items.map(\.path)),
+            [dropped1.path, dropped2.path, "/lib/a/IMG_0001.MOV"]
+        )
+    }
+
     // MARK: Sidecars
 
     // AGENTS-INVARIANT: 14

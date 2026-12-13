@@ -193,6 +193,22 @@ public enum DeduplicationPlanner {
         }
 
         // 5. Pair expansion for partners that may not be cluster members.
+        // Reverse map of partner path → all referencing owners (including
+        // singleton stills from the scan snapshot and members across all
+        // clusters). A shared partner (e.g. N-to-1 Live Photo stills sharing
+        // one `.MOV`) must survive whenever any referencing owner survives
+        // (INV-14).
+        var partnerOwners: [String: Set<String>] = configuration.treatLivePhotoPairsAsUnit
+            ? snapshot.livePhotoPartnerOwners
+            : [:]
+        for cluster in clusters {
+            for member in cluster.members {
+                guard let partner = member.pairedPath,
+                      pairKindEnabled(pairKind(for: member), in: configuration)
+                else { continue }
+                partnerOwners[partner, default: []].insert(member.path)
+            }
+        }
         for cluster in clusters where !skipped.contains(cluster.id) {
             for member in cluster.members {
                 guard let owningItem = planItems[member.path], owningItem.pairOrigin == nil else { continue }
@@ -201,6 +217,14 @@ public enum DeduplicationPlanner {
                 if !pairKindEnabled(kind, in: configuration) { continue }
                 if protection.contains(partner) {
                     protectedKept.insert(partner)
+                    continue
+                }
+                // INV-14: if any referencing owner survives (in this cluster,
+                // another cluster, or as a singleton outside every cluster),
+                // the shared partner must survive.
+                if let owners = partnerOwners[partner],
+                   !owners.allSatisfy({ planItems[$0] != nil })
+                {
                     continue
                 }
                 // If the partner is a cluster member with effective Keep,
@@ -240,7 +264,7 @@ public enum DeduplicationPlanner {
                 // member this plan keeps owns a MOV of its own.
                 if effective[partner] == nil {
                     guard kind == .livePhoto, clusterKeepsAMemberWithItsOwnPartner(
-                        of: kind, in: cluster, planItems: planItems, configuration: configuration
+                        of: kind, excluding: partner, in: cluster, planItems: planItems, configuration: configuration
                     ) else { continue }
                 }
                 if planItems[partner] != nil { continue }
@@ -394,6 +418,7 @@ public enum DeduplicationPlanner {
 
     private static func clusterKeepsAMemberWithItsOwnPartner(
         of kind: DeduplicatePairDetector.Pair.Kind,
+        excluding partner: String,
         in cluster: DuplicateCluster,
         planItems: [String: DeduplicationPlan.Item],
         configuration: DeduplicateConfiguration
@@ -401,6 +426,7 @@ public enum DeduplicationPlanner {
         cluster.members.contains { member in
             planItems[member.path] == nil
                 && member.pairedPath != nil
+                && member.pairedPath != partner
                 && pairKind(for: member) == kind
                 && pairKindEnabled(kind, in: configuration)
         }
