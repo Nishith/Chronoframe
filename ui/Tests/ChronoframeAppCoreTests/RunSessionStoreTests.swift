@@ -1681,6 +1681,57 @@ final class RunSessionStoreTests: XCTestCase {
         XCTAssertEqual(text?.title, "Copy finished with problems")
         XCTAssertEqual(text?.body, "5 copied, 2 could not be copied.")
     }
+
+    // AGENTS-INVARIANT: 9
+    @MainActor
+    func testStartFreshFailsInsteadOfStartingWhenQueueClearFails() async throws {
+        let sentinel = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sentinel-\(UUID().uuidString).db")
+        try Data("sentinel".utf8).write(to: sentinel)
+        addTeardownBlock { try? FileManager.default.removeItem(at: sentinel) }
+        let dbURL = tempDestinationURL.appendingPathComponent(".organize_cache.db")
+        try FileManager.default.createSymbolicLink(at: dbURL, withDestinationURL: sentinel)
+
+        let configuration = RunConfiguration(
+            mode: .transfer,
+            sourcePath: "/tmp/source",
+            destinationPath: tempDestinationURL.path
+        )
+        let preflight = RunPreflight(
+            configuration: configuration,
+            resolvedSourcePath: configuration.sourcePath,
+            resolvedDestinationPath: configuration.destinationPath,
+            pendingJobCount: 2
+        )
+        let engine = MockOrganizerEngine(
+            preflightResult: .success(preflight),
+            startMode: .events([
+                .complete(
+                    RunSummary(
+                        status: .finished,
+                        title: "Done",
+                        metrics: RunMetrics(copiedCount: 0),
+                        artifacts: RunArtifactPaths(destinationRoot: tempDestinationURL.path)
+                    )
+                ),
+            ])
+        )
+        let store = RunSessionStore(engine: engine, logStore: logStore, historyStore: historyStore)
+        var scopeClosed = false
+        let scope = SecurityScopedFolderAccess(accessedURLs: [tempDestinationURL]) { _ in
+            scopeClosed = true
+        }
+
+        await store.requestRun(mode: .transfer, configuration: configuration, securityScope: scope)
+        XCTAssertEqual(store.prompt?.kind, .resumePendingJobs)
+
+        store.confirmPromptStartFresh()
+
+        XCTAssertEqual(store.status, .failed, "Queue-clear failure must abort Start Fresh rather than starting on a dirty queue")
+        XCTAssertTrue(engine.startConfigurations.isEmpty, "Transfer must never start when Start Fresh failed to clear old CopyJobs")
+        XCTAssertNil(store.prompt)
+        XCTAssertTrue(scopeClosed, "Security scope must close on failure")
+    }
 }
 
 /// Reference holder so a `@MainActor` preflight hook can record an observation

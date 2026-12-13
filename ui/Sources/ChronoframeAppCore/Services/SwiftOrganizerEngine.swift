@@ -1003,6 +1003,7 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
             verifyCopies: configuration.verifyCopies,
             runLogger: runLogger,
             status: .pending,
+            filterRunID: runID,
             orderByInsertion: true,
             maxConcurrentCopies: Self.maxConcurrentCopies(for: configuration),
             observer: TransferExecutionObserver(

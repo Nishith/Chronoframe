@@ -554,6 +554,7 @@ public struct TransferExecutor: Sendable {
         verifyCopies: Bool,
         runLogger: PersistentRunLogger,
         status: CopyJobStatus = .pending,
+        filterRunID: UUID? = nil,
         orderByInsertion: Bool = true,
         batchSize: Int = 512,
         maxConcurrentCopies: Int = 1,
@@ -576,10 +577,11 @@ public struct TransferExecutor: Sendable {
         #endif
 
         if maxConcurrentCopies > 1 {
-            let totalJobs = try database.queuedJobCount(status: status)
+            let totalJobs = try database.queuedJobCount(status: status, runID: filterRunID)
             let bytesTotal = try totalBytesForQueuedJobs(
                 database: database,
                 status: status,
+                runID: filterRunID,
                 orderByInsertion: orderByInsertion,
                 batchSize: batchSize
             )
@@ -609,6 +611,7 @@ public struct TransferExecutor: Sendable {
             do {
                 try database.enumerateQueuedJobBatches(
                     status: status,
+                    runID: filterRunID,
                     orderByInsertion: orderByInsertion,
                     batchSize: batchSize
                 ) { batch in
@@ -670,10 +673,11 @@ public struct TransferExecutor: Sendable {
             return try context.finish(attemptedJobs: attemptedJobs)
         }
 
-        let totalJobs = try database.queuedJobCount(status: status)
+        let totalJobs = try database.queuedJobCount(status: status, runID: filterRunID)
         let bytesTotal = try totalBytesForQueuedJobs(
             database: database,
             status: status,
+            runID: filterRunID,
             orderByInsertion: orderByInsertion,
             batchSize: batchSize
         )
@@ -702,6 +706,7 @@ public struct TransferExecutor: Sendable {
         do {
             try database.enumerateQueuedJobBatches(
                 status: status,
+                runID: filterRunID,
                 orderByInsertion: orderByInsertion,
                 batchSize: batchSize
             ) { batch in
@@ -1362,12 +1367,14 @@ public struct TransferExecutor: Sendable {
     private func totalBytesForQueuedJobs(
         database: OrganizerDatabase,
         status: CopyJobStatus,
+        runID: UUID? = nil,
         orderByInsertion: Bool,
         batchSize: Int
     ) throws -> Int64 {
         var bytesTotal: Int64 = 0
         try database.enumerateQueuedJobBatches(
             status: status,
+            runID: runID,
             orderByInsertion: orderByInsertion,
             batchSize: batchSize
         ) { batch in
