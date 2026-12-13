@@ -79,12 +79,13 @@ final class ProtectedFoldersRig {
         ))
     }
 
-    /// Writes a file where the rules live that cannot be decoded.
-    func writeUnreadableRulesFile() throws {
+    /// Writes a file where the rules live that cannot be decoded, for `folder` (the rig's root by default).
+    func writeUnreadableRulesFile(for folder: URL? = nil) throws {
+        let folderPath = (folder ?? root).path
         try FileManager.default.createDirectory(at: rulesDirectory, withIntermediateDirectories: true)
-        // Where the store reads the list: under the root's identity when it can be read.
-        let name = DeduplicateFolderRulesFileStore.folderIdentityKey(for: root.path).map { "id-\($0)" }
-            ?? DeduplicateReviewKeys.folderKey(for: root.path)
+        // Where the store reads the list: under the folder's identity when it can be read.
+        let name = DeduplicateFolderRulesFileStore.folderIdentityKey(for: folderPath).map { "id-\($0)" }
+            ?? DeduplicateReviewKeys.folderKey(for: folderPath)
         let file = rulesDirectory.appendingPathComponent(name).appendingPathExtension("json")
         try Data("{ not json".utf8).write(to: file)
     }
@@ -92,7 +93,7 @@ final class ProtectedFoldersRig {
     func model(status: DeduplicateSessionStore.Status? = nil) -> ProtectedFoldersCardModel {
         ProtectedFoldersCardModel(
             rules: appState.deduplicateFolderRules,
-            rootPath: appState.deduplicateDestinationPath,
+            rootPath: appState.deduplicateFolderRulesRootPath,
             status: status ?? appState.deduplicateSessionStore.status
         )
     }

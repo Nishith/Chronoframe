@@ -136,6 +136,11 @@ public struct SwiftGuardianVerifyEngine: GuardianVerifyEngine {
             guard Self.canonicalPath(URL(fileURLWithPath: outcome.report.libraryRoot)) == Self.canonicalPath(libraryURL) else {
                 throw GuardianVerifyEngineError.failed
             }
+            // A folder that moved, vanished, or disconnected since the scan must
+            // fail closed rather than treating `.organize_logs` as absent (INV-33).
+            guard Self.isDirectory(libraryURL) else {
+                throw GuardianVerifyEngineError.folderUnavailable
+            }
             try ensureDirectory(paths.stateDirectory)
             let store = try GuardianManifestStore(url: paths.manifestURL, libraryIdentity: libraryIdentity)
             defer { store.close() }

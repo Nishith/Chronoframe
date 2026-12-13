@@ -222,7 +222,12 @@ public final class RunSessionStore: ObservableObject {
         securityScope: SecurityScopedFolderAccess? = nil,
         batch: FreeTestBatchSelection? = nil
     ) async {
-        guard !isCancelling else { return }
+        // INV-19: never tear down an active or preflighting run's destination
+        // lock or security scope while workers or preflight are in flight.
+        guard !isRunning, !isCancelling else {
+            securityScope?.close()
+            return
+        }
         let finishedPreview = (status == .dryRunFinished && mode == .transfer) ? finishedPreviewSnapshot() : nil
         resetSessionState(mode: mode)
         previewBeforeCopyRequest = finishedPreview
@@ -293,7 +298,10 @@ public final class RunSessionStore: ObservableObject {
         destinationRoot: String,
         securityScope: SecurityScopedFolderAccess? = nil
     ) {
-        guard !isCancelling else { return }
+        guard !isRunning, !isCancelling else {
+            securityScope?.close()
+            return
+        }
         resetSessionState(mode: .revert)
         do {
             let root = URL(fileURLWithPath: destinationRoot, isDirectory: true)
@@ -350,7 +358,10 @@ public final class RunSessionStore: ObservableObject {
         targetStructure: FolderStructure,
         securityScope: SecurityScopedFolderAccess? = nil
     ) {
-        guard !isCancelling else { return }
+        guard !isRunning, !isCancelling else {
+            securityScope?.close()
+            return
+        }
         resetSessionState(mode: .reorganize)
         do {
             let root = URL(fileURLWithPath: destinationRoot, isDirectory: true)
@@ -403,7 +414,10 @@ public final class RunSessionStore: ObservableObject {
         destinationRoot: String,
         securityScope: SecurityScopedFolderAccess? = nil
     ) {
-        guard !isCancelling else { return }
+        guard !isRunning, !isCancelling else {
+            securityScope?.close()
+            return
+        }
         resetSessionState(mode: .reorganize)
         do {
             let root = URL(fileURLWithPath: destinationRoot, isDirectory: true)

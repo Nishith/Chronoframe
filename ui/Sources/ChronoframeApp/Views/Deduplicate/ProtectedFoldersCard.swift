@@ -76,7 +76,7 @@ struct ProtectedFoldersCard: View {
     private var model: ProtectedFoldersCardModel {
         ProtectedFoldersCardModel(
             rules: appState.deduplicateFolderRules,
-            rootPath: appState.deduplicateDestinationPath,
+            rootPath: appState.deduplicateFolderRulesRootPath,
             status: sessionStore.status
         )
     }

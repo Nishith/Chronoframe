@@ -125,7 +125,7 @@ public final class DeduplicateSessionStore: ObservableObject {
     /// protection in force is the union of the two, never less than either (C-06).
     private var appliedProtectedFolders: [String] = []
     /// Folder rules received while a commit runs; applied when it finishes (C-06 item 6).
-    private var queuedFolderRules: ResolvedDeduplicateFolderRules?
+    private var queuedFolderRules: (rules: ResolvedDeduplicateFolderRules, rootPath: String?)?
     /// True while the prepared commit plan is a free removal batch.
     private var preparedPlanIsFreeBatch = false
     /// A plan the person was shown for confirmation was discarded because the protected folders
@@ -172,6 +172,17 @@ public final class DeduplicateSessionStore: ObservableObject {
         self.reviewSnapshotStore = reviewSnapshotStore
         self.now = now
         self.saveDebounceNanoseconds = saveDebounceNanoseconds
+    }
+
+    /// The destination folder of the currently loaded scan/review, if any.
+    public var activeScanDestinationPath: String? {
+        lastScanConfiguration?.destinationPath
+    }
+
+    /// The protected folders last applied by `applyFolderRules`, for callers
+    /// checking whether a newly resolved rule set actually differs.
+    public var currentAppliedProtectedFolders: [String] {
+        appliedProtectedFolders
     }
 
     public var isWorking: Bool {
@@ -280,21 +291,47 @@ public final class DeduplicateSessionStore: ObservableObject {
 
     /// Called on every rules change and at scan start. During a commit the change waits
     /// until the commit finishes and never alters the running commit.
-    public func applyFolderRules(_ resolved: ResolvedDeduplicateFolderRules) {
+    /// When `rootPath` is supplied and a scan/review is active for a different folder,
+    /// the update is ignored so another folder's rules can never clear an active review's
+    /// protection or fail-closed block (INV-35).
+    public func applyFolderRules(
+        _ resolved: ResolvedDeduplicateFolderRules,
+        forRoot rootPath: String? = nil
+    ) {
         guard status != .committing else {
-            queuedFolderRules = resolved
+            // Another folder's rules never replace the update waiting for this review.
+            guard !isForAnotherFolder(rootPath) else { return }
+            queuedFolderRules = (resolved, rootPath)
             return
         }
-        installFolderRules(resolved)
+        installFolderRules(resolved, forRoot: rootPath)
+    }
+
+    private func isForAnotherFolder(_ rootPath: String?) -> Bool {
+        guard let rootPath, let scanRoot = lastScanConfiguration?.destinationPath else { return false }
+        return !Self.sameFolderPath(rootPath, scanRoot)
+    }
+
+    /// Resets any non-committing review/scan whose scanned root no longer matches
+    /// `newDestinationPath` (INV-35). Never interrupts an in-flight commit or revert.
+    public func resetIfDestinationChanged(to newDestinationPath: String) {
+        guard status != .committing, status != .reverting else { return }
+        guard let scanRoot = lastScanConfiguration?.destinationPath else { return }
+        guard !Self.sameFolderPath(scanRoot, newDestinationPath) else { return }
+        reset()
     }
 
     private func applyQueuedFolderRules() {
         guard let queued = queuedFolderRules else { return }
         queuedFolderRules = nil
-        installFolderRules(queued)
+        installFolderRules(queued.rules, forRoot: queued.rootPath)
     }
 
-    private func installFolderRules(_ resolved: ResolvedDeduplicateFolderRules) {
+    private func installFolderRules(
+        _ resolved: ResolvedDeduplicateFolderRules,
+        forRoot rootPath: String?
+    ) {
+        guard !isForAnotherFolder(rootPath) else { return }
         queuedFolderRules = nil
         appliedProtectedFolders = resolved.protectedFolders
         lastScanConfiguration?.protectedFolders = resolved.protectedFolders
@@ -307,6 +344,25 @@ public final class DeduplicateSessionStore: ObservableObject {
         reconcileProtectedDecisions()
         freeBatchOfferCache = nil
         recomputeLaneSummaries()
+    }
+
+    public static func sameFolderPath(_ lhs: String, _ rhs: String) -> Bool {
+        let trimmedLHS = lhs.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedRHS = rhs.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedLHS.isEmpty || trimmedRHS.isEmpty {
+            return trimmedLHS == trimmedRHS
+        }
+        let normalizedLHS = URL(fileURLWithPath: trimmedLHS)
+            .standardizedFileURL
+            .path
+            .precomposedStringWithCanonicalMapping
+            .lowercased()
+        let normalizedRHS = URL(fileURLWithPath: trimmedRHS)
+            .standardizedFileURL
+            .path
+            .precomposedStringWithCanonicalMapping
+            .lowercased()
+        return normalizedLHS == normalizedRHS
     }
 
     /// Every Delete on a protected path becomes Keep; approvals are left as they are. Decisions
@@ -599,8 +655,12 @@ public final class DeduplicateSessionStore: ObservableObject {
         pausedReviewConfiguration == configuration
     }
 
+    /// `folderRules`, when given, are the scanned folder's resolved rules. They are installed for
+    /// this scan whatever folder the session held before, so the scan never starts with another
+    /// folder's protection or block (INV-35).
     public func startScan(
         configuration: DeduplicateConfiguration,
+        folderRules: ResolvedDeduplicateFolderRules? = nil,
         securityScope: SecurityScopedFolderAccess? = nil
     ) {
         guard !isCancelling, status != .committing, status != .reverting else {
@@ -629,6 +689,9 @@ public final class DeduplicateSessionStore: ObservableObject {
         restoredReview = nil
         reviewFocusClusterID = nil
         reviewHasUserChanges = false
+        if let folderRules {
+            installFolderRules(folderRules, forRoot: configuration.destinationPath)
+        }
 
         do {
             let stream = try engine.scan(configuration)
@@ -921,6 +984,7 @@ public final class DeduplicateSessionStore: ObservableObject {
         phaseCompleted = 0
         phaseTotal = 0
         lastScanConfiguration = nil
+        queuedFolderRules = nil
         isHandlingRevert = false
         activeCommitConfiguration = nil
         decisions = DedupeDecisions(byPath: [:])

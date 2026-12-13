@@ -153,6 +153,34 @@ final class DeduplicateExecutorQuarantineTests: XCTestCase {
         XCTAssertTrue(leftInTrash.isEmpty, "nothing may be stranded in the Trash: \(leftInTrash)")
     }
 
+    // AGENTS-INVARIANT: 14
+    func testCurrentSidecarOwnersMatchesCaseInsensitivelyAndCoversAAEAndTakeoutJSON() throws {
+        let root = try makeRoot()
+        let upperJPG = root.appendingPathComponent("Photo.jpg")
+        let lowerDNG = root.appendingPathComponent("photo.dng")
+        let lowerXMP = root.appendingPathComponent("photo.xmp")
+        let imgHeic = root.appendingPathComponent("IMG_1234.HEIC")
+        let imgLowerJpg = root.appendingPathComponent("img_1234.jpg")
+        let editedAAE = root.appendingPathComponent("IMG_E1234.AAE")
+        let takeoutJSON = root.appendingPathComponent("photo.jpg.supplemental-metadata.json")
+        for url in [upperJPG, lowerDNG, lowerXMP, imgHeic, imgLowerJpg, editedAAE, takeoutJSON] {
+            try Data("x".utf8).write(to: url)
+        }
+
+        XCTAssertEqual(
+            DeduplicateExecutor.currentSidecarOwners(for: lowerXMP.path),
+            [upperJPG.standardizedFileURL.path, lowerDNG.standardizedFileURL.path]
+        )
+        XCTAssertEqual(
+            DeduplicateExecutor.currentSidecarOwners(for: editedAAE.path),
+            [imgHeic.standardizedFileURL.path, imgLowerJpg.standardizedFileURL.path]
+        )
+        XCTAssertEqual(
+            DeduplicateExecutor.currentSidecarOwners(for: takeoutJSON.path),
+            [upperJPG.standardizedFileURL.path]
+        )
+    }
+
     /// A rename that fails with a working journal leaves the item in the Trash
     /// under its hidden name, and the receipt and Revert use that location.
     // AGENTS-INVARIANT: 12

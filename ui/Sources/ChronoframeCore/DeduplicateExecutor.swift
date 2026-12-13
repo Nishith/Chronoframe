@@ -166,7 +166,10 @@ public final class DeduplicateExecutor: @unchecked Sendable {
 
                     if planItem.pairOrigin == .sidecar {
                         let currentOwners = Self.currentSidecarOwners(for: planItem.path)
-                        let allCurrentOwnersCaptured = currentOwners.isSubset(of: planItem.sidecarOwnerPaths)
+                        let capturedOwners = Set(planItem.sidecarOwnerPaths.map {
+                            URL(fileURLWithPath: $0).standardizedFileURL.path
+                        })
+                        let allCurrentOwnersCaptured = currentOwners.isSubset(of: capturedOwners)
                         let everyCapturedOwnerTrashed = planItem.sidecarOwnerPaths.allSatisfy {
                             if case .trashed = outcomes[$0] { return true }
                             return false
@@ -935,13 +938,13 @@ public final class DeduplicateExecutor: @unchecked Sendable {
             // synthetic owner that cannot be present in the captured plan.
             return ["<inaccessible-directory>"]
         }
+        let sidecarFileName = sidecarURL.lastPathComponent
         return Set(urls.compactMap { candidate -> String? in
             let path = candidate.standardizedFileURL.path
             guard MediaLibraryRules.isPhotoFile(path: path) else { return nil }
-            let stem = candidate.deletingPathExtension().lastPathComponent
-            let replaced = directory.appendingPathComponent(stem + ".xmp").standardizedFileURL.path
-            let appended = directory.appendingPathComponent(candidate.lastPathComponent + ".xmp").standardizedFileURL.path
-            return replaced == sidecarURL.path || appended == sidecarURL.path ? path : nil
+            return DeduplicatePairDetector.photoOwnsSidecar(photoURL: candidate, sidecarFileName: sidecarFileName)
+                ? path
+                : nil
         })
     }
 
