@@ -771,6 +771,50 @@ final class MutationRecoveryCoordinatorTests: XCTestCase {
     }
 
     // AGENTS-INVARIANT: 9
+    func testRecoverLeavesOrganizeReceiptPendingWhenSpoolCannotBeRead() throws {
+        let destination = try makeDestination()
+        let logs = destination.appendingPathComponent(".organize_logs", isDirectory: true)
+        let runID = UUID().uuidString
+        let stem = "audit_receipt_20260518_120000_\(runID)"
+        let receiptURL = logs.appendingPathComponent("\(stem).json")
+        let spoolURL = logs.appendingPathComponent("\(stem).transfers.tmp")
+
+        let pendingHeader: [String: Any] = [
+            "schemaVersion": 3,
+            "runID": runID,
+            "operation": "organize",
+            "status": "PENDING",
+            "transfers": [],
+        ]
+        try JSONSerialization.data(withJSONObject: pendingHeader, options: [.prettyPrinted])
+            .write(to: receiptURL, options: [.atomic])
+        let spoolEntry = #"    {"source":"/source/a.jpg","dest":"\#(destination.path)/a.jpg","hash":"abc","status":"COPIED"}"#
+        try Data(spoolEntry.utf8).write(to: spoolURL)
+        // A transient read failure (EACCES here; EIO/ETIMEDOUT on a flaky NAS) is not an
+        // empty journal. Recovery must not finalize the receipt without the spool's transfers.
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: spoolURL.path)
+        addTeardownBlock {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: spoolURL.path)
+        }
+
+        let report = MutationRecoveryCoordinator().recover(destinationRoot: destination)
+
+        XCTAssertEqual(report.recoveredItemCount, 0)
+        XCTAssertGreaterThanOrEqual(report.pendingItemCount, 1)
+        let raw = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: receiptURL)) as? [String: Any])
+        XCTAssertEqual(raw["status"] as? String, "PENDING", "An unreadable spool must not finalize the receipt as ABORTED")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: spoolURL.path), "The spool must be retained for a later recovery")
+
+        // Positive: once the spool is readable again, the next recovery finalizes it with its transfer.
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: spoolURL.path)
+        _ = MutationRecoveryCoordinator().recover(destinationRoot: destination)
+        let recovered = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: receiptURL)) as? [String: Any])
+        XCTAssertEqual(recovered["status"] as? String, "ABORTED")
+        XCTAssertEqual((recovered["transfers"] as? [[String: Any]])?.count, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: spoolURL.path))
+    }
+
+    // AGENTS-INVARIANT: 9
     // AGENTS-INVARIANT: 30
     func testRecoverHandlesMissingOrganizeLogsDirectoryAndRecoversTransferJobs() throws {
         let destination = URL(fileURLWithPath: NSTemporaryDirectory())

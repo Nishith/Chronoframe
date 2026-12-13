@@ -407,7 +407,11 @@ public struct TransferExecutor: Sendable {
             // place rather than splice another file's bytes into it.
             return false
         } catch {
-            spoolBody = ""
+            // Any other read failure (EACCES, EIO, a NAS timeout) says nothing
+            // about what the run copied. Finalizing now would write an ABORTED
+            // receipt with no transfers and delete the spool, losing revert for
+            // every file it lists. Leave both for a later recovery.
+            return false
         }
 
         // Compose a final receipt that reflects "this run was
