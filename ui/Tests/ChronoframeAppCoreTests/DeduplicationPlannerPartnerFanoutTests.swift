@@ -336,6 +336,7 @@ final class DeduplicationPlannerPartnerFanoutTests: XCTestCase {
 
         let sidecarItems = plan.items.filter { $0.pairOrigin == .sidecar }
         XCTAssertEqual(sidecarItems.map(\.path), ["/lib/a/Photo.xmp"], "one file, one plan item")
+        XCTAssertEqual(sidecarItems.map(\.sizeBytes).reduce(0, +), 42, "the footer counts the file's bytes once")
         XCTAssertEqual(
             Set(sidecarItems.first?.sidecarOwnerPaths ?? []),
             [jpeg.path, raw.path],
