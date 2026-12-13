@@ -120,4 +120,160 @@ final class ReceiptDurabilityTests: XCTestCase {
 
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: logs.path), [])
     }
+
+    // AGENTS-INVARIANT: 2
+    // AGENTS-INVARIANT: 28
+    func testDurablyWriteFallsBackToPlainFsyncOnRemoteENOTSUP() throws {
+        let logs = try makeDirectory()
+        let savedFull = ReceiptDurability.fullFsyncProvider
+        let savedPlain = ReceiptDurability.plainFsyncProvider
+        let savedPolicy = ReceiptDurability.remotePolicyProvider
+        addTeardownBlock {
+            ReceiptDurability.fullFsyncProvider = savedFull
+            ReceiptDurability.plainFsyncProvider = savedPlain
+            ReceiptDurability.remotePolicyProvider = savedPolicy
+        }
+
+        let plainCalled = ManagedAtomicCounter()
+        ReceiptDurability.fullFsyncProvider = { _ in
+            errno = ENOTSUP
+            return -1
+        }
+        ReceiptDurability.plainFsyncProvider = { fd in
+            plainCalled.increment()
+            return fsync(fd)
+        }
+        ReceiptDurability.remotePolicyProvider = { url in
+            NASRemoteCopyPolicy(
+                isRemote: true,
+                volume: NASVolumeObservation(
+                    kind: .remote,
+                    fileSystemType: "smbfs",
+                    mountPoint: url.path,
+                    serverHost: "nas.local",
+                    shareName: "photos",
+                    fileSystemID: 42,
+                    observedPath: url.path
+                )
+            )
+        }
+
+        try ReceiptDurability.durablyWrite(data: receiptData, to: receiptURL(in: logs))
+        XCTAssertEqual(plainCalled.value, 1, "Remote ENOTSUP must fall back to fsync")
+        XCTAssertEqual(try Data(contentsOf: receiptURL(in: logs)), receiptData)
+
+        // Local volume must NOT fall back on ENOTSUP (INV-02).
+        ReceiptDurability.remotePolicyProvider = { _ in .local }
+        XCTAssertThrowsError(try ReceiptDurability.durablyWrite(data: receiptData, to: receiptURL(in: logs))) { error in
+            XCTAssertEqual((error as NSError).code, Int(ENOTSUP))
+        }
+    }
+
+    // AGENTS-INVARIANT: 2
+    // AGENTS-INVARIANT: 28
+    func testDurablyWriteClosesFileDescriptorBeforeRename() throws {
+        let logs = try makeDirectory()
+        let savedFull = ReceiptDurability.fullFsyncProvider
+        let savedRename = ReceiptDurability.renameProvider
+        addTeardownBlock {
+            ReceiptDurability.fullFsyncProvider = savedFull
+            ReceiptDurability.renameProvider = savedRename
+        }
+
+        let capturedFD = ManagedAtomicBox<Int32>(-1)
+        let fdWasOpenAtRename = ManagedAtomicBox<Bool>(false)
+        ReceiptDurability.fullFsyncProvider = { fd in
+            capturedFD.set(fd)
+            return fcntl(fd, F_FULLFSYNC)
+        }
+        ReceiptDurability.renameProvider = { src, dst in
+            let fd = capturedFD.get()
+            if fd >= 0 && fcntl(fd, F_GETFD) != -1 {
+                fdWasOpenAtRename.set(true)
+            }
+            return Darwin.rename(src, dst)
+        }
+
+        try ReceiptDurability.durablyWrite(data: receiptData, to: receiptURL(in: logs))
+        XCTAssertGreaterThanOrEqual(capturedFD.get(), 0)
+        XCTAssertFalse(fdWasOpenAtRename.get(), "Temp file descriptor must be closed before Darwin.rename (SMB safety)")
+    }
+
+    // AGENTS-INVARIANT: 2
+    // AGENTS-INVARIANT: 28
+    func testReplaceFileAndStreamingReceiptFinishPropagateFlushErrors() throws {
+        let destination = try makeDirectory()
+        let logs = destination.appendingPathComponent(".organize_logs", isDirectory: true)
+        try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+
+        let writer = try StreamingAuditReceiptWriter(
+            destinationRoot: destination,
+            runID: UUID(),
+            createdAt: Date()
+        )
+        try writer.appendTransfer(sourcePath: "/src/a.jpg", destinationPath: "/dst/a.jpg", hash: "1_abc")
+
+        let savedFull = ReceiptDurability.fullFsyncProvider
+        let savedPolicy = ReceiptDurability.remotePolicyProvider
+        addTeardownBlock {
+            ReceiptDurability.fullFsyncProvider = savedFull
+            ReceiptDurability.remotePolicyProvider = savedPolicy
+        }
+        ReceiptDurability.remotePolicyProvider = { _ in .local }
+        ReceiptDurability.fullFsyncProvider = { _ in
+            errno = EIO
+            return -1
+        }
+
+        let target = logs.appendingPathComponent("report.csv")
+        XCTAssertThrowsError(
+            try DestinationMetadataFile.replaceFile(at: target) { try $0.write(contentsOf: Data("ok".utf8)) }
+        ) { error in
+            XCTAssertEqual((error as NSError).code, Int(EIO))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))
+
+        XCTAssertThrowsError(
+            try writer.finish(
+                status: "COMPLETED",
+                abortReason: nil,
+                attemptedJobs: 1,
+                failedCount: 0,
+                verifyCopies: true
+            )
+        ) { error in
+            XCTAssertEqual((error as NSError).code, Int(EIO))
+        }
+    }
+}
+
+private final class ManagedAtomicCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    func increment() {
+        lock.lock()
+        count += 1
+        lock.unlock()
+    }
+    var value: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return count
+    }
+}
+
+private final class ManagedAtomicBox<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: T
+    init(_ value: T) { self.storage = value }
+    func set(_ value: T) {
+        lock.lock()
+        storage = value
+        lock.unlock()
+    }
+    func get() -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage
+    }
 }

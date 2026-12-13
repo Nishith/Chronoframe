@@ -336,6 +336,29 @@ public struct TransferExecutor: Sendable {
     /// Best-effort: any failure leaves the PENDING receipt + spool in
     /// place for the next attempt. Returns the number of receipts
     /// successfully consolidated.
+    enum OrganizeReceiptRecoveryOutcome: Sendable, Equatable {
+        case notPending
+        case recovered
+        case failed
+    }
+
+    func recoverPendingOrganizeReceipt(at receiptURL: URL, logsDirectory: URL) -> OrganizeReceiptRecoveryOutcome {
+        guard let data = try? Data(contentsOf: receiptURL),
+              let raw = try? JSONSerialization.jsonObject(with: data),
+              let receipt = raw as? [String: Any],
+              (receipt["status"] as? String) == "PENDING"
+        else {
+            return .notPending
+        }
+        let stem = receiptURL.deletingPathExtension().lastPathComponent
+        let spoolURL = logsDirectory.appendingPathComponent("\(stem).transfers.tmp")
+        return consolidatePendingReceipt(
+            receiptURL: receiptURL,
+            spoolURL: spoolURL,
+            header: receipt
+        ) ? .recovered : .failed
+    }
+
     @discardableResult
     public func recoverInterruptedRuns(at destinationRoot: URL) -> Int {
         let logsDirectory = destinationRoot.appendingPathComponent(
@@ -353,22 +376,7 @@ public struct TransferExecutor: Sendable {
         for receiptURL in files where receiptURL.lastPathComponent.hasPrefix(
             EngineArtifactLayout.chronoframeDefault.auditReceiptPrefix
         ) && receiptURL.pathExtension == "json" {
-            guard let data = try? Data(contentsOf: receiptURL),
-                  let raw = try? JSONSerialization.jsonObject(with: data),
-                  let receipt = raw as? [String: Any],
-                  (receipt["status"] as? String) == "PENDING"
-            else {
-                continue
-            }
-            let stem = receiptURL.deletingPathExtension().lastPathComponent
-            let spoolURL = logsDirectory.appendingPathComponent("\(stem).transfers.tmp")
-            // Try to consolidate; on failure, leave the receipt for the
-            // next pass instead of removing it.
-            if consolidatePendingReceipt(
-                receiptURL: receiptURL,
-                spoolURL: spoolURL,
-                header: receipt
-            ) {
+            if recoverPendingOrganizeReceipt(at: receiptURL, logsDirectory: logsDirectory) == .recovered {
                 recovered += 1
             }
         }
@@ -386,19 +394,18 @@ public struct TransferExecutor: Sendable {
         // matching what `pipeTransferSpool` writes into the receipt's
         // "transfers" array during normal `finish()`.
         let spoolBody: String
-        if FileManager.default.fileExists(atPath: spoolURL.path) {
-            do {
-                let data = try DestinationMetadataFile.readContents(at: spoolURL)
+        do {
+            if let data = try DestinationMetadataFile.readContentsIfPresent(at: spoolURL) {
                 spoolBody = String(data: data, encoding: .utf8) ?? ""
-            } catch is DestinationMetadataUnsafeError {
-                // A link or special file at the spool's name is not the journal
-                // this run wrote. Leave the receipt PENDING and the entry in
-                // place rather than splice another file's bytes into it.
-                return false
-            } catch {
+            } else {
                 spoolBody = ""
             }
-        } else {
+        } catch is DestinationMetadataUnsafeError {
+            // A link or special file at the spool's name is not the journal
+            // this run wrote. Leave the receipt PENDING and the entry in
+            // place rather than splice another file's bytes into it.
+            return false
+        } catch {
             spoolBody = ""
         }
 
@@ -1640,7 +1647,7 @@ final class StreamingAuditReceiptWriter {
             try pipeTransferSpool(into: receiptHandle)
             try receiptHandle.write(contentsOf: Data("\n  ]\n}\n".utf8))
 
-            _ = fcntl(receiptHandle.fileDescriptor, F_FULLFSYNC)
+            try ReceiptDurability.flushFileDescriptor(receiptHandle.fileDescriptor, for: temporaryReceiptURL)
             try receiptHandle.close()
 
             try DestinationMetadataFile.renameReplacing(temporaryReceiptURL, with: finalReceiptURL)

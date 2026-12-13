@@ -62,19 +62,37 @@ public final class MutationRecoveryCoordinator: @unchecked Sendable {
     @discardableResult
     public func recover(destinationRoot: URL) -> MutationRecoveryReport {
         let logsDirectory = destinationRoot.appendingPathComponent(".organize_logs", isDirectory: true)
-        guard presenceChecker.presence(at: logsDirectory.path) != .inaccessible else {
+        let logsPresence = presenceChecker.presence(at: logsDirectory.path)
+        guard logsPresence != .inaccessible else {
             return MutationRecoveryReport(
                 pendingItemCount: 1,
                 recoveryState: volumeRecoveryState(for: destinationRoot)
             )
         }
-        guard let contents = try? fileManager.contentsOfDirectory(
-            at: logsDirectory,
-            includingPropertiesForKeys: [.isRegularFileKey],
-            options: [.skipsHiddenFiles]
-        ) else { return MutationRecoveryReport() }
 
         var aggregate = MutationRecoveryReport()
+        let contents: [URL]
+        if logsPresence == .missing {
+            contents = []
+        } else {
+            do {
+                contents = try fileManager.contentsOfDirectory(
+                    at: logsDirectory,
+                    includingPropertiesForKeys: [.isRegularFileKey],
+                    options: [.skipsHiddenFiles]
+                )
+            } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileReadNoSuchFileError {
+                contents = []
+            } catch {
+                contents = []
+                aggregate.pendingItemCount += 1
+                aggregate.recoveryState = Self.moreSevere(
+                    aggregate.recoveryState,
+                    volumeRecoveryState(for: logsDirectory)
+                )
+            }
+        }
+
         for receiptURL in contents where
             receiptURL.lastPathComponent.hasPrefix("dedupe_audit_receipt_") &&
             receiptURL.pathExtension == "json"
@@ -93,6 +111,24 @@ public final class MutationRecoveryCoordinator: @unchecked Sendable {
             aggregate.recoveredItemCount += report.recoveredItemCount
             aggregate.pendingItemCount += report.pendingItemCount
             aggregate.recoveryState = Self.moreSevere(aggregate.recoveryState, report.recoveryState)
+        }
+        let transferExecutor = TransferExecutor(fileHasher: identityHasher)
+        for receiptURL in contents where
+            receiptURL.lastPathComponent.hasPrefix(EngineArtifactLayout.chronoframeDefault.auditReceiptPrefix) &&
+            receiptURL.pathExtension == "json"
+        {
+            switch transferExecutor.recoverPendingOrganizeReceipt(at: receiptURL, logsDirectory: logsDirectory) {
+            case .notPending:
+                break
+            case .recovered:
+                aggregate.recoveredItemCount += 1
+            case .failed:
+                aggregate.pendingItemCount += 1
+                aggregate.recoveryState = Self.moreSevere(
+                    aggregate.recoveryState,
+                    volumeRecoveryState(for: receiptURL)
+                )
+            }
         }
         let transferReport = recoverTransferJobs(destinationRoot: destinationRoot)
         aggregate.recoveredItemCount += transferReport.recoveredItemCount
@@ -198,8 +234,12 @@ public final class MutationRecoveryCoordinator: @unchecked Sendable {
             receipt.finishedAt = Date()
             receipt.abortReason = "Reorganize was interrupted and reconciled on the next launch."
         }
-        if let encoded = try? JSONEncoder().encode(receipt) {
-            try? ReceiptDurability.durablyWrite(data: encoded, to: receiptURL)
+        do {
+            let encoded = try JSONEncoder().encode(receipt)
+            try ReceiptDurability.durablyWrite(data: encoded, to: receiptURL)
+        } catch {
+            report.pendingItemCount += 1
+            report.recoveryState = Self.moreSevere(report.recoveryState, volumeRecoveryState(for: receiptURL))
         }
         return report
     }
@@ -334,11 +374,21 @@ public final class MutationRecoveryCoordinator: @unchecked Sendable {
             receipt.abortReason = "Deduplicate was interrupted and Chronoframe reconciled its recovery journal."
         }
 
-        if let encoded = try? JSONEncoder.dedupe.encode(receipt) {
-            try? ReceiptDurability.durablyWrite(data: encoded, to: receiptURL)
+        var receiptWritten = false
+        do {
+            let encoded = try JSONEncoder.dedupe.encode(receipt)
+            try ReceiptDurability.durablyWrite(data: encoded, to: receiptURL)
+            receiptWritten = true
+        } catch {
+            receiptWritten = false
         }
-        if state == nil {
-            try? fileManager.removeItem(at: spoolURL)
+        if receiptWritten {
+            if state == nil {
+                try? fileManager.removeItem(at: spoolURL)
+            }
+        } else {
+            pending += 1
+            state = Self.moreSevere(state, volumeRecoveryState(for: receiptURL))
         }
         return MutationRecoveryReport(
             recoveredItemCount: recovered,
