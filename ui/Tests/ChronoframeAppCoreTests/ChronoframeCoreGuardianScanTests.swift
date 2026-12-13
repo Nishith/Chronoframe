@@ -375,6 +375,35 @@ final class ChronoframeCoreGuardianScanTests: XCTestCase {
         XCTAssertTrue(dirResult.partialScan, "Evicted directory must mark partialScan = true (CF-22)")
     }
 
+    // AGENTS-INVARIANT: 23
+    func testProbeDoesNotDeduplicateMatchingInodesAcrossDifferentDevices() throws {
+        let libraryURL = temporaryDirectoryURL.appendingPathComponent("library", isDirectory: true)
+        try FileManager.default.createDirectory(at: libraryURL, withIntermediateDirectories: true)
+        let mountAFile = libraryURL.appendingPathComponent("a.jpg")
+        let mountBFile = libraryURL.appendingPathComponent("b.jpg")
+        try Data("device-one-payload".utf8).write(to: mountAFile)
+        try Data("device-two-different-payload".utf8).write(to: mountBFile)
+
+        // Simulate a nested mount point whose file shares st_ino (99) with a file on another st_dev (CF-43).
+        let probe = GuardianLibraryProbe(fileNodeKeyProvider: { url in
+            let dev: Int64 = url.lastPathComponent == "a.jpg" ? 1 : 2
+            return GuardianLibraryProbe.FileNodeKey(device: dev, inode: 99)
+        })
+
+        let result = try probe.probe(libraryRoot: libraryURL)
+        let byPath = Dictionary(uniqueKeysWithValues: result.observations.map { ($0.relativePath, $0) })
+        let obsA = try XCTUnwrap(byPath["a.jpg"])
+        let obsB = try XCTUnwrap(byPath["b.jpg"])
+        XCTAssertEqual(obsA.outcome, .hashed)
+        XCTAssertEqual(obsB.outcome, .hashed)
+        XCTAssertNotEqual(
+            obsA.digest,
+            obsB.digest,
+            "Matching inodes on different devices must be hashed independently (CF-43, INV-23)"
+        )
+        XCTAssertNotEqual(obsA.size, obsB.size)
+    }
+
     // MARK: - Raw SQLite tamper helper
 
     private func overwriteMetaDigestAlgorithm(at url: URL, to value: String) throws {
