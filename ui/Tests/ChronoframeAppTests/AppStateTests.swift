@@ -2767,6 +2767,85 @@ final class AppStateTests: XCTestCase {
         )
     }
 
+    /// With no Deduplicate or Organize folder, Deduplicate uses the History folder. A paused review
+    /// of it keeps that folder as the session's scan root, and choosing an Organize folder then does
+    /// not reset it. Scanning the new folder must still carry the new folder's broken list.
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testNewFoldersUnreadableListBlocksRemovalAfterAPausedReviewOfAnotherFolder() async throws {
+        let rig = try protectedFoldersRig()
+        let store = rig.harness.deduplicateSessionStore
+        rig.harness.preferencesStore.lastDeduplicateDestinationPath = ""
+        rig.harness.setupStore.destinationPath = ""
+        rig.harness.historyStore.setDestinationRoot(rig.root.path)
+        XCTAssertEqual(rig.appState.deduplicateDestinationPath, rig.root.path)
+        let group = protectedFolderGroup(rig)
+        rig.harness.deduplicateEngine.clustersToEmit = [group]
+        rig.appState.startDeduplicateScan()
+        let firstReady = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(firstReady)
+        store.pauseReview()
+
+        let second = rig.scratch.appendingPathComponent("Second", isDirectory: true)
+        try FileManager.default.createDirectory(at: second, withIntermediateDirectories: true)
+        try rig.writeUnreadableRulesFile(for: second)
+        rig.harness.setupStore.destinationPath = second.path
+        XCTAssertEqual(rig.appState.deduplicateDestinationPath, second.path)
+
+        rig.appState.startDeduplicateScan()
+        let secondReady = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(secondReady)
+        XCTAssertEqual(store.protectionBlock?.problems, [.unreadable], "the new folder's unreadable list pauses removal")
+        XCTAssertEqual(rig.appState.deduplicateFolderRules.problems, [.unreadable])
+
+        store.acceptSuggestionsForCluster(group)
+        rig.appState.commitDeduplicateDecisions()
+        XCTAssertEqual(rig.harness.deduplicateEngine.commitCallCount, 0, "nothing is removed while the list cannot be read")
+    }
+
+    /// A review held for one folder while the Deduplicate folder points at another: a folder added
+    /// during the review goes on the reviewed folder's list and applies to the review at once, and
+    /// the card shows that folder's list.
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testAddingAFolderDuringAReviewOfAnotherFolderAppliesToThatReview() async throws {
+        let rig = try protectedFoldersRig()
+        let store = rig.harness.deduplicateSessionStore
+        rig.harness.preferencesStore.lastDeduplicateDestinationPath = ""
+        rig.harness.setupStore.destinationPath = ""
+        rig.harness.historyStore.setDestinationRoot(rig.root.path)
+        let group = protectedFolderGroup(rig)
+        rig.harness.deduplicateEngine.clustersToEmit = [group]
+        rig.appState.startDeduplicateScan()
+        let ready = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(ready)
+        let copyPath = rig.absolutePath("Albums/Best Of/copy.jpg")
+        store.setDecision(.delete, forPath: copyPath)
+
+        // The Organize folder changes; the review of the History folder is not reset.
+        let second = rig.scratch.appendingPathComponent("Second", isDirectory: true)
+        try FileManager.default.createDirectory(at: second.appendingPathComponent("Trips"), withIntermediateDirectories: true)
+        try rig.rulesStore.save(DeduplicateFolderRules(
+            folderPath: second.standardizedFileURL.path,
+            protectedRelativePaths: ["Trips"],
+            savedAt: Date(timeIntervalSince1970: 1_700_000_000)
+        ))
+        rig.harness.setupStore.destinationPath = second.path
+        XCTAssertEqual(store.status, .readyToReview)
+        XCTAssertEqual(rig.appState.deduplicateDestinationPath, second.path)
+        XCTAssertTrue(
+            rig.appState.deduplicateFolderRules.protectedFolders.isEmpty,
+            "the card shows the reviewed folder's list, not the new folder's"
+        )
+
+        rig.appState.addProtectedFolder(rig.bestOf)
+
+        XCTAssertTrue(store.isProtected(path: copyPath))
+        XCTAssertEqual(store.decisions.byPath[copyPath], .keep, "a Delete inside the new protected folder becomes Keep")
+        XCTAssertEqual(rig.appState.deduplicateFolderRules.protectedFolders, [rig.absolutePath("Albums/Best Of")])
+        XCTAssertEqual(rig.appState.deduplicateFolderRulesRootPath, rig.root.path)
+    }
+
     // AGENTS-INVARIANT: 19
     @MainActor
     func testHealthCardPreviewActionDuringActiveTransferDoesNotTeardownTransfer() async throws {

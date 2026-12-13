@@ -401,7 +401,12 @@ final class AppState: ObservableObject {
                 {
                     self.deduplicateSessionStore.resetIfDestinationChanged(to: effective)
                 }
-                self.loadDeduplicateFolderRules(alwaysApply: true, rootOverride: effective)
+                // `deduplicateDestinationPath` still reads the old value here (willSet), so name
+                // the root: the held review's folder when there is one, else the new folder.
+                self.loadDeduplicateFolderRules(
+                    alwaysApply: true,
+                    rootOverride: self.deduplicateSessionStore.activeScanDestinationPath ?? effective
+                )
             }
 
         if performInitialBootstrap {
@@ -909,6 +914,14 @@ final class AppState: ObservableObject {
         return historyStore.destinationRoot
     }
 
+    /// The folder whose protected-folder list is in force: the folder of the scan or review the
+    /// session holds, else the current Deduplicate folder. Reading, showing, editing and applying
+    /// the list all use this one folder, so another folder's list never reaches a review (INV-35).
+    var deduplicateFolderRulesRootPath: String {
+        (deduplicateSessionStore.activeScanDestinationPath ?? deduplicateDestinationPath)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     var hasDedicatedDeduplicateDestinationPath: Bool {
         !preferencesStore.lastDeduplicateDestinationPath.isEmpty
     }
@@ -1037,6 +1050,9 @@ final class AppState: ObservableObject {
             transientErrorMessage = UserFacingErrorMessage.message(for: refusal, context: .setup)
             return
         }
+        // A scan or paused review still held for another folder would make the list read below
+        // count as "another folder's" and be ignored (INV-35); the new scan replaces it anyway.
+        deduplicateSessionStore.resetIfDestinationChanged(to: destination)
         // The list is read again here, so the scan carries the protection as it is now.
         refreshDeduplicateFolderRules()
         let configuration = preferencesStore.makeDeduplicateConfiguration(
@@ -1045,6 +1061,7 @@ final class AppState: ObservableObject {
         )
         deduplicateSessionStore.startScan(
             configuration: configuration,
+            folderRules: deduplicateFolderRules,
             securityScope: deduplicateSecurityScope(destination: destination)
         )
     }
@@ -1135,7 +1152,7 @@ final class AppState: ObservableObject {
     }
 
     private func loadDeduplicateFolderRules(alwaysApply: Bool, rootOverride: String? = nil) {
-        let root = (rootOverride ?? deduplicateDestinationPath).trimmingCharacters(in: .whitespacesAndNewlines)
+        let root = (rootOverride ?? deduplicateFolderRulesRootPath).trimmingCharacters(in: .whitespacesAndNewlines)
         let resolved = resolveDeduplicateFolderRules(forRoot: root)
         let changed = resolved != deduplicateFolderRules
         if changed {
@@ -1161,8 +1178,7 @@ final class AppState: ObservableObject {
     /// review updates at once and nothing is rescanned. A refusal says why in plain words and leaves
     /// the list as it was.
     func addProtectedFolder(_ url: URL) {
-        let root = (deduplicateSessionStore.activeScanDestinationPath ?? deduplicateDestinationPath)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let root = deduplicateFolderRulesRootPath
         guard !root.isEmpty else { return }
         // The folder checks below and the list's identity key both read the filesystem. By the time
         // of a review the scan's scope is closed, so without this the sandbox answers "not a folder".
@@ -1205,7 +1221,7 @@ final class AppState: ObservableObject {
     /// cannot loosen protection by accident.
     func removeProtectedFolder(relativePath: String) {
         guard deduplicateSessionStore.status == .idle else { return }
-        let root = deduplicateDestinationPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        let root = deduplicateFolderRulesRootPath
         guard !root.isEmpty else { return }
         let scope = deduplicateSecurityScope(destination: root)
         defer { scope?.close() }
@@ -1229,7 +1245,7 @@ final class AppState: ObservableObject {
     /// behind a confirmation, and only on the idle screen.
     func resetProtectedFolders() {
         guard deduplicateSessionStore.status == .idle else { return }
-        let root = deduplicateDestinationPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        let root = deduplicateFolderRulesRootPath
         guard !root.isEmpty else { return }
         let scope = deduplicateSecurityScope(destination: root)
         defer { scope?.close() }

@@ -297,10 +297,17 @@ public final class DeduplicateSessionStore: ObservableObject {
         forRoot rootPath: String? = nil
     ) {
         guard status != .committing else {
+            // Another folder's rules never replace the update waiting for this review.
+            guard !isForAnotherFolder(rootPath) else { return }
             queuedFolderRules = (resolved, rootPath)
             return
         }
         installFolderRules(resolved, forRoot: rootPath)
+    }
+
+    private func isForAnotherFolder(_ rootPath: String?) -> Bool {
+        guard let rootPath, let scanRoot = lastScanConfiguration?.destinationPath else { return false }
+        return !Self.sameFolderPath(rootPath, scanRoot)
     }
 
     /// Resets any non-committing review/scan whose scanned root no longer matches
@@ -322,12 +329,7 @@ public final class DeduplicateSessionStore: ObservableObject {
         _ resolved: ResolvedDeduplicateFolderRules,
         forRoot rootPath: String?
     ) {
-        if let rootPath,
-           let scanRoot = lastScanConfiguration?.destinationPath,
-           !Self.sameFolderPath(rootPath, scanRoot)
-        {
-            return
-        }
+        guard !isForAnotherFolder(rootPath) else { return }
         queuedFolderRules = nil
         appliedProtectedFolders = resolved.protectedFolders
         lastScanConfiguration?.protectedFolders = resolved.protectedFolders
@@ -623,8 +625,12 @@ public final class DeduplicateSessionStore: ObservableObject {
         pausedReviewConfiguration == configuration
     }
 
+    /// `folderRules`, when given, are the scanned folder's resolved rules. They are installed for
+    /// this scan whatever folder the session held before, so the scan never starts with another
+    /// folder's protection or block (INV-35).
     public func startScan(
         configuration: DeduplicateConfiguration,
+        folderRules: ResolvedDeduplicateFolderRules? = nil,
         securityScope: SecurityScopedFolderAccess? = nil
     ) {
         flushPendingReviewSave()
@@ -649,6 +655,9 @@ public final class DeduplicateSessionStore: ObservableObject {
         restoredReview = nil
         reviewFocusClusterID = nil
         reviewHasUserChanges = false
+        if let folderRules {
+            installFolderRules(folderRules, forRoot: configuration.destinationPath)
+        }
 
         do {
             let stream = try engine.scan(configuration)
