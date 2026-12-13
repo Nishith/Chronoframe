@@ -2767,6 +2767,59 @@ final class AppStateTests: XCTestCase {
         )
     }
 
+    // AGENTS-INVARIANT: 19
+    @MainActor
+    func testHealthCardPreviewActionDuringActiveTransferDoesNotTeardownTransfer() async throws {
+        let harness = AppStateHarness()
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CF04-\(UUID().uuidString)", isDirectory: true)
+        let source = root.appendingPathComponent("Source", isDirectory: true)
+        let destination = root.appendingPathComponent("Dest", isDirectory: true)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        harness.setupStore.sourcePath = source.path
+        harness.setupStore.destinationPath = destination.path
+
+        let transferConfig = RunConfiguration(
+            mode: .transfer,
+            sourcePath: source.path,
+            destinationPath: destination.path
+        )
+        let preflight = RunPreflight(
+            configuration: transferConfig,
+            resolvedSourcePath: source.path,
+            resolvedDestinationPath: destination.path
+        )
+        harness.engine.preflightResult = .success(preflight)
+        harness.engine.startMode = .pending
+
+        var scopeClosedCount = 0
+        let transferScope = SecurityScopedFolderAccess(onClose: { _ in
+            scopeClosedCount += 1
+        })
+        await harness.runSessionStore.requestRun(
+            mode: .transfer,
+            configuration: transferConfig,
+            securityScope: transferScope
+        )
+        harness.runSessionStore.confirmPrompt()
+        let started = await waitForCondition { harness.engine.pendingContinuation != nil }
+        XCTAssertTrue(started)
+
+        appState.performLibraryHealthAction(.runPreview)
+        await appState.startPreview()
+        try? await Task.sleep(nanoseconds: 50_000_000)
+
+        XCTAssertEqual(harness.engine.cancelCallCount, 0, "Health card / startPreview must not cancel active transfer")
+        XCTAssertEqual(harness.engine.startConfigurations.count, 1)
+        XCTAssertEqual(harness.runSessionStore.status, .running)
+        XCTAssertEqual(harness.runSessionStore.currentMode, .transfer)
+        XCTAssertEqual(scopeClosedCount, 0, "Active transfer security scope must remain open")
+    }
+
 }
 
 /// Plays one canned run and records every revert it is asked for.

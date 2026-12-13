@@ -93,6 +93,9 @@ final class AppState: ObservableObject {
     private var activationObserver: NSObjectProtocol?
     /// Resets any non-committing Deduplicate review when the shared Organize destination changes (INV-35).
     private var setupDestinationObserver: AnyCancellable?
+    /// Prevents overlapping `startPreview()` invocations across the async
+    /// `previewReviewStore.resetAfterPendingWrites()` suspension (INV-19).
+    private var isStartingPreview = false
     /// Verify's scheduled-check triggers: the app becoming active and an hourly tick.
     var verifyActiveObserver: NSObjectProtocol?
     var verifyTickTask: Task<Void, Never>?
@@ -607,6 +610,7 @@ final class AppState: ObservableObject {
     }
 
     func startPreview() async {
+        guard !isStartingPreview, !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         // Finding #7: organize and deduplicate mutate the same destination, so
         // they must never run concurrently. Reject an organize run while a
         // deduplicate scan/commit is in flight.
@@ -614,11 +618,15 @@ final class AppState: ObservableObject {
             transientErrorMessage = String(localized: "Finish the duplicate cleanup before organizing.", bundle: .module)
             return
         }
+        isStartingPreview = true
+        defer { isStartingPreview = false }
         await previewReviewStore.resetAfterPendingWrites()
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         await runCoordinator.startPreview()
     }
 
     func startTransfer() async {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         guard !deduplicateSessionStore.isWorking else {
             transientErrorMessage = String(localized: "Finish the duplicate cleanup before organizing.", bundle: .module)
             return
@@ -1285,6 +1293,7 @@ final class AppState: ObservableObject {
     func performLibraryHealthAction(_ action: LibraryHealthAction) {
         switch action {
         case .runPreview, .refreshDestinationIndex, .reviewUnknownDates:
+            guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
             navigate(to: .organize(.run))
             Task { await startPreview() }
         case .runDeduplicate:
@@ -1292,6 +1301,7 @@ final class AppState: ObservableObject {
         case .openHistory:
             navigate(to: .organize(.history))
         case .reorganizeDestination:
+            guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
             reorganizeDestination(targetStructure: preferencesStore.folderStructure)
         }
     }
