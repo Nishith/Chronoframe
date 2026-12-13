@@ -2226,6 +2226,56 @@ final class DeduplicateSessionStoreTests: XCTestCase {
         XCTAssertFalse(store.isCancelling)
         XCTAssertTrue(scanScopeClosed, "Scan security scope must close immediately on cancel")
     }
+
+    // AGENTS-INVARIANT: 6
+    @MainActor
+    func testSetDecisionInOverlappingNearClusterApprovesOnlyThatCluster() async throws {
+        let copyA = PhotoCandidate(path: "/dest/a.jpg", size: 100, modificationTime: 0)
+        let copyB = PhotoCandidate(path: "/dest/b.jpg", size: 100, modificationTime: 0)
+        let lookAlike = PhotoCandidate(path: "/dest/c.jpg", size: 100, modificationTime: 0)
+        let exact = DuplicateCluster(
+            id: UUID(),
+            kind: .exactDuplicate,
+            members: [copyA, copyB],
+            suggestedKeeperIDs: [copyA.id],
+            bytesIfPruned: 100,
+            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .exactDuplicate), warnings: [])
+        )
+        let near = DuplicateCluster(
+            id: UUID(),
+            kind: .nearDuplicate,
+            members: [lookAlike, copyA, copyB],
+            suggestedKeeperIDs: [lookAlike.id],
+            bytesIfPruned: 200,
+            annotation: ClusterAnnotation(confidence: .medium, matchReason: MatchReason(kind: .nearDuplicate), warnings: [])
+        )
+        let snapshot = DeduplicateScanSnapshot(identitiesByPath: [
+            copyA.path: FileIdentity(size: 100, digest: "d-same"),
+            copyB.path: FileIdentity(size: 100, digest: "d-same"),
+            lookAlike.path: FileIdentity(size: 100, digest: "d-near"),
+        ])
+        let engine = MockDeduplicateEngine()
+        engine.clustersToEmit = [exact, near]
+        engine.summary = DeduplicateSummary(scanSnapshot: snapshot)
+        let store = DeduplicateSessionStore(
+            engine: engine,
+            runHistoryStore: UserDefaultsDeduplicateRunHistoryStore(defaults: defaults),
+            reviewSnapshotStore: InMemoryDeduplicateReviewSnapshotStore()
+        )
+        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
+        let ready = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(ready)
+
+        // Suggested decisions must preserve copyA as Keep even though near cluster follows exact.
+        XCTAssertEqual(store.decisions.byPath[copyA.path], .keep)
+        XCTAssertEqual(store.decisions.byPath[lookAlike.path], .keep)
+
+        // Toggling copyA while viewing the near cluster must approve ONLY the near cluster,
+        // not the overlapping exact cluster.
+        store.setDecision(.keep, forPath: copyA.path, inCluster: near.id)
+        XCTAssertEqual(store.approvedClusterIDs, [near.id])
+        XCTAssertFalse(store.approvedClusterIDs.contains(exact.id))
+    }
 }
 
 @MainActor

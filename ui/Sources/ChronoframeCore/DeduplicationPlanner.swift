@@ -60,11 +60,20 @@ public enum DeduplicationPlanner {
             let cluster: DuplicateCluster
             let member: PhotoCandidate
         }
-        enum DecisionSource {
-            case explicit
-            case automatic
-            case defaultKeep
-            case protected
+        enum DecisionSource: Int {
+            case defaultKeep = 0
+            case automatic = 1
+            case explicit = 2
+            case protected = 3
+        }
+        func mergeEffective(_ existing: Effective, _ candidate: Effective) -> Effective {
+            if existing.decision != candidate.decision {
+                return existing.decision == .keep ? existing : candidate
+            }
+            if candidate.source.rawValue > existing.source.rawValue {
+                return candidate
+            }
+            return existing
         }
         var effective: [String: Effective] = [:]
         var mutationUnitByPath: [String: UUID] = [:]
@@ -108,12 +117,17 @@ public enum DeduplicationPlanner {
                     finalDecision = decision
                     finalSource = source
                 }
-                effective[member.path] = Effective(
+                let candidateEffective = Effective(
                     decision: finalDecision,
                     source: finalSource,
                     cluster: cluster,
                     member: member
                 )
+                if let existing = effective[member.path] {
+                    effective[member.path] = mergeEffective(existing, candidateEffective)
+                } else {
+                    effective[member.path] = candidateEffective
+                }
                 if let partner = member.pairedPath,
                    pairKindEnabled(pairKind(for: member), in: configuration)
                 {
@@ -174,6 +188,7 @@ public enum DeduplicationPlanner {
         for cluster in clusters where !skipped.contains(cluster.id) {
             for member in cluster.members {
                 guard effective[member.path]?.decision == .delete else { continue }
+                if planItems[member.path] != nil { continue }
                 if railProtectedPaths.contains(member.path) { continue }
                 guard !protection.contains(member.path) else { continue }
                 guard let expectedIdentity = snapshot.identitiesByPath[member.path] else {
@@ -411,7 +426,12 @@ public enum DeduplicationPlanner {
                     continue
                 }
                 // INV-31: a suggestion never marks an edited variant Delete.
-                byPath[member.path] = keepers.contains(member.id) || member.isProtectedEditedVariant ? .keep : .delete
+                // Keep-wins across overlapping clusters so a later cluster never
+                // overwrites another cluster's suggested keeper to Delete (CF-18).
+                let candidateDecision: DedupeDecision = (keepers.contains(member.id) || member.isProtectedEditedVariant) ? .keep : .delete
+                if byPath[member.path] != .keep {
+                    byPath[member.path] = candidateDecision
+                }
             }
         }
         applyPairKeepWins(to: &byPath, clusters: clusters, configuration: configuration)

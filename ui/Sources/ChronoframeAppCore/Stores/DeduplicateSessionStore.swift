@@ -788,14 +788,22 @@ public final class DeduplicateSessionStore: ObservableObject {
         }
     }
 
-    public func setDecision(_ decision: DedupeDecision, forPath path: String) {
+    public func setDecision(
+        _ decision: DedupeDecision,
+        forPath path: String,
+        inCluster clusterID: DuplicateCluster.ID? = nil
+    ) {
         if decision == .delete && isKeptByProtection(path: path) { return }
         let oldDecisions = decisions
         let oldApproved = approvedClusterIDs
         var byPath = decisions.byPath
         byPath[path] = decision
-        decisions = DedupeDecisions(byPath: byPath)
-        if let cluster = clusters.first(where: { cluster in
+        decisions = DedupeDecisions(byPath: byPath, pairKeepOverrides: decisions.pairKeepOverrides)
+        if let clusterID {
+            if clusters.contains(where: { $0.id == clusterID }) {
+                approvedClusterIDs.insert(clusterID)
+            }
+        } else if let cluster = clusters.first(where: { cluster in
             cluster.members.contains { $0.path == path }
         }) {
             approvedClusterIDs.insert(cluster.id)

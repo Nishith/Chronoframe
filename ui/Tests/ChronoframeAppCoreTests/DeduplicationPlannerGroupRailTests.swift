@@ -85,6 +85,61 @@ final class DeduplicationPlannerGroupRailTests: XCTestCase {
         }
     }
 
+    // AGENTS-INVARIANT: 6
+    func testOverlappingExactAndNearClustersPreserveKeepRegardlessOfOrder() {
+        // Exact cluster keeps copyA and deletes copyB; overlapping near cluster
+        // suggests keeping lookAlike and deleting both copyA and copyB.
+        // Keep must win for copyA in both cluster orders (CF-18).
+        let copyA = candidate("/lib/A/1.jpg")
+        let copyB = candidate("/lib/B/1.jpg")
+        let lookAlike = candidate("/lib/A/1b.jpg")
+        let exact = cluster([copyA, copyB], kind: .exactDuplicate)
+        let highConfNear = cluster([lookAlike, copyA, copyB], kind: .nearDuplicate)
+
+        for clusters in [[exact, highConfNear], [highConfNear, exact]] {
+            let plan = DeduplicationPlanner.plan(
+                decisions: DedupeDecisions(byPath: [:]),
+                clusters: clusters,
+                configuration: configuration(),
+                snapshot: testScanSnapshot(for: clusters)
+            )
+            XCTAssertEqual(
+                plan.items.map(\.path),
+                [copyB.path],
+                "copyA is the exact keeper and must not be overwritten to delete by a later near cluster"
+            )
+
+            let suggested = DeduplicationPlanner.suggestedDecisions(for: clusters, configuration: configuration())
+            XCTAssertEqual(suggested.byPath[copyA.path], .keep)
+            XCTAssertEqual(suggested.byPath[lookAlike.path], .keep)
+            XCTAssertEqual(suggested.byPath[copyB.path], .delete)
+        }
+
+        // When the overlapping near cluster is review-only (medium confidence),
+        // its default-Keep must not be order-dependently overwritten by the exact cluster.
+        let reviewOnlyNear = DuplicateCluster(
+            id: UUID(),
+            kind: .nearDuplicate,
+            members: [lookAlike, copyA, copyB],
+            suggestedKeeperIDs: [lookAlike.id],
+            bytesIfPruned: 0,
+            annotation: ClusterAnnotation(confidence: .medium, matchReason: MatchReason(kind: .nearDuplicate), warnings: [])
+        )
+        for clusters in [[exact, reviewOnlyNear], [reviewOnlyNear, exact]] {
+            let plan = DeduplicationPlanner.plan(
+                decisions: DedupeDecisions(byPath: [:]),
+                clusters: clusters,
+                configuration: configuration(),
+                snapshot: testScanSnapshot(for: clusters)
+            )
+            XCTAssertEqual(
+                plan.items.map(\.path),
+                [],
+                "default-Keep in an overlapping review-only cluster must win regardless of cluster order"
+            )
+        }
+    }
+
     func testAGroupWithAKeptMemberStillFansOutToItsPairPartner() {
         // The rail change must not stop ordinary pair fan-out.
         let rawA = candidate("/lib/A/1.CR2", isRaw: true, pairedPath: "/lib/A/1.JPG")
