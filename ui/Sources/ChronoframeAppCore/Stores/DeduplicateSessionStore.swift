@@ -966,6 +966,10 @@ public final class DeduplicateSessionStore: ObservableObject {
     }
 
     public func reset() {
+        // INV-19 & sandbox contract: a commit or revert (cancelled or not) owns the stream, the
+        // epoch and the security scope until its stream finishes; tearing them down here would
+        // drop the completion that clears `isCancelling` and close the scope under the executor.
+        guard status != .committing, status != .reverting else { return }
         saveNow()
         reviewHasUserChanges = false
         engine.cancelCurrentScan()

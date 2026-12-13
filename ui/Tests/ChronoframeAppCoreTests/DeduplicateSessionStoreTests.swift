@@ -2073,6 +2073,89 @@ final class DeduplicateSessionStoreTests: XCTestCase {
 
     // AGENTS-INVARIANT: 19
     @MainActor
+    func testResetWhileCancelledCommitWindsDownIsRefusedAndStoreRecovers() async throws {
+        let cluster = laneCluster("only", lane: .identical, deletes: 1)
+        let controllableEngine = ControllableCommitDeduplicateEngine(clusters: [cluster])
+        let store = DeduplicateSessionStore(
+            engine: controllableEngine,
+            runHistoryStore: UserDefaultsDeduplicateRunHistoryStore(defaults: defaults),
+            reviewSnapshotStore: InMemoryDeduplicateReviewSnapshotStore()
+        )
+        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
+        let ready = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(ready)
+        store.acceptSuggestions(in: .identical)
+        store.prepareReviewedCommitPlan()
+
+        var scopeClosed = false
+        let scope = SecurityScopedFolderAccess(accessedURLs: [URL(fileURLWithPath: "/dest")]) { _ in
+            scopeClosed = true
+        }
+        store.commitReviewed(
+            configuration: DeduplicateConfiguration(destinationPath: "/dest"),
+            securityScope: scope
+        )
+        store.cancel()
+        XCTAssertTrue(store.isCancelling)
+
+        // Negative: a reset (Change Folder, abandon review) while the executor is still finishing
+        // its Trash unit must not tear down the stream, the epoch or the security scope.
+        store.reset()
+        XCTAssertEqual(store.status, .committing, "Reset must not snap a winding-down commit to idle")
+        XCTAssertTrue(store.isCancelling)
+        XCTAssertFalse(scopeClosed, "Reset must not close the scope under the running executor")
+
+        controllableEngine.finishCommit(summary: DeduplicateCommitSummary(
+            deletedCount: 0,
+            failedCount: 0,
+            bytesReclaimed: 0,
+            receiptPath: nil,
+            hardDelete: false
+        ))
+        let settled = await waitForCondition { store.status == .completed }
+        XCTAssertTrue(settled, "The commit stream's completion must still be applied after a refused reset")
+        XCTAssertFalse(store.isCancelling)
+        XCTAssertTrue(scopeClosed)
+
+        // Positive: once the commit has settled, reset works and the store can scan again.
+        store.reset()
+        XCTAssertEqual(store.status, .idle)
+        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
+        let rescanned = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(rescanned, "The store must accept a new scan after the cancelled commit settles")
+    }
+
+    // AGENTS-INVARIANT: 19
+    @MainActor
+    func testResetDuringRevertIsRefusedUntilTheRevertStreamFinishes() async throws {
+        let controllableEngine = ControllableCommitDeduplicateEngine(clusters: [])
+        let store = DeduplicateSessionStore(
+            engine: controllableEngine,
+            runHistoryStore: UserDefaultsDeduplicateRunHistoryStore(defaults: defaults),
+            reviewSnapshotStore: InMemoryDeduplicateReviewSnapshotStore()
+        )
+        var scopeClosed = false
+        let scope = SecurityScopedFolderAccess(accessedURLs: [URL(fileURLWithPath: "/dest")]) { _ in
+            scopeClosed = true
+        }
+        store.revert(
+            receiptURL: URL(fileURLWithPath: "/dest/.organize_logs/dedupe_audit_receipt_test.json"),
+            destinationRoot: "/dest",
+            securityScope: scope
+        )
+        store.reset()
+        XCTAssertEqual(store.status, .reverting)
+        XCTAssertFalse(scopeClosed)
+        XCTAssertEqual(controllableEngine.cancelCalls, 0, "A refused reset must not cancel the engine")
+
+        controllableEngine.finishRevertWithoutComplete()
+        let idle = await waitForCondition { store.status == .idle }
+        XCTAssertTrue(idle)
+        XCTAssertTrue(scopeClosed)
+    }
+
+    // AGENTS-INVARIANT: 19
+    @MainActor
     func testCancelDuringRevertRetainsScopeRejectsReentrantStartAndSettlesOnExitWithoutComplete() async throws {
         let controllableEngine = ControllableCommitDeduplicateEngine(clusters: [])
         let store = DeduplicateSessionStore(
