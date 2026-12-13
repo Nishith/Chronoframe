@@ -123,10 +123,11 @@ final class RunSessionStoreTests: XCTestCase {
         let scopeA = SecurityScopeCloseTracker()
         let scopeB = SecurityScopeCloseTracker()
 
-        // While A's preflight is in flight, start B — which advances the epoch.
+        // While A's preflight is in flight, cancel A and start B — which advances the epoch.
         engine.preflightHook = { [weak engine, weak store] in
             engine?.preflightHook = nil
             engine?.preflightResult = .success(preflightB)
+            store?.cancelCurrentRun()
             await store?.requestRun(mode: .preview, configuration: configB, securityScope: scopeB.makeScope())
         }
 
@@ -303,8 +304,9 @@ final class RunSessionStoreTests: XCTestCase {
         XCTAssertEqual(store.status, .cancelled)
     }
 
+    // AGENTS-INVARIANT: 19
     @MainActor
-    func testStartingSecondRunCancelsExistingEngineTask() async {
+    func testStartingSecondRunWhileRunningIsIgnoredWithoutCancellingActiveRun() async {
         let configuration = RunConfiguration(mode: .preview, sourcePath: "/tmp/source", destinationPath: tempDestinationURL.path)
         let preflight = RunPreflight(
             configuration: configuration,
@@ -319,11 +321,59 @@ final class RunSessionStoreTests: XCTestCase {
         XCTAssertTrue(firstRunStarted)
 
         await store.requestRun(mode: .preview, configuration: configuration)
-        let secondRunStarted = await waitForCondition { engine.startConfigurations.count == 2 }
-        XCTAssertTrue(secondRunStarted)
 
-        XCTAssertEqual(engine.cancelCallCount, 1)
+        XCTAssertEqual(engine.startConfigurations.count, 1)
+        XCTAssertEqual(engine.cancelCallCount, 0)
         XCTAssertEqual(store.status, .running)
+    }
+
+    // AGENTS-INVARIANT: 19
+    @MainActor
+    func testRequestRunWhileTransferIsRunningPreservesLockAndSecurityScope() async throws {
+        let transferConfig = RunConfiguration(
+            mode: .transfer,
+            sourcePath: "/tmp/source",
+            destinationPath: tempDestinationURL.path
+        )
+        let previewConfig = RunConfiguration(
+            mode: .preview,
+            sourcePath: "/tmp/source",
+            destinationPath: tempDestinationURL.path
+        )
+        let preflight = RunPreflight(
+            configuration: transferConfig,
+            resolvedSourcePath: transferConfig.sourcePath,
+            resolvedDestinationPath: transferConfig.destinationPath
+        )
+        let engine = MockOrganizerEngine(preflightResult: .success(preflight), startMode: .pending)
+        let store = RunSessionStore(engine: engine, logStore: logStore, historyStore: historyStore)
+
+        let transferScope = SecurityScopeCloseTracker()
+        await store.requestRun(mode: .transfer, configuration: transferConfig, securityScope: transferScope.makeScope())
+        store.confirmPrompt()
+        let transferStarted = await waitForCondition { engine.pendingContinuation != nil }
+        XCTAssertTrue(transferStarted)
+        XCTAssertEqual(store.status, .running)
+
+        // Starting a preview while the transfer is actively running must be rejected
+        // without releasing the transfer's destination lock or security scope.
+        let previewScope = SecurityScopeCloseTracker()
+        await store.requestRun(mode: .preview, configuration: previewConfig, securityScope: previewScope.makeScope())
+
+        XCTAssertEqual(engine.cancelCallCount, 0, "Active transfer must not be cancelled by a concurrent preview request")
+        XCTAssertEqual(engine.startConfigurations, [transferConfig], "Preview must not launch during an active transfer")
+        XCTAssertEqual(store.status, .running)
+        XCTAssertEqual(store.currentMode, .transfer)
+        XCTAssertEqual(transferScope.closeCount, 0, "Active transfer's security scope must stay open")
+        XCTAssertEqual(previewScope.closeCount, 1, "Rejected request's unused security scope must be closed")
+        XCTAssertThrowsError(
+            try DestinationOperationLock.acquire(
+                destinationRoot: engine.lockRoot,
+                surface: "test",
+                operation: "concurrent-check"
+            ),
+            "Active transfer's destination lock must still be held"
+        )
     }
 
     @MainActor
@@ -1703,6 +1753,57 @@ final class RunSessionStoreTests: XCTestCase {
         )
         XCTAssertEqual(text?.title, "Copy finished with problems")
         XCTAssertEqual(text?.body, "5 copied, 2 could not be copied.")
+    }
+
+    // AGENTS-INVARIANT: 9
+    @MainActor
+    func testStartFreshFailsInsteadOfStartingWhenQueueClearFails() async throws {
+        let sentinel = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sentinel-\(UUID().uuidString).db")
+        try Data("sentinel".utf8).write(to: sentinel)
+        addTeardownBlock { try? FileManager.default.removeItem(at: sentinel) }
+        let dbURL = tempDestinationURL.appendingPathComponent(".organize_cache.db")
+        try FileManager.default.createSymbolicLink(at: dbURL, withDestinationURL: sentinel)
+
+        let configuration = RunConfiguration(
+            mode: .transfer,
+            sourcePath: "/tmp/source",
+            destinationPath: tempDestinationURL.path
+        )
+        let preflight = RunPreflight(
+            configuration: configuration,
+            resolvedSourcePath: configuration.sourcePath,
+            resolvedDestinationPath: configuration.destinationPath,
+            pendingJobCount: 2
+        )
+        let engine = MockOrganizerEngine(
+            preflightResult: .success(preflight),
+            startMode: .events([
+                .complete(
+                    RunSummary(
+                        status: .finished,
+                        title: "Done",
+                        metrics: RunMetrics(copiedCount: 0),
+                        artifacts: RunArtifactPaths(destinationRoot: tempDestinationURL.path)
+                    )
+                ),
+            ])
+        )
+        let store = RunSessionStore(engine: engine, logStore: logStore, historyStore: historyStore)
+        var scopeClosed = false
+        let scope = SecurityScopedFolderAccess(accessedURLs: [tempDestinationURL]) { _ in
+            scopeClosed = true
+        }
+
+        await store.requestRun(mode: .transfer, configuration: configuration, securityScope: scope)
+        XCTAssertEqual(store.prompt?.kind, .resumePendingJobs)
+
+        store.confirmPromptStartFresh()
+
+        XCTAssertEqual(store.status, .failed, "Queue-clear failure must abort Start Fresh rather than starting on a dirty queue")
+        XCTAssertTrue(engine.startConfigurations.isEmpty, "Transfer must never start when Start Fresh failed to clear old CopyJobs")
+        XCTAssertNil(store.prompt)
+        XCTAssertTrue(scopeClosed, "Security scope must close on failure")
     }
 }
 

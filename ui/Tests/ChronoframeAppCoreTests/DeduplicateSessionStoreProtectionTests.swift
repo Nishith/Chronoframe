@@ -1044,4 +1044,142 @@ final class DeduplicateSessionStoreProtectionTests: XCTestCase {
         XCTAssertTrue(store.isSuggestedKeeper(keeperA, in: groupA))
         XCTAssertFalse(store.isSuggestedKeeper(protectedA, in: groupA))
     }
+
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testApplyingFolderRulesForDifferentRootNeverClearsActiveReviewProtectionOrBlock() async {
+        let (store, _) = await scannedStore(protecting: [albums])
+        store.applyFolderRules(
+            rules(protecting: [albums], problems: [.unreadable]),
+            forRoot: root
+        )
+        XCTAssertTrue(store.isProtected(path: protectedA.path))
+        XCTAssertNotNil(store.protectionBlock)
+
+        // Rules resolved for an unrelated destination must be ignored on this live review.
+        store.applyFolderRules(rules(), forRoot: "/other-destination")
+
+        XCTAssertTrue(
+            store.isProtected(path: protectedA.path),
+            "Another folder's empty rules must never clear protection on the active review"
+        )
+        XCTAssertNotNil(
+            store.protectionBlock,
+            "Another folder's clean rules must never clear an active protection block"
+        )
+    }
+
+    /// A cancelled or finished scan leaves the old folder as the store's scan root, so rules read
+    /// for the next folder before its scan starts are ignored. The scan must install its own
+    /// folder's rules, or a broken list in the new folder never blocks removal.
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testANewScanCarriesItsOwnFolderRulesAfterAScanOfAnotherFolder() async {
+        let (store, _) = await scannedStore()
+        store.cancel()
+        XCTAssertNil(store.protectionBlock)
+        let newRoot = "/other-destination"
+        let broken = rules(problems: [.unreadable])
+
+        // What the app does before a scan: read the new folder's list and hand it over.
+        store.applyFolderRules(broken, forRoot: newRoot)
+        store.startScan(
+            configuration: DeduplicateConfiguration(
+                destinationPath: newRoot,
+                treatRawJpegPairsAsUnit: true,
+                treatLivePhotoPairsAsUnit: true
+            ),
+            folderRules: broken
+        )
+        let ready = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(ready)
+
+        XCTAssertEqual(store.protectionBlock?.problems, [.unreadable], "the new folder's broken list blocks removal")
+        store.acceptSuggestions(in: .identical)
+        XCTAssertFalse(store.commitReviewed(configuration: configuration()))
+    }
+
+    /// During a commit, rules for the folder under review wait for it to finish. Rules read for
+    /// another folder meanwhile must not replace them, or the review's newer protection is lost.
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testAnotherFolderRulesDuringACommitDoNotReplaceTheQueuedUpdate() async throws {
+        let (store, engine) = await scannedStore()
+        engine.holdsCommitOpen = true
+        store.acceptSuggestions(in: .identical)
+        store.commitReviewed(configuration: configuration())
+        XCTAssertEqual(store.status, .committing)
+
+        store.applyFolderRules(rules(protecting: [albums], problems: [.unreadable]), forRoot: root)
+        store.applyFolderRules(rules(), forRoot: "/other-destination")
+
+        engine.finishHeldCommit()
+        let finished = await waitForCondition { store.status == .completed }
+        XCTAssertTrue(finished)
+        XCTAssertEqual(store.protectionBlock?.problems, [.unreadable])
+        XCTAssertTrue(store.isProtected(path: protectedA.path))
+    }
+
+    /// The reverse of the case above: the previous folder's block and protection never carry into a
+    /// scan of a folder whose list is fine, so that folder is not paused for another folder's list.
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testANewScanDropsThePreviousFoldersBlockAndProtection() async {
+        let (store, _) = await scannedStore()
+        store.applyFolderRules(rules(protecting: [albums], problems: [.unreadable]), forRoot: root)
+        XCTAssertNotNil(store.protectionBlock)
+        store.cancel()
+
+        let newRoot = "/other-destination"
+        store.startScan(
+            configuration: DeduplicateConfiguration(
+                destinationPath: newRoot,
+                treatRawJpegPairsAsUnit: true,
+                treatLivePhotoPairsAsUnit: true
+            ),
+            folderRules: rules()
+        )
+        let ready = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(ready)
+
+        XCTAssertNil(store.protectionBlock, "the new folder's clean list does not pause removal")
+        XCTAssertFalse(store.isProtected(path: protectedA.path), "the old folder's protected folders do not apply")
+        XCTAssertEqual(store.currentAppliedProtectedFolders, [])
+    }
+
+    /// Without `folderRules` (older callers), a scan keeps the rules already applied: nothing is loosened.
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testAScanWithoutFolderRulesKeepsTheAppliedRules() async {
+        let engine = makeEngine(allGroups)
+        let store = makeStore(engine: engine)
+        store.applyFolderRules(rules(protecting: [albums], problems: [.unreadable]))
+        store.startScan(configuration: configuration(protecting: [albums]))
+        let ready = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(ready)
+
+        XCTAssertEqual(store.protectionBlock?.problems, [.unreadable])
+        XCTAssertTrue(store.isProtected(path: protectedA.path))
+    }
+
+    /// Rules for the folder under review that arrive one after another during a commit: the latest
+    /// one is applied when the commit finishes.
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testTheLatestRulesForTheReviewedFolderDuringACommitWin() async throws {
+        let (store, engine) = await scannedStore()
+        engine.holdsCommitOpen = true
+        store.acceptSuggestions(in: .identical)
+        store.commitReviewed(configuration: configuration())
+        XCTAssertEqual(store.status, .committing)
+
+        store.applyFolderRules(rules(problems: [.unreadable]), forRoot: root)
+        store.applyFolderRules(rules(protecting: [albums]), forRoot: root)
+
+        engine.finishHeldCommit()
+        let finished = await waitForCondition { store.status == .completed }
+        XCTAssertTrue(finished)
+        XCTAssertNil(store.protectionBlock, "the earlier unreadable read was replaced by a readable one")
+        XCTAssertTrue(store.isProtected(path: protectedA.path))
+    }
 }

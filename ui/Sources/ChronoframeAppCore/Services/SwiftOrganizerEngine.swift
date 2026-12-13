@@ -147,6 +147,27 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
         activeRunID = nil
     }
 
+    /// Returns a thread-safe closure that cancels the currently active run
+    /// without clearing `activeTask`, so callers (such as the CLI) can await
+    /// `waitForActiveRunToFinish()` before releasing `DestinationOperationLock`
+    /// (INV-19).
+    public func makeCancellationTrigger() -> @Sendable () -> Void {
+        let task = activeTask
+        let cancellationRef = activeCancellationRef
+        return {
+            cancellationRef?.cancel()
+            task?.cancel()
+        }
+    }
+
+    /// Suspends until the active run's detached worker task finishes (including
+    /// any in-flight file mutation and receipt finalization), even when the
+    /// caller's own `Task` has already been cancelled (INV-19).
+    public func waitForActiveRunToFinish() async {
+        guard let task = activeTask else { return }
+        await task.value
+    }
+
     private func setActiveTask(
         _ task: Task<Void, Never>,
         id: UUID,
@@ -1007,6 +1028,7 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
             verifyCopies: configuration.verifyCopies,
             runLogger: runLogger,
             status: .pending,
+            filterRunID: runID,
             orderByInsertion: true,
             maxConcurrentCopies: Self.maxConcurrentCopies(for: configuration),
             observer: TransferExecutionObserver(

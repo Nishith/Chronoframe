@@ -2045,6 +2045,61 @@ extension SwiftOrganizerEngineIntegrationTests {
         XCTAssertTrue(destinationText.contains("inside a folder you chose to organize"))
         XCTAssertTrue(destinationText.contains("No files were changed."))
     }
+
+    // AGENTS-INVARIANT: 9
+    @MainActor
+    func testFreshTransferDoesNotExecuteLeftoverPendingJobsFromPriorRun() async throws {
+        let staleSourceDir = temporaryDirectoryURL.appendingPathComponent("stale-source", isDirectory: true)
+        let freshSourceDir = temporaryDirectoryURL.appendingPathComponent("fresh-source", isDirectory: true)
+        let destinationURL = temporaryDirectoryURL.appendingPathComponent("dest", isDirectory: true)
+        try FileManager.default.createDirectory(at: staleSourceDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: freshSourceDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: destinationURL, withIntermediateDirectories: true)
+
+        let staleFile = staleSourceDir.appendingPathComponent("stale.jpg")
+        let freshFile = freshSourceDir.appendingPathComponent("fresh.jpg")
+        try Data("stale-photo-bytes".utf8).write(to: staleFile)
+        try Data("fresh-photo-bytes".utf8).write(to: freshFile)
+        let staleIdentity = try FileIdentityHasher().hashIdentity(at: staleFile)
+        let staleDest = destinationURL.appendingPathComponent("2020/01/2020-01-01_001.jpg")
+
+        // Seed a leftover PENDING CopyJob from a previous runID.
+        let database = try OrganizerDatabase(
+            url: destinationURL.appendingPathComponent(".organize_cache.db")
+        )
+        try database.enqueueQueuedJobs([
+            QueuedCopyJob(
+                sourcePath: staleFile.path,
+                destinationPath: staleDest.path,
+                hash: staleIdentity.rawValue,
+                status: .pending,
+                runID: UUID()
+            ),
+        ])
+        database.close()
+
+        let engine = makeEngine()
+        let stream = try engine.start(
+            RunConfiguration(
+                mode: .transfer,
+                sourcePath: freshSourceDir.path,
+                destinationPath: destinationURL.path,
+                verifyCopies: true
+            )
+        )
+        var summary: RunSummary?
+        for try await event in stream {
+            if case let .complete(completed) = event {
+                summary = completed
+            }
+        }
+
+        XCTAssertEqual(summary?.metrics.copiedCount, 1, "Fresh transfer must copy only its own planned files, not leftover pending jobs")
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: staleDest.path),
+            "Leftover PENDING CopyJob from a prior run must never be executed by a fresh transfer"
+        )
+    }
 }
 
 /// Permits everything, but runs `whileAuthorizing` inside the gate's suspension

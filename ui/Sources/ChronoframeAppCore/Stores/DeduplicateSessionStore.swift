@@ -100,6 +100,8 @@ public final class DeduplicateSessionStore: ObservableObject {
         }
     }
 
+    @Published public private(set) var isCancelling = false
+
     /// Undo closures capture one scan's decisions and group IDs; they must not outlive it.
     private func discardUndoHistory() {
         undoManager?.removeAllActions(withTarget: self)
@@ -123,7 +125,7 @@ public final class DeduplicateSessionStore: ObservableObject {
     /// protection in force is the union of the two, never less than either (C-06).
     private var appliedProtectedFolders: [String] = []
     /// Folder rules received while a commit runs; applied when it finishes (C-06 item 6).
-    private var queuedFolderRules: ResolvedDeduplicateFolderRules?
+    private var queuedFolderRules: (rules: ResolvedDeduplicateFolderRules, rootPath: String?)?
     /// True while the prepared commit plan is a free removal batch.
     private var preparedPlanIsFreeBatch = false
     /// A plan the person was shown for confirmation was discarded because the protected folders
@@ -170,6 +172,17 @@ public final class DeduplicateSessionStore: ObservableObject {
         self.reviewSnapshotStore = reviewSnapshotStore
         self.now = now
         self.saveDebounceNanoseconds = saveDebounceNanoseconds
+    }
+
+    /// The destination folder of the currently loaded scan/review, if any.
+    public var activeScanDestinationPath: String? {
+        lastScanConfiguration?.destinationPath
+    }
+
+    /// The protected folders last applied by `applyFolderRules`, for callers
+    /// checking whether a newly resolved rule set actually differs.
+    public var currentAppliedProtectedFolders: [String] {
+        appliedProtectedFolders
     }
 
     public var isWorking: Bool {
@@ -278,21 +291,47 @@ public final class DeduplicateSessionStore: ObservableObject {
 
     /// Called on every rules change and at scan start. During a commit the change waits
     /// until the commit finishes and never alters the running commit.
-    public func applyFolderRules(_ resolved: ResolvedDeduplicateFolderRules) {
+    /// When `rootPath` is supplied and a scan/review is active for a different folder,
+    /// the update is ignored so another folder's rules can never clear an active review's
+    /// protection or fail-closed block (INV-35).
+    public func applyFolderRules(
+        _ resolved: ResolvedDeduplicateFolderRules,
+        forRoot rootPath: String? = nil
+    ) {
         guard status != .committing else {
-            queuedFolderRules = resolved
+            // Another folder's rules never replace the update waiting for this review.
+            guard !isForAnotherFolder(rootPath) else { return }
+            queuedFolderRules = (resolved, rootPath)
             return
         }
-        installFolderRules(resolved)
+        installFolderRules(resolved, forRoot: rootPath)
+    }
+
+    private func isForAnotherFolder(_ rootPath: String?) -> Bool {
+        guard let rootPath, let scanRoot = lastScanConfiguration?.destinationPath else { return false }
+        return !Self.sameFolderPath(rootPath, scanRoot)
+    }
+
+    /// Resets any non-committing review/scan whose scanned root no longer matches
+    /// `newDestinationPath` (INV-35). Never interrupts an in-flight commit or revert.
+    public func resetIfDestinationChanged(to newDestinationPath: String) {
+        guard status != .committing, status != .reverting else { return }
+        guard let scanRoot = lastScanConfiguration?.destinationPath else { return }
+        guard !Self.sameFolderPath(scanRoot, newDestinationPath) else { return }
+        reset()
     }
 
     private func applyQueuedFolderRules() {
         guard let queued = queuedFolderRules else { return }
         queuedFolderRules = nil
-        installFolderRules(queued)
+        installFolderRules(queued.rules, forRoot: queued.rootPath)
     }
 
-    private func installFolderRules(_ resolved: ResolvedDeduplicateFolderRules) {
+    private func installFolderRules(
+        _ resolved: ResolvedDeduplicateFolderRules,
+        forRoot rootPath: String?
+    ) {
+        guard !isForAnotherFolder(rootPath) else { return }
         queuedFolderRules = nil
         appliedProtectedFolders = resolved.protectedFolders
         lastScanConfiguration?.protectedFolders = resolved.protectedFolders
@@ -305,6 +344,25 @@ public final class DeduplicateSessionStore: ObservableObject {
         reconcileProtectedDecisions()
         freeBatchOfferCache = nil
         recomputeLaneSummaries()
+    }
+
+    public static func sameFolderPath(_ lhs: String, _ rhs: String) -> Bool {
+        let trimmedLHS = lhs.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedRHS = rhs.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmedLHS.isEmpty || trimmedRHS.isEmpty {
+            return trimmedLHS == trimmedRHS
+        }
+        let normalizedLHS = URL(fileURLWithPath: trimmedLHS)
+            .standardizedFileURL
+            .path
+            .precomposedStringWithCanonicalMapping
+            .lowercased()
+        let normalizedRHS = URL(fileURLWithPath: trimmedRHS)
+            .standardizedFileURL
+            .path
+            .precomposedStringWithCanonicalMapping
+            .lowercased()
+        return normalizedLHS == normalizedRHS
     }
 
     /// Every Delete on a protected path becomes Keep; approvals are left as they are. Decisions
@@ -456,7 +514,14 @@ public final class DeduplicateSessionStore: ObservableObject {
         configuration: DeduplicateConfiguration,
         securityScope: SecurityScopedFolderAccess? = nil
     ) -> Bool {
-        guard protectionBlock == nil, !confirmedPlanWasInvalidated else { return false }
+        guard !isCancelling, status != .committing, status != .reverting else {
+            securityScope?.close()
+            return false
+        }
+        guard protectionBlock == nil, !confirmedPlanWasInvalidated else {
+            securityScope?.close()
+            return false
+        }
         // Save while the review is still open: once the status changes, a
         // pending save is refused, and a failed commit would lose it.
         flushPendingReviewSave()
@@ -489,6 +554,10 @@ public final class DeduplicateSessionStore: ObservableObject {
                             self.consumeCommit(event)
                         }
                     }
+                    await MainActor.run { [weak self] in
+                        guard let self, self.currentRunEpoch == epoch else { return }
+                        self.finishCancelledCommitStreamIfNeeded()
+                    }
                 } catch {
                     await MainActor.run { [weak self] in
                         guard let self, self.currentRunEpoch == epoch else { return }
@@ -503,6 +572,16 @@ public final class DeduplicateSessionStore: ObservableObject {
         return true
     }
 
+    private func finishCancelledCommitStreamIfNeeded() {
+        guard status == .committing || status == .reverting else { return }
+        isCancelling = false
+        isHandlingRevert = false
+        activeCommitConfiguration = nil
+        status = .idle
+        closeSecurityScope()
+        applyQueuedFolderRules()
+    }
+
     /// Phase 1 finding: `.failed` was assigned for ANY thrown error,
     /// including `CancellationError`. The latter has a useless
     /// `localizedDescription` ("The operation couldn't be completed.
@@ -510,14 +589,19 @@ public final class DeduplicateSessionStore: ObservableObject {
     /// rendering as a user-visible failure. Treat cancellation as a
     /// clean state transition instead.
     private func applyStreamError(_ error: Error) {
+        isCancelling = false
+        isHandlingRevert = false
+        activeCommitConfiguration = nil
         if error is CancellationError || Task.isCancelled {
             status = .idle
             lastErrorMessage = nil
             closeSecurityScope()
+            applyQueuedFolderRules()
             return
         }
         if let refusal = (error as? TrialAuthorizationError)?.refusal {
             applyRefusal(refusal, message: error.localizedDescription)
+            applyQueuedFolderRules()
             return
         }
         // INV-35: the engine refused a plan that named a protected file, before any lock,
@@ -527,11 +611,13 @@ public final class DeduplicateSessionStore: ObservableObject {
             status = .idle
             lastErrorMessage = error.localizedDescription
             closeSecurityScope()
+            applyQueuedFolderRules()
             return
         }
         status = .failed(error.localizedDescription)
         lastErrorMessage = error.localizedDescription
         closeSecurityScope()
+        applyQueuedFolderRules()
     }
 
     /// A refused commit did not commit.
@@ -569,10 +655,18 @@ public final class DeduplicateSessionStore: ObservableObject {
         pausedReviewConfiguration == configuration
     }
 
+    /// `folderRules`, when given, are the scanned folder's resolved rules. They are installed for
+    /// this scan whatever folder the session held before, so the scan never starts with another
+    /// folder's protection or block (INV-35).
     public func startScan(
         configuration: DeduplicateConfiguration,
+        folderRules: ResolvedDeduplicateFolderRules? = nil,
         securityScope: SecurityScopedFolderAccess? = nil
     ) {
+        guard !isCancelling, status != .committing, status != .reverting else {
+            securityScope?.close()
+            return
+        }
         flushPendingReviewSave()
         cancelStream()
         discardUndoHistory()
@@ -595,6 +689,9 @@ public final class DeduplicateSessionStore: ObservableObject {
         restoredReview = nil
         reviewFocusClusterID = nil
         reviewHasUserChanges = false
+        if let folderRules {
+            installFolderRules(folderRules, forRoot: configuration.destinationPath)
+        }
 
         do {
             let stream = try engine.scan(configuration)
@@ -627,6 +724,17 @@ public final class DeduplicateSessionStore: ObservableObject {
 
     public func cancel() {
         saveNow()
+        if status == .committing || status == .reverting {
+            guard !isCancelling else { return }
+            isCancelling = true
+            engine.cancelCurrentScan()
+            // INV-19 & sandbox contract: do not cancel streamTask, bump epoch,
+            // flip status to .idle, or close securityScope while the executor is
+            // still finishing its in-flight Trash/restore unit and writing the
+            // ABORTED receipt. The stream's completion clears `isCancelling` and
+            // closes `securityScope`.
+            return
+        }
         engine.cancelCurrentScan()
         cancelStream()
         if isWorking {
@@ -644,6 +752,10 @@ public final class DeduplicateSessionStore: ObservableObject {
         destinationRoot: String,
         securityScope: SecurityScopedFolderAccess? = nil
     ) {
+        guard !isCancelling, status != .committing, status != .reverting else {
+            securityScope?.close()
+            return
+        }
         cancelStream()
         self.securityScope = securityScope
         commitSummary = nil
@@ -659,6 +771,10 @@ public final class DeduplicateSessionStore: ObservableObject {
                             guard let self, self.currentRunEpoch == epoch else { return }
                             self.consumeCommit(event)
                         }
+                    }
+                    await MainActor.run { [weak self] in
+                        guard let self, self.currentRunEpoch == epoch else { return }
+                        self.finishCancelledCommitStreamIfNeeded()
                     }
                 } catch {
                     await MainActor.run { [weak self] in
@@ -850,6 +966,10 @@ public final class DeduplicateSessionStore: ObservableObject {
     }
 
     public func reset() {
+        // INV-19 & sandbox contract: a commit or revert (cancelled or not) owns the stream, the
+        // epoch and the security scope until its stream finishes; tearing them down here would
+        // drop the completion that clears `isCancelling` and close the scope under the executor.
+        guard status != .committing, status != .reverting else { return }
         saveNow()
         reviewHasUserChanges = false
         engine.cancelCurrentScan()
@@ -868,6 +988,7 @@ public final class DeduplicateSessionStore: ObservableObject {
         phaseCompleted = 0
         phaseTotal = 0
         lastScanConfiguration = nil
+        queuedFolderRules = nil
         isHandlingRevert = false
         activeCommitConfiguration = nil
         decisions = DedupeDecisions(byPath: [:])
@@ -1060,10 +1181,12 @@ public final class DeduplicateSessionStore: ObservableObject {
                 }
             }
             status = isHandlingRevert ? .reverted : .completed
+            isCancelling = false
             isHandlingRevert = false
             activeCommitConfiguration = nil
             reviewHasUserChanges = false
             closeSecurityScope()
+            applyQueuedFolderRules()
         }
     }
 

@@ -472,15 +472,21 @@ public struct DeduplicateScanSnapshot: Sendable, Equatable {
     public let generationID: UUID
     public let identitiesByPath: [String: FileIdentity]
     public let sidecarOwners: [String: Set<String>]
+    /// Live Photo `.MOV` partner path → every HEIC still that shares its Apple
+    /// Content Identifier across the whole scan (including singleton stills
+    /// outside every duplicate cluster, INV-14).
+    public let livePhotoPartnerOwners: [String: Set<String>]
 
     public init(
         generationID: UUID = UUID(),
         identitiesByPath: [String: FileIdentity] = [:],
-        sidecarOwners: [String: Set<String>] = [:]
+        sidecarOwners: [String: Set<String>] = [:],
+        livePhotoPartnerOwners: [String: Set<String>] = [:]
     ) {
         self.generationID = generationID
         self.identitiesByPath = identitiesByPath
         self.sidecarOwners = sidecarOwners
+        self.livePhotoPartnerOwners = livePhotoPartnerOwners
     }
 }
 

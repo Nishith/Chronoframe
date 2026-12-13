@@ -879,23 +879,28 @@ public final class OrganizerDatabase: @unchecked Sendable {
 
     public func enumerateQueuedJobBatches(
         status: CopyJobStatus? = nil,
+        runID: UUID? = nil,
         orderByInsertion: Bool = false,
         batchSize: Int = 512,
         _ body: ([QueuedCopyJob]) throws -> Void
     ) throws {
-        let sql: String
+        var clauses: [String] = []
+        if status != nil { clauses.append("status = ?") }
+        if runID != nil { clauses.append("run_id = ?") }
+        let whereClause = clauses.isEmpty ? "" : " WHERE " + clauses.joined(separator: " AND ")
         let orderClause = orderByInsertion ? " ORDER BY rowid" : " ORDER BY src_path"
-        if status != nil {
-            sql = "SELECT src_path, dst_path, hash, status, run_id, intended_dst_path, actual_dst_path, mutation_state FROM CopyJobs WHERE status = ?\(orderClause)"
-        } else {
-            sql = "SELECT src_path, dst_path, hash, status, run_id, intended_dst_path, actual_dst_path, mutation_state FROM CopyJobs\(orderClause)"
-        }
+        let sql = "SELECT src_path, dst_path, hash, status, run_id, intended_dst_path, actual_dst_path, mutation_state FROM CopyJobs\(whereClause)\(orderClause)"
 
         let statement = try prepare(sql)
         defer { sqlite3_finalize(statement) }
 
+        var bindIndex: Int32 = 1
         if let status {
-            sqlite3_bind_text(statement, 1, status.rawValue, -1, Self.sqliteTransient)
+            sqlite3_bind_text(statement, bindIndex, status.rawValue, -1, Self.sqliteTransient)
+            bindIndex += 1
+        }
+        if let runID {
+            sqlite3_bind_text(statement, bindIndex, runID.uuidString, -1, Self.sqliteTransient)
         }
 
         var batch: [QueuedCopyJob] = []
@@ -1002,20 +1007,30 @@ public final class OrganizerDatabase: @unchecked Sendable {
         return Int(sqlite3_column_int64(statement, 0))
     }
 
-    public func queuedJobCount(status: CopyJobStatus? = nil) throws -> Int {
-        if let status {
-            let statement = try prepare("SELECT COUNT(*) FROM CopyJobs WHERE status = ?")
-            defer { sqlite3_finalize(statement) }
-            sqlite3_bind_text(statement, 1, status.rawValue, -1, Self.sqliteTransient)
-
-            guard sqlite3_step(statement) == SQLITE_ROW else {
-                throw OrganizerDatabaseError.stepFailed(lastErrorMessage())
-            }
-
-            return Int(sqlite3_column_int(statement, 0))
+    public func queuedJobCount(status: CopyJobStatus? = nil, runID: UUID? = nil) throws -> Int {
+        var clauses: [String] = []
+        if status != nil { clauses.append("status = ?") }
+        if runID != nil { clauses.append("run_id = ?") }
+        if clauses.isEmpty {
+            return Int(try scalarInt(statement: "SELECT COUNT(*) FROM CopyJobs"))
         }
 
-        return Int(try scalarInt(statement: "SELECT COUNT(*) FROM CopyJobs"))
+        let statement = try prepare("SELECT COUNT(*) FROM CopyJobs WHERE " + clauses.joined(separator: " AND "))
+        defer { sqlite3_finalize(statement) }
+        var bindIndex: Int32 = 1
+        if let status {
+            sqlite3_bind_text(statement, bindIndex, status.rawValue, -1, Self.sqliteTransient)
+            bindIndex += 1
+        }
+        if let runID {
+            sqlite3_bind_text(statement, bindIndex, runID.uuidString, -1, Self.sqliteTransient)
+        }
+
+        guard sqlite3_step(statement) == SQLITE_ROW else {
+            throw OrganizerDatabaseError.stepFailed(lastErrorMessage())
+        }
+
+        return Int(sqlite3_column_int64(statement, 0))
     }
 
     public func pendingJobCount() throws -> Int {

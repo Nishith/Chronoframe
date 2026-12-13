@@ -166,7 +166,10 @@ public final class DeduplicateExecutor: @unchecked Sendable {
 
                     if planItem.pairOrigin == .sidecar {
                         let currentOwners = Self.currentSidecarOwners(for: planItem.path)
-                        let allCurrentOwnersCaptured = currentOwners.isSubset(of: planItem.sidecarOwnerPaths)
+                        let capturedOwners = Set(planItem.sidecarOwnerPaths.map {
+                            URL(fileURLWithPath: $0).standardizedFileURL.path
+                        })
+                        let allCurrentOwnersCaptured = currentOwners.isSubset(of: capturedOwners)
                         let everyCapturedOwnerTrashed = planItem.sidecarOwnerPaths.allSatisfy {
                             if case .trashed = outcomes[$0] { return true }
                             return false
@@ -258,15 +261,43 @@ public final class DeduplicateExecutor: @unchecked Sendable {
                 do {
                     let recordedTrashURLs = try Self.loadSpoolRecords(from: spoolURL, expecting: spoolFileID)
                     for index in receiptItems.indices {
-                        if let trashURL = recordedTrashURLs[receiptItems[index].originalPath] {
+                        let path = receiptItems[index].originalPath
+                        if let trashURL = recordedTrashURLs[path] {
                             receiptItems[index].trashURL = trashURL
+                            if journalFailure, outcomes[path] == nil {
+                                unresolvedIndices.insert(index)
+                            }
                         }
                     }
-                    // Drop items that were left untouched as stale (Finding #1)
-                    // so the durable receipt records only real Trash moves and
-                    // revert never tries to restore a file that was preserved.
+                    if journalFailure {
+                        // A unit member whose `.trashed` append failed and whose
+                        // rollback also failed has no outcome and no `.trashed`
+                        // record, yet it may sit in quarantine or the Trash. Keep
+                        // every item still mid-move in the ABORTED receipt.
+                        let latestRecords = try Self.loadLatestJournalRecords(from: spoolURL, expecting: spoolFileID)
+                        for index in receiptItems.indices {
+                            let path = receiptItems[index].originalPath
+                            guard outcomes[path] == nil, let state = latestRecords[path]?.state else { continue }
+                            if state == .intent || state == .quarantined || state == .manualActionRequired {
+                                unresolvedIndices.insert(index)
+                            }
+                        }
+                    }
+                    // Include only items that actually moved to Trash (or
+                    // require manual recovery). Unprocessed items skipped due
+                    // to cancellation/abort, stale items, and rolled-back pair
+                    // partners are excluded so Revert never fails on untouched
+                    // files (INV-09, INV-20).
                     let finalItems = receiptItems.enumerated()
-                        .filter { !staleIndices.contains($0.offset) || unresolvedIndices.contains($0.offset) }
+                        .filter { index, item in
+                            if unresolvedIndices.contains(index) {
+                                return true
+                            }
+                            if case .trashed = outcomes[item.originalPath] {
+                                return !staleIndices.contains(index)
+                            }
+                            return false
+                        }
                         .map(\.element)
                     try Self.writeReceipt(
                         receiptURL: receiptURL,
@@ -605,20 +636,34 @@ public final class DeduplicateExecutor: @unchecked Sendable {
                     } catch {
                         for moved in trashed.reversed() {
                             guard let movedTrashURL = moved.trashURL else { continue }
-                            _ = restoreItem(
+                            let attempt = restoreItemAttempt(
                                 from: movedTrashURL,
                                 to: URL(fileURLWithPath: moved.item.path),
                                 fileOperations: fileOperations,
                                 context: "journal rollback"
                             )
+                            if attempt.succeeded, var journal = journalByPath[moved.item.path] {
+                                journal.state = .restored
+                                journal.actualTrashURL = nil
+                                journal.quarantinePath = nil
+                                try? recordJournal(journal)
+                                journalByPath[moved.item.path] = journal
+                            }
                         }
                         for remaining in quarantined.dropFirst(offset + 1) {
-                            _ = restoreItem(
+                            let attempt = restoreItemAttempt(
                                 from: remaining.url,
                                 to: URL(fileURLWithPath: remaining.item.path),
                                 fileOperations: fileOperations,
                                 context: "journal rollback"
                             )
+                            if attempt.succeeded, var journal = journalByPath[remaining.item.path] {
+                                journal.state = .restored
+                                journal.actualTrashURL = nil
+                                journal.quarantinePath = nil
+                                try? recordJournal(journal)
+                                journalByPath[remaining.item.path] = journal
+                            }
                         }
                         throw DedupeJournalTransitionError(underlying: error)
                     }
@@ -636,20 +681,36 @@ public final class DeduplicateExecutor: @unchecked Sendable {
                         messages[moved.item.path] = "A paired file reached Trash, but its Trash location was unavailable for automatic restoration. Manual recovery is required."
                         continue
                     }
-                    messages[moved.item.path] = restoreItem(
+                    let attempt = restoreItemAttempt(
                         from: trashURL,
                         to: URL(fileURLWithPath: moved.item.path),
                         fileOperations: fileOperations,
                         context: "Trash rollback"
                     )
+                    messages[moved.item.path] = attempt.message
+                    if attempt.succeeded, var journal = journalByPath[moved.item.path] {
+                        journal.state = .restored
+                        journal.actualTrashURL = nil
+                        journal.quarantinePath = nil
+                        try? recordJournal(journal)
+                        journalByPath[moved.item.path] = journal
+                    }
                 }
                 for remaining in quarantined[offset...] {
-                    messages[remaining.item.path] = restoreItem(
+                    let attempt = restoreItemAttempt(
                         from: remaining.url,
                         to: URL(fileURLWithPath: remaining.item.path),
                         fileOperations: fileOperations,
                         context: "quarantine rollback"
                     )
+                    messages[remaining.item.path] = attempt.message
+                    if attempt.succeeded, var journal = journalByPath[remaining.item.path] {
+                        journal.state = .restored
+                        journal.actualTrashURL = nil
+                        journal.quarantinePath = nil
+                        try? recordJournal(journal)
+                        journalByPath[remaining.item.path] = journal
+                    }
                 }
 
                 return items.map { candidate in
@@ -858,15 +919,24 @@ public final class DeduplicateExecutor: @unchecked Sendable {
         fileOperations: any DeduplicateFileOperations,
         context: String
     ) -> String {
+        restoreItemAttempt(from: source, to: original, fileOperations: fileOperations, context: context).message
+    }
+
+    static func restoreItemAttempt(
+        from source: URL,
+        to original: URL,
+        fileOperations: any DeduplicateFileOperations,
+        context: String
+    ) -> (succeeded: Bool, message: String) {
         var st = stat()
         if lstat(original.path, &st) == 0 {
-            return "The original path was recreated during \(context). Both objects were preserved; recover the quarantined item at \(source.path). Manual recovery is required."
+            return (false, "The original path was recreated during \(context). Both objects were preserved; recover the quarantined item at \(source.path). Manual recovery is required.")
         }
         do {
             try fileOperations.moveItem(at: source, to: original)
-            return "This file was restored because another member of its mutation unit could not be safely deleted."
+            return (true, "This file was restored because another member of its mutation unit could not be safely deleted.")
         } catch {
-            return "Chronoframe could not complete \(context). Recover the preserved item at \(source.path). Manual recovery is required."
+            return (false, "Chronoframe could not complete \(context). Recover the preserved item at \(source.path). Manual recovery is required.")
         }
     }
 
@@ -882,13 +952,13 @@ public final class DeduplicateExecutor: @unchecked Sendable {
             // synthetic owner that cannot be present in the captured plan.
             return ["<inaccessible-directory>"]
         }
+        let sidecarFileName = sidecarURL.lastPathComponent
         return Set(urls.compactMap { candidate -> String? in
             let path = candidate.standardizedFileURL.path
             guard MediaLibraryRules.isPhotoFile(path: path) else { return nil }
-            let stem = candidate.deletingPathExtension().lastPathComponent
-            let replaced = directory.appendingPathComponent(stem + ".xmp").standardizedFileURL.path
-            let appended = directory.appendingPathComponent(candidate.lastPathComponent + ".xmp").standardizedFileURL.path
-            return replaced == sidecarURL.path || appended == sidecarURL.path ? path : nil
+            return DeduplicatePairDetector.photoOwnsSidecar(photoURL: candidate, sidecarFileName: sidecarFileName)
+                ? path
+                : nil
         })
     }
 
@@ -1102,19 +1172,23 @@ public final class DeduplicateExecutor: @unchecked Sendable {
         guard let data = try DestinationMetadataFile.readContentsIfPresent(at: spoolURL, expecting: journalID) else {
             return [:]
         }
-        guard let raw = String(data: data, encoding: .utf8) else { return [:] }
         var records: [String: String] = [:]
-        for line in raw.split(separator: "\n", omittingEmptySubsequences: true) {
+        for line in JournalLines.validUTF8(in: data) {
             // A process can terminate in the middle of the final append. Keep
             // every complete prior line and ignore only the malformed tail.
             guard let record = try? JSONDecoder.dedupe.decode(
                 DeduplicateSpoolRecord.self,
                 from: Data(line.utf8)
             ) else { continue }
-            if record.state == .trashed,
-               let trashURL = record.actualTrashURL ?? record.predictedTrashURL
-            {
-                records[record.originalPath] = recordedTrashLocation(trashURL, for: record)
+            switch record.state {
+            case .trashed:
+                if let trashURL = record.actualTrashURL ?? record.predictedTrashURL {
+                    records[record.originalPath] = recordedTrashLocation(trashURL, for: record)
+                }
+            case .restored, .untouched:
+                records.removeValue(forKey: record.originalPath)
+            case .intent, .quarantined, .manualActionRequired:
+                break
             }
         }
         return records
@@ -1136,11 +1210,13 @@ public final class DeduplicateExecutor: @unchecked Sendable {
         return predicted
     }
 
-    static func loadLatestJournalRecords(from spoolURL: URL) throws -> [String: DeduplicateSpoolRecord] {
-        guard let data = try DestinationMetadataFile.readContentsIfPresent(at: spoolURL) else { return [:] }
-        guard let raw = String(data: data, encoding: .utf8) else { return [:] }
+    static func loadLatestJournalRecords(
+        from spoolURL: URL,
+        expecting journalID: DestinationMetadataFile.FileID? = nil
+    ) throws -> [String: DeduplicateSpoolRecord] {
+        guard let data = try DestinationMetadataFile.readContentsIfPresent(at: spoolURL, expecting: journalID) else { return [:] }
         var records: [String: DeduplicateSpoolRecord] = [:]
-        for line in raw.split(separator: "\n", omittingEmptySubsequences: true) {
+        for line in JournalLines.validUTF8(in: data) {
             guard let record = try? JSONDecoder.dedupe.decode(
                 DeduplicateSpoolRecord.self,
                 from: Data(line.utf8)
@@ -1155,16 +1231,29 @@ public final class DeduplicateExecutor: @unchecked Sendable {
         let data = try Data(contentsOf: pendingURL)
         var receipt = try JSONDecoder.dedupe.decode(DeduplicateAuditReceipt.self, from: data)
         guard receipt.status == "PENDING" else { return false }
+        // An item whose latest journal state is still mid-move (for example in
+        // quarantine on a volume that is offline) is located only by this spool.
+        // Leave the receipt PENDING and the spool in place for
+        // MutationRecoveryCoordinator rather than drop the item and its record.
+        let latestRecords = try loadLatestJournalRecords(from: spoolURL)
+        if latestRecords.values.contains(where: {
+            $0.state == .intent || $0.state == .quarantined || $0.state == .manualActionRequired
+        }) {
+            return false
+        }
         let recordedTrashURLs = try loadSpoolRecords(from: spoolURL)
         guard !recordedTrashURLs.isEmpty else { return false }
 
         var bytesReclaimed: Int64 = 0
-        for index in receipt.items.indices {
-            if let trashURL = recordedTrashURLs[receipt.items[index].originalPath] {
-                receipt.items[index].trashURL = trashURL
-                bytesReclaimed += receipt.items[index].sizeBytes
+        var consolidatedItems: [DeduplicateAuditReceipt.Item] = []
+        for var item in receipt.items {
+            if let trashURL = recordedTrashURLs[item.originalPath] {
+                item.trashURL = trashURL
+                bytesReclaimed += item.sizeBytes
+                consolidatedItems.append(item)
             }
         }
+        receipt.items = consolidatedItems
         receipt.status = "ABORTED"
         receipt.finishedAt = Date()
         receipt.bytesReclaimed = bytesReclaimed

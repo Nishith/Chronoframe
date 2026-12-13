@@ -222,7 +222,12 @@ public final class RunSessionStore: ObservableObject {
         securityScope: SecurityScopedFolderAccess? = nil,
         batch: FreeTestBatchSelection? = nil
     ) async {
-        guard !isCancelling else { return }
+        // INV-19: never tear down an active or preflighting run's destination
+        // lock or security scope while workers or preflight are in flight.
+        guard !isRunning, !isCancelling else {
+            securityScope?.close()
+            return
+        }
         let finishedPreview = (status == .dryRunFinished && mode == .transfer) ? finishedPreviewSnapshot() : nil
         resetSessionState(mode: mode)
         previewBeforeCopyRequest = finishedPreview
@@ -293,7 +298,10 @@ public final class RunSessionStore: ObservableObject {
         destinationRoot: String,
         securityScope: SecurityScopedFolderAccess? = nil
     ) {
-        guard !isCancelling else { return }
+        guard !isRunning, !isCancelling else {
+            securityScope?.close()
+            return
+        }
         resetSessionState(mode: .revert)
         do {
             let root = URL(fileURLWithPath: destinationRoot, isDirectory: true)
@@ -350,7 +358,10 @@ public final class RunSessionStore: ObservableObject {
         targetStructure: FolderStructure,
         securityScope: SecurityScopedFolderAccess? = nil
     ) {
-        guard !isCancelling else { return }
+        guard !isRunning, !isCancelling else {
+            securityScope?.close()
+            return
+        }
         resetSessionState(mode: .reorganize)
         do {
             let root = URL(fileURLWithPath: destinationRoot, isDirectory: true)
@@ -403,7 +414,10 @@ public final class RunSessionStore: ObservableObject {
         destinationRoot: String,
         securityScope: SecurityScopedFolderAccess? = nil
     ) {
-        guard !isCancelling else { return }
+        guard !isRunning, !isCancelling else {
+            securityScope?.close()
+            return
+        }
         resetSessionState(mode: .reorganize)
         do {
             let root = URL(fileURLWithPath: destinationRoot, isDirectory: true)
@@ -438,6 +452,7 @@ public final class RunSessionStore: ObservableObject {
         let cancellation = TaskCancellationCheck()
         directOperationCancellation = cancellation
         let executor = reorganizeRevertExecutor
+        let boundaryURL = URL(fileURLWithPath: destinationRoot, isDirectory: true)
         let epoch = currentRunEpoch
         streamTask = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -478,6 +493,7 @@ public final class RunSessionStore: ObservableObject {
                     cont.resume(returning: Result {
                         try executor.revert(
                             receiptURL: receiptURL,
+                            destinationBoundary: boundaryURL,
                             observer: observer,
                             isCancelled: { cancellation.isCancelled }
                         )
@@ -543,7 +559,12 @@ public final class RunSessionStore: ObservableObject {
             dismissPrompt()
             return
         }
-        clearAllJobs(at: preflight.resolvedDestinationPath)
+        do {
+            try clearAllJobs(at: preflight.resolvedDestinationPath)
+        } catch {
+            handleFailure(error: error)
+            return
+        }
         beginStream(using: preflight, resumePendingJobs: false)
     }
 
@@ -639,16 +660,10 @@ public final class RunSessionStore: ObservableObject {
     /// from that queue's own evidence first — see
     /// `DestinationRecovery.settleAndDiscardQueue`, which is where the ordering
     /// that makes the charge honest lives.
-    private func clearAllJobs(at destinationPath: String) {
-        do {
-            try DestinationRecovery.settleAndDiscardQueue(
-                destinationRoot: URL(fileURLWithPath: destinationPath, isDirectory: true)
-            )
-        } catch {
-            // Non-fatal: if we can't clear the old queue the fresh plan will
-            // still run; some jobs may be skipped by INSERT OR IGNORE but the
-            // transfer will proceed as best it can.
-        }
+    private func clearAllJobs(at destinationPath: String) throws {
+        try DestinationRecovery.settleAndDiscardQueue(
+            destinationRoot: URL(fileURLWithPath: destinationPath, isDirectory: true)
+        )
     }
 
     private func beginStream(
@@ -1300,6 +1315,7 @@ public final class RunSessionStore: ObservableObject {
 
     private func handleFailure(message: String) {
         isCancelling = false
+        prompt = nil
         directOperationCancellation = nil
         status = .failed
         currentTaskTitle = CoreL10n.text("Failed")
