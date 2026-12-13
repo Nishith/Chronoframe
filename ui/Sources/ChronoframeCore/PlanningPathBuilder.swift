@@ -83,8 +83,12 @@ enum PlanningPathBuilder {
     }
 
     static func formatSequence(_ sequence: Int, minimumWidth: Int) -> String {
-        let width = max(minimumWidth, String(sequence).count)
-        return String(format: "%0\(width)d", sequence)
+        let raw = String(sequence)
+        guard minimumWidth > raw.count else { return raw }
+        if raw.hasPrefix("-") {
+            return "-" + String(repeating: "0", count: minimumWidth - raw.count) + raw.dropFirst()
+        }
+        return String(repeating: "0", count: minimumWidth - raw.count) + raw
     }
 
     static func maxSequence(for width: Int) -> Int {

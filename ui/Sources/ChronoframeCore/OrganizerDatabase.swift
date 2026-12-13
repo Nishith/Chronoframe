@@ -108,6 +108,12 @@ public struct DestinationIndexSnapshot: Equatable, Sendable {
         return fileURL.deletingLastPathComponent().pathComponents.contains(namingRules.duplicateDirectoryName)
     }
 
+    /// Upper bound for tracked destination filename sequence numbers. Allows
+    /// 14–17-digit timestamp suffixes while leaving generous headroom below
+    /// `Int.max` so a pathological 19-digit filename never poisons or overflows
+    /// day sequence counters.
+    static let maxTrackableSequence = 999_999_999_999_999_999
+
     static func fromIndexedPaths(
         _ records: [(path: String, identity: FileIdentity?)],
         namingRules: PlannerNamingRules = .chronoframeDefault,
@@ -145,7 +151,8 @@ public struct DestinationIndexSnapshot: Equatable, Sendable {
             guard
                 let prefixRange = Range(match.range(at: 1), in: filename),
                 let sequenceRange = Range(match.range(at: 2), in: filename),
-                let sequence = Int(filename[sequenceRange])
+                let sequence = Int(filename[sequenceRange]),
+                sequence <= maxTrackableSequence
             else {
                 continue
             }

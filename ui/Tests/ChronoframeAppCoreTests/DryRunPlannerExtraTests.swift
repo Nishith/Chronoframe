@@ -360,6 +360,35 @@ final class DryRunPlannerExtraTests: XCTestCase {
             XCTAssertFalse(editedTransfer.isDuplicate)
         }
     }
+
+    func testDryRunPlannerDoesNotOverflowOnExistingIntMaxSequenceFilename() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DryRunPlannerCF39-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let source = root.appendingPathComponent("source", isDirectory: true)
+        let dest = root.appendingPathComponent("dest", isDirectory: true)
+        let dayDir = dest.appendingPathComponent("2024/05/01", isDirectory: true)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dayDir, withIntermediateDirectories: true)
+
+        try Data("huge".utf8).write(to: dayDir.appendingPathComponent("2024-05-01_\(Int.max).jpg"))
+        try Data("normal".utf8).write(to: dayDir.appendingPathComponent("2024-05-01_005.jpg"))
+        try Data("new-photo".utf8).write(to: source.appendingPathComponent("IMG_20240501_120000.jpg"))
+
+        let planner = DryRunPlanner()
+        for result in [
+            try planner.plan(sourceRoot: source, destinationRoot: dest),
+            try await planner.planAsync(sourceRoot: source, destinationRoot: dest),
+        ] {
+            XCTAssertEqual(result.transfers.count, 1)
+            XCTAssertTrue(
+                result.transfers[0].destinationPath.hasSuffix("/2024/05/01/2024-05-01_006.jpg"),
+                "Expected Int.max filename to be ignored and sequence to continue from 005 -> 006, got \(result.transfers[0].destinationPath)"
+            )
+        }
+    }
 }
 
 private final class LockedEvents: @unchecked Sendable {

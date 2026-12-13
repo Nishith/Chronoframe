@@ -327,6 +327,50 @@ final class ChronoframeCoreCopyPlanTests: XCTestCase {
         XCTAssertEqual(buckets.map { $0.samplePaths.count }, [12, 2])
     }
 
+    func testBuildHandlesTimestampSequenceAboveInt32Max() {
+        let destinationSnapshot = DestinationIndexSnapshot(
+            pathsByIdentity: [:],
+            sequenceState: SequenceCounterState(
+                primaryByDate: ["2024-05-01": 20_240_501_123_456],
+                duplicatesByDate: [:]
+            )
+        )
+        let result = CopyPlanBuilder.build(
+            sourceFiles: [
+                candidate("/source/IMG_1.jpg", identity: "10_hash_ts", date: "2024-05-01"),
+            ],
+            destinationSnapshot: destinationSnapshot,
+            destinationRoot: "/dest"
+        )
+        XCTAssertEqual(
+            result.copyJobs.map(\.destinationPath),
+            ["/dest/2024/05/01/2024-05-01_20240501123457.jpg"]
+        )
+        XCTAssertEqual(result.sequenceState.primaryByDate["2024-05-01"], 20_240_501_123_457)
+    }
+
+    func testBuildDoesNotOverflowWhenExistingSequenceIsIntMax() {
+        let destinationSnapshot = DestinationIndexSnapshot(
+            pathsByIdentity: [:],
+            sequenceState: SequenceCounterState(
+                primaryByDate: ["2024-05-01": Int.max],
+                duplicatesByDate: ["2024-05-01": Int.max]
+            )
+        )
+        let result = CopyPlanBuilder.build(
+            sourceFiles: [
+                candidate("/source/IMG_1.jpg", identity: "10_hash_a", date: "2024-05-01"),
+                candidate("/source/IMG_2.jpg", identity: "10_hash_b", date: "2024-05-01"),
+                candidate("/source/IMG_1_dup.jpg", identity: "10_hash_a", date: "2024-05-01"),
+            ],
+            destinationSnapshot: destinationSnapshot,
+            destinationRoot: "/dest"
+        )
+        XCTAssertEqual(result.copyJobs.count, 3)
+        XCTAssertEqual(Set(result.copyJobs.map(\.destinationPath)).count, 3)
+        XCTAssertFalse(result.copyJobs.contains { $0.destinationPath.contains("_-") })
+    }
+
     private func transfer(_ path: String, bucket: String, isDuplicate: Bool) -> PlannedTransfer {
         PlannedTransfer(
             sourcePath: path,

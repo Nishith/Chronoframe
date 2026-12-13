@@ -441,7 +441,10 @@ public struct DryRunPlanner: Sendable {
                 try planningSpool.enumeratePrimaryRecords(for: dateBucket) { visit($0.sourcePath) }
             }
             let existingMaxSequence = primarySequences[dateBucket] ?? 0
-            let startSequence = existingMaxSequence + 1
+            let startSequence = CopyPlanBuilder.nextSequenceStart(
+                after: existingMaxSequence,
+                newItemCount: groupedFileTotal
+            )
             let dayWidth = CopyPlanBuilder.plannedSequenceWidth(
                 existingMaxSequence: existingMaxSequence,
                 newItemCount: groupedFileTotal,
@@ -505,7 +508,10 @@ public struct DryRunPlanner: Sendable {
             try Self.throwIfCancelled(isCancelled)
             let groupedFileCount = planningSpool.duplicateCount(for: dateBucket)
             let existingMaxSequence = duplicateSequences[dateBucket] ?? 0
-            let startSequence = existingMaxSequence + 1
+            let startSequence = CopyPlanBuilder.nextSequenceStart(
+                after: existingMaxSequence,
+                newItemCount: groupedFileCount
+            )
             let dayWidth = CopyPlanBuilder.plannedSequenceWidth(
                 existingMaxSequence: existingMaxSequence,
                 newItemCount: groupedFileCount,
@@ -915,7 +921,10 @@ public struct DryRunPlanner: Sendable {
                 try planningSpool.enumeratePrimaryRecords(for: dateBucket) { visit($0.sourcePath) }
             }
             let existingMaxSequence = primarySequences[dateBucket] ?? 0
-            let startSequence = existingMaxSequence + 1
+            let startSequence = CopyPlanBuilder.nextSequenceStart(
+                after: existingMaxSequence,
+                newItemCount: groupedFileTotal
+            )
             let dayWidth = CopyPlanBuilder.plannedSequenceWidth(
                 existingMaxSequence: existingMaxSequence,
                 newItemCount: groupedFileTotal,
@@ -979,7 +988,10 @@ public struct DryRunPlanner: Sendable {
             try Self.throwIfCancelled(isCancelled)
             let groupedFileCount = planningSpool.duplicateCount(for: dateBucket)
             let existingMaxSequence = duplicateSequences[dateBucket] ?? 0
-            let startSequence = existingMaxSequence + 1
+            let startSequence = CopyPlanBuilder.nextSequenceStart(
+                after: existingMaxSequence,
+                newItemCount: groupedFileCount
+            )
             let dayWidth = CopyPlanBuilder.plannedSequenceWidth(
                 existingMaxSequence: existingMaxSequence,
                 newItemCount: groupedFileCount,
@@ -1625,7 +1637,8 @@ private struct DestinationIndexSnapshotBuilder {
         guard
             let prefixRange = Range(match.range(at: 1), in: filename),
             let sequenceRange = Range(match.range(at: 2), in: filename),
-            let sequence = Int(filename[sequenceRange])
+            let sequence = Int(filename[sequenceRange]),
+            sequence <= DestinationIndexSnapshot.maxTrackableSequence
         else {
             return
         }
