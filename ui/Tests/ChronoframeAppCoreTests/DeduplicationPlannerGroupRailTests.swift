@@ -137,6 +137,16 @@ final class DeduplicationPlannerGroupRailTests: XCTestCase {
                 [],
                 "default-Keep in an overlapping review-only cluster must win regardless of cluster order"
             )
+
+            // Positive: an explicit user Delete on copyB still deletes copyB in both orders
+            // while keeping copyA and lookAlike.
+            let explicitPlan = DeduplicationPlanner.plan(
+                decisions: DedupeDecisions(byPath: [copyB.path: .delete]),
+                clusters: clusters,
+                configuration: configuration(),
+                snapshot: testScanSnapshot(for: clusters)
+            )
+            XCTAssertEqual(explicitPlan.items.map(\.path), [copyB.path])
         }
     }
 

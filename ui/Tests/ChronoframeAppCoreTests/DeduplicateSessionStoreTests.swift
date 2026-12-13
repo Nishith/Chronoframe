@@ -291,6 +291,29 @@ final class DeduplicateSessionStoreTests: XCTestCase {
         let committed = await waitForCondition { store.status == .completed }
         XCTAssertTrue(committed)
         XCTAssertEqual(commitTracker.closeCount, 1)
+
+        // Positive + Negative: pause closes the review scope; resume installs a fresh scope;
+        // resume when NOT paused immediately closes any passed scope instead of leaking it.
+        let idleResumeTracker = SecurityScopeCloseTracker()
+        store.resumePausedReview(securityScope: idleResumeTracker.makeScope())
+        XCTAssertEqual(idleResumeTracker.closeCount, 1, "Non-paused resume must close passed scope immediately")
+
+        let scan2Tracker = SecurityScopeCloseTracker()
+        let resumeTracker = SecurityScopeCloseTracker()
+        store.startScan(configuration: configuration, securityScope: scan2Tracker.makeScope())
+        let rescanned = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(rescanned)
+        XCTAssertEqual(scan2Tracker.closeCount, 0)
+
+        store.pauseReview()
+        XCTAssertEqual(scan2Tracker.closeCount, 1, "Pausing a review closes the scan scope")
+
+        store.resumePausedReview(securityScope: resumeTracker.makeScope())
+        XCTAssertEqual(store.status, .readyToReview)
+        XCTAssertEqual(resumeTracker.closeCount, 0, "Resumed review keeps the fresh scope open for previews")
+
+        store.reset()
+        XCTAssertEqual(resumeTracker.closeCount, 1, "Reset closes the resumed review scope")
     }
 
     /// Finding #2: the scan's complete reverse sidecar-ownership map must be
@@ -2325,6 +2348,59 @@ final class DeduplicateSessionStoreTests: XCTestCase {
         store.setDecision(.keep, forPath: copyA.path, inCluster: near.id)
         XCTAssertEqual(store.approvedClusterIDs, [near.id])
         XCTAssertFalse(store.approvedClusterIDs.contains(exact.id))
+
+        // Negative: passing an unknown cluster ID updates the decision without approving any extra cluster.
+        let unknownID = UUID()
+        store.setDecision(.keep, forPath: copyB.path, inCluster: unknownID)
+        XCTAssertEqual(store.approvedClusterIDs, [near.id])
+        XCTAssertFalse(store.approvedClusterIDs.contains(unknownID))
+        XCTAssertEqual(store.decisions.byPath[copyB.path], .keep)
+
+        // Positive: setDecision preserves existing pairKeepOverrides.
+        store.decisions = DedupeDecisions(
+            byPath: store.decisions.byPath,
+            pairKeepOverrides: ["/dest/live.mov"]
+        )
+        store.setDecision(.delete, forPath: copyB.path, inCluster: exact.id)
+        XCTAssertTrue(store.decisions.pairKeepOverrides.contains("/dest/live.mov"))
+        XCTAssertEqual(store.approvedClusterIDs, [near.id, exact.id])
+    }
+
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testSetDecisionDeleteOnProtectedMemberDoesNotApproveCluster() async throws {
+        let protectedCopy = PhotoCandidate(path: "/dest/Protected/a.jpg", size: 100, modificationTime: 0)
+        let otherCopy = PhotoCandidate(path: "/dest/other/b.jpg", size: 100, modificationTime: 0)
+        let cluster = DuplicateCluster(
+            id: UUID(),
+            kind: .exactDuplicate,
+            members: [protectedCopy, otherCopy],
+            suggestedKeeperIDs: [protectedCopy.id],
+            bytesIfPruned: 100
+        )
+        let engine = MockDeduplicateEngine()
+        engine.clustersToEmit = [cluster]
+        engine.summary = DeduplicateSummary(scanSnapshot: testScanSnapshot(for: [cluster]))
+        let store = DeduplicateSessionStore(
+            engine: engine,
+            runHistoryStore: UserDefaultsDeduplicateRunHistoryStore(defaults: defaults),
+            reviewSnapshotStore: InMemoryDeduplicateReviewSnapshotStore()
+        )
+        let rules = ResolvedDeduplicateFolderRules(
+            protectedFolders: ["/dest/Protected"],
+            preferredFolders: [],
+            problems: []
+        )
+        store.startScan(
+            configuration: DeduplicateConfiguration(destinationPath: "/dest", protectedFolders: ["/dest/Protected"]),
+            folderRules: rules
+        )
+        let ready = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(ready)
+
+        store.setDecision(.delete, forPath: protectedCopy.path, inCluster: cluster.id)
+        XCTAssertTrue(store.approvedClusterIDs.isEmpty, "Refused Delete on protected member must not approve the group")
+        XCTAssertNotEqual(store.decisions.byPath[protectedCopy.path], .delete)
     }
 }
 

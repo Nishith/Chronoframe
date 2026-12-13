@@ -373,6 +373,21 @@ final class ChronoframeCoreGuardianScanTests: XCTestCase {
         MediaDiscovery.isICloudDatalessProvider = { $0.lastPathComponent == "evicted_album" }
         let dirResult = try GuardianLibraryProbe().probe(libraryRoot: libraryURL)
         XCTAssertTrue(dirResult.partialScan, "Evicted directory must mark partialScan = true (CF-22)")
+
+        // Case 3 (negative): an evicted non-media file must not emit an observation or mark the scan partial.
+        let nonMediaFile = libraryURL.appendingPathComponent("notes.txt")
+        try Data("notes".utf8).write(to: nonMediaFile)
+        MediaDiscovery.isICloudDatalessProvider = { $0.lastPathComponent == "notes.txt" }
+        let nonMediaResult = try GuardianLibraryProbe().probe(libraryRoot: libraryURL)
+        XCTAssertFalse(nonMediaResult.partialScan)
+        XCTAssertNil(nonMediaResult.observations.first { $0.relativePath == "notes.txt" })
+
+        // Case 4 (INV-23/33): scanUpserts must never demote or rewrite a trusted entry observed as `.dataless`.
+        let upserts = GuardianManifestUpdater().scanUpserts(report: report, manifest: manifest, now: Date())
+        XCTAssertNil(
+            upserts.first { $0.relativePath == "evicted.jpg" },
+            "Dataless observation must neither advance nor demote baseline trust"
+        )
     }
 
     // AGENTS-INVARIANT: 23
@@ -384,16 +399,15 @@ final class ChronoframeCoreGuardianScanTests: XCTestCase {
         try Data("device-one-payload".utf8).write(to: mountAFile)
         try Data("device-two-different-payload".utf8).write(to: mountBFile)
 
-        // Simulate a nested mount point whose file shares st_ino (99) with a file on another st_dev (CF-43).
-        let probe = GuardianLibraryProbe(fileNodeKeyProvider: { url in
+        // Negative: matching st_ino (99) on different st_dev (1 vs 2) must NOT reuse digest (CF-43).
+        let crossDeviceProbe = GuardianLibraryProbe(fileNodeKeyProvider: { url in
             let dev: Int64 = url.lastPathComponent == "a.jpg" ? 1 : 2
             return GuardianLibraryProbe.FileNodeKey(device: dev, inode: 99)
         })
-
-        let result = try probe.probe(libraryRoot: libraryURL)
-        let byPath = Dictionary(uniqueKeysWithValues: result.observations.map { ($0.relativePath, $0) })
-        let obsA = try XCTUnwrap(byPath["a.jpg"])
-        let obsB = try XCTUnwrap(byPath["b.jpg"])
+        let crossResult = try crossDeviceProbe.probe(libraryRoot: libraryURL)
+        let crossByPath = Dictionary(uniqueKeysWithValues: crossResult.observations.map { ($0.relativePath, $0) })
+        let obsA = try XCTUnwrap(crossByPath["a.jpg"])
+        let obsB = try XCTUnwrap(crossByPath["b.jpg"])
         XCTAssertEqual(obsA.outcome, .hashed)
         XCTAssertEqual(obsB.outcome, .hashed)
         XCTAssertNotEqual(
@@ -402,6 +416,20 @@ final class ChronoframeCoreGuardianScanTests: XCTestCase {
             "Matching inodes on different devices must be hashed independently (CF-43, INV-23)"
         )
         XCTAssertNotEqual(obsA.size, obsB.size)
+
+        // Positive: matching (st_dev, st_ino) on the SAME device DOES reuse the first reading.
+        let sameDeviceProbe = GuardianLibraryProbe(fileNodeKeyProvider: { _ in
+            GuardianLibraryProbe.FileNodeKey(device: 7, inode: 99)
+        })
+        let sameResult = try sameDeviceProbe.probe(libraryRoot: libraryURL)
+        let sameByPath = Dictionary(uniqueKeysWithValues: sameResult.observations.map { ($0.relativePath, $0) })
+        XCTAssertEqual(sameByPath["a.jpg"]?.digest, sameByPath["b.jpg"]?.digest)
+
+        // Negative: when stat returns nil for both files, neither is coalesced with the other.
+        let nilKeyProbe = GuardianLibraryProbe(fileNodeKeyProvider: { _ in nil })
+        let nilResult = try nilKeyProbe.probe(libraryRoot: libraryURL)
+        let nilByPath = Dictionary(uniqueKeysWithValues: nilResult.observations.map { ($0.relativePath, $0) })
+        XCTAssertNotEqual(nilByPath["a.jpg"]?.digest, nilByPath["b.jpg"]?.digest)
     }
 
     // MARK: - Raw SQLite tamper helper

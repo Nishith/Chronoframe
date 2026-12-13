@@ -348,10 +348,12 @@ final class DeduplicateReviewViewsTests: XCTestCase {
         XCTAssertEqual(QuickReviewScope.nextIndexAfterAdvance(currentIndex: 2, totalCount: 2), 2)
         XCTAssertEqual(QuickReviewScope.nextIndexAfterAdvance(currentIndex: 5, totalCount: 2), 2)
         XCTAssertEqual(QuickReviewScope.nextIndexAfterAdvance(currentIndex: 0, totalCount: 0), 0)
+        XCTAssertEqual(QuickReviewScope.nextIndexAfterAdvance(currentIndex: -1, totalCount: 3), 1)
 
         XCTAssertEqual(QuickReviewScope.progress(currentIndex: 2, totalCount: 2), 1.0, accuracy: 0.0001)
         XCTAssertEqual(QuickReviewScope.progress(currentIndex: 5, totalCount: 2), 1.0, accuracy: 0.0001)
         XCTAssertEqual(QuickReviewScope.progress(currentIndex: 0, totalCount: 0), 1.0, accuracy: 0.0001)
+        XCTAssertEqual(QuickReviewScope.progress(currentIndex: -1, totalCount: 3), 0.0, accuracy: 0.0001)
 
         // CF-46: Completion screen (nil cluster) or single-member cluster must never produce a sheet pair.
         XCTAssertNil(QuickReviewScope.comparisonPair(for: nil) { _, _ in false })
@@ -378,6 +380,10 @@ final class DeduplicateReviewViewsTests: XCTestCase {
             cluster.suggestedKeeperIDs.contains(member.id)
         }
         XCTAssertEqual(pair, QuickReviewScope.ComparisonPair(leftPath: memberB.path, rightPath: memberA.path))
+
+        // Positive fallback: when no member is flagged as suggested keeper, fall back to first vs second member.
+        let fallbackPair = QuickReviewScope.comparisonPair(for: pairCluster) { _, _ in false }
+        XCTAssertEqual(fallbackPair, QuickReviewScope.ComparisonPair(leftPath: memberA.path, rightPath: memberB.path))
     }
 
     func testAcceptTheRestLeavesOutGroupsReviewedSinceTheWalkStarted() async throws {

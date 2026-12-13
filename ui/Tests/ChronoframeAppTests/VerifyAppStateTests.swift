@@ -279,6 +279,10 @@ final class VerifyAppStateTests: XCTestCase {
             },
             "runVerify() must acquire verify.library security scope before restoreVerifyFolder() stats the folder (CF-44)"
         )
+        XCTAssertFalse(
+            harness.folderAccessService.openScopedAccessKeys.contains(["verify.library"]),
+            "runVerify() must close verify.library scope when the check finishes"
+        )
 
         let scheduledHarness = AppStateHarness()
         scheduledHarness.preferencesStore.storeBookmark(FolderBookmark(key: "verify.library", path: saved.path, data: Data()))
@@ -291,24 +295,35 @@ final class VerifyAppStateTests: XCTestCase {
             },
             "runScheduledVerifyTick() must acquire verify.library security scope before restoreVerifyFolder() stats the folder (CF-44)"
         )
+        XCTAssertFalse(
+            scheduledHarness.folderAccessService.openScopedAccessKeys.contains(["verify.library"]),
+            "runScheduledVerifyTick() must close verify.library scope when the tick finishes"
+        )
     }
 
     // AGENTS-INVARIANT: 33
-    func testVerifyFolderKeyAvoidsEphemeralDeviceFallbackOnUUIDLessVolumes() {
+    func testVerifyFolderKeyAvoidsEphemeralDeviceFallbackOnUUIDLessVolumes() throws {
         let folder = makeFolder("uuidless-volume")
 
-        // When neither volume UUID nor remount URL is available, return nil instead of
-        // an ephemeral `device-\(st_dev)` key that drifts across remounts (CF-44).
-        let noIdentifierKey = AppState.verifyFolderKey(for: folder) { _ in (nil, nil) }
-        XCTAssertNil(noIdentifierKey)
+        // Negative: when neither volume UUID nor remount URL is available (or UUID is empty),
+        // return nil instead of an ephemeral `device-\(st_dev)` key that drifts across remounts (CF-44).
+        XCTAssertNil(AppState.verifyFolderKey(for: folder) { _ in (nil, nil) })
+        XCTAssertNil(AppState.verifyFolderKey(for: folder) { _ in ("", nil) })
 
-        // When a stable remount URL is available (e.g. SMB share), use it instead of st_dev.
+        // Negative: missing path or regular file must return nil.
+        let missing = tempRoot.appendingPathComponent("does-not-exist", isDirectory: true)
+        XCTAssertNil(AppState.verifyFolderKey(for: missing) { _ in ("VOL-UUID-123", nil) })
+        let regularFile = tempRoot.appendingPathComponent("file.jpg")
+        try Data("x".utf8).write(to: regularFile)
+        XCTAssertNil(AppState.verifyFolderKey(for: regularFile) { _ in ("VOL-UUID-123", nil) })
+
+        // Positive: when a stable remount URL is available (e.g. SMB share), use it instead of st_dev.
         let smbKey = AppState.verifyFolderKey(for: folder) { _ in
             (nil, URL(string: "smb://nas.local/Photos"))
         }
         XCTAssertEqual(smbKey?.hasPrefix("remount:smb://nas.local/Photos:"), true)
 
-        // When volume UUID is available, keep the canonical `<uuid>:<inode>` format.
+        // Positive: when volume UUID is available, keep the canonical `<uuid>:<inode>` format.
         let uuidKey = AppState.verifyFolderKey(for: folder) { _ in ("VOL-UUID-123", nil) }
         XCTAssertEqual(uuidKey?.hasPrefix("VOL-UUID-123:"), true)
     }

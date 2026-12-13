@@ -208,4 +208,46 @@ final class LivePhotoMetadataLoaderTests: XCTestCase {
         XCTAssertEqual(second.identifiersByPath[healthy.path], "scan2-id")
         XCTAssertTrue(second.unsupportedPaths.isEmpty)
     }
+
+    func testSlotWaiterWakesWhenWedgedSlotFreesBeforeTimeoutAndBoundsConcurrencyWhenStillWedged() async {
+        // Positive: single worker slot occupied at start of Scan 2 frees up before Scan 2's timeout.
+        let stuck1 = URL(fileURLWithPath: "/tmp/cf20-wake-stuck.mov")
+        let healthy = URL(fileURLWithPath: "/tmp/cf20-wake-ok.mov")
+        let wakeLoader = BoundedLivePhotoMetadataLoader(
+            workerCount: 1,
+            timeoutSeconds: 0.05,
+            circuitBreakerTimeoutCount: 2,
+            identifierLoader: { asset in
+                if asset.url.path == stuck1.path {
+                    await Self.delayIgnoringTaskCancellation(for: 0.07)
+                    return nil
+                }
+                return "woken-id"
+            }
+        )
+        let first = await wakeLoader.loadIdentifiers(for: [stuck1])
+        XCTAssertEqual(first.unsupportedPaths, [stuck1.path])
+        // stuck1 still holds the sole worker slot for ~20ms; Scan 2 waits and succeeds once freed.
+        let second = await wakeLoader.loadIdentifiers(for: [healthy])
+        XCTAssertEqual(second.identifiersByPath[healthy.path], "woken-id")
+        XCTAssertTrue(second.unsupportedPaths.isEmpty)
+
+        // Negative: single worker slot stays wedged past Scan 2's timeout -> trips circuit breaker
+        // without exceeding workerCount (1) concurrent operations.
+        let probe = BlockingProbe()
+        let wedgedLoader = BoundedLivePhotoMetadataLoader(
+            workerCount: 1,
+            timeoutSeconds: 0.025,
+            circuitBreakerTimeoutCount: 2,
+            identifierLoader: { _ in
+                probe.block(for: 0.35)
+                return nil
+            }
+        )
+        let wedgedURLs = (0..<4).map { URL(fileURLWithPath: "/tmp/cf20-wedged-\($0).mov") }
+        let wedgedResult = await wedgedLoader.loadIdentifiers(for: wedgedURLs)
+        XCTAssertEqual(wedgedResult.unsupportedPaths.count, wedgedURLs.count)
+        XCTAssertLessThanOrEqual(probe.maxActive(), 1)
+        XCTAssertEqual(wedgedLoader.observedTimeoutCount, 2)
+    }
 }

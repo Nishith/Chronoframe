@@ -198,6 +198,32 @@ final class FaceExpressionAnalyzerTests: XCTestCase {
 
         XCTAssertEqual(unoriented, 0.0, "Unoriented crop misses the rotated face and reads flat gray")
         XCTAssertGreaterThan(oriented, 0.5, "EXIF .right-oriented crop must read the sharp face pixels (CF-42)")
+
+        // Verify all 8 EXIF orientations map a displayed top-left Vision rect (x_d in [0, 0.25],
+        // y_d in [0, 0.25]) onto the exact expected raw corner of a 100x200 raw buffer.
+        let visionTopLeft = CGRect(x: 0.0, y: 0.75, width: 0.25, height: 0.25)
+        let expectedRawCorners: [(CGImagePropertyOrientation, CGRect)] = [
+            (.up, CGRect(x: 0, y: 0, width: 25, height: 50)),
+            (.upMirrored, CGRect(x: 75, y: 0, width: 25, height: 50)),
+            (.down, CGRect(x: 75, y: 150, width: 25, height: 50)),
+            (.downMirrored, CGRect(x: 0, y: 150, width: 25, height: 50)),
+            (.leftMirrored, CGRect(x: 0, y: 0, width: 25, height: 50)),
+            (.right, CGRect(x: 0, y: 150, width: 25, height: 50)),
+            (.rightMirrored, CGRect(x: 75, y: 150, width: 25, height: 50)),
+            (.left, CGRect(x: 75, y: 0, width: 25, height: 50)),
+        ]
+        for (orientation, expected) in expectedRawCorners {
+            let actual = FaceExpressionAnalyzer.rawPixelRect(
+                fromVisionNormalizedRect: visionTopLeft,
+                rawWidth: 100,
+                rawHeight: 200,
+                orientation: orientation
+            )
+            XCTAssertEqual(actual.minX, expected.minX, accuracy: 0.001, "orientation \(orientation.rawValue) minX")
+            XCTAssertEqual(actual.minY, expected.minY, accuracy: 0.001, "orientation \(orientation.rawValue) minY")
+            XCTAssertEqual(actual.width, expected.width, accuracy: 0.001, "orientation \(orientation.rawValue) width")
+            XCTAssertEqual(actual.height, expected.height, accuracy: 0.001, "orientation \(orientation.rawValue) height")
+        }
     }
 
     func testSmileScore() {

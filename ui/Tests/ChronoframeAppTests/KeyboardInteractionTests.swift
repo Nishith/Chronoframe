@@ -122,9 +122,11 @@ final class KeyboardInteractionTests: XCTestCase {
         let pairA = ComparisonTaskKey(leftPath: "/lib/a1.jpg", rightPath: "/lib/a2.jpg")
         let pairB = ComparisonTaskKey(leftPath: "/lib/a1.jpg", rightPath: "/lib/b2.jpg")
         let pairC = ComparisonTaskKey(leftPath: "/lib/b1.jpg", rightPath: "/lib/a2.jpg")
+        let swapped = ComparisonTaskKey(leftPath: "/lib/a2.jpg", rightPath: "/lib/a1.jpg")
 
         XCTAssertNotEqual(pairA, pairB)
         XCTAssertNotEqual(pairA, pairC)
+        XCTAssertNotEqual(pairA, swapped)
         XCTAssertEqual(pairA, ComparisonTaskKey(leftPath: "/lib/a1.jpg", rightPath: "/lib/a2.jpg"))
     }
 
@@ -157,6 +159,22 @@ final class KeyboardInteractionTests: XCTestCase {
         await cancelledTask.value
 
         XCTAssertEqual(appliedValues, ["fresh-image"], "Cancelled comparison load must not apply stale image")
+
+        // Negative: pre-cancelled task must skip both `load` and `apply`.
+        var loadInvoked = false
+        let preCancelledTask = Task { @MainActor in
+            withUnsafeCurrentTask { $0?.cancel() }
+            await ComparisonImageLoadRunner.run(
+                load: {
+                    loadInvoked = true
+                    return "never"
+                },
+                apply: { appliedValues.append($0) }
+            )
+        }
+        await preCancelledTask.value
+        XCTAssertFalse(loadInvoked, "Pre-cancelled comparison load must exit before invoking load")
+        XCTAssertEqual(appliedValues, ["fresh-image"])
     }
 
     private static func cluster(id: UUID, path: String, confidence: ConfidenceLevel?) -> DuplicateCluster {

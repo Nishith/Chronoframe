@@ -247,6 +247,21 @@ final class DeduplicateFolderRulesStoreTests: XCTestCase {
         XCTAssertEqual(store.load(folderPath: root.path), .unreadable)
     }
 
+    // AGENTS-INVARIANT: 35
+    func testUnavailableRootWithoutAnyIdentityKeyedRulesLoadsAsNoneAndUnreadableStoreDirFailsClosed() throws {
+        let store = makeStore()
+        let missingRoot = base.appendingPathComponent("NeverHadRules", isDirectory: true)
+        // Positive: when no identity-keyed rules exist anywhere in the store, an unavailable root
+        // does not spuriously fail with `.unreadable`.
+        XCTAssertEqual(store.load(folderPath: missingRoot.path), .none)
+
+        // Negative: when the rules directory exists but cannot be listed (EACCES), fail closed as `.unreadable`.
+        try FileManager.default.createDirectory(at: storeDirectory, withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: storeDirectory.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: storeDirectory.path) }
+        XCTAssertEqual(store.load(folderPath: missingRoot.path), .unreadable)
+    }
+
     func testRemoveDeletesBothTheIdentityAndLegacyFiles() throws {
         let store = makeStore()
         try store.save(makeRules(protected: ["Family"]))
