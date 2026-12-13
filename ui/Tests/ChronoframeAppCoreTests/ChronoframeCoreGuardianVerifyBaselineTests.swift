@@ -644,4 +644,28 @@ final class ChronoframeCoreGuardianVerifyBaselineTests: XCTestCase {
         XCTAssertEqual(result.skippedCount, 0)
         XCTAssertFalse(FileManager.default.fileExists(atPath: libraryRoot.appendingPathComponent(".organize_logs").path))
     }
+
+    // AGENTS-INVARIANT: 33
+    func testReaderReportsSkippedWhenLibraryRootIsMissingOrUnsearchable() throws {
+        // A moved or disconnected library root must not be read as "no Organize receipts".
+        let missingRoot = temporaryDirectoryURL.appendingPathComponent("disconnected-library", isDirectory: true)
+        let missingResult = GuardianVerifyReceiptReader().loadCompletedOrganizeReceipts(libraryRoot: missingRoot)
+        XCTAssertEqual(missingResult.receipts, [])
+        XCTAssertGreaterThan(missingResult.skippedCount, 0, "Missing library root must fail closed with skippedCount > 0")
+
+        // When lstat(.organize_logs) fails with EACCES (e.g. unsearchable parent folder),
+        // it must fail closed with skippedCount > 0 rather than pretending .organize_logs is absent.
+        let lockedRoot = temporaryDirectoryURL.appendingPathComponent("locked-library", isDirectory: true)
+        let logsDir = lockedRoot.appendingPathComponent(".organize_logs", isDirectory: true)
+        try FileManager.default.createDirectory(at: logsDir, withIntermediateDirectories: true)
+        try writeReceipt(named: "audit_receipt_20260101_000000.json", transfers: [("\(lockedRoot.path)/a.jpg", "5_aaa")], in: logsDir)
+        XCTAssertEqual(chmod(lockedRoot.path, 0o000), 0)
+        defer { _ = chmod(lockedRoot.path, 0o755) }
+
+        if geteuid() != 0 {
+            let lockedResult = GuardianVerifyReceiptReader().loadCompletedOrganizeReceipts(libraryRoot: lockedRoot)
+            XCTAssertEqual(lockedResult.receipts, [])
+            XCTAssertGreaterThan(lockedResult.skippedCount, 0, "EACCES on .organize_logs must fail closed with skippedCount > 0")
+        }
+    }
 }

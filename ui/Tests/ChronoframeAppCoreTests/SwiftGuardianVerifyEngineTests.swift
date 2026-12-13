@@ -319,6 +319,58 @@ final class SwiftGuardianVerifyEngineTests: XCTestCase {
     }
 
     // AGENTS-INVARIANT: 33
+    func testStartTrackingRefusesWhenLibraryMovesOrLogsCannotBeStatted() async throws {
+        try standardLibrary()
+        try writeReceipt(transfers: [
+            (libraryURL.appendingPathComponent("a.jpg"), try identityRawValue(of: "a.jpg")),
+        ])
+        try flipByte("a.jpg", to: "ALPHA-bytes")
+
+        let outcome = try await verify()
+        XCTAssertEqual(outcome.receiptMismatchCount, 1)
+
+        // 1. Folder is moved/disconnected before clicking Start Tracking.
+        let movedURL = libraryURL.deletingLastPathComponent().appendingPathComponent("moved-library", isDirectory: true)
+        try FileManager.default.moveItem(at: libraryURL, to: movedURL)
+        defer {
+            if FileManager.default.fileExists(atPath: movedURL.path),
+               !FileManager.default.fileExists(atPath: libraryURL.path) {
+                try? FileManager.default.moveItem(at: movedURL, to: libraryURL)
+            }
+        }
+
+        do {
+            _ = try await engine.startTracking(libraryURL: libraryURL, outcome: outcome, libraryIdentity: identity)
+            XCTFail("Expected startTracking to refuse when the library folder is unavailable")
+        } catch let error as GuardianVerifyEngineError {
+            XCTAssertEqual(error, .folderUnavailable)
+        }
+        XCTAssertNotEqual(
+            try loadManifest()["a.jpg"]?.trustState,
+            .trusted,
+            "Corrupt file must never be blessed as trusted when library folder is unavailable"
+        )
+
+        // 2. Folder exists, but lstat(.organize_logs) fails with EACCES.
+        try FileManager.default.moveItem(at: movedURL, to: libraryURL)
+        if geteuid() != 0 {
+            XCTAssertEqual(chmod(libraryURL.path, 0o000), 0)
+            defer { _ = chmod(libraryURL.path, 0o755) }
+            do {
+                _ = try await engine.startTracking(libraryURL: libraryURL, outcome: outcome, libraryIdentity: identity)
+                XCTFail("Expected startTracking to refuse when .organize_logs cannot be statted")
+            } catch let error as GuardianVerifyEngineError {
+                XCTAssertEqual(error, .receiptsUnreadable)
+            }
+            XCTAssertNotEqual(
+                try loadManifest()["a.jpg"]?.trustState,
+                .trusted,
+                "Corrupt file must never be blessed as trusted when .organize_logs fails lstat"
+            )
+        }
+    }
+
+    // AGENTS-INVARIANT: 33
     func testStartTrackingRefusesWhenAReceiptCannotBeRead() async throws {
         try standardLibrary()
         try writeReceipt(transfers: [(libraryURL.appendingPathComponent("a.jpg"), try identityRawValue(of: "a.jpg"))])
