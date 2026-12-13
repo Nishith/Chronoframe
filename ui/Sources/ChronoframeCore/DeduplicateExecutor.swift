@@ -1216,6 +1216,16 @@ public final class DeduplicateExecutor: @unchecked Sendable {
         let data = try Data(contentsOf: pendingURL)
         var receipt = try JSONDecoder.dedupe.decode(DeduplicateAuditReceipt.self, from: data)
         guard receipt.status == "PENDING" else { return false }
+        // An item whose latest journal state is still mid-move (for example in
+        // quarantine on a volume that is offline) is located only by this spool.
+        // Leave the receipt PENDING and the spool in place for
+        // MutationRecoveryCoordinator rather than drop the item and its record.
+        let latestRecords = try loadLatestJournalRecords(from: spoolURL)
+        if latestRecords.values.contains(where: {
+            $0.state == .intent || $0.state == .quarantined || $0.state == .manualActionRequired
+        }) {
+            return false
+        }
         let recordedTrashURLs = try loadSpoolRecords(from: spoolURL)
         guard !recordedTrashURLs.isEmpty else { return false }
 

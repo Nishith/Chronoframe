@@ -689,4 +689,78 @@ final class DeduplicateExecutorQuarantineTests: XCTestCase {
         XCTAssertEqual(decoded.items.map(\.originalPath), [a.path])
         XCTAssertEqual(decoded.bytesReclaimed, 10)
     }
+
+    // AGENTS-INVARIANT: 9
+    // AGENTS-INVARIANT: 20
+    func testConsolidatePendingReceiptRefusesWhileAnItemIsMidMove() throws {
+        for inFlight in [DedupeJournalItemState.intent, .quarantined, .manualActionRequired] {
+            let (receiptURL, spoolURL, aPath, bPath) = try writePendingDedupeReceiptWithTwoItems()
+            try appendSpoolRecords([
+                DeduplicateSpoolRecord(state: .trashed, originalPath: aPath, actualTrashURL: "file:///Users/test/.Trash/a.jpg"),
+                DeduplicateSpoolRecord(state: .intent, originalPath: bPath),
+                DeduplicateSpoolRecord(state: inFlight, originalPath: bPath, quarantinePath: bPath + ".chronoframe-quarantine"),
+            ], to: spoolURL)
+
+            // A file whose latest journal state is mid-move (for example in quarantine on a volume
+            // that is offline) is only located by the spool; consolidating would drop it.
+            let consolidated = try DeduplicateExecutor.consolidatePendingReceipt(pendingURL: receiptURL, spoolURL: spoolURL)
+            XCTAssertFalse(consolidated, "\(inFlight) must block consolidation")
+            let decoded = try JSONDecoder.dedupe.decode(DeduplicateAuditReceipt.self, from: Data(contentsOf: receiptURL))
+            XCTAssertEqual(decoded.status, "PENDING", "\(inFlight) must leave the receipt PENDING")
+            XCTAssertEqual(Set(decoded.items.map(\.originalPath)), [aPath, bPath])
+            XCTAssertTrue(FileManager.default.fileExists(atPath: spoolURL.path), "\(inFlight) must keep the spool")
+
+            let root = receiptURL.deletingLastPathComponent().deletingLastPathComponent()
+            XCTAssertEqual(DeduplicateExecutor.recoverInterruptedRuns(at: root), 0)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: spoolURL.path))
+        }
+    }
+
+    // AGENTS-INVARIANT: 9
+    // AGENTS-INVARIANT: 20
+    func testConsolidatePendingReceiptProceedsOnceMidMoveItemIsResolved() throws {
+        let (receiptURL, spoolURL, aPath, bPath) = try writePendingDedupeReceiptWithTwoItems()
+        try appendSpoolRecords([
+            DeduplicateSpoolRecord(state: .trashed, originalPath: aPath, actualTrashURL: "file:///Users/test/.Trash/a.jpg"),
+            DeduplicateSpoolRecord(state: .quarantined, originalPath: bPath, quarantinePath: bPath + ".chronoframe-quarantine"),
+            DeduplicateSpoolRecord(state: .restored, originalPath: bPath),
+        ], to: spoolURL)
+
+        XCTAssertTrue(try DeduplicateExecutor.consolidatePendingReceipt(pendingURL: receiptURL, spoolURL: spoolURL))
+        let decoded = try JSONDecoder.dedupe.decode(DeduplicateAuditReceipt.self, from: Data(contentsOf: receiptURL))
+        XCTAssertEqual(decoded.status, "ABORTED")
+        XCTAssertEqual(decoded.items.map(\.originalPath), [aPath])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: spoolURL.path))
+    }
+
+    private func writePendingDedupeReceiptWithTwoItems() throws -> (URL, URL, String, String) {
+        let root = try makeRoot()
+        let logs = root.appendingPathComponent(".organize_logs", isDirectory: true)
+        try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        let a = root.appendingPathComponent("a.jpg").path
+        let b = root.appendingPathComponent("b.jpg").path
+        let receiptURL = logs.appendingPathComponent("dedupe_audit_receipt_test.json")
+        let pendingReceipt = DeduplicateAuditReceipt(
+            createdAt: Date(),
+            destinationRoot: root.path,
+            items: [a, b].map {
+                DeduplicateAuditReceipt.Item(
+                    originalPath: $0, sizeBytes: 10, trashURL: nil,
+                    method: .trash, clusterID: UUID(), clusterKind: .exactDuplicate
+                )
+            },
+            bytesReclaimed: 0
+        )
+        try ReceiptDurability.durablyWrite(data: try JSONEncoder.dedupe.encode(pendingReceipt), to: receiptURL)
+        return (receiptURL, DeduplicateExecutor.spoolURL(for: receiptURL), a, b)
+    }
+
+    private func appendSpoolRecords(_ records: [DeduplicateSpoolRecord], to spoolURL: URL) throws {
+        var data = Data()
+        for record in records {
+            data.append(try JSONEncoder.dedupeSpool.encode(record))
+            data.append(Data("\n".utf8))
+        }
+        try data.write(to: spoolURL)
+    }
 }
