@@ -473,6 +473,31 @@ final class AppStateTests: XCTestCase {
         XCTAssertFalse(appState.hasDedicatedDeduplicateDestinationPath)
     }
 
+    @MainActor
+    func testBootstrapHoldsSecurityScopeWhileValidatingDeduplicateBookmark() {
+        let harness = AppStateHarness()
+        let dedicatedPath = "/Volumes/DedicatedDedupe"
+        harness.preferencesStore.lastDeduplicateDestinationPath = dedicatedPath
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "deduplicate.destination", path: dedicatedPath, data: Data([0x22]))
+        )
+
+        let appState = harness.makeAppState()
+
+        XCTAssertEqual(harness.preferencesStore.lastDeduplicateDestinationPath, dedicatedPath)
+        XCTAssertTrue(appState.hasDedicatedDeduplicateDestinationPath)
+        XCTAssertTrue(
+            harness.folderAccessService.openScopesAtValidation.contains { openScopes in
+                openScopes.contains(["deduplicate.destination"])
+            },
+            "Dedicated Deduplicate bookmark must be validated inside an active security scope (CF-26)"
+        )
+        XCTAssertFalse(
+            harness.folderAccessService.openScopedAccessKeys.contains(["deduplicate.destination"]),
+            "Temporary validation scope must close after bootstrap validation completes"
+        )
+    }
+
     /// Review rec #4: explicit "Use Organize Destination" affordance
     /// drops the dedicated dedupe folder and reverts to the fallback.
     @MainActor

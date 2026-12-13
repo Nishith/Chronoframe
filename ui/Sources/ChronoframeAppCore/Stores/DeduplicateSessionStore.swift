@@ -963,8 +963,15 @@ public final class DeduplicateSessionStore: ObservableObject {
         activeCommitConfiguration = nil
     }
 
-    public func resumePausedReview() {
-        guard hasPausedReview else { return }
+    public func resumePausedReview(securityScope: SecurityScopedFolderAccess? = nil) {
+        guard hasPausedReview else {
+            securityScope?.close()
+            return
+        }
+        if let securityScope {
+            closeSecurityScope()
+            self.securityScope = securityScope
+        }
         status = .readyToReview
         currentPhase = nil
         phaseCompleted = 0
@@ -1109,7 +1116,14 @@ public final class DeduplicateSessionStore: ObservableObject {
             self.summary = summary
             status = .readyToReview
             currentPhase = nil
-            closeSecurityScope()
+            // Keep the scan's security scope open while clusters remain open
+            // for review so thumbnails, comparison overlays, and full-res
+            // previews can read files from a dedicated Deduplicate folder
+            // in the sandbox (CF-26). Close immediately when there is nothing
+            // to review.
+            if clusters.isEmpty {
+                closeSecurityScope()
+            }
             // Pre-populate decisions with suggestions so the UI starts in
             // a plan-preview state. The user still needs to approve a group
             // before it counts as reviewed.

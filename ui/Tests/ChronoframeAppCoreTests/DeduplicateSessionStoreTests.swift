@@ -243,6 +243,56 @@ final class DeduplicateSessionStoreTests: XCTestCase {
         XCTAssertEqual(commitTracker.closeCount, 1, "Reset after completion must not double-close the security scope")
     }
 
+    @MainActor
+    func testSecurityScopeStaysOpenDuringReviewForThumbnailsAndClosesOnCommitOrReset() async throws {
+        let scanTracker = SecurityScopeCloseTracker()
+        let commitTracker = SecurityScopeCloseTracker()
+        let cluster = DuplicateCluster(
+            kind: .exactDuplicate,
+            members: [
+                PhotoCandidate(path: "/dest/a.jpg", size: 100, modificationTime: 0),
+                PhotoCandidate(path: "/dest/b.jpg", size: 100, modificationTime: 0),
+            ],
+            suggestedKeeperIDs: ["/dest/a.jpg"],
+            bytesIfPruned: 100
+        )
+        let engine = MockDeduplicateEngine(
+            summary: DeduplicateSummary(
+                totalCandidatesScanned: 2,
+                scanSnapshot: testScanSnapshot(for: [cluster])
+            ),
+            commitEvents: [
+                .started(totalToDelete: 1),
+                .complete(DeduplicateCommitSummary(
+                    deletedCount: 1,
+                    failedCount: 0,
+                    bytesReclaimed: 100,
+                    receiptPath: nil,
+                    hardDelete: false
+                )),
+            ]
+        )
+        engine.clustersToEmit = [cluster]
+        let store = DeduplicateSessionStore(engine: engine)
+        let configuration = DeduplicateConfiguration(destinationPath: "/dest")
+
+        store.startScan(configuration: configuration, securityScope: scanTracker.makeScope())
+        let scanned = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(scanned)
+        XCTAssertEqual(
+            scanTracker.closeCount,
+            0,
+            "Review screen must retain the scan security scope while clusters are open for preview (CF-26)"
+        )
+
+        store.approveCluster(cluster.id)
+        store.commitReviewed(configuration: configuration, securityScope: commitTracker.makeScope())
+        XCTAssertEqual(scanTracker.closeCount, 1, "Starting commit closes the review scope and adopts the commit scope")
+        let committed = await waitForCondition { store.status == .completed }
+        XCTAssertTrue(committed)
+        XCTAssertEqual(commitTracker.closeCount, 1)
+    }
+
     /// Finding #2: the scan's complete reverse sidecar-ownership map must be
     /// forwarded to the executor at commit, so the deletion gate can see
     /// owners that are not duplicate-cluster members.
