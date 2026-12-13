@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Fast guards on every commit, whichever agent or person makes it.
+# Enable once per clone:  git config core.hooksPath script/git-hooks
+# Every check here runs in well under a second; slow checks belong in CI.
+set -uo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+status=0
+if ! git diff --cached --check; then
+  echo "pre-commit: whitespace errors in staged changes (git diff --cached --check)" >&2
+  status=1
+fi
+
+for g in check_agents_invariants_have_tests check_no_raw_animations check_no_await_in_xctassert \
+         check_uitest_membership check_photos_import_readonly check_test_dirs_are_targets \
+         check_verify_never_reaches_mirror_or_restore check_recovery_goes_through_helper; do
+  if ! out="$("script/$g.sh" 2>&1)"; then
+    echo "pre-commit: script/$g.sh failed" >&2
+    echo "$out" >&2
+    status=1
+  fi
+done
+
+exit $status
