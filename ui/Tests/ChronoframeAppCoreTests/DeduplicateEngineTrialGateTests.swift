@@ -476,6 +476,110 @@ final class DeduplicateEngineTrialGateTests: XCTestCase {
         )
         leaseAfter.release()
     }
+
+    // AGENTS-INVARIANT: 19
+    @MainActor
+    func testCancelDuringActiveRevertHoldsDestinationLockUntilExecutorFinishes() async throws {
+        let fixture = try destinationWithPlan(fileCount: 1)
+        let trashDir = temporaryDirectoryURL.appendingPathComponent("revert-trash", isDirectory: true)
+        try FileManager.default.createDirectory(at: trashDir, withIntermediateDirectories: true)
+        let file = try XCTUnwrap(fixture.files.first)
+        let identity = try FileIdentityHasher().hashIdentity(at: file)
+        let trashedFile = trashDir.appendingPathComponent(file.lastPathComponent)
+        try FileManager.default.moveItem(at: file, to: trashedFile)
+
+        let logsDir = fixture.root.appendingPathComponent(".organize_logs", isDirectory: true)
+        try FileManager.default.createDirectory(at: logsDir, withIntermediateDirectories: true)
+        let receiptURL = logsDir.appendingPathComponent("dedupe_audit_receipt_revert_cancel.json")
+        let receipt = DeduplicateAuditReceipt(
+            status: "COMPLETED",
+            createdAt: Date(),
+            finishedAt: Date(),
+            destinationRoot: fixture.root.path,
+            items: [
+                DeduplicateAuditReceipt.Item(
+                    originalPath: file.path,
+                    sizeBytes: identity.size,
+                    trashURL: trashedFile.absoluteString,
+                    method: .trash,
+                    clusterID: UUID(),
+                    clusterKind: .exactDuplicate,
+                    expectedIdentity: identity
+                ),
+            ],
+            bytesReclaimed: identity.size
+        )
+        try ReceiptDurability.durablyWrite(data: try JSONEncoder.dedupe.encode(receipt), to: receiptURL)
+
+        let enteredMove = DispatchSemaphore(value: 0)
+        let allowMoveToFinish = DispatchSemaphore(value: 0)
+        let blockingOps = BlockingMoveOperations(onFirstMoveEnter: {
+            enteredMove.signal()
+            allowMoveToFinish.wait()
+        })
+        let engine = NativeDeduplicateEngine(
+            authorizer: UnrestrictedTrialAuthorizer(),
+            executor: DeduplicateExecutor(fileOperations: blockingOps)
+        )
+
+        let stream = try engine.revert(receiptURL: receiptURL, destinationRoot: fixture.root.path)
+        let drainTask = Task { try await Self.drain(stream) }
+
+        let entered: Bool = await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(returning: enteredMove.wait(timeout: .now() + 5) == .success)
+            }
+        }
+        XCTAssertTrue(entered, "Revert executor should have entered moveItem")
+
+        engine.cancelCurrentScan()
+
+        XCTAssertThrowsError(
+            try DestinationOperationLock.acquire(
+                destinationRoot: fixture.root,
+                surface: "test",
+                operation: "competing revert"
+            ),
+            "Lock must remain held until the cancelled revert executor finishes"
+        )
+
+        allowMoveToFinish.signal()
+        _ = try await drainTask.value
+
+        let leaseAfter = try DestinationOperationLock.acquire(
+            destinationRoot: fixture.root,
+            surface: "test",
+            operation: "after revert"
+        )
+        leaseAfter.release()
+    }
+}
+
+private final class BlockingMoveOperations: DeduplicateFileOperations, @unchecked Sendable {
+    private let lock = NSLock()
+    private var didEnter = false
+    private let onFirstMoveEnter: @Sendable () -> Void
+
+    init(onFirstMoveEnter: @escaping @Sendable () -> Void) {
+        self.onFirstMoveEnter = onFirstMoveEnter
+    }
+
+    func removeItem(at url: URL) throws { try FileManager.default.removeItem(at: url) }
+    func createDirectory(at url: URL, withIntermediateDirectories createIntermediates: Bool) throws {
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: createIntermediates)
+    }
+    func trashItem(at url: URL) throws -> URL? { nil }
+    func moveItem(at sourceURL: URL, to destinationURL: URL) throws {
+        let shouldBlock: Bool = lock.withLock {
+            if didEnter { return false }
+            didEnter = true
+            return true
+        }
+        if shouldBlock {
+            onFirstMoveEnter()
+        }
+        try FileManager.default.moveItem(at: sourceURL, to: destinationURL)
+    }
 }
 
 private final class BlockingTrashOperations: DeduplicateFileOperations, @unchecked Sendable {

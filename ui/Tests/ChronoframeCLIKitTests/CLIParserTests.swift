@@ -179,5 +179,16 @@ final class CLIParserTests: XCTestCase {
                 }
             }
         }
+        for badReceipt in ["", "   "] {
+            XCTAssertThrowsError(
+                try CLIParser.parse(["--revert", badReceipt, "--dest", "/tmp/dest"]),
+                "Empty --revert '\(badReceipt)' must be rejected"
+            ) { error in
+                guard case .usage = error as? CLIError else {
+                    XCTFail("Expected CLIError.usage, got \(error)")
+                    return
+                }
+            }
+        }
     }
 }

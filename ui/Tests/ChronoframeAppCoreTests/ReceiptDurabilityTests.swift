@@ -245,6 +245,96 @@ final class ReceiptDurabilityTests: XCTestCase {
             XCTAssertEqual((error as NSError).code, Int(EIO))
         }
     }
+
+    // AGENTS-INVARIANT: 2
+    // AGENTS-INVARIANT: 28
+    func testRemoteFlushFallbackPositiveAndNegativeErrorMatrix() throws {
+        let destination = try makeDirectory()
+        let logs = destination.appendingPathComponent(".organize_logs", isDirectory: true)
+        try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+
+        let savedFull = ReceiptDurability.fullFsyncProvider
+        let savedPlain = ReceiptDurability.plainFsyncProvider
+        let savedPolicy = ReceiptDurability.remotePolicyProvider
+        addTeardownBlock {
+            ReceiptDurability.fullFsyncProvider = savedFull
+            ReceiptDurability.plainFsyncProvider = savedPlain
+            ReceiptDurability.remotePolicyProvider = savedPolicy
+        }
+
+        ReceiptDurability.remotePolicyProvider = { url in
+            NASRemoteCopyPolicy(
+                isRemote: true,
+                volume: NASVolumeObservation(
+                    kind: .remote,
+                    fileSystemType: "smbfs",
+                    mountPoint: url.path,
+                    serverHost: "nas.local",
+                    shareName: "photos",
+                    fileSystemID: 7,
+                    observedPath: url.path
+                )
+            )
+        }
+
+        // Positive: EINVAL and ENOTTY fall back to fsync across durablyWrite, fsyncFile, replaceFile, and StreamingAuditReceiptWriter.finish.
+        for fallbackErrno in [EINVAL, ENOTTY] {
+            let plainCalls = ManagedAtomicCounter()
+            ReceiptDurability.fullFsyncProvider = { _ in
+                errno = fallbackErrno
+                return -1
+            }
+            ReceiptDurability.plainFsyncProvider = { fd in
+                plainCalls.increment()
+                return fsync(fd)
+            }
+
+            let receipt = logs.appendingPathComponent("receipt-\(fallbackErrno).json")
+            try ReceiptDurability.durablyWrite(data: receiptData, to: receipt)
+            try ReceiptDurability.fsyncFile(atPath: receipt.path)
+            let csv = logs.appendingPathComponent("report-\(fallbackErrno).csv")
+            try DestinationMetadataFile.replaceFile(at: csv) { try $0.write(contentsOf: Data("row\n".utf8)) }
+            let writer = try StreamingAuditReceiptWriter(
+                destinationRoot: destination,
+                runID: UUID(),
+                createdAt: Date()
+            )
+            try writer.appendTransfer(sourcePath: "/src/a.jpg", destinationPath: "/dst/a.jpg", hash: "1_abc")
+            try writer.finish(status: "COMPLETED", abortReason: nil, attemptedJobs: 1, failedCount: 0, verifyCopies: true)
+            XCTAssertGreaterThanOrEqual(plainCalls.value, 5)
+        }
+
+        // Negative 1: Remote ENOTSUP where fallback fsync ALSO fails must throw and leave no temp file.
+        ReceiptDurability.fullFsyncProvider = { _ in
+            errno = ENOTSUP
+            return -1
+        }
+        ReceiptDurability.plainFsyncProvider = { _ in
+            errno = EIO
+            return -1
+        }
+        let failedFallbackURL = logs.appendingPathComponent("failed-fallback.json")
+        XCTAssertThrowsError(try ReceiptDurability.durablyWrite(data: receiptData, to: failedFallbackURL)) { error in
+            XCTAssertEqual((error as NSError).code, Int(EIO))
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: failedFallbackURL.path))
+
+        // Negative 2: Remote non-fallback errno (EIO) must NOT invoke plain fsync and must throw.
+        let unexpectedPlainCalls = ManagedAtomicCounter()
+        ReceiptDurability.fullFsyncProvider = { _ in
+            errno = EIO
+            return -1
+        }
+        ReceiptDurability.plainFsyncProvider = { fd in
+            unexpectedPlainCalls.increment()
+            return fsync(fd)
+        }
+        let remoteIOURL = logs.appendingPathComponent("remote-eio.json")
+        XCTAssertThrowsError(try ReceiptDurability.durablyWrite(data: receiptData, to: remoteIOURL)) { error in
+            XCTAssertEqual((error as NSError).code, Int(EIO))
+        }
+        XCTAssertEqual(unexpectedPlainCalls.value, 0, "EIO on remote must fail directly without falling back to fsync")
+    }
 }
 
 private final class ManagedAtomicCounter: @unchecked Sendable {

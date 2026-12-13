@@ -435,6 +435,8 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
         let kept = [
             dayDirectory.appendingPathComponent("2024-03-01_007.jpg.supplemental-metadata.json.tmp"),
             dayDirectory.appendingPathComponent("user-edited.jpg.\(uuid).tmp"),
+            dayDirectory.appendingPathComponent("2024-03-01_007-edited.jpg"),
+            dayDirectory.appendingPathComponent("2024-03-01_007.jpg.supplemental-metadata.json"),
         ]
 
         for url in orphans + kept {
@@ -1027,6 +1029,15 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
             "Dangling symlink at requested destination must be treated as occupied and advance to _collision_1"
         )
 
+        // Chained dangling symlinks at requestedPath AND _collision_1 must advance to _collision_2 without replacing either link.
+        let collision1Link = destinationRoot.appendingPathComponent("2024-01-01_001_collision_1.jpg")
+        try FileManager.default.createSymbolicLink(at: collision1Link, withDestinationURL: missingTarget)
+        XCTAssertEqual(
+            try executor.collisionResolvedPath(for: requestedURL.path),
+            destinationRoot.appendingPathComponent("2024-01-01_001_collision_2.jpg").path
+        )
+        try FileManager.default.removeItem(at: collision1Link)
+
         // End-to-end copy over a dangling symlink at the planned destination succeeds at _collision_1.
         let sourceURL = temporaryDirectoryURL.appendingPathComponent("src-photo.jpg")
         try Data("photo-bytes".utf8).write(to: sourceURL)
@@ -1061,6 +1072,68 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
                 atPath: destinationRoot.appendingPathComponent("2024-01-01_001_collision_1.jpg").path
             )
         )
+        XCTAssertNotNil(try? FileManager.default.destinationOfSymbolicLink(atPath: requestedURL.path), "Existing dangling symlink must be left untouched")
+    }
+
+    // AGENTS-INVARIANT: 9
+    func testExecuteQueuedJobsFilterRunIDScopesParallelExecutionAndAllowsNilFilterOnResume() throws {
+        let sourceRoot = temporaryDirectoryURL.appendingPathComponent("runid-src", isDirectory: true)
+        let destRoot = temporaryDirectoryURL.appendingPathComponent("runid-dst", isDirectory: true)
+        try FileManager.default.createDirectory(at: sourceRoot, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: destRoot, withIntermediateDirectories: true)
+
+        let fileA = sourceRoot.appendingPathComponent("a.jpg")
+        let fileB = sourceRoot.appendingPathComponent("b.jpg")
+        let fileC = sourceRoot.appendingPathComponent("c.jpg")
+        try Data("aaa".utf8).write(to: fileA)
+        try Data("bbb".utf8).write(to: fileB)
+        try Data("ccc".utf8).write(to: fileC)
+
+        let idA = try FileIdentityHasher().hashIdentity(at: fileA)
+        let idB = try FileIdentityHasher().hashIdentity(at: fileB)
+        let idC = try FileIdentityHasher().hashIdentity(at: fileC)
+
+        let staleRunID = UUID()
+        let freshRunID = UUID()
+        let destA = destRoot.appendingPathComponent("2024/01/2024-01-01_001.jpg")
+        let destB = destRoot.appendingPathComponent("2024/01/2024-01-01_002.jpg")
+        let destC = destRoot.appendingPathComponent("2024/01/2024-01-01_003.jpg")
+
+        let database = try OrganizerDatabase(url: destRoot.appendingPathComponent(".organize_cache.db"))
+        defer { database.close() }
+        try database.enqueueQueuedJobs([
+            QueuedCopyJob(sourcePath: fileA.path, destinationPath: destA.path, hash: idA.rawValue, status: .pending, runID: staleRunID),
+            QueuedCopyJob(sourcePath: fileB.path, destinationPath: destB.path, hash: idB.rawValue, status: .pending, runID: freshRunID),
+            QueuedCopyJob(sourcePath: fileC.path, destinationPath: destC.path, hash: idC.rawValue, status: .pending, runID: freshRunID),
+        ])
+
+        let logger = PersistentRunLogger(logURL: destRoot.appendingPathComponent(".organize_log.txt"))
+        let scopedResult = try TransferExecutor().executeQueuedJobs(
+            database: database,
+            destinationRoot: destRoot,
+            verifyCopies: true,
+            runLogger: logger,
+            filterRunID: freshRunID,
+            maxConcurrentCopies: 2,
+            runID: freshRunID
+        )
+        XCTAssertEqual(scopedResult.copiedCount, 2)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destA.path), "Stale runID job must be excluded in parallel mode")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: destB.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: destC.path))
+
+        // Positive (resume): filterRunID == nil still picks up remaining pending rows from prior runs.
+        let resumedResult = try TransferExecutor().executeQueuedJobs(
+            database: database,
+            destinationRoot: destRoot,
+            verifyCopies: true,
+            runLogger: logger,
+            filterRunID: nil,
+            maxConcurrentCopies: 2,
+            runID: staleRunID
+        )
+        XCTAssertEqual(resumedResult.copiedCount, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: destA.path))
     }
 
     func testAbortReasonUsesSingularForAThresholdOfOne() {

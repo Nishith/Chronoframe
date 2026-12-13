@@ -722,6 +722,28 @@ final class CLIIntegrationTests: XCTestCase {
         leaseAfterRevert.release()
     }
 
+    // AGENTS-INVARIANT: 19
+    @MainActor
+    func testDeclinedTransferPromptAfterRebuildCacheReleasesLockCleanly() async throws {
+        let source = try makeDirectory("declined-src")
+        let destination = try makeDirectory("declined-dst")
+        try writeFile(source.appendingPathComponent("IMG_20240501_120000.jpg"), contents: "photo")
+
+        let exitCode = await ChronoframeCLI.run(
+            arguments: ["--source", source.path, "--dest", destination.path, "--rebuild-cache"],
+            output: { _ in },
+            input: { "n" }
+        )
+
+        XCTAssertEqual(exitCode, 3, "Declining interactive confirmation must exit 3 (.cancelled)")
+        let leaseAfterDecline = try DestinationOperationLock.acquire(
+            destinationRoot: destination,
+            surface: "test",
+            operation: "after-decline"
+        )
+        leaseAfterDecline.release()
+    }
+
     private func makeDirectory(_ name: String) throws -> URL {
         let url = temporaryDirectory.appendingPathComponent(name, isDirectory: true)
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
