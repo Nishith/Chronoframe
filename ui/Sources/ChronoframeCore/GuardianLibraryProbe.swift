@@ -66,7 +66,54 @@ public struct GuardianLibraryProbe: Sendable {
         try MediaDiscovery.enumerateMediaFiles(
             at: libraryRoot,
             isCancelled: isCancelled,
-            onDirectoryIssue: { _ in partial.mark() }
+            onDirectoryIssue: { _ in partial.mark() },
+            onExcluded: { excluded in
+                switch excluded.reason {
+                case .cloudDataless:
+                    let url = URL(fileURLWithPath: excluded.path)
+                    let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+                    let fileType = attributes?[.type] as? FileAttributeType
+                    if fileType == .typeRegular {
+                        guard MediaLibraryRules.isSupportedMediaFile(path: excluded.path) else { return }
+                        guard let key = GuardianPathNormalization.relativeKey(of: url, underRoot: libraryRoot) else {
+                            partial.mark()
+                            return
+                        }
+                        let size = (attributes?[.size] as? NSNumber)?.int64Value ?? 0
+                        let mtime = (attributes?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+                        observations.append(
+                            GuardianFileObservation(
+                                relativePath: key,
+                                size: size,
+                                modificationTime: mtime,
+                                digest: nil,
+                                outcome: .dataless
+                            )
+                        )
+                    } else {
+                        // An evicted directory (or an entry whose type could not be read) may hide
+                        // tracked files beneath it; mark the scan partial so none read as missing.
+                        partial.mark()
+                    }
+                case .attributesUnreadable:
+                    partial.mark()
+                    let url = URL(fileURLWithPath: excluded.path)
+                    if MediaLibraryRules.isSupportedMediaFile(path: excluded.path),
+                       let key = GuardianPathNormalization.relativeKey(of: url, underRoot: libraryRoot) {
+                        observations.append(
+                            GuardianFileObservation(
+                                relativePath: key,
+                                size: 0,
+                                modificationTime: 0,
+                                digest: nil,
+                                outcome: .unreadable
+                            )
+                        )
+                    }
+                case .hidden, .symlinkOrPackage, .skipRule, .unsupportedType, .outsideRoot:
+                    break
+                }
+            }
         ) { path in
             let url = URL(fileURLWithPath: path)
             guard let key = GuardianPathNormalization.relativeKey(of: url, underRoot: libraryRoot) else {

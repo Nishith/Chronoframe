@@ -332,6 +332,49 @@ final class ChronoframeCoreGuardianScanTests: XCTestCase {
         XCTAssertFalse(result.partialScan)
     }
 
+    // AGENTS-INVARIANT: 23
+    // AGENTS-INVARIANT: 33
+    func testProbeRecordsCloudDatalessFilesAndMarksEvictedDirectoryPartial() throws {
+        let libraryURL = temporaryDirectoryURL.appendingPathComponent("library", isDirectory: true)
+        let evictedDir = libraryURL.appendingPathComponent("evicted_album", isDirectory: true)
+        try FileManager.default.createDirectory(at: evictedDir, withIntermediateDirectories: true)
+        let localFile = libraryURL.appendingPathComponent("local.jpg")
+        let evictedFile = libraryURL.appendingPathComponent("evicted.jpg")
+        let insideEvictedDir = evictedDir.appendingPathComponent("inside.jpg")
+        try Data("local-bytes".utf8).write(to: localFile)
+        try Data("evicted-bytes".utf8).write(to: evictedFile)
+        try Data("inside-bytes".utf8).write(to: insideEvictedDir)
+
+        let originalProvider = MediaDiscovery.isICloudDatalessProvider
+        defer { MediaDiscovery.isICloudDatalessProvider = originalProvider }
+
+        // Case 1: single evicted media file must be recorded as `.dataless` (not missing).
+        MediaDiscovery.isICloudDatalessProvider = { $0.lastPathComponent == "evicted.jpg" }
+        let fileResult = try GuardianLibraryProbe().probe(libraryRoot: libraryURL)
+        let byPath = Dictionary(uniqueKeysWithValues: fileResult.observations.map { ($0.relativePath, $0) })
+        XCTAssertEqual(byPath["evicted.jpg"]?.outcome, .dataless, "Evicted file must produce a .dataless observation (CF-22)")
+        XCTAssertEqual(byPath["local.jpg"]?.outcome, .hashed)
+
+        let manifest = [
+            "evicted.jpg": trustedEntry("evicted.jpg", size: 13, mtime: 100, digest: "trusted-digest"),
+        ]
+        let report = GuardianIntegrityClassifier().classify(
+            libraryRoot: libraryURL.path,
+            manifest: manifest,
+            observations: fileResult.observations,
+            partialScan: fileResult.partialScan
+        )
+        XCTAssertEqual(report.count(of: .missing), 0, "Evicted tracked file must never be flagged .missing")
+        let evictedFinding = try XCTUnwrap(report.findings.first { $0.relativePath == "evicted.jpg" })
+        XCTAssertEqual(evictedFinding.status, .dataless)
+        XCTAssertEqual(evictedFinding.trustState, .trusted)
+
+        // Case 2: an evicted directory must mark the scan partial so files inside it are never flagged .missing.
+        MediaDiscovery.isICloudDatalessProvider = { $0.lastPathComponent == "evicted_album" }
+        let dirResult = try GuardianLibraryProbe().probe(libraryRoot: libraryURL)
+        XCTAssertTrue(dirResult.partialScan, "Evicted directory must mark partialScan = true (CF-22)")
+    }
+
     // MARK: - Raw SQLite tamper helper
 
     private func overwriteMetaDigestAlgorithm(at url: URL, to value: String) throws {

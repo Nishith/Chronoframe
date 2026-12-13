@@ -119,13 +119,14 @@ public enum MediaDiscovery {
         at rootURL: URL,
         isCancelled: @Sendable () -> Bool = { false },
         onDirectoryIssue: (@Sendable (DirectoryIssue) -> Void)? = nil,
+        onExcluded: ((RunExcludedItem) -> Void)? = nil,
         _ body: (String) throws -> Void
     ) throws {
         try enumerateMediaFiles(
             at: rootURL,
             isCancelled: isCancelled,
             onDirectoryIssue: onDirectoryIssue,
-            onExcluded: nil,
+            onExcluded: onExcluded,
             visitCompanionPath: nil,
             body
         )
