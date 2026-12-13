@@ -371,6 +371,40 @@ final class ChronoframeCoreCopyPlanTests: XCTestCase {
         XCTAssertFalse(result.copyJobs.contains { $0.destinationPath.contains("_-") })
     }
 
+    func testBuildDoesNotOverflowMidBatchOrOnNegativeExistingSequence() {
+        // existingMaxSequence = Int.max - 1 would not overflow +1, but overflows +3 mid-batch.
+        let nearMaxSnapshot = DestinationIndexSnapshot(
+            pathsByIdentity: [:],
+            sequenceState: SequenceCounterState(
+                primaryByDate: ["2024-05-01": Int.max - 1, "2024-05-02": -5],
+                duplicatesByDate: [:]
+            )
+        )
+        let result = CopyPlanBuilder.build(
+            sourceFiles: [
+                candidate("/source/a.jpg", identity: "10_hash_a", date: "2024-05-01"),
+                candidate("/source/b.jpg", identity: "10_hash_b", date: "2024-05-01"),
+                candidate("/source/c.jpg", identity: "10_hash_c", date: "2024-05-01"),
+                candidate("/source/d.jpg", identity: "10_hash_d", date: "2024-05-02"),
+            ],
+            destinationSnapshot: nearMaxSnapshot,
+            destinationRoot: "/dest"
+        )
+        XCTAssertEqual(result.copyJobs.count, 4)
+        XCTAssertEqual(Set(result.copyJobs.map(\.destinationPath)).count, 4)
+        XCTAssertFalse(result.copyJobs.contains { $0.destinationPath.contains("_-") })
+        XCTAssertTrue(result.copyJobs.contains { $0.destinationPath == "/dest/2024/05/02/2024-05-02_001.jpg" })
+
+        // Boundary check: maxTrackableSequence is tracked; maxTrackableSequence + 1 is ignored.
+        let maxTrackable = DestinationIndexSnapshot.maxTrackableSequence
+        let tracked = DestinationIndexSnapshot.fromCacheRecords([
+            FileCacheRecord(namespace: .destination, path: "/dest/2024/05/01/2024-05-01_\(maxTrackable).jpg", identity: FileIdentity(size: 1, digest: "a"), size: 1, modificationTime: 0),
+            FileCacheRecord(namespace: .destination, path: "/dest/2024/05/02/2024-05-02_\(maxTrackable + 1).jpg", identity: FileIdentity(size: 2, digest: "b"), size: 2, modificationTime: 0),
+        ])
+        XCTAssertEqual(tracked.sequenceState.primaryByDate["2024-05-01"], maxTrackable)
+        XCTAssertNil(tracked.sequenceState.primaryByDate["2024-05-02"])
+    }
+
     private func transfer(_ path: String, bucket: String, isDuplicate: Bool) -> PlannedTransfer {
         PlannedTransfer(
             sourcePath: path,

@@ -132,4 +132,70 @@ final class EditedVariantDestinationsTests: CompanionFixtureTestCase {
             XCTAssertEqual(variantReview.status, .duplicate)
         }
     }
+
+    // AGENTS-INVARIANT: 31
+    func testRelinkDuplicateVariantOntoPrimaryOwnerReconcilesCountsAndStatusToReady() async throws {
+        // Folder A holds an edited file that is hashed first (primary); Folder B holds a primary
+        // original plus an identical copy of the edited bytes as IMG_20260419_120000-edited.jpg.
+        try write("shared edited bytes", to: sourceRoot, "A/IMG_20260419_110000.jpg")
+        try write("primary original bytes", to: sourceRoot, "B/IMG_20260419_120000.heic")
+        let variant = try write("shared edited bytes", to: sourceRoot, "B/IMG_20260419_120000-edited.jpg")
+
+        for result in [
+            try DryRunPlanner().plan(sourceRoot: sourceRoot, destinationRoot: destinationRoot),
+            try await DryRunPlanner().planAsync(sourceRoot: sourceRoot, destinationRoot: destinationRoot),
+        ] {
+            let variantTransfer = try XCTUnwrap(result.transfers.first { $0.sourcePath == variant.path })
+            XCTAssertFalse(variantTransfer.isDuplicate, "Variant relinked beside primary original should flip to primary")
+            XCTAssertFalse(variantTransfer.destinationPath.contains("/Duplicate/"))
+
+            let actualDuplicateTransfers = result.transfers.filter(\.isDuplicate).count
+            let actualNewTransfers = result.transfers.filter { !$0.isDuplicate }.count
+            XCTAssertEqual(result.counts.duplicateCount, actualDuplicateTransfers)
+            XCTAssertEqual(result.counts.newCount, actualNewTransfers)
+
+            let variantReview = try XCTUnwrap(result.previewReviewItems.first { $0.sourcePath == variant.path })
+            XCTAssertEqual(variantReview.status, .ready)
+            XCTAssertFalse(variantReview.issues.contains(.duplicate))
+        }
+    }
+
+    // AGENTS-INVARIANT: 31
+    func testRelinkHandlesUnknownExistingOwnerDuplicateOnlyOwnerAndFailClosedCollision() async throws {
+        // 1. Existing owner in Unknown_Date: dated variant adopts Unknown_Date bucket.
+        let existingUnknown = try write("unknown original", to: destinationRoot, "Unknown_Date/Unknown_002.heic")
+        try write("unknown original", to: sourceRoot, "IMG_20260419_120000.heic")
+        let unknownVariant = try write("unknown edited", to: sourceRoot, "IMG_20260419_120000-edited.jpg")
+
+        // 2. Existing owner ONLY in Duplicate/: variant adopts owner's bucket and isDuplicate == true.
+        let existingDupOnly = try write("duponly original", to: destinationRoot, "Duplicate/2023/07/04/2023-07-04_001.heic")
+        try write("duponly original", to: sourceRoot, "IMG_20260420_120000.heic")
+        let dupOnlyVariant = try write("duponly edited", to: sourceRoot, "IMG_20260420_120000-edited.jpg")
+
+        // 3. Negative fail-closed case: linked name already exists on disk -> variant keeps its own bucket & status.
+        try write("blocked original", to: destinationRoot, "2022/01/02/2022-01-02_001.heic")
+        try write("pre-existing edited", to: destinationRoot, "2022/01/02/2022-01-02_001-edited.jpg")
+        try write("blocked original", to: sourceRoot, "IMG_20260421_120000.heic")
+        let blockedVariant = try write("blocked edited new", to: sourceRoot, "IMG_20260421_120000-edited.jpg")
+
+        let result = try await DryRunPlanner().planAsync(sourceRoot: sourceRoot, destinationRoot: destinationRoot)
+
+        let tUnknown = try XCTUnwrap(result.transfers.first { $0.sourcePath == unknownVariant.path })
+        XCTAssertEqual(tUnknown.destinationPath, existingUnknown.deletingLastPathComponent().appendingPathComponent("Unknown_002-edited.jpg").path)
+        XCTAssertEqual(tUnknown.dateBucket, "Unknown_Date")
+        XCTAssertFalse(tUnknown.isDuplicate)
+
+        let tDupOnly = try XCTUnwrap(result.transfers.first { $0.sourcePath == dupOnlyVariant.path })
+        XCTAssertEqual(tDupOnly.destinationPath, existingDupOnly.deletingLastPathComponent().appendingPathComponent("2023-07-04_001-edited.jpg").path)
+        XCTAssertEqual(tDupOnly.dateBucket, "2023-07-04")
+        XCTAssertTrue(tDupOnly.isDuplicate)
+
+        let tBlocked = try XCTUnwrap(result.transfers.first { $0.sourcePath == blockedVariant.path })
+        XCTAssertEqual(tBlocked.dateBucket, "2026-04-21")
+        XCTAssertFalse(tBlocked.isDuplicate)
+        XCTAssertTrue(tBlocked.destinationPath.contains("/2026/04/21/"))
+
+        XCTAssertEqual(result.counts.newCount, 2)
+        XCTAssertEqual(result.counts.duplicateCount, 1)
+    }
 }

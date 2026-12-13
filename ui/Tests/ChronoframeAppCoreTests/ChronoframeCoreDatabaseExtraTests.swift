@@ -504,4 +504,39 @@ final class ChronoframeCoreDatabaseExtraTests: XCTestCase {
         XCTAssertEqual(snapshot.sequenceState.duplicatesByDate["2024-05-01"], 1)
         XCTAssertEqual(snapshot.pathsByIdentity[sharedID], primaryPath)
     }
+
+    func testDestinationIndexSnapshotHandlesRootNamedDuplicateEventFolderAndReverseOrder() {
+        let destRoot = URL(fileURLWithPath: "/Volumes/Backup/Duplicate", isDirectory: true)
+        let idPrimaryAndDup = FileIdentity(size: 10, digest: "both")
+        let idDupOnly = FileIdentity(size: 11, digest: "duponly")
+        let idEventNamedDup = FileIdentity(size: 12, digest: "eventdup")
+        let idFlatDup = FileIdentity(size: 13, digest: "flatdup")
+
+        let dupPath = "/Volumes/Backup/Duplicate/Duplicate/2024/05/01/2024-05-01_002.jpg"
+        let primaryPath = "/Volumes/Backup/Duplicate/2024/05/01/2024-05-01_004.jpg"
+        let dupOnlyPath = "/Volumes/Backup/Duplicate/Duplicate/2024/05/02/2024-05-02_001.jpg"
+        let eventNamedDupPath = "/Volumes/Backup/Duplicate/2024/May/Duplicate/2024-05-03_007.jpg"
+        let flatDupPath = "/Volumes/Backup/Duplicate/Duplicate/2024-05-04_005.jpg"
+
+        // Duplicate visited BEFORE primary: primary must still win pathsByIdentity.
+        let records: [FileCacheRecord] = [
+            FileCacheRecord(namespace: .destination, path: dupPath, identity: idPrimaryAndDup, size: 10, modificationTime: 0),
+            FileCacheRecord(namespace: .destination, path: primaryPath, identity: idPrimaryAndDup, size: 10, modificationTime: 0),
+            FileCacheRecord(namespace: .destination, path: dupOnlyPath, identity: idDupOnly, size: 11, modificationTime: 0),
+            FileCacheRecord(namespace: .destination, path: eventNamedDupPath, identity: idEventNamedDup, size: 12, modificationTime: 0),
+            FileCacheRecord(namespace: .destination, path: flatDupPath, identity: idFlatDup, size: 13, modificationTime: 0),
+        ]
+
+        let snapshot = DestinationIndexSnapshot.fromCacheRecords(records, destinationRoot: destRoot)
+        XCTAssertEqual(snapshot.pathsByIdentity[idPrimaryAndDup], primaryPath)
+        XCTAssertEqual(snapshot.pathsByIdentity[idDupOnly], dupOnlyPath)
+        XCTAssertEqual(snapshot.sequenceState.primaryByDate["2024-05-01"], 4)
+        XCTAssertEqual(snapshot.sequenceState.duplicatesByDate["2024-05-01"], 2)
+        // Event folder named "Duplicate" under 2024/May/ is a primary, not a duplicate.
+        XCTAssertEqual(snapshot.sequenceState.primaryByDate["2024-05-03"], 7)
+        XCTAssertNil(snapshot.sequenceState.duplicatesByDate["2024-05-03"])
+        // Flat-layout duplicate directly inside <root>/Duplicate/ is classified as duplicate.
+        XCTAssertEqual(snapshot.sequenceState.duplicatesByDate["2024-05-04"], 5)
+        XCTAssertNil(snapshot.sequenceState.primaryByDate["2024-05-04"])
+    }
 }

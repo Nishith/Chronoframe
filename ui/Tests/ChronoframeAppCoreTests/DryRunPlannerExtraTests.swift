@@ -233,6 +233,31 @@ final class DryRunPlannerExtraTests: XCTestCase {
             XCTAssertFalse(result.transfers[0].isDuplicate)
             XCTAssertFalse(result.transfers[0].destinationPath.contains("/Duplicate/"))
         }
+
+        // Negative case: two genuinely distinct files with identical content in a drop manifest
+        // must still plan as 1 primary + 1 duplicate.
+        let otherTrip = root.appendingPathComponent("OtherTrip", isDirectory: true)
+        try FileManager.default.createDirectory(at: otherTrip, withIntermediateDirectories: true)
+        let duplicateCopy = otherTrip.appendingPathComponent("IMG_20240501_120000_copy.jpg")
+        try Data("unique-photo-bytes".utf8).write(to: duplicateCopy)
+        let twoFileStage = root.appendingPathComponent("stage-distinct-dups", isDirectory: true)
+        try FileManager.default.createDirectory(at: twoFileStage, withIntermediateDirectories: true)
+        let dupManifest: [String: Any] = [
+            "allowsExternalItems": true,
+            "items": [
+                ["path": trip.path, "isDirectory": true],
+                ["path": duplicateCopy.path, "isDirectory": false],
+            ],
+        ]
+        try JSONSerialization.data(withJSONObject: dupManifest)
+            .write(to: twoFileStage.appendingPathComponent(".chronoframe_drop_manifest.json"))
+
+        let dupResult = try await planner.planAsync(sourceRoot: twoFileStage, destinationRoot: dest)
+        XCTAssertEqual(dupResult.discoveredSourceCount, 2)
+        XCTAssertEqual(dupResult.counts.newCount, 1)
+        XCTAssertEqual(dupResult.counts.duplicateCount, 1)
+        XCTAssertEqual(dupResult.transfers.filter { !$0.isDuplicate }.count, 1)
+        XCTAssertEqual(dupResult.transfers.filter(\.isDuplicate).count, 1)
     }
 
     func testPlanAsyncPropagatesFileCacheCheckpointSQLiteErrorInsteadOfCancellationError() async throws {
@@ -281,6 +306,21 @@ final class DryRunPlannerExtraTests: XCTestCase {
             )
         } catch {
             XCTFail("Expected OrganizerDatabaseError, got \(error)")
+        }
+
+        // Negative case: when explicitly cancelled, planAsync still throws CancellationError.
+        do {
+            _ = try await planner.planAsync(
+                sourceRoot: source,
+                destinationRoot: dest,
+                workerCount: 2,
+                isCancelled: { true }
+            )
+            XCTFail("Expected CancellationError when isCancelled returns true")
+        } catch is CancellationError {
+            // Expected.
+        } catch {
+            XCTFail("Expected CancellationError when cancelled, got \(error)")
         }
     }
 

@@ -139,4 +139,23 @@ final class DroppedItemStagerTests: XCTestCase {
         let discovered = try MediaDiscovery.discoverMediaFiles(at: staged.sourceDirectory)
         XCTAssertEqual(discovered.count, 2)
     }
+
+    // AGENTS-INVARIANT: 30
+    func testStageDoesNotPruneSiblingFolderWithSharedNamePrefix() throws {
+        let trip = temporaryDirectory.appendingPathComponent("Trip", isDirectory: true)
+        let trip2 = temporaryDirectory.appendingPathComponent("Trip2", isDirectory: true)
+        try FileManager.default.createDirectory(at: trip, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: trip2, withIntermediateDirectories: true)
+        let photo1 = trip.appendingPathComponent("IMG_20240501_120000.jpg")
+        let photo2 = trip2.appendingPathComponent("IMG_20240502_120000.jpg")
+        try Data("p1".utf8).write(to: photo1)
+        try Data("p2".utf8).write(to: photo2)
+
+        let stager = DroppedItemStager(stagingRoot: stagingRoot)
+        let staged = try stager.stage(urls: [trip, photo2])
+        XCTAssertFalse(staged.wasSingleFolder)
+        XCTAssertEqual(staged.itemCount, 2)
+        let discovered = try MediaDiscovery.discoverMediaFiles(at: staged.sourceDirectory)
+        XCTAssertEqual(discovered.count, 2)
+    }
 }

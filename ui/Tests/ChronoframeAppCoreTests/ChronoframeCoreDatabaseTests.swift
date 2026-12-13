@@ -761,6 +761,34 @@ final class ChronoframeCoreDatabaseTests: XCTestCase {
         XCTAssertEqual(restoredTakeout.dateConflictAcceptedSource, .takeoutMetadata)
     }
 
+    func testVersion6MigrationToleratesPreExistingPriorConflictAcceptedSourceColumn() throws {
+        let dbURL = temporaryDirectoryURL.appendingPathComponent("v6-already-has-col.db")
+        var rawDatabase: OpaquePointer?
+        XCTAssertEqual(
+            sqlite3_open_v2(dbURL.path, &rawDatabase, SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE, nil),
+            SQLITE_OK
+        )
+        let sql = """
+            CREATE TABLE ReviewOverrideBatchItems (
+                batch_id TEXT NOT NULL, identity TEXT NOT NULL, source_path TEXT NOT NULL,
+                written_capture_date REAL NOT NULL, written_bucket_tz_offset INTEGER,
+                prior_capture_date REAL, prior_bucket_tz_offset INTEGER,
+                prior_conflict_accepted INTEGER NOT NULL DEFAULT 0, prior_batch_id TEXT,
+                prior_inherited INTEGER NOT NULL DEFAULT 0, prior_event_name TEXT,
+                prior_conflict_accepted_source TEXT,
+                PRIMARY KEY (batch_id, identity, source_path)
+            );
+            CREATE TABLE Meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+            INSERT INTO Meta VALUES ('schema_version', '6');
+        """
+        XCTAssertEqual(sqlite3_exec(rawDatabase, sql, nil, nil, nil), SQLITE_OK)
+        sqlite3_close(rawDatabase)
+
+        let database = try OrganizerDatabase(url: dbURL)
+        defer { database.close() }
+        XCTAssertEqual(try database.schemaVersion(), 7)
+    }
+
     func testMigrationToleratesColumnsThatAlreadyExist() throws {
         // A v4 file whose ReviewOverrides table already carries one of the new
         // columns (a half-applied earlier attempt) still migrates cleanly.

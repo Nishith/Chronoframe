@@ -27,6 +27,7 @@ final class ChronoframeCorePlanningPathBuilderTests: XCTestCase {
 
     func testFormatSequenceHandlesValuesAboveInt32MaxWithoutTruncation() {
         XCTAssertEqual(PlanningPathBuilder.formatSequence(Int(Int32.max) + 1, minimumWidth: 3), "2147483648")
+        XCTAssertEqual(PlanningPathBuilder.formatSequence(Int(Int32.max) + 1, minimumWidth: 12), "002147483648")
         XCTAssertEqual(PlanningPathBuilder.formatSequence(20_240_501_123_456, minimumWidth: 3), "20240501123456")
         XCTAssertEqual(PlanningPathBuilder.formatSequence(Int.max, minimumWidth: 3), String(Int.max))
     }
@@ -244,8 +245,16 @@ final class ChronoframeCorePlanningPathBuilderTests: XCTestCase {
         XCTAssertNil(PlanningPathBuilder.sanitizedEventName(".."))
         XCTAssertNil(PlanningPathBuilder.sanitizedEventName(" .. "))
         XCTAssertNil(PlanningPathBuilder.sanitizedEventName("/.."))
+        XCTAssertNil(PlanningPathBuilder.sanitizedEventName("/./"))
         XCTAssertNil(PlanningPathBuilder.sanitizedEventName(":.:"))
+        XCTAssertNil(PlanningPathBuilder.sanitizedEventName("\n..\t"))
+        XCTAssertNil(PlanningPathBuilder.sanitizedEventName("\0.."))
+        // Positive cases: valid names containing dots must still be accepted.
         XCTAssertEqual(PlanningPathBuilder.sanitizedEventName("Summer Trip"), "Summer Trip")
+        XCTAssertEqual(PlanningPathBuilder.sanitizedEventName("v1.2 Release"), "v1.2 Release")
+        XCTAssertEqual(PlanningPathBuilder.sanitizedEventName("Dr. Smith"), "Dr. Smith")
+        XCTAssertEqual(PlanningPathBuilder.sanitizedEventName("..."), "...")
+        XCTAssertEqual(PlanningPathBuilder.sanitizedEventName("../.."), "..-..")
     }
 
     func testBuildDestinationPathYYYYMonEventDoesNotEscapeOnDotEventOverride() {
