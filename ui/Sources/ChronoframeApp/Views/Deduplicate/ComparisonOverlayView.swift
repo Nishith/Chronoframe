@@ -267,13 +267,25 @@ private struct SliderComparisonView: View {
         }
         .task(id: leftPath) {
             leftFinishedLoading = false
-            leftImage = await loadImage(at: leftPath)
-            leftFinishedLoading = true
+            leftImage = nil
+            await ComparisonImageLoadRunner.run(
+                load: { await loadImage(at: leftPath) },
+                apply: { loaded in
+                    leftImage = loaded
+                    leftFinishedLoading = true
+                }
+            )
         }
         .task(id: rightPath) {
             rightFinishedLoading = false
-            rightImage = await loadImage(at: rightPath)
-            rightFinishedLoading = true
+            rightImage = nil
+            await ComparisonImageLoadRunner.run(
+                load: { await loadImage(at: rightPath) },
+                apply: { loaded in
+                    rightImage = loaded
+                    rightFinishedLoading = true
+                }
+            )
         }
     }
 
@@ -344,12 +356,21 @@ private struct DifferenceComparisonView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Difference comparison")
         .accessibilityValue(Text(LocalizedStringKey(loading ? "Computing difference image" : (differenceImage == nil ? "Difference image unavailable" : "Difference image ready")), bundle: .module))
-        .task {
-            differenceImage = await DifferenceImageGenerator.generate(
-                leftURL: URL(fileURLWithPath: leftPath),
-                rightURL: URL(fileURLWithPath: rightPath)
+        .task(id: ComparisonTaskKey(leftPath: leftPath, rightPath: rightPath)) {
+            loading = true
+            differenceImage = nil
+            await ComparisonImageLoadRunner.run(
+                load: {
+                    await DifferenceImageGenerator.generate(
+                        leftURL: URL(fileURLWithPath: leftPath),
+                        rightURL: URL(fileURLWithPath: rightPath)
+                    )
+                },
+                apply: { generated in
+                    differenceImage = generated
+                    loading = false
+                }
             )
-            loading = false
         }
     }
 }
@@ -453,13 +474,25 @@ private struct FlickerComparisonView: View {
         }
         .task(id: leftPath) {
             leftFinishedLoading = false
-            leftImage = await loadImage(at: leftPath)
-            leftFinishedLoading = true
+            leftImage = nil
+            await ComparisonImageLoadRunner.run(
+                load: { await loadImage(at: leftPath) },
+                apply: { loaded in
+                    leftImage = loaded
+                    leftFinishedLoading = true
+                }
+            )
         }
         .task(id: rightPath) {
             rightFinishedLoading = false
-            rightImage = await loadImage(at: rightPath)
-            rightFinishedLoading = true
+            rightImage = nil
+            await ComparisonImageLoadRunner.run(
+                load: { await loadImage(at: rightPath) },
+                apply: { loaded in
+                    rightImage = loaded
+                    rightFinishedLoading = true
+                }
+            )
         }
         .onAppear { updateFlickerTask() }
         .onChange(of: reduceMotion) { updateFlickerTask() }
@@ -524,12 +557,36 @@ private struct ComparisonUnavailableView: View {
     }
 }
 
+/// Task identity key for `DifferenceComparisonView` so switching either image
+/// cancels the in-flight diff and recomputes for the new pair (CF-45).
+struct ComparisonTaskKey: Hashable, Sendable {
+    let leftPath: String
+    let rightPath: String
+}
+
+/// Runs an asynchronous comparison image load and applies the result only if
+/// the task was not cancelled while loading (CF-45).
+enum ComparisonImageLoadRunner {
+    @MainActor
+    static func run<Result: Sendable>(
+        load: () async -> Result,
+        apply: @MainActor (Result) -> Void
+    ) async {
+        guard !Task.isCancelled else { return }
+        let result = await load()
+        guard !Task.isCancelled else { return }
+        apply(result)
+    }
+}
+
 @MainActor
 private func loadImage(at path: String) async -> NSImage? {
+    guard !Task.isCancelled else { return nil }
     let data = await Task.detached(priority: .userInitiated) {
-        try? Data(contentsOf: URL(fileURLWithPath: path))
+        guard !Task.isCancelled else { return nil as Data? }
+        return try? Data(contentsOf: URL(fileURLWithPath: path))
     }.value
-    guard let data else { return nil }
+    guard !Task.isCancelled, let data else { return nil }
     return NSImage(data: data)
 }
 
