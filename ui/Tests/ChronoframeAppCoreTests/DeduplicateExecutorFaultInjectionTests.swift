@@ -121,6 +121,115 @@ final class DeduplicateExecutorFaultInjectionTests: XCTestCase {
         XCTAssertEqual(recovered.items.first?.trashURL, trashedSuccessPaths.first?.trashURL?.absoluteString)
         XCTAssertFalse(FileManager.default.fileExists(atPath: spoolURL.path))
     }
+
+    /// The `.trashed` journal append fails after the file reached the Trash, and the rollback
+    /// move back to the original path fails too. The item has no outcome and no `.trashed`
+    /// record, but it is not where the scan found it: the ABORTED receipt must still list it
+    /// so History shows it needs manual recovery.
+    // AGENTS-INVARIANT: 9
+    // AGENTS-INVARIANT: 20
+    func testJournalFailureWithFailedRollbackKeepsItemInAbortedReceipt() async throws {
+        let dst = temporaryDirectoryURL.appendingPathComponent("destination", isDirectory: true)
+        try FileManager.default.createDirectory(at: dst, withIntermediateDirectories: true)
+        let target = dst.appendingPathComponent("stranded.jpg")
+        try Data(repeating: 0x24, count: 64).write(to: target)
+        let untouched = dst.appendingPathComponent("never-reached.jpg")
+        try Data(repeating: 0x25, count: 64).write(to: untouched)
+
+        let runID = UUID()
+        let fileOps = TrashThenBreakJournalFileOps(runID: runID, tempDirectory: temporaryDirectoryURL)
+        let plan = DeduplicationPlan(items: [target, untouched].map {
+            DeduplicationPlan.Item(
+                path: $0.path,
+                sizeBytes: 64,
+                owningClusterID: UUID(),
+                owningClusterKind: .exactDuplicate,
+                pairOrigin: nil,
+                expectedIdentity: testFileIdentity(at: $0)
+            )
+        })
+        var criticalFailures = 0
+        do {
+            for try await event in DeduplicateExecutor(fileOperations: fileOps)
+                .commit(plan: plan, destinationRoot: dst.path, hardDelete: false, runID: runID)
+            {
+                if case .criticalReceiptFailure = event { criticalFailures += 1 }
+            }
+        } catch {}
+
+        XCTAssertEqual(criticalFailures, 1)
+        XCTAssertTrue(fileOps.sabotagedJournal, "the test must have broken the journal after the Trash move")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: target.path), "rollback was made to fail")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: untouched.path))
+
+        let logsDir = dst.appendingPathComponent(".organize_logs")
+        let receiptName = try XCTUnwrap(
+            try FileManager.default.contentsOfDirectory(atPath: logsDir.path)
+                .first { $0.hasPrefix("dedupe_audit_receipt_") && $0.hasSuffix(".json") }
+        )
+        let receipt = try JSONDecoder.dedupe.decode(
+            DeduplicateAuditReceipt.self,
+            from: Data(contentsOf: logsDir.appendingPathComponent(receiptName))
+        )
+        XCTAssertEqual(receipt.status, "ABORTED")
+        XCTAssertEqual(receipt.recoveryState, .manualActionRequired)
+        XCTAssertEqual(
+            receipt.items.map(\.originalPath), [target.path],
+            "The stranded item must stay listed; the never-reached item must not"
+        )
+    }
+}
+
+/// Moves into a fake Trash, then breaks this run's journal descriptor so the
+/// `.trashed` append fails; every later move (the rollback) fails as well.
+private final class TrashThenBreakJournalFileOps: DeduplicateFileOperations, @unchecked Sendable {
+    let runID: UUID
+    let fakeTrash: URL
+    private(set) var sabotagedJournal = false
+
+    init(runID: UUID, tempDirectory: URL) {
+        self.runID = runID
+        self.fakeTrash = tempDirectory.appendingPathComponent("fake-trash", isDirectory: true)
+        try? FileManager.default.createDirectory(at: fakeTrash, withIntermediateDirectories: true)
+    }
+
+    func removeItem(at url: URL) throws {
+        try FileManager.default.removeItem(at: url)
+    }
+
+    func trashItem(at url: URL) throws -> URL? {
+        let destination = fakeTrash.appendingPathComponent(url.lastPathComponent)
+        try FileManager.default.moveItem(at: url, to: destination)
+        if !sabotagedJournal {
+            sabotagedJournal = breakJournalDescriptor()
+        }
+        return destination
+    }
+
+    func moveItem(at sourceURL: URL, to destinationURL: URL) throws {
+        throw CocoaError(.fileWriteVolumeReadOnly)
+    }
+
+    func createDirectory(at url: URL, withIntermediateDirectories createIntermediates: Bool) throws {
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: createIntermediates)
+    }
+
+    /// Points this run's open `.spool` descriptor at a read-only `/dev/null`, so
+    /// the next append fails with EBADF while the file on disk stays intact.
+    private func breakJournalDescriptor() -> Bool {
+        let readOnly = Darwin.open("/dev/null", O_RDONLY)
+        guard readOnly >= 0 else { return false }
+        defer { Darwin.close(readOnly) }
+        var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+        for descriptor in Int32(3)..<Int32(4096) {
+            guard fcntl(descriptor, F_GETPATH, &buffer) != -1 else { continue }
+            let path = String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+            if path.hasSuffix(".spool"), path.contains(runID.uuidString) {
+                return dup2(readOnly, descriptor) != -1
+            }
+        }
+        return false
+    }
 }
 
 // MARK: - Fault-injecting adapters

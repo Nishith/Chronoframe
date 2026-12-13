@@ -269,6 +269,20 @@ public final class DeduplicateExecutor: @unchecked Sendable {
                             }
                         }
                     }
+                    if journalFailure {
+                        // A unit member whose `.trashed` append failed and whose
+                        // rollback also failed has no outcome and no `.trashed`
+                        // record, yet it may sit in quarantine or the Trash. Keep
+                        // every item still mid-move in the ABORTED receipt.
+                        let latestRecords = try Self.loadLatestJournalRecords(from: spoolURL, expecting: spoolFileID)
+                        for index in receiptItems.indices {
+                            let path = receiptItems[index].originalPath
+                            guard outcomes[path] == nil, let state = latestRecords[path]?.state else { continue }
+                            if state == .intent || state == .quarantined || state == .manualActionRequired {
+                                unresolvedIndices.insert(index)
+                            }
+                        }
+                    }
                     // Include only items that actually moved to Trash (or
                     // require manual recovery). Unprocessed items skipped due
                     // to cancellation/abort, stale items, and rolled-back pair
@@ -1197,8 +1211,11 @@ public final class DeduplicateExecutor: @unchecked Sendable {
         return predicted
     }
 
-    static func loadLatestJournalRecords(from spoolURL: URL) throws -> [String: DeduplicateSpoolRecord] {
-        guard let data = try DestinationMetadataFile.readContentsIfPresent(at: spoolURL) else { return [:] }
+    static func loadLatestJournalRecords(
+        from spoolURL: URL,
+        expecting journalID: DestinationMetadataFile.FileID? = nil
+    ) throws -> [String: DeduplicateSpoolRecord] {
+        guard let data = try DestinationMetadataFile.readContentsIfPresent(at: spoolURL, expecting: journalID) else { return [:] }
         guard let raw = String(data: data, encoding: .utf8) else { return [:] }
         var records: [String: DeduplicateSpoolRecord] = [:]
         for line in raw.split(separator: "\n", omittingEmptySubsequences: true) {
