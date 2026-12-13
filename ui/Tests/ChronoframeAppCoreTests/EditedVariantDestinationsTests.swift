@@ -84,4 +84,52 @@ final class EditedVariantDestinationsTests: CompanionFixtureTestCase {
 
         XCTAssertEqual(EditedVariantDestinations.relink(transfers, fileExists: { _ in false }), transfers)
     }
+
+    // AGENTS-INVARIANT: 31
+    func testRelinkOntoAlreadyInDestinationOwnerUpdatesDateBucketAndHistogram() async throws {
+        // Existing original lives in 2023-07-04, while the edited variant carries a 2026-04-19 filename date.
+        let existing = try write("original bytes", to: destinationRoot, "2023/07/04/2023-07-04_004.heic")
+        try write("original bytes", to: sourceRoot, "IMG_20260419_120000.heic")
+        let variant = try write("edited bytes", to: sourceRoot, "IMG_20260419_120000-edited.jpg")
+
+        for result in [
+            try DryRunPlanner().plan(sourceRoot: sourceRoot, destinationRoot: destinationRoot),
+            try await DryRunPlanner().planAsync(sourceRoot: sourceRoot, destinationRoot: destinationRoot),
+        ] {
+            let transfer = try XCTUnwrap(result.transfers.first { $0.sourcePath == variant.path })
+            XCTAssertEqual(
+                transfer.destinationPath,
+                existing.deletingLastPathComponent().appendingPathComponent("2023-07-04_004-edited.jpg").path
+            )
+            XCTAssertEqual(transfer.dateBucket, "2023-07-04")
+            XCTAssertEqual(result.dateHistogram.map(\.key), ["2023-07"])
+            XCTAssertEqual(result.dateHistogram.map(\.plannedCount), [1])
+        }
+    }
+
+    // AGENTS-INVARIANT: 31
+    func testRelinkOntoPlannedDuplicateReconcilesCountsAndReviewStatus() async throws {
+        // Folder A holds the primary copy of the original; Folder B holds a duplicate original
+        // plus a unique -edited variant beside that duplicate.
+        try write("same original bytes", to: sourceRoot, "A/IMG_20260419_120000.heic")
+        try write("same original bytes", to: sourceRoot, "B/IMG_20260419_120000.heic")
+        let variant = try write("unique edited bytes", to: sourceRoot, "B/IMG_20260419_120000-edited.jpg")
+
+        for result in [
+            try DryRunPlanner().plan(sourceRoot: sourceRoot, destinationRoot: destinationRoot),
+            try await DryRunPlanner().planAsync(sourceRoot: sourceRoot, destinationRoot: destinationRoot),
+        ] {
+            let variantTransfer = try XCTUnwrap(result.transfers.first { $0.sourcePath == variant.path })
+            XCTAssertTrue(variantTransfer.isDuplicate, "Variant relinked beside duplicate original should be marked duplicate")
+            XCTAssertTrue(variantTransfer.destinationPath.contains("/Duplicate/"))
+
+            let actualDuplicateTransfers = result.transfers.filter(\.isDuplicate).count
+            let actualNewTransfers = result.transfers.filter { !$0.isDuplicate }.count
+            XCTAssertEqual(result.counts.duplicateCount, actualDuplicateTransfers)
+            XCTAssertEqual(result.counts.newCount, actualNewTransfers)
+
+            let variantReview = try XCTUnwrap(result.previewReviewItems.first { $0.sourcePath == variant.path })
+            XCTAssertEqual(variantReview.status, .duplicate)
+        }
+    }
 }

@@ -21,6 +21,9 @@ public enum EditedVariantDestinations {
     public static func relink(
         _ transfers: [PlannedTransfer],
         existingDestinationsBySource: [String: String] = [:],
+        existingDateBucketsBySource: [String: String] = [:],
+        destinationRoot: URL? = nil,
+        namingRules: PlannerNamingRules = .chronoframeDefault,
         fileExists: (String) -> Bool
     ) -> [PlannedTransfer] {
         struct Owner {
@@ -41,8 +44,15 @@ public enum EditedVariantDestinations {
                 ))
         }
         for (source, destination) in existingDestinationsBySource {
+            let bucket = inferredDateBucket(forDestinationPath: destination, namingRules: namingRules)
+                ?? existingDateBucketsBySource[source]
+            let isDuplicate = DestinationIndexSnapshot.isDuplicateDestinationPath(
+                destination,
+                destinationRoot: destinationRoot,
+                namingRules: namingRules
+            )
             ownersByKey[DeduplicatePairDetector.editedVariantOriginalKey(forOriginalPath: source), default: []]
-                .append(Owner(sourcePath: source, destinationPath: destination, dateBucket: nil, isDuplicate: false))
+                .append(Owner(sourcePath: source, destinationPath: destination, dateBucket: bucket, isDuplicate: isDuplicate))
         }
 
         // Candidate new destinations, by index into `transfers`.
@@ -83,9 +93,32 @@ public enum EditedVariantDestinations {
             result[index].destinationPath = candidate.destination
             if let bucket = candidate.owner.dateBucket {
                 result[index].dateBucket = bucket
-                result[index].isDuplicate = candidate.owner.isDuplicate
             }
+            result[index].isDuplicate = candidate.owner.isDuplicate
         }
         return result
+    }
+
+    private static func inferredDateBucket(
+        forDestinationPath path: String,
+        namingRules: PlannerNamingRules
+    ) -> String? {
+        let filename = URL(fileURLWithPath: path).lastPathComponent
+        if filename.hasPrefix(namingRules.unknownFilenamePrefix) {
+            return namingRules.unknownDateDirectoryName
+        }
+        guard filename.count >= 11 else { return nil }
+        let underscoreIndex = filename.index(filename.startIndex, offsetBy: 10)
+        guard filename[underscoreIndex] == "_" else { return nil }
+        let datePart = filename[filename.startIndex..<underscoreIndex]
+        for (offset, char) in datePart.enumerated() {
+            switch offset {
+            case 4, 7:
+                if char != "-" { return nil }
+            default:
+                if !char.isASCII || !char.isNumber { return nil }
+            }
+        }
+        return String(datePart)
     }
 }

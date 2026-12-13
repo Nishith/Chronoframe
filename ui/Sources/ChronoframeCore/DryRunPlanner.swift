@@ -562,13 +562,17 @@ public struct DryRunPlanner: Sendable {
             warningMessages.append(contentsOf: planningErrors)
         }
 
-        transfers = Self.relinkEditedVariants(transfers, reviewItemsBySourcePath: reviewItemsBySourcePath)
-
-        for transfer in transfers {
-            guard var item = reviewItemsBySourcePath[transfer.sourcePath] else { continue }
-            item.plannedDestinationPath = transfer.destinationPath
-            reviewItemsBySourcePath[transfer.sourcePath] = item
-        }
+        transfers = Self.relinkEditedVariants(
+            transfers,
+            reviewItemsBySourcePath: reviewItemsBySourcePath,
+            destinationRoot: destinationRoot,
+            namingRules: namingRules
+        )
+        Self.reconcileRelinkedOwnerTransfers(
+            transfers,
+            counts: &counts,
+            reviewItemsBySourcePath: &reviewItemsBySourcePath
+        )
 
         if eventSuggestionMode == .suggest {
             try Self.throwIfCancelled(isCancelled)
@@ -1042,13 +1046,17 @@ public struct DryRunPlanner: Sendable {
             warningMessages.append(contentsOf: planningErrors)
         }
 
-        transfers = Self.relinkEditedVariants(transfers, reviewItemsBySourcePath: reviewItemsBySourcePath)
-
-        for transfer in transfers {
-            guard var item = reviewItemsBySourcePath[transfer.sourcePath] else { continue }
-            item.plannedDestinationPath = transfer.destinationPath
-            reviewItemsBySourcePath[transfer.sourcePath] = item
-        }
+        transfers = Self.relinkEditedVariants(
+            transfers,
+            reviewItemsBySourcePath: reviewItemsBySourcePath,
+            destinationRoot: destinationRoot,
+            namingRules: namingRules
+        )
+        Self.reconcileRelinkedOwnerTransfers(
+            transfers,
+            counts: &counts,
+            reviewItemsBySourcePath: &reviewItemsBySourcePath
+        )
 
         if eventSuggestionMode == .suggest {
             try Self.throwIfCancelled(isCancelled)
@@ -1140,20 +1148,60 @@ public struct DryRunPlanner: Sendable {
     /// so Deduplicate still recognises them after Organize renames files.
     private static func relinkEditedVariants(
         _ transfers: [PlannedTransfer],
-        reviewItemsBySourcePath: [String: PreviewReviewItem]
+        reviewItemsBySourcePath: [String: PreviewReviewItem],
+        destinationRoot: URL,
+        namingRules: PlannerNamingRules
     ) -> [PlannedTransfer] {
         var existing: [String: String] = [:]
+        var existingBuckets: [String: String] = [:]
         for (source, item) in reviewItemsBySourcePath where item.status == .alreadyInDestination {
             if let destination = item.plannedDestinationPath {
                 existing[source] = destination
+                existingBuckets[source] = DateClassification.bucket(
+                    for: item.resolvedDate,
+                    timeZoneOffsetSeconds: item.bucketTimeZoneOffsetSeconds,
+                    namingRules: namingRules
+                )
             }
         }
         return EditedVariantDestinations.relink(
             transfers,
             existingDestinationsBySource: existing,
+            existingDateBucketsBySource: existingBuckets,
+            destinationRoot: destinationRoot,
+            namingRules: namingRules,
             // lstat-based, so a dangling symlink at the name still counts as taken.
             fileExists: { (try? FileManager.default.attributesOfItem(atPath: $0)) != nil }
         )
+    }
+
+    private static func reconcileRelinkedOwnerTransfers(
+        _ transfers: [PlannedTransfer],
+        counts: inout CopyPlanCounts,
+        reviewItemsBySourcePath: inout [String: PreviewReviewItem]
+    ) {
+        var newCount = 0
+        var duplicateCount = 0
+        for transfer in transfers {
+            if transfer.isDuplicate {
+                duplicateCount += 1
+            } else {
+                newCount += 1
+            }
+            guard var item = reviewItemsBySourcePath[transfer.sourcePath] else { continue }
+            item.plannedDestinationPath = transfer.destinationPath
+            let expectedStatus: PreviewReviewStatus = transfer.isDuplicate ? .duplicate : .ready
+            if item.status != expectedStatus {
+                item.status = expectedStatus
+                item.issues.removeAll { $0 == .duplicate }
+                if transfer.isDuplicate {
+                    item.issues.append(.duplicate)
+                }
+            }
+            reviewItemsBySourcePath[transfer.sourcePath] = item
+        }
+        counts.newCount = newCount
+        counts.duplicateCount = duplicateCount
     }
 
     private static func planCompanions(
