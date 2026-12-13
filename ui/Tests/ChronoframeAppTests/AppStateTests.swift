@@ -2894,6 +2894,52 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(rig.harness.deduplicateEngine.commitCallCount, 1, "the new folder's removal is not paused")
     }
 
+    /// The shared Organize folder changes from A to B while a commit in A runs, so A's session is
+    /// kept and B's list is set aside. "Scan Again" on B must still carry B's unreadable list, so
+    /// nothing is removed in B.
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testScanAgainAfterTheOrganizeFolderChangedDuringACommitCarriesTheNewFoldersBlock() async throws {
+        let rig = try protectedFoldersRig()
+        let store = rig.harness.deduplicateSessionStore
+        rig.harness.preferencesStore.lastDeduplicateDestinationPath = ""
+        rig.harness.setupStore.destinationPath = rig.root.path
+        let group = protectedFolderGroup(rig)
+        rig.harness.deduplicateEngine.clustersToEmit = [group]
+        rig.harness.deduplicateEngine.commitEvents = [
+            .started(totalToDelete: 1),
+            .complete(DeduplicateCommitSummary(
+                deletedCount: 1, failedCount: 0, bytesReclaimed: 100,
+                receiptPath: nil, hardDelete: false
+            )),
+        ]
+        rig.appState.startDeduplicateScan()
+        let ready = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(ready)
+        store.acceptSuggestionsForCluster(group)
+
+        let second = rig.scratch.appendingPathComponent("Second", isDirectory: true)
+        try FileManager.default.createDirectory(at: second, withIntermediateDirectories: true)
+        try rig.writeUnreadableRulesFile(for: second)
+        rig.appState.commitDeduplicateDecisions()
+        XCTAssertEqual(store.status, .committing)
+        rig.harness.setupStore.destinationPath = second.path
+        XCTAssertEqual(store.status, .committing, "a commit is never interrupted by a folder change")
+        let committed = await waitForCondition { store.status == .completed }
+        XCTAssertTrue(committed)
+        XCTAssertEqual(rig.harness.deduplicateEngine.commitCallCount, 1)
+
+        rig.appState.startDeduplicateScan()
+        let rescanned = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(rescanned)
+        XCTAssertEqual(rig.harness.deduplicateEngine.lastScanConfiguration?.destinationPath, second.path)
+        XCTAssertEqual(store.protectionBlock?.problems, [.unreadable], "B's unreadable list pauses removal in B")
+
+        store.acceptSuggestionsForCluster(group)
+        rig.appState.commitDeduplicateDecisions()
+        XCTAssertEqual(rig.harness.deduplicateEngine.commitCallCount, 1, "nothing in B is removed")
+    }
+
     /// Sets up a paused review of the History folder (rig root, protecting "Albums/Best Of") while
     /// the Organize folder, and so the Deduplicate folder, is "Second" with its own list ("Trips").
     @MainActor
