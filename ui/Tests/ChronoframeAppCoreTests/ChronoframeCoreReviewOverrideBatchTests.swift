@@ -740,4 +740,55 @@ final class ChronoframeCoreReviewOverrideBatchTests: XCTestCase {
         // The oversized request changed nothing.
         XCTAssertEqual(try scalar("SELECT COUNT(*) FROM ReviewOverrideBatches"), 1)
     }
+
+    // AGENTS-INVARIANT: 36
+    func testUndoRestoresDateConflictAcceptedSourceForTakeoutAndOtherConflicts() throws {
+        try database.saveReviewOverride(
+            ReviewOverride(
+                identity: identity(1),
+                sourcePath: path(1),
+                dateConflictAccepted: true,
+                dateConflictAcceptedSource: .takeoutMetadata
+            )
+        )
+        try database.saveReviewOverride(
+            ReviewOverride(
+                identity: identity(2),
+                sourcePath: path(2),
+                dateConflictAccepted: true,
+                dateConflictAcceptedSource: .filename
+            )
+        )
+
+        let id = UUID()
+        try apply(id, entries: [entry(1), entry(2)])
+
+        let applied1 = try XCTUnwrap(load(1))
+        XCTAssertFalse(applied1.dateConflictAccepted)
+        XCTAssertNil(applied1.dateConflictAcceptedSource)
+
+        let undo = try database.undoReviewOverrideBatch(id: id, undoneAt: baseDate.addingTimeInterval(60))
+        XCTAssertEqual(undo, ReviewOverrideBatchUndoResult(restored: 2, removed: 0, keptBecauseChanged: 0))
+
+        let takeoutAlt = DateReviewAlternative(
+            date: baseDate.addingTimeInterval(-3_600),
+            source: .takeoutMetadata
+        )
+        let filenameAlt = DateReviewAlternative(
+            date: baseDate.addingTimeInterval(-7_200),
+            source: .filename
+        )
+
+        let restored1 = try XCTUnwrap(load(1))
+        XCTAssertTrue(restored1.dateConflictAccepted)
+        XCTAssertEqual(restored1.dateConflictAcceptedSource, .takeoutMetadata)
+        XCTAssertTrue(restored1.keepsChosenDate(against: takeoutAlt))
+        XCTAssertFalse(restored1.keepsChosenDate(against: filenameAlt))
+
+        let restored2 = try XCTUnwrap(load(2))
+        XCTAssertTrue(restored2.dateConflictAccepted)
+        XCTAssertEqual(restored2.dateConflictAcceptedSource, .filename)
+        XCTAssertTrue(restored2.keepsChosenDate(against: filenameAlt))
+        XCTAssertFalse(restored2.keepsChosenDate(against: takeoutAlt))
+    }
 }

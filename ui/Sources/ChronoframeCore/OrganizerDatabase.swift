@@ -312,7 +312,7 @@ public final class OrganizerDatabase: @unchecked Sendable {
     /// Bump this when adding a new entry to `Self.migrations`. Existing
     /// databases will run every migration whose key is `> oldVersion &&
     /// <= currentSchemaVersion` on next open.
-    public static let currentSchemaVersion: Int = 6
+    public static let currentSchemaVersion: Int = 7
 
     /// Migrations keyed by *target* version. v1 introduces the Meta table
     /// itself; the bare `CREATE TABLE IF NOT EXISTS` calls in
@@ -359,6 +359,10 @@ public final class OrganizerDatabase: @unchecked Sendable {
         },
         6: { database in
             do { try database.execute("ALTER TABLE ReviewOverrides ADD COLUMN date_conflict_accepted_source TEXT") }
+            catch let error as OrganizerDatabaseError where error.isDuplicateColumnName {}
+        },
+        7: { database in
+            do { try database.execute("ALTER TABLE ReviewOverrideBatchItems ADD COLUMN prior_conflict_accepted_source TEXT") }
             catch let error as OrganizerDatabaseError where error.isDuplicateColumnName {}
         },
     ]
