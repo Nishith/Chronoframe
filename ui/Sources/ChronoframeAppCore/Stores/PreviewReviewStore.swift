@@ -940,8 +940,11 @@ public final class PreviewReviewStore: ObservableObject {
         try await Task.detached(priority: .userInitiated) {
             let url = URL(fileURLWithPath: path)
             let data = try Data(contentsOf: url)
+            // The file is written in one atomic replace, so bytes that are not
+            // UTF-8 mean a damaged file. Report it like a malformed line rather
+            // than show an empty review that reads as "nothing needs attention".
             guard let raw = String(data: data, encoding: .utf8) else {
-                return [PreviewReviewItem]()
+                throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: path])
             }
 
             let decoder = JSONDecoder()

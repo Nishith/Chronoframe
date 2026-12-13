@@ -13,6 +13,7 @@ final class DeduplicateExecutorQuarantineTests: XCTestCase {
         var failMovesIntoTrash = false
         var recreateOriginalPathBeforeQuarantineFailure: URL?
         var swapOnQuarantine: Data?
+        var onAfterTrashItem: (@Sendable (URL) -> Void)?
 
         init(root: URL) { self.root = root }
 
@@ -59,6 +60,7 @@ final class DeduplicateExecutorQuarantineTests: XCTestCase {
             if let nilTrashOriginalName, url.lastPathComponent.hasSuffix(nilTrashOriginalName) {
                 return nil
             }
+            onAfterTrashItem?(url)
             return target
         }
     }
@@ -522,5 +524,297 @@ final class DeduplicateExecutorQuarantineTests: XCTestCase {
             }
             return false
         })
+    }
+
+    // AGENTS-INVARIANT: 9
+    // AGENTS-INVARIANT: 20
+    func testCancelledCommitReceiptExcludesUnprocessedItemsAndRevertsCleanly() async throws {
+        let root = try makeRoot()
+        let first = root.appendingPathComponent("a.jpg")
+        let second = root.appendingPathComponent("b.jpg")
+        let third = root.appendingPathComponent("c.jpg")
+        try Data("aaa".utf8).write(to: first)
+        try Data("bbb".utf8).write(to: second)
+        try Data("ccc".utf8).write(to: third)
+
+        let operations = TestTrashOps(root: root.appendingPathComponent("Trash"))
+        let executor = DeduplicateExecutor(fileOperations: operations)
+        operations.onAfterTrashItem = { url in
+            if url.lastPathComponent.hasSuffix("a.jpg") {
+                executor.cancel()
+            }
+        }
+
+        let clusterID = UUID()
+        let plan = DeduplicationPlan(items: [
+            item(first, clusterID: clusterID),
+            item(second, clusterID: clusterID),
+            item(third, clusterID: clusterID),
+        ])
+
+        var receiptPath: String?
+        for try await event in executor.commit(
+            plan: plan,
+            destinationRoot: root.path,
+            hardDelete: false,
+            runID: UUID()
+        ) {
+            if case let .complete(summary) = event {
+                receiptPath = summary.receiptPath
+            }
+        }
+
+        let receiptURL = URL(fileURLWithPath: try XCTUnwrap(receiptPath))
+        let receipt = try JSONDecoder.dedupe.decode(
+            DeduplicateAuditReceipt.self,
+            from: Data(contentsOf: receiptURL)
+        )
+        XCTAssertEqual(receipt.status, "ABORTED")
+        XCTAssertEqual(
+            receipt.items.map(\.originalPath),
+            [first.path],
+            "Aborted receipt must not include unprocessed items that were never trashed"
+        )
+        XCTAssertTrue(FileManager.default.fileExists(atPath: second.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: third.path))
+
+        // Reverting the aborted receipt must restore only `first` with 0 failures.
+        var revertSummary: DeduplicateCommitSummary?
+        for try await event in DeduplicateExecutor(fileOperations: operations).revert(
+            receiptURL: receiptURL,
+            destinationBoundary: root
+        ) {
+            if case let .complete(summary) = event {
+                revertSummary = summary
+            }
+        }
+        XCTAssertEqual(revertSummary?.deletedCount, 1)
+        XCTAssertEqual(revertSummary?.failedCount, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: first.path))
+    }
+
+    // AGENTS-INVARIANT: 9
+    // AGENTS-INVARIANT: 20
+    func testPartialPairTrashRollbackRecordsRestoredInSpoolSoLoadSpoolRecordsExcludesIt() throws {
+        let root = try makeRoot()
+        let raw = root.appendingPathComponent("IMG.CR2")
+        let jpeg = root.appendingPathComponent("IMG.JPG")
+        try Data([1, 2, 3]).write(to: raw)
+        try Data([4, 5, 6]).write(to: jpeg)
+        let clusterID = UUID(), unitID = UUID()
+        let items = [
+            item(raw, clusterID: clusterID, unitID: unitID),
+            item(jpeg, clusterID: clusterID, pairOrigin: .rawJpeg, unitID: unitID),
+        ]
+
+        let operations = TestTrashOps(root: root.appendingPathComponent("Trash"))
+        operations.failingOriginalName = "IMG.JPG"
+        let spoolURL = root.appendingPathComponent("pair.spool")
+        let handle = try DestinationMetadataFile.openForAppending(at: spoolURL)
+        defer { try? handle.close() }
+
+        _ = try DeduplicateExecutor.quarantineValidateAndTrash(
+            items: items,
+            fileOperations: operations,
+            prepareJournal: { planItem, quarantineURL in
+                let record = try DeduplicateExecutor.makeIntentRecord(item: planItem, quarantineURL: quarantineURL)
+                try DeduplicateExecutor.appendSpoolRecord(record, to: handle)
+                return record
+            },
+            recordJournal: { record in
+                try DeduplicateExecutor.appendSpoolRecord(record, to: handle)
+            }
+        )
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: raw.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: jpeg.path))
+
+        let latest = try DeduplicateExecutor.loadLatestJournalRecords(from: spoolURL)
+        XCTAssertEqual(latest[raw.path]?.state, .restored, "Rolled-back partner must be journaled as .restored")
+
+        let trashedRecords = try DeduplicateExecutor.loadSpoolRecords(from: spoolURL)
+        XCTAssertNil(
+            trashedRecords[raw.path],
+            "loadSpoolRecords must not report a rolled-back partner as trashed (prevents trial overcharge & phantom recovery)"
+        )
+    }
+
+    // AGENTS-INVARIANT: 9
+    // AGENTS-INVARIANT: 20
+    func testConsolidatePendingReceiptExcludesUntrashedItems() throws {
+        let root = try makeRoot()
+        let logs = root.appendingPathComponent(".organize_logs", isDirectory: true)
+        try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        let a = root.appendingPathComponent("a.jpg")
+        let b = root.appendingPathComponent("b.jpg")
+        let receiptURL = logs.appendingPathComponent("dedupe_audit_receipt_test.json")
+        let spoolURL = DeduplicateExecutor.spoolURL(for: receiptURL)
+
+        let pendingReceipt = DeduplicateAuditReceipt(
+            createdAt: Date(),
+            destinationRoot: root.path,
+            items: [
+                DeduplicateAuditReceipt.Item(
+                    originalPath: a.path, sizeBytes: 10, trashURL: nil,
+                    method: .trash, clusterID: UUID(), clusterKind: .exactDuplicate
+                ),
+                DeduplicateAuditReceipt.Item(
+                    originalPath: b.path, sizeBytes: 20, trashURL: nil,
+                    method: .trash, clusterID: UUID(), clusterKind: .exactDuplicate
+                ),
+            ],
+            bytesReclaimed: 0
+        )
+        try ReceiptDurability.durablyWrite(data: try JSONEncoder.dedupe.encode(pendingReceipt), to: receiptURL)
+        let trashedRecord = DeduplicateSpoolRecord(
+            state: .trashed,
+            originalPath: a.path,
+            actualTrashURL: "file:///Users/test/.Trash/a.jpg"
+        )
+        var line = try JSONEncoder.dedupeSpool.encode(trashedRecord)
+        line.append(Data("\n".utf8))
+        try line.write(to: spoolURL)
+
+        let consolidated = try DeduplicateExecutor.consolidatePendingReceipt(
+            pendingURL: receiptURL,
+            spoolURL: spoolURL
+        )
+        XCTAssertTrue(consolidated)
+
+        let decoded = try JSONDecoder.dedupe.decode(
+            DeduplicateAuditReceipt.self,
+            from: Data(contentsOf: receiptURL)
+        )
+        XCTAssertEqual(decoded.status, "ABORTED")
+        XCTAssertEqual(decoded.items.map(\.originalPath), [a.path])
+        XCTAssertEqual(decoded.bytesReclaimed, 10)
+    }
+
+    // AGENTS-INVARIANT: 9
+    // AGENTS-INVARIANT: 20
+    func testConsolidatePendingReceiptRefusesWhileAnItemIsMidMove() throws {
+        for inFlight in [DedupeJournalItemState.intent, .quarantined, .manualActionRequired] {
+            let (receiptURL, spoolURL, aPath, bPath) = try writePendingDedupeReceiptWithTwoItems()
+            try appendSpoolRecords([
+                DeduplicateSpoolRecord(state: .trashed, originalPath: aPath, actualTrashURL: "file:///Users/test/.Trash/a.jpg"),
+                DeduplicateSpoolRecord(state: .intent, originalPath: bPath),
+                DeduplicateSpoolRecord(state: inFlight, originalPath: bPath, quarantinePath: bPath + ".chronoframe-quarantine"),
+            ], to: spoolURL)
+
+            // A file whose latest journal state is mid-move (for example in quarantine on a volume
+            // that is offline) is only located by the spool; consolidating would drop it.
+            let consolidated = try DeduplicateExecutor.consolidatePendingReceipt(pendingURL: receiptURL, spoolURL: spoolURL)
+            XCTAssertFalse(consolidated, "\(inFlight) must block consolidation")
+            let decoded = try JSONDecoder.dedupe.decode(DeduplicateAuditReceipt.self, from: Data(contentsOf: receiptURL))
+            XCTAssertEqual(decoded.status, "PENDING", "\(inFlight) must leave the receipt PENDING")
+            XCTAssertEqual(Set(decoded.items.map(\.originalPath)), [aPath, bPath])
+            XCTAssertTrue(FileManager.default.fileExists(atPath: spoolURL.path), "\(inFlight) must keep the spool")
+
+            let root = receiptURL.deletingLastPathComponent().deletingLastPathComponent()
+            XCTAssertEqual(DeduplicateExecutor.recoverInterruptedRuns(at: root), 0)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: spoolURL.path))
+        }
+    }
+
+    // AGENTS-INVARIANT: 9
+    // AGENTS-INVARIANT: 20
+    func testConsolidatePendingReceiptProceedsOnceMidMoveItemIsResolved() throws {
+        let (receiptURL, spoolURL, aPath, bPath) = try writePendingDedupeReceiptWithTwoItems()
+        try appendSpoolRecords([
+            DeduplicateSpoolRecord(state: .trashed, originalPath: aPath, actualTrashURL: "file:///Users/test/.Trash/a.jpg"),
+            DeduplicateSpoolRecord(state: .quarantined, originalPath: bPath, quarantinePath: bPath + ".chronoframe-quarantine"),
+            DeduplicateSpoolRecord(state: .restored, originalPath: bPath),
+        ], to: spoolURL)
+
+        XCTAssertTrue(try DeduplicateExecutor.consolidatePendingReceipt(pendingURL: receiptURL, spoolURL: spoolURL))
+        let decoded = try JSONDecoder.dedupe.decode(DeduplicateAuditReceipt.self, from: Data(contentsOf: receiptURL))
+        XCTAssertEqual(decoded.status, "ABORTED")
+        XCTAssertEqual(decoded.items.map(\.originalPath), [aPath])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: spoolURL.path))
+    }
+
+    /// A crash mid-append can cut the journal's last line inside a multi-byte
+    /// character. Every complete record before it must still be read, so a
+    /// file already in the Trash keeps its recorded location.
+    // AGENTS-INVARIANT: 9
+    // AGENTS-INVARIANT: 20
+    func testJournalReadersKeepCompleteRecordsWhenTornTailSplitsAMultiByteCharacter() throws {
+        let (receiptURL, spoolURL, aPath, bPath) = try writePendingDedupeReceiptWithTwoItems()
+        try appendSpoolRecords([
+            DeduplicateSpoolRecord(state: .trashed, originalPath: aPath, actualTrashURL: "file:///Users/test/.Trash/Caf%C3%A9.jpg"),
+            DeduplicateSpoolRecord(state: .untouched, originalPath: bPath),
+        ], to: spoolURL)
+        var torn = try Data(contentsOf: spoolURL)
+        torn.append(Data(#"{"schemaVersion":2,"state":"trashed","originalPath":"/x/Caf"#.utf8))
+        torn.append(0xC3)
+        try torn.write(to: spoolURL)
+        XCTAssertNil(String(data: torn, encoding: .utf8), "precondition: the journal is not valid UTF-8 as a whole")
+
+        XCTAssertEqual(
+            try DeduplicateExecutor.loadSpoolRecords(from: spoolURL),
+            [aPath: "file:///Users/test/.Trash/Caf%C3%A9.jpg"]
+        )
+        let latest = try DeduplicateExecutor.loadLatestJournalRecords(from: spoolURL)
+        XCTAssertEqual(latest[aPath]?.state, .trashed)
+        XCTAssertEqual(latest[bPath]?.state, .untouched)
+        XCTAssertEqual(latest.count, 2, "the torn record must be dropped, not repaired")
+
+        XCTAssertTrue(try DeduplicateExecutor.consolidatePendingReceipt(pendingURL: receiptURL, spoolURL: spoolURL))
+        let decoded = try JSONDecoder.dedupe.decode(DeduplicateAuditReceipt.self, from: Data(contentsOf: receiptURL))
+        XCTAssertEqual(decoded.status, "ABORTED")
+        XCTAssertEqual(decoded.items.map(\.originalPath), [aPath])
+        XCTAssertEqual(decoded.items.first?.trashURL, "file:///Users/test/.Trash/Caf%C3%A9.jpg")
+    }
+
+    /// A torn tail must not hide a record that is still mid-move: the
+    /// consolidation refusal has to see every complete line.
+    // AGENTS-INVARIANT: 9
+    // AGENTS-INVARIANT: 20
+    func testTornMultiByteTailDoesNotHideAMidMoveRecordFromConsolidation() throws {
+        let (receiptURL, spoolURL, aPath, bPath) = try writePendingDedupeReceiptWithTwoItems()
+        try appendSpoolRecords([
+            DeduplicateSpoolRecord(state: .trashed, originalPath: aPath, actualTrashURL: "file:///Users/test/.Trash/a.jpg"),
+            DeduplicateSpoolRecord(state: .quarantined, originalPath: bPath, quarantinePath: bPath + ".q"),
+        ], to: spoolURL)
+        var torn = try Data(contentsOf: spoolURL)
+        torn.append(Data(#"{"state":"trashed","originalPath":"/x/Caf"#.utf8))
+        torn.append(0xC3)
+        try torn.write(to: spoolURL)
+
+        XCTAssertFalse(try DeduplicateExecutor.consolidatePendingReceipt(pendingURL: receiptURL, spoolURL: spoolURL))
+        let decoded = try JSONDecoder.dedupe.decode(DeduplicateAuditReceipt.self, from: Data(contentsOf: receiptURL))
+        XCTAssertEqual(decoded.status, "PENDING")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: spoolURL.path))
+    }
+
+    private func writePendingDedupeReceiptWithTwoItems() throws -> (URL, URL, String, String) {
+        let root = try makeRoot()
+        let logs = root.appendingPathComponent(".organize_logs", isDirectory: true)
+        try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        let a = root.appendingPathComponent("a.jpg").path
+        let b = root.appendingPathComponent("b.jpg").path
+        let receiptURL = logs.appendingPathComponent("dedupe_audit_receipt_test.json")
+        let pendingReceipt = DeduplicateAuditReceipt(
+            createdAt: Date(),
+            destinationRoot: root.path,
+            items: [a, b].map {
+                DeduplicateAuditReceipt.Item(
+                    originalPath: $0, sizeBytes: 10, trashURL: nil,
+                    method: .trash, clusterID: UUID(), clusterKind: .exactDuplicate
+                )
+            },
+            bytesReclaimed: 0
+        )
+        try ReceiptDurability.durablyWrite(data: try JSONEncoder.dedupe.encode(pendingReceipt), to: receiptURL)
+        return (receiptURL, DeduplicateExecutor.spoolURL(for: receiptURL), a, b)
+    }
+
+    private func appendSpoolRecords(_ records: [DeduplicateSpoolRecord], to spoolURL: URL) throws {
+        var data = Data()
+        for record in records {
+            data.append(try JSONEncoder.dedupeSpool.encode(record))
+            data.append(Data("\n".utf8))
+        }
+        try data.write(to: spoolURL)
     }
 }

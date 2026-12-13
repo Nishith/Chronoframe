@@ -111,6 +111,59 @@ final class RunSessionReorganizeRevertTests: XCTestCase {
         XCTAssertTrue(closed)
     }
 
+    // AGENTS-INVARIANT: 8
+    @MainActor
+    func testRequestReorganizeRevertEnforcesLockedDestinationRootBoundaryAgainstTamperedReceipt() async throws {
+        let libraryRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ReorgStoreLib-\(UUID().uuidString)", isDirectory: true)
+        let outsideRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ReorgStoreOutside-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: libraryRoot.appendingPathComponent(".organize_logs", isDirectory: true), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: outsideRoot, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.removeItem(at: libraryRoot)
+            try? FileManager.default.removeItem(at: outsideRoot)
+        }
+
+        let movedOutside = outsideRoot.appendingPathComponent("moved.jpg")
+        let restoredOutside = outsideRoot.appendingPathComponent("restored.jpg")
+        try Data("outside".utf8).write(to: movedOutside)
+        let hash = try FileIdentityHasher().hashIdentity(at: movedOutside).rawValue
+
+        // Tampered receipt placed inside outsideRoot/.organize_logs (or with tampered destinationRoot)
+        // passed to requestReorganizeRevert for `libraryRoot`: `libraryRoot` must be enforced as boundary.
+        let tamperedReceiptURL = outsideRoot.appendingPathComponent("tampered-reorg.json")
+        let receipt = ReorganizeAuditReceipt(
+            schemaVersion: 2,
+            runID: UUID(),
+            operation: "reorganize",
+            status: "COMPLETED",
+            startedAt: Date(),
+            finishedAt: Date(),
+            destinationRoot: outsideRoot.standardizedFileURL.path,
+            items: [
+                ReorganizeAuditReceipt.Item(
+                    sourcePath: restoredOutside.path,
+                    destinationPath: movedOutside.path,
+                    hash: hash,
+                    completed: true
+                ),
+            ],
+            abortReason: nil
+        )
+        try JSONEncoder().encode(receipt).write(to: tamperedReceiptURL)
+
+        let store = makeStore(root: libraryRoot)
+        store.requestReorganizeRevert(receiptURL: tamperedReceiptURL, destinationRoot: libraryRoot.path)
+
+        let finished = await waitForCondition { store.lastRunCompletion != nil }
+        XCTAssertTrue(finished)
+        XCTAssertEqual(store.metrics.movedCount, 0)
+        XCTAssertEqual(store.metrics.skippedCount, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: movedOutside.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: restoredOutside.path))
+    }
+
     // MARK: - Network destinations (INV-28)
 
     private static let remoteClassifier = NASVolumeClassifier { _ in

@@ -100,6 +100,8 @@ public final class DeduplicateSessionStore: ObservableObject {
         }
     }
 
+    @Published public private(set) var isCancelling = false
+
     /// Undo closures capture one scan's decisions and group IDs; they must not outlive it.
     private func discardUndoHistory() {
         undoManager?.removeAllActions(withTarget: self)
@@ -512,7 +514,14 @@ public final class DeduplicateSessionStore: ObservableObject {
         configuration: DeduplicateConfiguration,
         securityScope: SecurityScopedFolderAccess? = nil
     ) -> Bool {
-        guard protectionBlock == nil, !confirmedPlanWasInvalidated else { return false }
+        guard !isCancelling, status != .committing, status != .reverting else {
+            securityScope?.close()
+            return false
+        }
+        guard protectionBlock == nil, !confirmedPlanWasInvalidated else {
+            securityScope?.close()
+            return false
+        }
         // Save while the review is still open: once the status changes, a
         // pending save is refused, and a failed commit would lose it.
         flushPendingReviewSave()
@@ -545,6 +554,10 @@ public final class DeduplicateSessionStore: ObservableObject {
                             self.consumeCommit(event)
                         }
                     }
+                    await MainActor.run { [weak self] in
+                        guard let self, self.currentRunEpoch == epoch else { return }
+                        self.finishCancelledCommitStreamIfNeeded()
+                    }
                 } catch {
                     await MainActor.run { [weak self] in
                         guard let self, self.currentRunEpoch == epoch else { return }
@@ -559,6 +572,16 @@ public final class DeduplicateSessionStore: ObservableObject {
         return true
     }
 
+    private func finishCancelledCommitStreamIfNeeded() {
+        guard status == .committing || status == .reverting else { return }
+        isCancelling = false
+        isHandlingRevert = false
+        activeCommitConfiguration = nil
+        status = .idle
+        closeSecurityScope()
+        applyQueuedFolderRules()
+    }
+
     /// Phase 1 finding: `.failed` was assigned for ANY thrown error,
     /// including `CancellationError`. The latter has a useless
     /// `localizedDescription` ("The operation couldn't be completed.
@@ -566,14 +589,19 @@ public final class DeduplicateSessionStore: ObservableObject {
     /// rendering as a user-visible failure. Treat cancellation as a
     /// clean state transition instead.
     private func applyStreamError(_ error: Error) {
+        isCancelling = false
+        isHandlingRevert = false
+        activeCommitConfiguration = nil
         if error is CancellationError || Task.isCancelled {
             status = .idle
             lastErrorMessage = nil
             closeSecurityScope()
+            applyQueuedFolderRules()
             return
         }
         if let refusal = (error as? TrialAuthorizationError)?.refusal {
             applyRefusal(refusal, message: error.localizedDescription)
+            applyQueuedFolderRules()
             return
         }
         // INV-35: the engine refused a plan that named a protected file, before any lock,
@@ -583,11 +611,13 @@ public final class DeduplicateSessionStore: ObservableObject {
             status = .idle
             lastErrorMessage = error.localizedDescription
             closeSecurityScope()
+            applyQueuedFolderRules()
             return
         }
         status = .failed(error.localizedDescription)
         lastErrorMessage = error.localizedDescription
         closeSecurityScope()
+        applyQueuedFolderRules()
     }
 
     /// A refused commit did not commit.
@@ -633,6 +663,10 @@ public final class DeduplicateSessionStore: ObservableObject {
         folderRules: ResolvedDeduplicateFolderRules? = nil,
         securityScope: SecurityScopedFolderAccess? = nil
     ) {
+        guard !isCancelling, status != .committing, status != .reverting else {
+            securityScope?.close()
+            return
+        }
         flushPendingReviewSave()
         cancelStream()
         discardUndoHistory()
@@ -690,6 +724,17 @@ public final class DeduplicateSessionStore: ObservableObject {
 
     public func cancel() {
         saveNow()
+        if status == .committing || status == .reverting {
+            guard !isCancelling else { return }
+            isCancelling = true
+            engine.cancelCurrentScan()
+            // INV-19 & sandbox contract: do not cancel streamTask, bump epoch,
+            // flip status to .idle, or close securityScope while the executor is
+            // still finishing its in-flight Trash/restore unit and writing the
+            // ABORTED receipt. The stream's completion clears `isCancelling` and
+            // closes `securityScope`.
+            return
+        }
         engine.cancelCurrentScan()
         cancelStream()
         if isWorking {
@@ -707,6 +752,10 @@ public final class DeduplicateSessionStore: ObservableObject {
         destinationRoot: String,
         securityScope: SecurityScopedFolderAccess? = nil
     ) {
+        guard !isCancelling, status != .committing, status != .reverting else {
+            securityScope?.close()
+            return
+        }
         cancelStream()
         self.securityScope = securityScope
         commitSummary = nil
@@ -722,6 +771,10 @@ public final class DeduplicateSessionStore: ObservableObject {
                             guard let self, self.currentRunEpoch == epoch else { return }
                             self.consumeCommit(event)
                         }
+                    }
+                    await MainActor.run { [weak self] in
+                        guard let self, self.currentRunEpoch == epoch else { return }
+                        self.finishCancelledCommitStreamIfNeeded()
                     }
                 } catch {
                     await MainActor.run { [weak self] in
@@ -913,6 +966,10 @@ public final class DeduplicateSessionStore: ObservableObject {
     }
 
     public func reset() {
+        // INV-19 & sandbox contract: a commit or revert (cancelled or not) owns the stream, the
+        // epoch and the security scope until its stream finishes; tearing them down here would
+        // drop the completion that clears `isCancelling` and close the scope under the executor.
+        guard status != .committing, status != .reverting else { return }
         saveNow()
         reviewHasUserChanges = false
         engine.cancelCurrentScan()
@@ -1124,10 +1181,12 @@ public final class DeduplicateSessionStore: ObservableObject {
                 }
             }
             status = isHandlingRevert ? .reverted : .completed
+            isCancelling = false
             isHandlingRevert = false
             activeCommitConfiguration = nil
             reviewHasUserChanges = false
             closeSecurityScope()
+            applyQueuedFolderRules()
         }
     }
 
