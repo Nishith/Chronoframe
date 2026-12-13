@@ -238,4 +238,63 @@ final class ChronoframeCorePlanningPathBuilderTests: XCTestCase {
             ""
         )
     }
+
+    func testSanitizedEventNameRejectsDotTraversalComponents() {
+        XCTAssertNil(PlanningPathBuilder.sanitizedEventName("."))
+        XCTAssertNil(PlanningPathBuilder.sanitizedEventName(".."))
+        XCTAssertNil(PlanningPathBuilder.sanitizedEventName(" .. "))
+        XCTAssertNil(PlanningPathBuilder.sanitizedEventName("/.."))
+        XCTAssertNil(PlanningPathBuilder.sanitizedEventName(":.:"))
+        XCTAssertEqual(PlanningPathBuilder.sanitizedEventName("Summer Trip"), "Summer Trip")
+    }
+
+    func testBuildDestinationPathYYYYMonEventDoesNotEscapeOnDotEventOverride() {
+        let datedPath = PlanningPathBuilder.buildDestinationPath(
+            for: "/source/IMG.jpg",
+            destinationRoot: "/dest",
+            dateBucket: "2024-02-14",
+            sequence: 3,
+            duplicateDirectoryName: nil,
+            namingRules: rules,
+            folderStructure: .yyyyMonEvent,
+            sourceRoot: "/source",
+            eventNameOverride: ".."
+        )
+        XCTAssertEqual(
+            URL(fileURLWithPath: datedPath).standardizedFileURL.path,
+            "/dest/2024/Feb/2024-02-14_003.jpg"
+        )
+
+        let unknownPath = PlanningPathBuilder.buildDestinationPath(
+            for: "/source/orphan.heic",
+            destinationRoot: "/dest",
+            dateBucket: rules.unknownDateDirectoryName,
+            sequence: 4,
+            duplicateDirectoryName: nil,
+            namingRules: rules,
+            folderStructure: .yyyyMonEvent,
+            sourceRoot: "/source",
+            eventNameOverride: ".."
+        )
+        XCTAssertEqual(
+            URL(fileURLWithPath: unknownPath).standardizedFileURL.path,
+            "/dest/Unknown_Date/Unknown_004.heic"
+        )
+
+        let singleDotPath = PlanningPathBuilder.buildDestinationPath(
+            for: "/source/IMG.jpg",
+            destinationRoot: "/dest",
+            dateBucket: "2024-02-14",
+            sequence: 3,
+            duplicateDirectoryName: nil,
+            namingRules: rules,
+            folderStructure: .yyyyMonEvent,
+            sourceRoot: "/source",
+            eventNameOverride: "."
+        )
+        XCTAssertEqual(
+            URL(fileURLWithPath: singleDotPath).standardizedFileURL.path,
+            "/dest/2024/Feb/2024-02-14_003.jpg"
+        )
+    }
 }
