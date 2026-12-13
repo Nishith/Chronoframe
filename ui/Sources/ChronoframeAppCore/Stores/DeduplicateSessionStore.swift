@@ -342,7 +342,7 @@ public final class DeduplicateSessionStore: ObservableObject {
         recomputeLaneSummaries()
     }
 
-    private static func sameFolderPath(_ lhs: String, _ rhs: String) -> Bool {
+    public static func sameFolderPath(_ lhs: String, _ rhs: String) -> Bool {
         let trimmedLHS = lhs.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedRHS = rhs.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmedLHS.isEmpty || trimmedRHS.isEmpty {

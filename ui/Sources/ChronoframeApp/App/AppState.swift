@@ -93,6 +93,7 @@ final class AppState: ObservableObject {
     private var activationObserver: NSObjectProtocol?
     /// Resets any non-committing Deduplicate review when the shared Organize destination changes (INV-35).
     private var setupDestinationObserver: AnyCancellable?
+    private var lastObservedSetupDestinationPath: String = ""
     /// Prevents overlapping `startPreview()` invocations across the async
     /// `previewReviewStore.resetAfterPendingWrites()` suspension (INV-19).
     private var isStartingPreview = false
@@ -383,14 +384,23 @@ final class AppState: ObservableObject {
         // INV-35: when Deduplicate shares the Organize destination, switching
         // Setup's destination must reset any non-committing review for the old
         // folder so the new folder's rules can never strip protection from it.
+        lastObservedSetupDestinationPath = setupStore.destinationPath
         setupDestinationObserver = setupStore.$destinationPath
             .dropFirst()
             .sink { [weak self] newDestination in
-                guard let self, !self.hasDedicatedDeduplicateDestinationPath else { return }
+                guard let self else { return }
+                let previous = self.lastObservedSetupDestinationPath
+                self.lastObservedSetupDestinationPath = newDestination
+                guard !self.hasDedicatedDeduplicateDestinationPath else { return }
                 let effective = newDestination.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     ? self.historyStore.destinationRoot
                     : newDestination
-                self.deduplicateSessionStore.resetIfDestinationChanged(to: effective)
+                if !previous.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   let scanRoot = self.deduplicateSessionStore.activeScanDestinationPath,
+                   DeduplicateSessionStore.sameFolderPath(scanRoot, previous)
+                {
+                    self.deduplicateSessionStore.resetIfDestinationChanged(to: effective)
+                }
                 self.loadDeduplicateFolderRules(alwaysApply: true, rootOverride: effective)
             }
 
