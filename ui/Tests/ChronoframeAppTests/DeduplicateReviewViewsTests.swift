@@ -341,6 +341,45 @@ final class DeduplicateReviewViewsTests: XCTestCase {
         XCTAssertEqual(store.laneSummaries[.nearlyIdentical]?.groups, 1, "The skipped group is still waiting for review")
     }
 
+    func testQuickReviewCompletionScreenClampsAdvanceAndProducesNoComparisonPair() {
+        // CF-46: Advancing past the last group must stay clamped at totalCount and progress <= 1.0.
+        XCTAssertEqual(QuickReviewScope.nextIndexAfterAdvance(currentIndex: 0, totalCount: 2), 1)
+        XCTAssertEqual(QuickReviewScope.nextIndexAfterAdvance(currentIndex: 1, totalCount: 2), 2)
+        XCTAssertEqual(QuickReviewScope.nextIndexAfterAdvance(currentIndex: 2, totalCount: 2), 2)
+        XCTAssertEqual(QuickReviewScope.nextIndexAfterAdvance(currentIndex: 5, totalCount: 2), 2)
+        XCTAssertEqual(QuickReviewScope.nextIndexAfterAdvance(currentIndex: 0, totalCount: 0), 0)
+
+        XCTAssertEqual(QuickReviewScope.progress(currentIndex: 2, totalCount: 2), 1.0, accuracy: 0.0001)
+        XCTAssertEqual(QuickReviewScope.progress(currentIndex: 5, totalCount: 2), 1.0, accuracy: 0.0001)
+        XCTAssertEqual(QuickReviewScope.progress(currentIndex: 0, totalCount: 0), 1.0, accuracy: 0.0001)
+
+        // CF-46: Completion screen (nil cluster) or single-member cluster must never produce a sheet pair.
+        XCTAssertNil(QuickReviewScope.comparisonPair(for: nil) { _, _ in false })
+        let singleton = DuplicateCluster(
+            kind: .nearDuplicate,
+            members: [PhotoCandidate(path: "/lib/only.jpg", size: 100, modificationTime: 0)],
+            suggestedKeeperIDs: ["/lib/only.jpg"],
+            bytesIfPruned: 0
+        )
+        XCTAssertNil(QuickReviewScope.comparisonPair(for: singleton) { member, cluster in
+            cluster.suggestedKeeperIDs.contains(member.id)
+        })
+
+        // Valid 2-member cluster resolves keeper and other cleanly (even if suggestedKeeperIDs is empty).
+        let memberA = PhotoCandidate(path: "/lib/a.jpg", size: 100, modificationTime: 0)
+        let memberB = PhotoCandidate(path: "/lib/b.jpg", size: 100, modificationTime: 0)
+        let pairCluster = DuplicateCluster(
+            kind: .nearDuplicate,
+            members: [memberA, memberB],
+            suggestedKeeperIDs: [memberB.id],
+            bytesIfPruned: 100
+        )
+        let pair = QuickReviewScope.comparisonPair(for: pairCluster) { member, cluster in
+            cluster.suggestedKeeperIDs.contains(member.id)
+        }
+        XCTAssertEqual(pair, QuickReviewScope.ComparisonPair(leftPath: memberB.path, rightPath: memberA.path))
+    }
+
     func testAcceptTheRestLeavesOutGroupsReviewedSinceTheWalkStarted() async throws {
         let one = laneCluster("one", lane: .nearlyIdentical)
         let two = laneCluster("two", lane: .nearlyIdentical)
