@@ -79,15 +79,19 @@ public final class BoundedLivePhotoMetadataLoader: LivePhotoMetadataLoading, @un
             if let value { continuation.resume(returning: value) }
         }
 
-        func resolve(_ acquired: Bool) {
-            let continuation: CheckedContinuation<Bool, Never>? = lock.synchronized {
-                guard resolved == nil else { return nil }
+        /// Returns false when the gate was already resolved (the waiter timed out or was
+        /// cancelled), so a slot hand-off can move on to the next waiter.
+        @discardableResult
+        func resolve(_ acquired: Bool) -> Bool {
+            let (continuation, applied): (CheckedContinuation<Bool, Never>?, Bool) = lock.synchronized {
+                guard resolved == nil else { return (nil, false) }
                 resolved = acquired
                 let continuation = self.continuation
                 self.continuation = nil
-                return continuation
+                return (continuation, true)
             }
             continuation?.resume(returning: acquired)
+            return applied
         }
     }
 
@@ -147,25 +151,24 @@ public final class BoundedLivePhotoMetadataLoader: LivePhotoMetadataLoading, @un
 
             await withTaskGroup(of: (URL, Outcome).self) { group in
                 func scheduleAvailable() {
-                    while nextIndex < movieURLs.count {
+                    // Dispatch at most as many loads as there are worker slots free right
+                    // now (less the waiters already queued for them), so dispatched loads
+                    // do not queue behind each other and burn the timeout waiting. When
+                    // every slot is held by lingering timed-out operations and nothing in
+                    // this group is in flight, dispatch one load so it can wait up to
+                    // `timeoutNanoseconds` for a slot to open.
+                    let freeSlots = lock.synchronized {
+                        max(0, workerCount - active.count - slotWaiters.count)
+                    }
+                    var budget = (freeSlots == 0 && inFlight == 0) ? 1 : freeSlots
+                    while nextIndex < movieURLs.count, budget > 0, inFlight < workerCount {
                         if Task.isCancelled || isCircuitOpen(for: loadGeneration, scanID: currentScanID) {
-                            break
-                        }
-                        let freeSlots = lock.synchronized { max(0, workerCount - active.count) }
-                        // Keep concurrency strictly bounded by free worker slots; when
-                        // all slots are occupied by lingering timed-out operations and
-                        // nothing in this group is in-flight, dispatch one task so it
-                        // can wait up to `timeoutNanoseconds` for a slot to open.
-                        if inFlight > 0 && freeSlots == 0 {
-                            break
-                        }
-                        let maxInFlight = max(1, freeSlots + inFlight)
-                        if inFlight >= min(workerCount, maxInFlight) {
                             break
                         }
                         let url = movieURLs[nextIndex]
                         nextIndex += 1
                         inFlight += 1
+                        budget -= 1
                         group.addTask { [self] in
                             (url, await loadOne(url: url, generation: loadGeneration, scanID: currentScanID))
                         }
@@ -223,12 +226,19 @@ public final class BoundedLivePhotoMetadataLoader: LivePhotoMetadataLoading, @un
     }
 
     private func finishActiveLoad(id loadID: UUID) {
-        let nextWaiter: SlotGate? = lock.synchronized {
-            _ = active.removeValue(forKey: loadID)
-            guard !slotWaiters.isEmpty else { return nil }
-            return slotWaiters.removeFirst().gate
+        _ = lock.synchronized { active.removeValue(forKey: loadID) }
+        wakeNextSlotWaiter()
+    }
+
+    /// Hands a freed slot to the first waiter still waiting. A waiter whose gate already
+    /// resolved (it timed out or was cancelled but has not yet left the queue) is skipped,
+    /// so the wake-up is never spent on it while live waiters sleep.
+    private func wakeNextSlotWaiter() {
+        while let next = lock.synchronized({ () -> SlotGate? in
+            slotWaiters.isEmpty ? nil : slotWaiters.removeFirst().gate
+        }) {
+            if next.resolve(true) { return }
         }
-        nextWaiter?.resolve(true)
     }
 
     private func acquireSlot(
@@ -240,13 +250,20 @@ public final class BoundedLivePhotoMetadataLoader: LivePhotoMetadataLoading, @un
         scanID currentScanID: UInt64
     ) async -> Outcome? {
         let deadline = DispatchTime.now().uptimeNanoseconds &+ timeoutNanoseconds
+        // True after a freed slot was handed to this waiter and not yet taken.
+        var holdsWake = false
         while true {
-            if Task.isCancelled { return .cancelled }
+            if Task.isCancelled {
+                // A slot handed to this waiter but not used goes to the next one.
+                if holdsWake { wakeNextSlotWaiter() }
+                return .cancelled
+            }
             enum Attempt {
                 case acquired
                 case rejected(Outcome)
                 case wait(UUID, SlotGate)
             }
+            let wasWoken = holdsWake
             let attempt: Attempt = lock.synchronized {
                 guard loadGeneration == generation else { return .rejected(.cancelled) }
                 if currentScanID == scanID && circuitOpen { return .rejected(.circuitOpen) }
@@ -256,13 +273,21 @@ public final class BoundedLivePhotoMetadataLoader: LivePhotoMetadataLoading, @un
                 }
                 let waiterID = UUID()
                 let slotGate = SlotGate()
-                slotWaiters.append((id: waiterID, gate: slotGate))
+                // A woken waiter whose slot was taken first keeps its place at the
+                // front of the line instead of going to the back.
+                if wasWoken {
+                    slotWaiters.insert((id: waiterID, gate: slotGate), at: 0)
+                } else {
+                    slotWaiters.append((id: waiterID, gate: slotGate))
+                }
                 return .wait(waiterID, slotGate)
             }
+            holdsWake = false
             switch attempt {
             case .acquired:
                 return nil
             case let .rejected(outcome):
+                if wasWoken { wakeNextSlotWaiter() }
                 return outcome
             case let .wait(waiterID, slotGate):
                 let now = DispatchTime.now().uptimeNanoseconds
@@ -294,6 +319,7 @@ public final class BoundedLivePhotoMetadataLoader: LivePhotoMetadataLoading, @un
                     }
                     return Task.isCancelled ? .cancelled : .timedOut
                 }
+                holdsWake = true
             }
         }
     }
