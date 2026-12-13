@@ -1,3 +1,4 @@
+import SQLite3
 import XCTest
 @testable import ChronoframeCore
 
@@ -191,6 +192,242 @@ final class DryRunPlannerExtraTests: XCTestCase {
         let planner = DryRunPlanner()
         let result = try planner.plan(sourceRoot: temporaryDirectory, destinationRoot: temporaryDirectory)
         XCTAssertEqual(result.transfers.count, 0)
+    }
+
+    // AGENTS-INVARIANT: 30
+    func testDropManifestWithFolderAndContainedFilePlansPrimaryOnlyNeverDuplicate() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DryRunPlannerCF16-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let trip = root.appendingPathComponent("Trip", isDirectory: true)
+        let stage = root.appendingPathComponent("stage", isDirectory: true)
+        let dest = root.appendingPathComponent("dest", isDirectory: true)
+        try FileManager.default.createDirectory(at: trip, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dest, withIntermediateDirectories: true)
+
+        let photo = trip.appendingPathComponent("IMG_20240501_120000.jpg")
+        try Data("unique-photo-bytes".utf8).write(to: photo)
+
+        let manifest: [String: Any] = [
+            "allowsExternalItems": true,
+            "items": [
+                ["path": trip.path, "isDirectory": true],
+                ["path": photo.path, "isDirectory": false],
+            ],
+        ]
+        try JSONSerialization.data(withJSONObject: manifest)
+            .write(to: stage.appendingPathComponent(".chronoframe_drop_manifest.json"))
+
+        let planner = DryRunPlanner()
+        for result in [
+            try planner.plan(sourceRoot: stage, destinationRoot: dest),
+            try await planner.planAsync(sourceRoot: stage, destinationRoot: dest),
+        ] {
+            XCTAssertEqual(result.discoveredSourceCount, 1)
+            XCTAssertEqual(result.counts.newCount, 1)
+            XCTAssertEqual(result.counts.duplicateCount, 0)
+            XCTAssertEqual(result.transfers.count, 1)
+            XCTAssertFalse(result.transfers[0].isDuplicate)
+            XCTAssertFalse(result.transfers[0].destinationPath.contains("/Duplicate/"))
+        }
+
+        // Negative case: two genuinely distinct files with identical content in a drop manifest
+        // must still plan as 1 primary + 1 duplicate.
+        let otherTrip = root.appendingPathComponent("OtherTrip", isDirectory: true)
+        try FileManager.default.createDirectory(at: otherTrip, withIntermediateDirectories: true)
+        let duplicateCopy = otherTrip.appendingPathComponent("IMG_20240501_120000_copy.jpg")
+        try Data("unique-photo-bytes".utf8).write(to: duplicateCopy)
+        let twoFileStage = root.appendingPathComponent("stage-distinct-dups", isDirectory: true)
+        try FileManager.default.createDirectory(at: twoFileStage, withIntermediateDirectories: true)
+        let dupManifest: [String: Any] = [
+            "allowsExternalItems": true,
+            "items": [
+                ["path": trip.path, "isDirectory": true],
+                ["path": duplicateCopy.path, "isDirectory": false],
+            ],
+        ]
+        try JSONSerialization.data(withJSONObject: dupManifest)
+            .write(to: twoFileStage.appendingPathComponent(".chronoframe_drop_manifest.json"))
+
+        let dupResult = try await planner.planAsync(sourceRoot: twoFileStage, destinationRoot: dest)
+        XCTAssertEqual(dupResult.discoveredSourceCount, 2)
+        XCTAssertEqual(dupResult.counts.newCount, 1)
+        XCTAssertEqual(dupResult.counts.duplicateCount, 1)
+        XCTAssertEqual(dupResult.transfers.filter { !$0.isDuplicate }.count, 1)
+        XCTAssertEqual(dupResult.transfers.filter(\.isDuplicate).count, 1)
+    }
+
+    func testPlanAsyncPropagatesFileCacheCheckpointSQLiteErrorInsteadOfCancellationError() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DryRunPlannerCF17-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let source = root.appendingPathComponent("source", isDirectory: true)
+        let dest = root.appendingPathComponent("dest", isDirectory: true)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dest, withIntermediateDirectories: true)
+
+        // Create >512 files so FileCacheCheckpointWriter flushes mid-batch during processFiles.
+        for index in 0..<520 {
+            let file = source.appendingPathComponent(String(format: "IMG_20240501_%06d.jpg", index))
+            try Data("file-\(index)".utf8).write(to: file)
+        }
+
+        let dbURL = dest.appendingPathComponent(".organize_cache.db")
+        let database = try OrganizerDatabase(url: dbURL)
+        database.close()
+
+        var rawDB: OpaquePointer?
+        XCTAssertEqual(sqlite3_open_v2(dbURL.path, &rawDB, SQLITE_OPEN_READWRITE, nil), SQLITE_OK)
+        defer { sqlite3_close(rawDB) }
+        let triggerSQL = """
+            CREATE TRIGGER fail_filecache_insert
+            BEFORE INSERT ON FileCache
+            BEGIN
+                SELECT RAISE(ABORT, 'simulated checkpoint write failure');
+            END;
+            """
+        XCTAssertEqual(sqlite3_exec(rawDB, triggerSQL, nil, nil, nil), SQLITE_OK)
+
+        let planner = DryRunPlanner()
+        do {
+            _ = try await planner.planAsync(sourceRoot: source, destinationRoot: dest, workerCount: 2)
+            XCTFail("Expected planAsync to throw OrganizerDatabaseError on checkpoint failure")
+        } catch is CancellationError {
+            XCTFail("planAsync threw CancellationError instead of propagating the SQLite checkpoint error")
+        } catch let error as OrganizerDatabaseError {
+            XCTAssertTrue(
+                error.localizedDescription.contains("simulated checkpoint write failure"),
+                "Expected underlying SQLite error message, got: \(error.localizedDescription)"
+            )
+        } catch {
+            XCTFail("Expected OrganizerDatabaseError, got \(error)")
+        }
+
+        // Negative case: when explicitly cancelled, planAsync still throws CancellationError.
+        do {
+            _ = try await planner.planAsync(
+                sourceRoot: source,
+                destinationRoot: dest,
+                workerCount: 2,
+                isCancelled: { true }
+            )
+            XCTFail("Expected CancellationError when isCancelled returns true")
+        } catch is CancellationError {
+            // Expected.
+        } catch {
+            XCTFail("Expected CancellationError when cancelled, got \(error)")
+        }
+    }
+
+    func testDestinationUnderAncestorNamedDuplicateContinuesPrimarySequence() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DryRunPlannerCF24-Ancestor-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let source = root.appendingPathComponent("source", isDirectory: true)
+        let dest = root
+            .appendingPathComponent("Duplicate", isDirectory: true)
+            .appendingPathComponent("Organized", isDirectory: true)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: dest.appendingPathComponent("2024/05/01", isDirectory: true),
+            withIntermediateDirectories: true
+        )
+
+        let existingPrimary = dest.appendingPathComponent("2024/05/01/2024-05-01_001.jpg")
+        try Data("existing-primary".utf8).write(to: existingPrimary)
+
+        let newSource = source.appendingPathComponent("IMG_20240501_120000.jpg")
+        try Data("new-photo-bytes".utf8).write(to: newSource)
+
+        let planner = DryRunPlanner()
+        for result in [
+            try planner.plan(sourceRoot: source, destinationRoot: dest),
+            try await planner.planAsync(sourceRoot: source, destinationRoot: dest),
+        ] {
+            XCTAssertEqual(result.copyPlan.sequenceState.primaryByDate["2024-05-01"], 2)
+            XCTAssertEqual(result.transfers.count, 1)
+            XCTAssertTrue(
+                result.transfers[0].destinationPath.hasSuffix("/2024/05/01/2024-05-01_002.jpg"),
+                "Expected sequence _002 under Duplicate ancestor, got \(result.transfers[0].destinationPath)"
+            )
+        }
+    }
+
+    func testDestinationIndexPrefersPrimaryPathOverDuplicateForEditedVariantRelink() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DryRunPlannerCF24-PrefersPrimary-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let source = root.appendingPathComponent("source", isDirectory: true)
+        let dest = root.appendingPathComponent("dest", isDirectory: true)
+        let primaryDir = dest.appendingPathComponent("2024/05/01", isDirectory: true)
+        let duplicateDir = dest.appendingPathComponent("Duplicate/2024/05/01", isDirectory: true)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: primaryDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: duplicateDir, withIntermediateDirectories: true)
+
+        let originalBytes = Data("original-photo-bytes".utf8)
+        let existingPrimary = primaryDir.appendingPathComponent("2024-05-01_001.jpg")
+        let existingDuplicate = duplicateDir.appendingPathComponent("2024-05-01_001.jpg")
+        try originalBytes.write(to: existingPrimary)
+        try originalBytes.write(to: existingDuplicate)
+
+        try originalBytes.write(to: source.appendingPathComponent("IMG_20240501_120000.jpg"))
+        try Data("edited-photo-bytes".utf8).write(to: source.appendingPathComponent("IMG_20240501_120000-edited.jpg"))
+
+        let planner = DryRunPlanner()
+        for result in [
+            try planner.plan(sourceRoot: source, destinationRoot: dest),
+            try await planner.planAsync(sourceRoot: source, destinationRoot: dest),
+        ] {
+            let editedTransfer = try XCTUnwrap(result.transfers.first)
+            XCTAssertTrue(
+                editedTransfer.destinationPath.hasSuffix("/2024/05/01/2024-05-01_001-edited.jpg"),
+                "Expected -edited variant beside primary copy, got \(editedTransfer.destinationPath)"
+            )
+            XCTAssertFalse(
+                editedTransfer.destinationPath.contains("/Duplicate/"),
+                "Must not relink -edited variant into Duplicate/: \(editedTransfer.destinationPath)"
+            )
+            XCTAssertFalse(editedTransfer.isDuplicate)
+        }
+    }
+
+    func testDryRunPlannerDoesNotOverflowOnExistingIntMaxSequenceFilename() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DryRunPlannerCF39-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let source = root.appendingPathComponent("source", isDirectory: true)
+        let dest = root.appendingPathComponent("dest", isDirectory: true)
+        let dayDir = dest.appendingPathComponent("2024/05/01", isDirectory: true)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dayDir, withIntermediateDirectories: true)
+
+        try Data("huge".utf8).write(to: dayDir.appendingPathComponent("2024-05-01_\(Int.max).jpg"))
+        try Data("normal".utf8).write(to: dayDir.appendingPathComponent("2024-05-01_005.jpg"))
+        try Data("new-photo".utf8).write(to: source.appendingPathComponent("IMG_20240501_120000.jpg"))
+
+        let planner = DryRunPlanner()
+        for result in [
+            try planner.plan(sourceRoot: source, destinationRoot: dest),
+            try await planner.planAsync(sourceRoot: source, destinationRoot: dest),
+        ] {
+            XCTAssertEqual(result.transfers.count, 1)
+            XCTAssertTrue(
+                result.transfers[0].destinationPath.hasSuffix("/2024/05/01/2024-05-01_006.jpg"),
+                "Expected Int.max filename to be ignored and sequence to continue from 005 -> 006, got \(result.transfers[0].destinationPath)"
+            )
+        }
     }
 }
 

@@ -981,14 +981,29 @@ public final class RunSessionStore: ObservableObject {
     /// Planning can stop before there is an execution result or receipt. Only
     /// synthesize its cancellation once the engine has actually ended; a copy
     /// run supplies an authoritative `.complete` before finishing the stream.
+    /// If the stream ends without `.complete` while nobody cancelled, fail
+    /// closed rather than hanging in `.running` with an open security scope.
     private func finishCancelledStreamIfNeeded() {
-        guard isCancelling, status == .running else { return }
-        consume(.complete(RunSummary(
-            status: .cancelled,
-            title: CoreL10n.text("Cancelled"),
-            metrics: metrics,
-            artifacts: artifacts
-        )))
+        guard status == .running else { return }
+        if isCancelling {
+            consume(.complete(RunSummary(
+                status: .cancelled,
+                title: CoreL10n.text("Cancelled"),
+                metrics: metrics,
+                artifacts: artifacts
+            )))
+        } else {
+            // A blocking prompt the engine raised before ending is the real
+            // reason the run stopped: fail with its message and keep it up.
+            let blockingPrompt = prompt?.kind == .blockingError ? prompt : nil
+            handleFailure(
+                message: blockingPrompt?.message
+                    ?? CoreL10n.text("The operation stopped unexpectedly before finishing. Your source files were untouched.")
+            )
+            if let blockingPrompt {
+                prompt = blockingPrompt
+            }
+        }
     }
 
     /// A click can arrive before the consumer task calls engine.start(), so
