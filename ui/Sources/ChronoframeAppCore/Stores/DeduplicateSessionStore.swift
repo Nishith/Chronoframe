@@ -832,7 +832,7 @@ public final class DeduplicateSessionStore: ObservableObject {
         let oldDecisions = decisions
         let oldApproved = approvedClusterIDs
         var byPath = decisions.byPath
-        for (path, decision) in suggestedDecisions(for: [cluster]).byPath {
+        for (path, decision) in acceptDecisions(for: [cluster]) {
             byPath[path] = decision
         }
         // #301: keep the person's pair keep-overrides; only the per-path choices change.
@@ -908,7 +908,7 @@ public final class DeduplicateSessionStore: ObservableObject {
         let oldDecisions = decisions
         let oldApproved = approvedClusterIDs
         var byPath = decisions.byPath
-        for (path, decision) in suggestedDecisions(for: laneClusters).byPath {
+        for (path, decision) in acceptDecisions(for: laneClusters) {
             byPath[path] = decision
         }
         // #301: keep the person's pair keep-overrides; only the per-path choices change.
@@ -932,7 +932,7 @@ public final class DeduplicateSessionStore: ObservableObject {
         let oldDecisions = decisions
         let oldApproved = approvedClusterIDs
         var byPath = decisions.byPath
-        for (path, decision) in suggestedDecisions(for: listed).byPath {
+        for (path, decision) in acceptDecisions(for: listed) {
             byPath[path] = decision
         }
         decisions = DedupeDecisions(byPath: byPath, pairKeepOverrides: decisions.pairKeepOverrides)
@@ -1229,7 +1229,7 @@ public final class DeduplicateSessionStore: ObservableObject {
             // from here cannot reach their files.
             let otherLanePaths = Set(unreviewedByLane.filter { $0.key != lane }.values.flatMap { $0.flatMap { $0.members.map(\.path) } })
             let plan = DeduplicationPlanner.plan(
-                decisions: suggestedDecisions(for: laneClusters),
+                decisions: DedupeDecisions(byPath: acceptDecisions(for: laneClusters)),
                 clusters: laneClusters,
                 configuration: configuration,
                 snapshot: snapshot,
@@ -1256,7 +1256,11 @@ public final class DeduplicateSessionStore: ObservableObject {
                 for member in cluster.members {
                     // INV-31: a suggestion never marks an edited variant Delete.
                     // INV-35: nor a file in a protected folder.
-                    byPath[member.path] = keepers.contains(member.id) || member.isProtectedEditedVariant || isKeptByProtection(path: member.path) ? .keep : .delete
+                    // Keep-wins across overlapping groups, as in the planner (CF-18).
+                    let decision: DedupeDecision = keepers.contains(member.id) || member.isProtectedEditedVariant || isKeptByProtection(path: member.path) ? .keep : .delete
+                    if byPath[member.path] != .keep {
+                        byPath[member.path] = decision
+                    }
                 }
             }
             return DedupeDecisions(byPath: byPath)
@@ -1269,7 +1273,36 @@ public final class DeduplicateSessionStore: ObservableObject {
 
     /// The decision "Accept" will store for `member`; Quick Review shows this.
     public func suggestedDecision(for member: PhotoCandidate, in cluster: DuplicateCluster) -> DedupeDecision {
-        suggestedDecisions(for: [cluster]).byPath[member.path] ?? .keep
+        acceptDecisions(for: [cluster])[member.path] ?? .keep
+    }
+
+    /// What Accept stores for the members of `accepted`. Keep-wins across groups (CF-18):
+    /// a file another group keeps is never turned into Delete, so the outcome does not
+    /// depend on which group is accepted first. "Another group" is an unreviewed group
+    /// that shares the file and suggests keeping it, or a reviewed group whose stored
+    /// decision for it is Keep. This only ever turns a Delete into a Keep.
+    private func acceptDecisions(for accepted: [DuplicateCluster]) -> [String: DedupeDecision] {
+        var result = suggestedDecisions(for: accepted).byPath
+        let acceptedIDs = Set(accepted.map(\.id))
+        var overlapping: [DuplicateCluster] = []
+        var keptByReviewedGroup: Set<String> = []
+        for cluster in clusters where !acceptedIDs.contains(cluster.id) {
+            let shared = cluster.members.map(\.path).filter { result[$0] == .delete }
+            guard !shared.isEmpty else { continue }
+            if approvedClusterIDs.contains(cluster.id) {
+                keptByReviewedGroup.formUnion(shared.filter { decisions.byPath[$0] == .keep })
+            } else {
+                overlapping.append(cluster)
+            }
+        }
+        guard !overlapping.isEmpty || !keptByReviewedGroup.isEmpty else { return result }
+        let withOverlap = overlapping.isEmpty ? [:] : suggestedDecisions(for: accepted + overlapping).byPath
+        for (path, decision) in result where decision == .delete {
+            if keptByReviewedGroup.contains(path) || withOverlap[path] == .keep {
+                result[path] = .keep
+            }
+        }
+        return result
     }
 
     private func automaticDecisions(for clusters: [DuplicateCluster]) -> DedupeDecisions {
