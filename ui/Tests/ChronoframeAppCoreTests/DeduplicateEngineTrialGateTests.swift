@@ -419,6 +419,97 @@ final class DeduplicateEngineTrialGateTests: XCTestCase {
             XCTAssertFalse(FileManager.default.fileExists(atPath: fileURL.path))
         }
     }
+
+    // AGENTS-INVARIANT: 19
+    @MainActor
+    func testCancelDuringActiveCommitHoldsDestinationLockUntilExecutorFinishes() async throws {
+        let fixture = try destinationWithPlan(fileCount: 2)
+        let enteredTrash = DispatchSemaphore(value: 0)
+        let allowTrashToFinish = DispatchSemaphore(value: 0)
+        let blockingOps = BlockingTrashOperations(
+            trashRoot: temporaryDirectoryURL.appendingPathComponent("trash", isDirectory: true),
+            onFirstTrashEnter: {
+                enteredTrash.signal()
+                allowTrashToFinish.wait()
+            }
+        )
+        let engine = NativeDeduplicateEngine(
+            authorizer: UnrestrictedTrialAuthorizer(),
+            executor: DeduplicateExecutor(fileOperations: blockingOps)
+        )
+
+        let stream = try engine.commit(
+            plan: fixture.plan,
+            configuration: DeduplicateConfiguration(destinationPath: fixture.root.path)
+        )
+        let drainTask = Task { try await Self.drain(stream) }
+
+        let entered: Bool = await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(returning: enteredTrash.wait(timeout: .now() + 5) == .success)
+            }
+        }
+        XCTAssertTrue(entered, "Executor should have entered trashItem")
+
+        // Cancel while Trash move is still in flight.
+        engine.cancelCurrentScan()
+
+        // INV-19: The destination lock MUST remain held while the executor is still
+        // finishing its in-flight Trash move and finalizing its ABORTED receipt.
+        XCTAssertThrowsError(
+            try DestinationOperationLock.acquire(
+                destinationRoot: fixture.root,
+                surface: "test",
+                operation: "competing operation"
+            ),
+            "Lock must remain held until the cancelled commit executor finishes"
+        )
+
+        allowTrashToFinish.signal()
+        _ = try await drainTask.value
+
+        // Once the commit stream finishes, the lock must be released cleanly.
+        let leaseAfter = try DestinationOperationLock.acquire(
+            destinationRoot: fixture.root,
+            surface: "test",
+            operation: "after commit"
+        )
+        leaseAfter.release()
+    }
+}
+
+private final class BlockingTrashOperations: DeduplicateFileOperations, @unchecked Sendable {
+    private let trashRoot: URL
+    private let lock = NSLock()
+    private var didEnter = false
+    private let onFirstTrashEnter: @Sendable () -> Void
+
+    init(trashRoot: URL, onFirstTrashEnter: @escaping @Sendable () -> Void) {
+        self.trashRoot = trashRoot
+        self.onFirstTrashEnter = onFirstTrashEnter
+    }
+
+    func removeItem(at url: URL) throws { try FileManager.default.removeItem(at: url) }
+    func moveItem(at sourceURL: URL, to destinationURL: URL) throws {
+        try FileManager.default.moveItem(at: sourceURL, to: destinationURL)
+    }
+    func createDirectory(at url: URL, withIntermediateDirectories createIntermediates: Bool) throws {
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: createIntermediates)
+    }
+    func trashItem(at url: URL) throws -> URL? {
+        let shouldBlock: Bool = lock.withLock {
+            if didEnter { return false }
+            didEnter = true
+            return true
+        }
+        if shouldBlock {
+            onFirstTrashEnter()
+        }
+        try FileManager.default.createDirectory(at: trashRoot, withIntermediateDirectories: true)
+        let trashURL = trashRoot.appendingPathComponent("\(UUID().uuidString)-\(url.lastPathComponent)")
+        try FileManager.default.moveItem(at: url, to: trashURL)
+        return trashURL
+    }
 }
 
 /// Pins the reconciliation outcome so settling is tested without staging Trash

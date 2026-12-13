@@ -282,6 +282,12 @@ public final class MutationRecoveryCoordinator: @unchecked Sendable {
                 presenceChecker.presence(at: $0)
             } ?? .missing
 
+            if record.state == .restored, originalPresence == .exists, quarantinePresence == .missing {
+                untouchedPaths.insert(record.originalPath)
+                recovered += 1
+                continue
+            }
+
             if quarantinePresence == .exists, let quarantinePath = record.quarantinePath {
                 if originalPresence == .missing {
                     do {

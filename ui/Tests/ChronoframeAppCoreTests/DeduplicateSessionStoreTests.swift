@@ -2026,4 +2026,98 @@ final class DeduplicateSessionStoreTests: XCTestCase {
         XCTAssertNil(store.savedReviewForCurrentFolder)
         XCTAssertNil(store.restoredReview)
     }
+
+    // AGENTS-INVARIANT: 19
+    @MainActor
+    func testCancelDuringCommitRetainsSecurityScopeAndWaitsForStreamCompletion() async throws {
+        let cluster = laneCluster("only", lane: .identical, deletes: 1)
+        let controllableEngine = ControllableCommitDeduplicateEngine(clusters: [cluster])
+        let store = DeduplicateSessionStore(
+            engine: controllableEngine,
+            runHistoryStore: UserDefaultsDeduplicateRunHistoryStore(defaults: defaults),
+            reviewSnapshotStore: InMemoryDeduplicateReviewSnapshotStore()
+        )
+        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
+        let ready = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(ready)
+        store.acceptSuggestions(in: .identical)
+        store.prepareReviewedCommitPlan()
+
+        var scopeClosed = false
+        let scope = SecurityScopedFolderAccess(accessedURLs: [URL(fileURLWithPath: "/dest")]) { _ in
+            scopeClosed = true
+        }
+        store.commitReviewed(
+            configuration: DeduplicateConfiguration(destinationPath: "/dest"),
+            securityScope: scope
+        )
+        XCTAssertEqual(store.status, .committing)
+
+        store.cancel()
+
+        XCTAssertEqual(controllableEngine.cancelCalls, 1)
+        XCTAssertFalse(scopeClosed, "Security scope must stay open until the commit stream finishes")
+        XCTAssertEqual(store.status, .committing, "Status must wait for commit stream finalization rather than snapping to idle")
+
+        controllableEngine.finishCommit(summary: DeduplicateCommitSummary(
+            deletedCount: 0,
+            failedCount: 0,
+            bytesReclaimed: 0,
+            receiptPath: nil,
+            hardDelete: false
+        ))
+        let settled = await waitForCondition { store.status == .completed }
+        XCTAssertTrue(settled)
+        XCTAssertTrue(scopeClosed, "Security scope must close once the commit stream completes")
+    }
+}
+
+@MainActor
+private final class ControllableCommitDeduplicateEngine: DeduplicateEngine {
+    let clusters: [DuplicateCluster]
+    var cancelCalls = 0
+    private var commitContinuation: AsyncThrowingStream<DeduplicateCommitEvent, Error>.Continuation?
+
+    init(clusters: [DuplicateCluster]) {
+        self.clusters = clusters
+    }
+
+    func scan(_ configuration: DeduplicateConfiguration) throws -> AsyncThrowingStream<DeduplicateEvent, Error> {
+        let clusters = self.clusters
+        return AsyncThrowingStream { continuation in
+            for cluster in clusters {
+                continuation.yield(.clusterDiscovered(cluster))
+            }
+            continuation.yield(.complete(DeduplicateSummary(
+                clusterCounts: [.exactDuplicate: clusters.count],
+                totalRecoverableBytes: 100,
+                totalCandidatesScanned: clusters.flatMap(\.members).count
+            )))
+            continuation.finish()
+        }
+    }
+
+    func cancelCurrentScan() {
+        cancelCalls += 1
+    }
+
+    func commit(
+        plan: DeduplicationPlan,
+        configuration: DeduplicateConfiguration
+    ) throws -> AsyncThrowingStream<DeduplicateCommitEvent, Error> {
+        AsyncThrowingStream { continuation in
+            self.commitContinuation = continuation
+            continuation.yield(.started(totalToDelete: plan.items.count))
+        }
+    }
+
+    func finishCommit(summary: DeduplicateCommitSummary) {
+        commitContinuation?.yield(.complete(summary))
+        commitContinuation?.finish()
+        commitContinuation = nil
+    }
+
+    func revert(receiptURL: URL, destinationRoot: String) throws -> AsyncThrowingStream<DeduplicateCommitEvent, Error> {
+        AsyncThrowingStream { $0.finish() }
+    }
 }
