@@ -417,6 +417,41 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
         }
     }
 
+    func testCleanupTemporaryFilesRemovesEditedVariantAndTakeoutSupplementalOrphans() throws {
+        let destinationRoot = temporaryDirectoryURL.appendingPathComponent("edited-takeout-orphans", isDirectory: true)
+        let dayDirectory = destinationRoot.appendingPathComponent("2024/03/01", isDirectory: true)
+        try FileManager.default.createDirectory(at: dayDirectory, withIntermediateDirectories: true)
+
+        let uuid = "8F3A2C1D-8F3A-2C1D-8F3A-2C1D8F3A2C1D"
+        let orphans = [
+            dayDirectory.appendingPathComponent("2024-03-01_007-edited.jpg.\(uuid).tmp"),
+            dayDirectory.appendingPathComponent("2024-03-01_007-edited_collision_1.heic.\(uuid).tmp"),
+            dayDirectory.appendingPathComponent("2024-03-01_007_collision_1-edited.jpg.\(uuid).tmp"),
+            dayDirectory.appendingPathComponent("2024-03-01_007.jpg.supplemental-metadata.json.\(uuid).tmp"),
+            dayDirectory.appendingPathComponent("2024-03-01_007-edited.jpg.supplemental-metadata.json.\(uuid).tmp"),
+            dayDirectory.appendingPathComponent("2024-03-01_007.jpg.supplemental-metadata_collision_1.json.\(uuid).tmp"),
+            destinationRoot.appendingPathComponent("Unknown_002.heic.supplemental-metadata.json.\(uuid).tmp"),
+        ]
+        let kept = [
+            dayDirectory.appendingPathComponent("2024-03-01_007.jpg.supplemental-metadata.json.tmp"),
+            dayDirectory.appendingPathComponent("user-edited.jpg.\(uuid).tmp"),
+        ]
+
+        for url in orphans + kept {
+            try Data("payload".utf8).write(to: url)
+        }
+
+        let cleaned = TransferExecutor().cleanupTemporaryFiles(at: destinationRoot)
+
+        XCTAssertEqual(cleaned, orphans.count)
+        for url in orphans {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "\(url.lastPathComponent) must be cleaned")
+        }
+        for url in kept {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), "\(url.lastPathComponent) must survive cleanup")
+        }
+    }
+
     // MARK: - PersistentRunLogger rotation
 
     /// When the existing log is past the configured size cap, opening must
@@ -973,6 +1008,58 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
         XCTAssertEqual(
             try executor.collisionResolvedPath(for: jpegURL.path),
             destinationRoot.appendingPathComponent("2024-01-01_002_collision_1.jpg").path
+        )
+    }
+
+    // AGENTS-INVARIANT: 4
+    func testCollisionResolvedPathAdvancesPastDanglingSymlink() throws {
+        let destinationRoot = temporaryDirectoryURL.appendingPathComponent("dangling-collisions", isDirectory: true)
+        try FileManager.default.createDirectory(at: destinationRoot, withIntermediateDirectories: true)
+        let executor = TransferExecutor()
+
+        let requestedURL = destinationRoot.appendingPathComponent("2024-01-01_001.jpg")
+        let missingTarget = destinationRoot.appendingPathComponent("does-not-exist.jpg")
+        try FileManager.default.createSymbolicLink(at: requestedURL, withDestinationURL: missingTarget)
+
+        XCTAssertEqual(
+            try executor.collisionResolvedPath(for: requestedURL.path),
+            destinationRoot.appendingPathComponent("2024-01-01_001_collision_1.jpg").path,
+            "Dangling symlink at requested destination must be treated as occupied and advance to _collision_1"
+        )
+
+        // End-to-end copy over a dangling symlink at the planned destination succeeds at _collision_1.
+        let sourceURL = temporaryDirectoryURL.appendingPathComponent("src-photo.jpg")
+        try Data("photo-bytes".utf8).write(to: sourceURL)
+        let identity = try FileIdentityHasher().hashIdentity(at: sourceURL)
+        let dbURL = destinationRoot.appendingPathComponent(".organize_cache.db")
+        let database = try OrganizerDatabase(url: dbURL)
+        defer { database.close() }
+        let runID = UUID()
+        try database.enqueueQueuedJobs([
+            QueuedCopyJob(
+                sourcePath: sourceURL.path,
+                destinationPath: requestedURL.path,
+                hash: identity.rawValue,
+                status: .pending,
+                runID: runID
+            ),
+        ])
+        let runLogger = PersistentRunLogger(
+            logURL: destinationRoot.appendingPathComponent(".organize_log.txt")
+        )
+        let result = try executor.executeQueuedJobs(
+            database: database,
+            destinationRoot: destinationRoot,
+            verifyCopies: true,
+            runLogger: runLogger,
+            runID: runID
+        )
+        XCTAssertEqual(result.copiedCount, 1)
+        XCTAssertEqual(result.failedCount, 0)
+        XCTAssertTrue(
+            FileManager.default.fileExists(
+                atPath: destinationRoot.appendingPathComponent("2024-01-01_001_collision_1.jpg").path
+            )
         )
     }
 

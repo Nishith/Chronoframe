@@ -209,10 +209,11 @@ public struct TransferExecutor: Sendable {
     public static let maxCollisionCount = 9_999
     public static let destinationCacheBatchSize = 256
 
-    // Matches Chronoframe's own .tmp files only. Update both sides if the
-    // filename convention changes.
+    // Matches Chronoframe's own .tmp files only (including `-edited` variants
+    // and `.supplemental-metadata.json` Takeout sidecars). Update both sides if
+    // the filename convention changes.
     private static let chronoframeTmpPattern: NSRegularExpression? = try? NSRegularExpression(
-        pattern: #"^(?:\d{4}-\d{2}-\d{2}|Unknown)_\d+(?:_collision_\d+)?\.[a-zA-Z0-9]+(?:\.[a-zA-Z0-9]+(?=\.[0-9a-fA-F-]{36}\.tmp$))?(?:\.[0-9a-fA-F-]{36})?\.tmp$"#
+        pattern: #"^(?:\d{4}-\d{2}-\d{2}|Unknown)_\d+(?:_collision_\d+)?(?:(?i:-edited))?(?:_collision_\d+)?\.[a-zA-Z0-9]+(?:(?:\.[a-zA-Z0-9]+|(?i:\.supplemental-metadata(?:_collision_\d+)?\.json))(?=\.[0-9a-fA-F-]{36}\.tmp$))?(?:\.[0-9a-fA-F-]{36})?\.tmp$"#
     )
 
     public var fileHasher: FileIdentityHasher
@@ -1083,8 +1084,13 @@ public struct TransferExecutor: Sendable {
         )
     }
 
+    private static func pathEntryExists(atPath path: String) -> Bool {
+        var st = stat()
+        return path.withCString { lstat($0, &st) == 0 }
+    }
+
     func collisionResolvedPath(for requestedPath: String) throws -> String {
-        if !FileManager.default.fileExists(atPath: requestedPath) {
+        if !Self.pathEntryExists(atPath: requestedPath) {
             return requestedPath
         }
 
@@ -1102,7 +1108,7 @@ public struct TransferExecutor: Sendable {
             }
 
             let candidatePath = destinationDirectoryURL.appendingPathComponent(filename).path
-            if !FileManager.default.fileExists(atPath: candidatePath) {
+            if !Self.pathEntryExists(atPath: candidatePath) {
                 return candidatePath
             }
         }
@@ -1113,7 +1119,7 @@ public struct TransferExecutor: Sendable {
     private func uniqueTemporaryCopyPath(for requestedPath: String) throws -> String {
         for _ in 0...Self.maxCollisionCount {
             let candidatePath = "\(requestedPath).\(UUID().uuidString)\(Self.orphanedTemporarySuffix)"
-            if !FileManager.default.fileExists(atPath: candidatePath) {
+            if !Self.pathEntryExists(atPath: candidatePath) {
                 return candidatePath
             }
         }
