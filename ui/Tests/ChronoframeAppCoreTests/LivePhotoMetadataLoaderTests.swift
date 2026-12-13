@@ -143,4 +143,69 @@ final class LivePhotoMetadataLoaderTests: XCTestCase {
         ] as? Bool
         XCTAssertEqual(preciseTiming, false)
     }
+
+    func testSingleTimedOutLoadDoesNotTripCircuitBreakerForSubsequentHealthyMovies() async {
+        let stuckURL = URL(fileURLWithPath: "/tmp/cf20-stuck-0.mov")
+        let healthyURLs = (1...7).map { URL(fileURLWithPath: "/tmp/cf20-ok-\($0).mov") }
+        let loader = BoundedLivePhotoMetadataLoader(
+            workerCount: 4,
+            timeoutSeconds: 0.03,
+            circuitBreakerTimeoutCount: 4,
+            identifierLoader: { asset in
+                if asset.url.path == stuckURL.path {
+                    await Self.delayIgnoringTaskCancellation(for: 0.35)
+                    return nil
+                }
+                await Self.delayIgnoringTaskCancellation(for: 0.008)
+                return "id-\(asset.url.lastPathComponent)"
+            }
+        )
+
+        let result = await loader.loadIdentifiers(for: [stuckURL] + healthyURLs)
+
+        XCTAssertEqual(result.unsupportedPaths, [stuckURL.path], "Only the stuck movie should fail")
+        for url in healthyURLs {
+            XCTAssertEqual(
+                result.identifiersByPath[url.path],
+                "id-\(url.lastPathComponent)",
+                "Healthy movie \(url.lastPathComponent) must not be rejected with circuitOpen after a single timeout"
+            )
+        }
+        XCTAssertEqual(loader.observedTimeoutCount, 1)
+    }
+
+    func testSubsequentScanRecoversAfterPriorTimeoutsWhileOldLoadWindsDown() async {
+        let stuck1 = URL(fileURLWithPath: "/tmp/cf20-scan1-stuck1.mov")
+        let stuck2 = URL(fileURLWithPath: "/tmp/cf20-scan1-stuck2.mov")
+        let healthy = URL(fileURLWithPath: "/tmp/cf20-scan2-ok.mov")
+        let loader = BoundedLivePhotoMetadataLoader(
+            workerCount: 2,
+            timeoutSeconds: 0.04,
+            circuitBreakerTimeoutCount: 2,
+            identifierLoader: { asset in
+                if asset.url.path == stuck1.path {
+                    await Self.delayIgnoringTaskCancellation(for: 0.05)
+                    return nil
+                }
+                if asset.url.path == stuck2.path {
+                    await Self.delayIgnoringTaskCancellation(for: 0.4)
+                    return nil
+                }
+                return "scan2-id"
+            }
+        )
+
+        // Scan 1 trips the circuit breaker (2 timeouts >= 2).
+        let first = await loader.loadIdentifiers(for: [stuck1, stuck2])
+        XCTAssertEqual(first.unsupportedPaths, [stuck1.path, stuck2.path])
+        XCTAssertEqual(loader.observedTimeoutCount, 2)
+
+        // Wait briefly so stuck1 finishes while stuck2 is STILL active (`active.isEmpty == false`).
+        try? await Task.sleep(nanoseconds: 40_000_000)
+
+        // Scan 2 must reset circuit state and succeed using the free worker slot.
+        let second = await loader.loadIdentifiers(for: [healthy])
+        XCTAssertEqual(second.identifiersByPath[healthy.path], "scan2-id")
+        XCTAssertTrue(second.unsupportedPaths.isEmpty)
+    }
 }
