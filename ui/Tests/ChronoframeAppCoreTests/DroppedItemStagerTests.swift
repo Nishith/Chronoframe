@@ -113,4 +113,30 @@ final class DroppedItemStagerTests: XCTestCase {
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: stagingRoot.path))
     }
+
+    // AGENTS-INVARIANT: 30
+    func testStageFolderAndContainedFilePrunesRedundantChildren() throws {
+        let trip = temporaryDirectory.appendingPathComponent("Trip", isDirectory: true)
+        let nested = trip.appendingPathComponent("Day1", isDirectory: true)
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        let photoInside = nested.appendingPathComponent("IMG_20240501_120000.jpg")
+        try Data("photo".utf8).write(to: photoInside)
+
+        let stager = DroppedItemStager(stagingRoot: stagingRoot)
+
+        // Dropping folder + file inside it (and subfolder inside it) collapses to single folder.
+        let collapsed = try stager.stage(urls: [photoInside, trip, nested])
+        XCTAssertTrue(collapsed.wasSingleFolder)
+        XCTAssertEqual(collapsed.itemCount, 1)
+        XCTAssertEqual(collapsed.sourceDirectory, trip.resolvingSymlinksInPath().standardizedFileURL)
+
+        // Dropping folder + child file + sibling file keeps only [folder, sibling file].
+        let sibling = temporaryDirectory.appendingPathComponent("IMG_20240502_120000.jpg")
+        try Data("sibling".utf8).write(to: sibling)
+        let staged = try stager.stage(urls: [trip, photoInside, sibling])
+        XCTAssertFalse(staged.wasSingleFolder)
+        XCTAssertEqual(staged.itemCount, 2)
+        let discovered = try MediaDiscovery.discoverMediaFiles(at: staged.sourceDirectory)
+        XCTAssertEqual(discovered.count, 2)
+    }
 }

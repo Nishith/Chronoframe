@@ -207,8 +207,8 @@ public struct DryRunPlanner: Sendable {
             )
             sourceDiscovery = (hinted.media, hinted.companions, [])
         }
-        let sourcePaths = sourceDiscovery.media
-        let companionSourcePaths = sourceDiscovery.companions
+        let sourcePaths = Self.deduplicatedPaths(sourceDiscovery.media)
+        let companionSourcePaths = Self.deduplicatedPaths(sourceDiscovery.companions)
         try Self.requireEveryHintedFile(in: sourcePaths, hints: sourceDateHints)
         let discoveredSourceCount = sourcePaths.count
         onEvent?(.phaseCompleted(phase: .discovery, result: RunPhaseResult(found: discoveredSourceCount)))
@@ -681,8 +681,8 @@ public struct DryRunPlanner: Sendable {
             )
             sourceDiscovery = (hinted.media, hinted.companions, [])
         }
-        let sourcePaths = sourceDiscovery.media
-        let companionSourcePaths = sourceDiscovery.companions
+        let sourcePaths = Self.deduplicatedPaths(sourceDiscovery.media)
+        let companionSourcePaths = Self.deduplicatedPaths(sourceDiscovery.companions)
         try Self.requireEveryHintedFile(in: sourcePaths, hints: sourceDateHints)
         let discoveredSourceCount = sourcePaths.count
         onEvent?(.phaseCompleted(phase: .discovery, result: RunPhaseResult(found: discoveredSourceCount)))
@@ -1163,6 +1163,15 @@ public struct DryRunPlanner: Sendable {
             // lstat-based, so a dangling symlink at the name still counts as taken.
             fileExists: { (try? FileManager.default.attributesOfItem(atPath: $0)) != nil }
         )
+    }
+
+    private static func deduplicatedPaths(_ paths: [String]) -> [String] {
+        var seen: Set<String> = []
+        seen.reserveCapacity(paths.count)
+        return paths.filter { path in
+            let key = URL(fileURLWithPath: path).standardizedFileURL.path
+            return seen.insert(key).inserted
+        }
     }
 
     private static func reviewOverrideKey(identity: FileIdentity, sourcePath: String) -> String {

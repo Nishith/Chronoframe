@@ -166,19 +166,28 @@ public struct DroppedItemStager {
         return isDir.boolValue
     }
 
-    /// Expands a list of URLs, resolving aliases, filtering out duplicates
-    /// and entries that don't exist on disk.
+    /// Expands a list of URLs, resolving aliases, filtering out duplicates,
+    /// entries contained inside another dropped directory, and entries that
+    /// don't exist on disk.
     private func dedupedResolved(urls: [URL]) -> [URL] {
         var seen: Set<String> = []
-        var result: [URL] = []
+        var resolvedURLs: [URL] = []
         for url in urls {
             let resolved = url.resolvingSymlinksInPath().standardizedFileURL
             guard fileManager.fileExists(atPath: resolved.path) else { continue }
             if seen.insert(resolved.path).inserted {
-                result.append(resolved)
+                resolvedURLs.append(resolved)
             }
         }
-        return result
+        let directoryPrefixes = resolvedURLs
+            .filter { isDirectory($0) }
+            .map { $0.path == "/" ? "/" : $0.path + "/" }
+        guard !directoryPrefixes.isEmpty else { return resolvedURLs }
+        return resolvedURLs.filter { url in
+            !directoryPrefixes.contains { prefix in
+                url.path.hasPrefix(prefix)
+            }
+        }
     }
 
     private func createFreshStagingDirectory(at date: Date) throws -> URL {

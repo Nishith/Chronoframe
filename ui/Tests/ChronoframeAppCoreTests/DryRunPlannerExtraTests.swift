@@ -192,6 +192,47 @@ final class DryRunPlannerExtraTests: XCTestCase {
         let result = try planner.plan(sourceRoot: temporaryDirectory, destinationRoot: temporaryDirectory)
         XCTAssertEqual(result.transfers.count, 0)
     }
+
+    // AGENTS-INVARIANT: 30
+    func testDropManifestWithFolderAndContainedFilePlansPrimaryOnlyNeverDuplicate() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DryRunPlannerCF16-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let trip = root.appendingPathComponent("Trip", isDirectory: true)
+        let stage = root.appendingPathComponent("stage", isDirectory: true)
+        let dest = root.appendingPathComponent("dest", isDirectory: true)
+        try FileManager.default.createDirectory(at: trip, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: stage, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dest, withIntermediateDirectories: true)
+
+        let photo = trip.appendingPathComponent("IMG_20240501_120000.jpg")
+        try Data("unique-photo-bytes".utf8).write(to: photo)
+
+        let manifest: [String: Any] = [
+            "allowsExternalItems": true,
+            "items": [
+                ["path": trip.path, "isDirectory": true],
+                ["path": photo.path, "isDirectory": false],
+            ],
+        ]
+        try JSONSerialization.data(withJSONObject: manifest)
+            .write(to: stage.appendingPathComponent(".chronoframe_drop_manifest.json"))
+
+        let planner = DryRunPlanner()
+        for result in [
+            try planner.plan(sourceRoot: stage, destinationRoot: dest),
+            try await planner.planAsync(sourceRoot: stage, destinationRoot: dest),
+        ] {
+            XCTAssertEqual(result.discoveredSourceCount, 1)
+            XCTAssertEqual(result.counts.newCount, 1)
+            XCTAssertEqual(result.counts.duplicateCount, 0)
+            XCTAssertEqual(result.transfers.count, 1)
+            XCTAssertFalse(result.transfers[0].isDuplicate)
+            XCTAssertFalse(result.transfers[0].destinationPath.contains("/Duplicate/"))
+        }
+    }
 }
 
 private final class LockedEvents: @unchecked Sendable {

@@ -397,11 +397,65 @@ final class ChronoframeCoreMediaDiscoveryTests: XCTestCase {
                 result.exclusions.listed.map { URL(fileURLWithPath: $0.path).lastPathComponent }.sorted(),
                 [".hidden.jpg", "notes.txt"]
             )
-            XCTAssertEqual(
-                result.exclusions.unassessedDirectories.map { URL(fileURLWithPath: $0).lastPathComponent },
-                ["locked"]
-            )
+        XCTAssertEqual(
+            result.exclusions.unassessedDirectories.map { URL(fileURLWithPath: $0).lastPathComponent },
+            ["locked"]
+        )
         }
+    }
+
+    // AGENTS-INVARIANT: 30
+    func testDropManifestContainingFolderAndContainedFileYieldsEachEntryOnce() throws {
+        let trip = temporaryDirectoryURL.appendingPathComponent("Trip", isDirectory: true)
+        let sub = trip.appendingPathComponent("Sub", isDirectory: true)
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+        let photo = sub.appendingPathComponent("IMG_20240501_120000.jpg")
+        let sidecar = sub.appendingPathComponent("IMG_20240501_120000.xmp")
+        let takeout = sub.appendingPathComponent("IMG_20240501_120000.jpg.json")
+        try Data("img".utf8).write(to: photo)
+        try Data("xmp".utf8).write(to: sidecar)
+        try Data("{}".utf8).write(to: takeout)
+
+        // Order 1: directory before contained file/subdir.
+        let stage1 = temporaryDirectoryURL.appendingPathComponent("stage1", isDirectory: true)
+        try FileManager.default.createDirectory(at: stage1, withIntermediateDirectories: true)
+        let manifest1: [String: Any] = [
+            "allowsExternalItems": true,
+            "items": [
+                ["path": trip.path, "isDirectory": true],
+                ["path": sub.path, "isDirectory": true],
+                ["path": photo.path, "isDirectory": false],
+                ["path": sidecar.path, "isDirectory": false],
+                ["path": takeout.path, "isDirectory": false],
+            ],
+        ]
+        try JSONSerialization.data(withJSONObject: manifest1)
+            .write(to: stage1.appendingPathComponent(".chronoframe_drop_manifest.json"))
+
+        let result1 = try MediaDiscovery.discoverMediaCompanionsAndTakeoutCandidates(at: stage1)
+        XCTAssertEqual(result1.media.count, 1)
+        XCTAssertEqual(result1.companions.count, 1)
+        XCTAssertEqual(result1.takeoutCandidates.count, 1)
+
+        // Order 2: contained file before parent directory.
+        let stage2 = temporaryDirectoryURL.appendingPathComponent("stage2", isDirectory: true)
+        try FileManager.default.createDirectory(at: stage2, withIntermediateDirectories: true)
+        let manifest2: [String: Any] = [
+            "allowsExternalItems": true,
+            "items": [
+                ["path": photo.path, "isDirectory": false],
+                ["path": sidecar.path, "isDirectory": false],
+                ["path": takeout.path, "isDirectory": false],
+                ["path": trip.path, "isDirectory": true],
+            ],
+        ]
+        try JSONSerialization.data(withJSONObject: manifest2)
+            .write(to: stage2.appendingPathComponent(".chronoframe_drop_manifest.json"))
+
+        let result2 = try MediaDiscovery.discoverMediaCompanionsAndTakeoutCandidates(at: stage2)
+        XCTAssertEqual(result2.media.count, 1)
+        XCTAssertEqual(result2.companions.count, 1)
+        XCTAssertEqual(result2.takeoutCandidates.count, 1)
     }
 
     private func normalize(_ path: String) -> String {
