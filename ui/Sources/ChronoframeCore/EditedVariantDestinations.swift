@@ -12,6 +12,10 @@ import Foundation
 /// Fails closed: when the linked name is already planned for another file or
 /// exists on disk, the variant keeps the destination it was planned with. The
 /// variant's own sequence number is left unused, so a day can show a gap.
+///
+/// Relinking borrows only the original's folder and date bucket. The variant
+/// keeps its own `isDuplicate`, which says whether its bytes are an exact copy:
+/// a unique edit beside an original in `Duplicate/` is still new, not a copy.
 public enum EditedVariantDestinations {
     /// - Parameters:
     ///   - transfers: the final owner plan (before companions).
@@ -22,7 +26,6 @@ public enum EditedVariantDestinations {
         _ transfers: [PlannedTransfer],
         existingDestinationsBySource: [String: String] = [:],
         existingDateBucketsBySource: [String: String] = [:],
-        destinationRoot: URL? = nil,
         namingRules: PlannerNamingRules = .chronoframeDefault,
         fileExists: (String) -> Bool
     ) -> [PlannedTransfer] {
@@ -30,7 +33,6 @@ public enum EditedVariantDestinations {
             var sourcePath: String
             var destinationPath: String
             var dateBucket: String?
-            var isDuplicate: Bool
         }
 
         var ownersByKey: [String: [Owner]] = [:]
@@ -39,20 +41,14 @@ public enum EditedVariantDestinations {
                 .append(Owner(
                     sourcePath: transfer.sourcePath,
                     destinationPath: transfer.destinationPath,
-                    dateBucket: transfer.dateBucket,
-                    isDuplicate: transfer.isDuplicate
+                    dateBucket: transfer.dateBucket
                 ))
         }
         for (source, destination) in existingDestinationsBySource {
             let bucket = inferredDateBucket(forDestinationPath: destination, namingRules: namingRules)
                 ?? existingDateBucketsBySource[source]
-            let isDuplicate = DestinationIndexSnapshot.isDuplicateDestinationPath(
-                destination,
-                destinationRoot: destinationRoot,
-                namingRules: namingRules
-            )
             ownersByKey[DeduplicatePairDetector.editedVariantOriginalKey(forOriginalPath: source), default: []]
-                .append(Owner(sourcePath: source, destinationPath: destination, dateBucket: bucket, isDuplicate: isDuplicate))
+                .append(Owner(sourcePath: source, destinationPath: destination, dateBucket: bucket))
         }
 
         // Candidate new destinations, by index into `transfers`.
@@ -94,7 +90,6 @@ public enum EditedVariantDestinations {
             if let bucket = candidate.owner.dateBucket {
                 result[index].dateBucket = bucket
             }
-            result[index].isDuplicate = candidate.owner.isDuplicate
         }
         return result
     }

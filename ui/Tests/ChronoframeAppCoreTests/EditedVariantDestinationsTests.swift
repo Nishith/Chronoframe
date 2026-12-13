@@ -108,7 +108,7 @@ final class EditedVariantDestinationsTests: CompanionFixtureTestCase {
     }
 
     // AGENTS-INVARIANT: 31
-    func testRelinkOntoPlannedDuplicateReconcilesCountsAndReviewStatus() async throws {
+    func testUniqueVariantRelinkedBesideDuplicateOriginalStaysNewNotExactCopy() async throws {
         // Folder A holds the primary copy of the original; Folder B holds a duplicate original
         // plus a unique -edited variant beside that duplicate.
         try write("same original bytes", to: sourceRoot, "A/IMG_20260419_120000.heic")
@@ -120,7 +120,9 @@ final class EditedVariantDestinationsTests: CompanionFixtureTestCase {
             try await DryRunPlanner().planAsync(sourceRoot: sourceRoot, destinationRoot: destinationRoot),
         ] {
             let variantTransfer = try XCTUnwrap(result.transfers.first { $0.sourcePath == variant.path })
-            XCTAssertTrue(variantTransfer.isDuplicate, "Variant relinked beside duplicate original should be marked duplicate")
+            // It borrows the original's folder, but its own bytes are unique:
+            // never label or count it as an exact copy.
+            XCTAssertFalse(variantTransfer.isDuplicate, "A unique edit must not be marked an exact copy")
             XCTAssertTrue(variantTransfer.destinationPath.contains("/Duplicate/"))
 
             let actualDuplicateTransfers = result.transfers.filter(\.isDuplicate).count
@@ -129,12 +131,14 @@ final class EditedVariantDestinationsTests: CompanionFixtureTestCase {
             XCTAssertEqual(result.counts.newCount, actualNewTransfers)
 
             let variantReview = try XCTUnwrap(result.previewReviewItems.first { $0.sourcePath == variant.path })
-            XCTAssertEqual(variantReview.status, .duplicate)
+            XCTAssertEqual(variantReview.status, .ready)
+            XCTAssertFalse(variantReview.issues.contains(.duplicate))
+            XCTAssertEqual(variantReview.plannedDestinationPath, variantTransfer.destinationPath)
         }
     }
 
     // AGENTS-INVARIANT: 31
-    func testRelinkDuplicateVariantOntoPrimaryOwnerReconcilesCountsAndStatusToReady() async throws {
+    func testExactCopyVariantRelinkedBesidePrimaryOriginalStaysExactCopy() async throws {
         // Folder A holds an edited file that is hashed first (primary); Folder B holds a primary
         // original plus an identical copy of the edited bytes as IMG_20260419_120000-edited.jpg.
         try write("shared edited bytes", to: sourceRoot, "A/IMG_20260419_110000.jpg")
@@ -146,7 +150,8 @@ final class EditedVariantDestinationsTests: CompanionFixtureTestCase {
             try await DryRunPlanner().planAsync(sourceRoot: sourceRoot, destinationRoot: destinationRoot),
         ] {
             let variantTransfer = try XCTUnwrap(result.transfers.first { $0.sourcePath == variant.path })
-            XCTAssertFalse(variantTransfer.isDuplicate, "Variant relinked beside primary original should flip to primary")
+            // It moves beside its original, but its bytes are still a copy.
+            XCTAssertTrue(variantTransfer.isDuplicate, "An exact-copy variant stays an exact copy after relinking")
             XCTAssertFalse(variantTransfer.destinationPath.contains("/Duplicate/"))
 
             let actualDuplicateTransfers = result.transfers.filter(\.isDuplicate).count
@@ -155,8 +160,8 @@ final class EditedVariantDestinationsTests: CompanionFixtureTestCase {
             XCTAssertEqual(result.counts.newCount, actualNewTransfers)
 
             let variantReview = try XCTUnwrap(result.previewReviewItems.first { $0.sourcePath == variant.path })
-            XCTAssertEqual(variantReview.status, .ready)
-            XCTAssertFalse(variantReview.issues.contains(.duplicate))
+            XCTAssertEqual(variantReview.status, .duplicate)
+            XCTAssertEqual(variantReview.plannedDestinationPath, variantTransfer.destinationPath)
         }
     }
 
@@ -167,7 +172,7 @@ final class EditedVariantDestinationsTests: CompanionFixtureTestCase {
         try write("unknown original", to: sourceRoot, "IMG_20260419_120000.heic")
         let unknownVariant = try write("unknown edited", to: sourceRoot, "IMG_20260419_120000-edited.jpg")
 
-        // 2. Existing owner ONLY in Duplicate/: variant adopts owner's bucket and isDuplicate == true.
+        // 2. Existing owner ONLY in Duplicate/: variant adopts owner's folder and bucket, but stays new.
         let existingDupOnly = try write("duponly original", to: destinationRoot, "Duplicate/2023/07/04/2023-07-04_001.heic")
         try write("duponly original", to: sourceRoot, "IMG_20260420_120000.heic")
         let dupOnlyVariant = try write("duponly edited", to: sourceRoot, "IMG_20260420_120000-edited.jpg")
@@ -188,14 +193,14 @@ final class EditedVariantDestinationsTests: CompanionFixtureTestCase {
         let tDupOnly = try XCTUnwrap(result.transfers.first { $0.sourcePath == dupOnlyVariant.path })
         XCTAssertEqual(tDupOnly.destinationPath, existingDupOnly.deletingLastPathComponent().appendingPathComponent("2023-07-04_001-edited.jpg").path)
         XCTAssertEqual(tDupOnly.dateBucket, "2023-07-04")
-        XCTAssertTrue(tDupOnly.isDuplicate)
+        XCTAssertFalse(tDupOnly.isDuplicate)
 
         let tBlocked = try XCTUnwrap(result.transfers.first { $0.sourcePath == blockedVariant.path })
         XCTAssertEqual(tBlocked.dateBucket, "2026-04-21")
         XCTAssertFalse(tBlocked.isDuplicate)
         XCTAssertTrue(tBlocked.destinationPath.contains("/2026/04/21/"))
 
-        XCTAssertEqual(result.counts.newCount, 2)
-        XCTAssertEqual(result.counts.duplicateCount, 1)
+        XCTAssertEqual(result.counts.newCount, 3)
+        XCTAssertEqual(result.counts.duplicateCount, 0)
     }
 }

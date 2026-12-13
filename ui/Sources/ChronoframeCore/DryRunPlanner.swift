@@ -565,7 +565,6 @@ public struct DryRunPlanner: Sendable {
         transfers = Self.relinkEditedVariants(
             transfers,
             reviewItemsBySourcePath: reviewItemsBySourcePath,
-            destinationRoot: destinationRoot,
             namingRules: namingRules
         )
         Self.reconcileRelinkedOwnerTransfers(
@@ -1049,7 +1048,6 @@ public struct DryRunPlanner: Sendable {
         transfers = Self.relinkEditedVariants(
             transfers,
             reviewItemsBySourcePath: reviewItemsBySourcePath,
-            destinationRoot: destinationRoot,
             namingRules: namingRules
         )
         Self.reconcileRelinkedOwnerTransfers(
@@ -1149,7 +1147,6 @@ public struct DryRunPlanner: Sendable {
     private static func relinkEditedVariants(
         _ transfers: [PlannedTransfer],
         reviewItemsBySourcePath: [String: PreviewReviewItem],
-        destinationRoot: URL,
         namingRules: PlannerNamingRules
     ) -> [PlannedTransfer] {
         var existing: [String: String] = [:]
@@ -1168,7 +1165,6 @@ public struct DryRunPlanner: Sendable {
             transfers,
             existingDestinationsBySource: existing,
             existingDateBucketsBySource: existingBuckets,
-            destinationRoot: destinationRoot,
             namingRules: namingRules,
             // lstat-based, so a dangling symlink at the name still counts as taken.
             fileExists: { (try? FileManager.default.attributesOfItem(atPath: $0)) != nil }
