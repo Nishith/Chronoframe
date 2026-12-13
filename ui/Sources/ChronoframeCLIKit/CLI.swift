@@ -326,6 +326,7 @@ public struct ChronoframeCLI {
     static var engineFactory: (any TrialAuthorizing, ProfilesRepository) -> SwiftOrganizerEngine = {
         SwiftOrganizerEngine(authorizer: $0, profilesRepository: $1)
     }
+    nonisolated(unsafe) static var jsonEventLine: (RunEvent) throws -> String = JSONLineEmitter.line(for:)
     #else
     static let volumeClassifier: NASVolumeClassifier = .live
     #endif
@@ -568,6 +569,10 @@ public struct ChronoframeCLI {
                 terminalStatus = try await consume(stream: stream, jsonOutput: jsonOutput, output: output)
             } catch {
                 streamError = error
+                // The consumer has stopped (for example an event that could not
+                // be encoded), so nothing will drain the stream: stop the run
+                // rather than let it copy everything unobserved.
+                cancelTrigger()
             }
         } onCancel: {
             cancelTrigger()
@@ -598,7 +603,11 @@ public struct ChronoframeCLI {
                 terminalStatus = summary.status
             }
             if jsonOutput {
+                #if DEBUG
+                output(try jsonEventLine(event))
+                #else
                 output(try JSONLineEmitter.line(for: event))
+                #endif
             } else if let line = HumanLineEmitter.line(for: event) {
                 output(line)
             }

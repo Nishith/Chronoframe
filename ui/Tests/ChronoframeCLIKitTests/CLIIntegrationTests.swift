@@ -587,6 +587,79 @@ final class CLIIntegrationTests: XCTestCase {
 
     // AGENTS-INVARIANT: 19
     @MainActor
+    func testJSONEventEncodingFailureStopsTheRunAndStillReleasesTheLock() async throws {
+        let savedFactory = ChronoframeCLI.engineFactory
+        let savedEncoder = ChronoframeCLI.jsonEventLine
+        addTeardownBlock {
+            Task { @MainActor in
+                ChronoframeCLI.engineFactory = savedFactory
+                ChronoframeCLI.jsonEventLine = savedEncoder
+            }
+        }
+
+        let source = try makeDirectory("encode-fail-src")
+        let destination = try makeDirectory("encode-fail-dst")
+        let fileCount = 6
+        for index in 0..<fileCount {
+            try writeFile(
+                source.appendingPathComponent("IMG_20240501_12000\(index).jpg"),
+                contents: "photo-bytes-\(index)"
+            )
+        }
+
+        let encoderThrew = DispatchSemaphore(value: 0)
+        ChronoframeCLI.jsonEventLine = { _ in
+            encoderThrew.signal()
+            throw CLIError.usage("event could not be encoded")
+        }
+        let renames = LineRecorder()
+        ChronoframeCLI.engineFactory = { authorizer, profiles in
+            var transferExecutor = TransferExecutor()
+            transferExecutor.exclusiveRename = { src, dst in
+                if renames.lines.isEmpty {
+                    // Hold the first copy until the consumer has failed, then give the
+                    // CLI time to react before the worker looks for its next file.
+                    _ = encoderThrew.wait(timeout: .now() + 5)
+                    Thread.sleep(forTimeInterval: 0.3)
+                }
+                renames.append(dst)
+                return TransferExecutor.systemExclusiveRename(from: src, to: dst)
+            }
+            return SwiftOrganizerEngine(
+                authorizer: authorizer,
+                profilesRepository: profiles,
+                transferExecutor: transferExecutor
+            )
+        }
+
+        do {
+            _ = try await ChronoframeCLI.run(
+                options: CLIOptions(
+                    sourcePath: source.path,
+                    destinationPath: destination.path,
+                    workerCount: 1,
+                    assumeYes: true,
+                    jsonOutput: true
+                ),
+                output: { _ in }
+            )
+            XCTFail("An event that cannot be written must fail the command")
+        } catch {}
+
+        XCTAssertLessThan(
+            renames.lines.count, fileCount,
+            "Once the consumer fails, the engine must be cancelled instead of copying every file unobserved"
+        )
+        let lease = try DestinationOperationLock.acquire(
+            destinationRoot: destination,
+            surface: "test",
+            operation: "after-encode-failure"
+        )
+        lease.release()
+    }
+
+    // AGENTS-INVARIANT: 19
+    @MainActor
     func testCancelledCLITransferAndRevertHoldLockUntilEngineWorkersFinish() async throws {
         let savedFactory = ChronoframeCLI.engineFactory
         addTeardownBlock {
