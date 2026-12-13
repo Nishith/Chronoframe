@@ -566,7 +566,11 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
                     )
                     continuation.finish()
                 } catch is CancellationError {
-                    continuation.finish()
+                    if isCancelledRef.isCancelled || Task.isCancelled {
+                        continuation.finish()
+                    } else {
+                        continuation.finish(throwing: CancellationError())
+                    }
                 } catch {
                     continuation.finish(throwing: error)
                 }

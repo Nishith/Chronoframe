@@ -1,3 +1,4 @@
+import SQLite3
 import XCTest
 @testable import ChronoframeCore
 
@@ -231,6 +232,55 @@ final class DryRunPlannerExtraTests: XCTestCase {
             XCTAssertEqual(result.transfers.count, 1)
             XCTAssertFalse(result.transfers[0].isDuplicate)
             XCTAssertFalse(result.transfers[0].destinationPath.contains("/Duplicate/"))
+        }
+    }
+
+    func testPlanAsyncPropagatesFileCacheCheckpointSQLiteErrorInsteadOfCancellationError() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("DryRunPlannerCF17-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let source = root.appendingPathComponent("source", isDirectory: true)
+        let dest = root.appendingPathComponent("dest", isDirectory: true)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dest, withIntermediateDirectories: true)
+
+        // Create >512 files so FileCacheCheckpointWriter flushes mid-batch during processFiles.
+        for index in 0..<520 {
+            let file = source.appendingPathComponent(String(format: "IMG_20240501_%06d.jpg", index))
+            try Data("file-\(index)".utf8).write(to: file)
+        }
+
+        let dbURL = dest.appendingPathComponent(".organize_cache.db")
+        let database = try OrganizerDatabase(url: dbURL)
+        database.close()
+
+        var rawDB: OpaquePointer?
+        XCTAssertEqual(sqlite3_open_v2(dbURL.path, &rawDB, SQLITE_OPEN_READWRITE, nil), SQLITE_OK)
+        defer { sqlite3_close(rawDB) }
+        let triggerSQL = """
+            CREATE TRIGGER fail_filecache_insert
+            BEFORE INSERT ON FileCache
+            BEGIN
+                SELECT RAISE(ABORT, 'simulated checkpoint write failure');
+            END;
+            """
+        XCTAssertEqual(sqlite3_exec(rawDB, triggerSQL, nil, nil, nil), SQLITE_OK)
+
+        let planner = DryRunPlanner()
+        do {
+            _ = try await planner.planAsync(sourceRoot: source, destinationRoot: dest, workerCount: 2)
+            XCTFail("Expected planAsync to throw OrganizerDatabaseError on checkpoint failure")
+        } catch is CancellationError {
+            XCTFail("planAsync threw CancellationError instead of propagating the SQLite checkpoint error")
+        } catch let error as OrganizerDatabaseError {
+            XCTAssertTrue(
+                error.localizedDescription.contains("simulated checkpoint write failure"),
+                "Expected underlying SQLite error message, got: \(error.localizedDescription)"
+            )
+        } catch {
+            XCTFail("Expected OrganizerDatabaseError, got \(error)")
         }
     }
 }

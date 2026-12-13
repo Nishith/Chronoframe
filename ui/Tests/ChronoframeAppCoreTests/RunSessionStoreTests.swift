@@ -1255,6 +1255,29 @@ final class RunSessionStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testStreamEndingUnexpectedlyWithoutCompleteFailsAndClosesScope() async {
+        let configuration = RunConfiguration(mode: .preview, sourcePath: "/tmp/source", destinationPath: tempDestinationURL.path)
+        let preflight = RunPreflight(
+            configuration: configuration,
+            resolvedSourcePath: configuration.sourcePath,
+            resolvedDestinationPath: configuration.destinationPath
+        )
+        let scopeTracker = SecurityScopeCloseTracker()
+        let engine = MockOrganizerEngine(
+            preflightResult: .success(preflight),
+            startMode: .events([.startup])
+        )
+        let store = RunSessionStore(engine: engine, logStore: logStore, historyStore: historyStore)
+
+        await store.requestRun(mode: .preview, configuration: configuration, securityScope: scopeTracker.makeScope())
+        let settled = await waitForCondition { store.status == .failed }
+
+        XCTAssertTrue(settled, "Expected unexpected stream end without .complete to fail instead of hanging in .running (status=\(store.status))")
+        XCTAssertEqual(store.summary?.status, .failed)
+        XCTAssertEqual(scopeTracker.closeCount, 1)
+    }
+
+    @MainActor
     func testRevertStreamUpdatesMetricsArtifactsAndCompletionCopy() async throws {
         let receiptURL = tempDestinationURL
             .appendingPathComponent(".organize_logs", isDirectory: true)

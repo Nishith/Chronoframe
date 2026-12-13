@@ -1434,46 +1434,49 @@ public struct DryRunPlanner: Sendable {
 
         let results = OrderedFileProcessingResults(count: paths.count)
 
-        try await withThrowingTaskGroup(of: Void.self) { group in
-            var activeTasks = 0
-            for (index, path) in paths.enumerated() {
-                try Self.throwIfCancelled(isCancelled)
-                if checkpoint?.hasError == true {
-                    break
+        do {
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                var activeTasks = 0
+                for (index, path) in paths.enumerated() {
+                    try Self.throwIfCancelled(isCancelled)
+                    try checkpoint?.throwIfNeeded()
+
+                    if activeTasks >= maxWorkers {
+                        _ = try await group.next()
+                        activeTasks -= 1
+                    }
+
+                    activeTasks += 1
+                    let fileHasher = self.fileHasher
+                    let checkpoint = checkpoint
+                    let database = database
+                    let onEvent = onEvent
+
+                    group.addTask {
+                        let cachedRecord = try? database.loadCacheRecord(namespace: namespace, path: path)
+                        let result = fileHasher.processFile(at: path, cachedRecord: cachedRecord)
+                        checkpoint?.append(path: path, result: result)
+                        try checkpoint?.throwIfNeeded()
+                        let completed = results.store(result, at: index)
+                        if completed % Self.planningProgressStride == 0 || completed == total {
+                            onEvent?(.phaseProgress(phase: phase, completed: completed,
+                                                    total: total, copiedCount: nil,
+                                                    bytesCopied: nil, bytesTotal: nil,
+                                                    currentFilePath: nil))
+                        }
+                    }
                 }
 
-                if activeTasks >= maxWorkers {
+                while activeTasks > 0 {
                     _ = try await group.next()
                     activeTasks -= 1
                 }
-
-                activeTasks += 1
-                let fileHasher = self.fileHasher
-                let checkpoint = checkpoint
-                let database = database
-                let onEvent = onEvent
-
-                group.addTask {
-                    let cachedRecord = try? database.loadCacheRecord(namespace: namespace, path: path)
-                    let result = fileHasher.processFile(at: path, cachedRecord: cachedRecord)
-                    checkpoint?.append(path: path, result: result)
-                    if checkpoint?.hasError == true {
-                        throw CancellationError()
-                    }
-                    let completed = results.store(result, at: index)
-                    if completed % Self.planningProgressStride == 0 || completed == total {
-                        onEvent?(.phaseProgress(phase: phase, completed: completed,
-                                                total: total, copiedCount: nil,
-                                                bytesCopied: nil, bytesTotal: nil,
-                                                currentFilePath: nil))
-                    }
-                }
             }
-
-            while activeTasks > 0 {
-                _ = try await group.next()
-                activeTasks -= 1
+        } catch {
+            if !isCancelled() {
+                try checkpoint?.throwIfNeeded()
             }
+            throw error
         }
 
         try Self.throwIfCancelled(isCancelled)
