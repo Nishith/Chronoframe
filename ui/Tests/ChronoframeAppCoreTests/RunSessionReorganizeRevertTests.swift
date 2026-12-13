@@ -181,6 +181,7 @@ final class RunSessionReorganizeRevertTests: XCTestCase {
         let fixture = try makeFixture(fileCount: 1)
         defer { try? FileManager.default.removeItem(at: fixture.root) }
         let (store, engine) = makeStoreAndEngine(root: fixture.root, qualifier: remoteQualifier { from, to in TransferExecutor.systemExclusiveRename(from: from, to: to) == 0 ? 0 : errno })
+        engine.reorganizeMode = .pending
 
         store.requestReorganize(destinationRoot: fixture.root.path, targetStructure: .yyyyMMDD)
         let engineAsked = await waitForCondition { engine.reorganizeRequests.count == 1 }
