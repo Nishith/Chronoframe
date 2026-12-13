@@ -1044,4 +1044,28 @@ final class DeduplicateSessionStoreProtectionTests: XCTestCase {
         XCTAssertTrue(store.isSuggestedKeeper(keeperA, in: groupA))
         XCTAssertFalse(store.isSuggestedKeeper(protectedA, in: groupA))
     }
+
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testApplyingFolderRulesForDifferentRootNeverClearsActiveReviewProtectionOrBlock() async {
+        let (store, _) = await scannedStore(protecting: [albums])
+        store.applyFolderRules(
+            rules(protecting: [albums], problems: [.unreadable]),
+            forRoot: root
+        )
+        XCTAssertTrue(store.isProtected(path: protectedA.path))
+        XCTAssertNotNil(store.protectionBlock)
+
+        // Rules resolved for an unrelated destination must be ignored on this live review.
+        store.applyFolderRules(rules(), forRoot: "/other-destination")
+
+        XCTAssertTrue(
+            store.isProtected(path: protectedA.path),
+            "Another folder's empty rules must never clear protection on the active review"
+        )
+        XCTAssertNotNil(
+            store.protectionBlock,
+            "Another folder's clean rules must never clear an active protection block"
+        )
+    }
 }

@@ -2719,6 +2719,54 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(rig.appState.deduplicateFolderRules.protectedFolders, [rig.absolutePath("Albums/Best Of")])
     }
 
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testSwitchingOrganizeDestinationDoesNotClearProtectedFoldersOnLiveReview() async throws {
+        let rig = try protectedFoldersRig()
+        // Shared destination mode: Deduplicate follows Setup's Organize destination.
+        rig.harness.preferencesStore.lastDeduplicateDestinationPath = ""
+        rig.harness.setupStore.destinationPath = rig.root.path
+
+        let group = protectedFolderGroup(rig)
+        rig.harness.deduplicateEngine.clustersToEmit = [group]
+        try rig.saveRules(["Albums/Best Of"])
+        rig.appState.startDeduplicateScan()
+        let ready = await waitForCondition { rig.harness.deduplicateSessionStore.status == .readyToReview }
+        XCTAssertTrue(ready)
+        let store = rig.harness.deduplicateSessionStore
+        let protectedPath = rig.absolutePath("Albums/Best Of/copy.jpg")
+        XCTAssertTrue(store.isProtected(path: protectedPath))
+        store.acceptSuggestionsForCluster(group)
+
+        // Switch Organize destination to a second folder with no protected folders.
+        let second = rig.scratch.appendingPathComponent("Second", isDirectory: true)
+        try FileManager.default.createDirectory(at: second, withIntermediateDirectories: true)
+        rig.harness.folderAccessService.nextChosenFolder = second
+        await rig.appState.chooseDestinationFolder()
+
+        // Returning to Deduplicate or reactivating the app refreshes rules.
+        rig.appState.refreshDeduplicateFolderRules()
+
+        // Either the old FolderA review was reset when destination switched, or its
+        // protection stayed intact — it must NEVER keep FolderA's review with cleared protection.
+        if store.status == .readyToReview {
+            XCTAssertTrue(
+                store.isProtected(path: protectedPath),
+                "Switching Organize destination must never strip protection from an active Deduplicate review"
+            )
+        } else {
+            XCTAssertEqual(store.status, .idle, "Switching Deduplicate's effective destination should reset a non-committing review")
+        }
+
+        // Attempting to commit must never target the protected file.
+        rig.appState.commitDeduplicateDecisions()
+        let committedPaths = rig.harness.deduplicateEngine.lastCommitPlan?.items.map(\.path) ?? []
+        XCTAssertFalse(
+            committedPaths.contains(protectedPath),
+            "A protected file from FolderA must never reach commit after switching Organize destination"
+        )
+    }
+
 }
 
 /// Plays one canned run and records every revert it is asked for.
