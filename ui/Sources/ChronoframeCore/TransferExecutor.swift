@@ -980,13 +980,24 @@ public struct TransferExecutor: Sendable {
         let temporaryDestinationPath = try uniqueTemporaryCopyPath(for: requestedDestinationPath)
 
         do {
-            try copyFileContents(from: sourcePath, to: temporaryDestinationPath, policy: policy, onMetadataFailure: {
-                onIssue(RunIssue(
-                    severity: .warning,
-                    message: "Chronoframe copied and verified this file, but the network folder didn't accept some of its Finder metadata (tags, permissions or dates): \(requestedDestinationPath)"
-                ))
-            })
-            try fsyncFile(atPath: temporaryDestinationPath, policy: policy)
+            if policy.isRemote {
+                // On network shares, copy data and flush while the temp file is
+                // still writable (so SMB2 FLUSH has write access even for 0444/0400
+                // source files), then apply best-effort metadata (CF-06, INV-02/28).
+                guard fileCopyStrategy.copyData(sourcePath, temporaryDestinationPath) == 0 else {
+                    throw currentPOSIXError()
+                }
+                try fsyncFile(atPath: temporaryDestinationPath, policy: policy)
+                if fileCopyStrategy.copyMetadata(sourcePath, temporaryDestinationPath) != 0 {
+                    onIssue(RunIssue(
+                        severity: .warning,
+                        message: "Chronoframe copied and verified this file, but the network folder didn't accept some of its Finder metadata (tags, permissions or dates): \(requestedDestinationPath)"
+                    ))
+                }
+            } else {
+                try copyFileContents(from: sourcePath, to: temporaryDestinationPath, policy: policy)
+                try fsyncFile(atPath: temporaryDestinationPath, policy: policy)
+            }
             return temporaryDestinationPath
         } catch {
             if FileManager.default.fileExists(atPath: temporaryDestinationPath) {
@@ -1197,7 +1208,13 @@ public struct TransferExecutor: Sendable {
     }
 
     private func fsyncFile(atPath path: String, policy: NASRemoteCopyPolicy = .local) throws {
-        let fileDescriptor = open(path, policy.isRemote ? (O_RDWR | O_CLOEXEC | O_NOFOLLOW) : O_RDWR)
+        var fileDescriptor = open(path, O_RDWR | O_CLOEXEC | O_NOFOLLOW)
+        if fileDescriptor < 0, errno == EACCES {
+            // Read-only source files (0444/0400, e.g. locked SD cards) carry their
+            // mode onto the copied temp file; macOS F_FULLFSYNC/fsync operate on an
+            // O_RDONLY descriptor (CF-06, INV-02).
+            fileDescriptor = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW)
+        }
         guard fileDescriptor >= 0 else {
             throw currentPOSIXError()
         }

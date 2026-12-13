@@ -176,6 +176,13 @@ struct HealthDashboardView: View {
 private struct HealthCardView: View {
     let card: LibraryHealthCard
     let appState: AppState
+    @ObservedObject private var runSessionStore: RunSessionStore
+
+    init(card: LibraryHealthCard, appState: AppState) {
+        self.card = card
+        self.appState = appState
+        self._runSessionStore = ObservedObject(wrappedValue: appState.runSessionStore)
+    }
 
     var body: some View {
         MeridianSurfaceCard(tint: tint) {
@@ -205,8 +212,19 @@ private struct HealthCardView: View {
                         Label(LocalizedStringKey(action.title), systemImage: actionSymbol(action))
                     }
                     .buttonStyle(.bordered)
+                    .disabled(isActionDisabled(action))
                 }
             }
+        }
+    }
+
+    private func isActionDisabled(_ action: LibraryHealthAction) -> Bool {
+        guard runSessionStore.isRunning || runSessionStore.isCancelling else { return false }
+        switch action {
+        case .runPreview, .refreshDestinationIndex, .reviewUnknownDates, .reorganizeDestination:
+            return true
+        case .runDeduplicate, .openHistory:
+            return false
         }
     }
 

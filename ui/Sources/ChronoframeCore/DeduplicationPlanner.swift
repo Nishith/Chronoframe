@@ -193,6 +193,22 @@ public enum DeduplicationPlanner {
         }
 
         // 5. Pair expansion for partners that may not be cluster members.
+        // Reverse map of partner path → all referencing owners (including
+        // singleton stills from the scan snapshot and members across all
+        // clusters). A shared partner (e.g. N-to-1 Live Photo stills sharing
+        // one `.MOV`) must survive whenever any referencing owner survives
+        // (INV-14).
+        var partnerOwners: [String: Set<String>] = configuration.treatLivePhotoPairsAsUnit
+            ? snapshot.livePhotoPartnerOwners
+            : [:]
+        for cluster in clusters {
+            for member in cluster.members {
+                guard let partner = member.pairedPath,
+                      pairKindEnabled(pairKind(for: member), in: configuration)
+                else { continue }
+                partnerOwners[partner, default: []].insert(member.path)
+            }
+        }
         for cluster in clusters where !skipped.contains(cluster.id) {
             for member in cluster.members {
                 guard let owningItem = planItems[member.path], owningItem.pairOrigin == nil else { continue }
@@ -201,6 +217,14 @@ public enum DeduplicationPlanner {
                 if !pairKindEnabled(kind, in: configuration) { continue }
                 if protection.contains(partner) {
                     protectedKept.insert(partner)
+                    continue
+                }
+                // INV-14: if any referencing owner survives (in this cluster,
+                // another cluster, or as a singleton outside every cluster),
+                // the shared partner must survive.
+                if let owners = partnerOwners[partner],
+                   !owners.allSatisfy({ planItems[$0] != nil })
+                {
                     continue
                 }
                 // If the partner is a cluster member with effective Keep,
@@ -240,7 +264,7 @@ public enum DeduplicationPlanner {
                 // member this plan keeps owns a MOV of its own.
                 if effective[partner] == nil {
                     guard kind == .livePhoto, clusterKeepsAMemberWithItsOwnPartner(
-                        of: kind, in: cluster, planItems: planItems, configuration: configuration
+                        of: kind, excluding: partner, in: cluster, planItems: planItems, configuration: configuration
                     ) else { continue }
                 }
                 if planItems[partner] != nil { continue }
@@ -278,19 +302,25 @@ public enum DeduplicationPlanner {
         // deletion gate, so the sidecar would be trashed while a referencing
         // photo survives. Merging the cluster-derived owners below keeps the
         // map correct even when an older caller passes nothing.
-        var ownersBySidecar: [String: Set<String>] = snapshot.sidecarOwners
+        var ownersByCanonicalSidecar: [String: Set<String>] = [:]
+        var sidecarPathsByCanonicalKey: [String: Set<String>] = [:]
+        for (sidecar, owners) in snapshot.sidecarOwners {
+            let key = DeduplicatePairDetector.canonicalSidecarKey(for: sidecar)
+            ownersByCanonicalSidecar[key, default: []].formUnion(owners)
+            sidecarPathsByCanonicalKey[key, default: []].insert(sidecar)
+        }
         var memberByPath: [String: PhotoCandidate] = [:]
         for cluster in clusters {
             for member in cluster.members {
                 memberByPath[member.path] = member
                 for sidecar in member.sidecarPaths {
-                    ownersBySidecar[sidecar, default: []].insert(member.path)
+                    let key = DeduplicatePairDetector.canonicalSidecarKey(for: sidecar)
+                    ownersByCanonicalSidecar[key, default: []].insert(member.path)
+                    sidecarPathsByCanonicalKey[key, default: []].insert(sidecar)
                 }
             }
         }
-        for (sidecar, owners) in ownersBySidecar {
-            guard !protection.contains(sidecar) else { continue }
-            guard planItems[sidecar] == nil else { continue }
+        for (key, owners) in ownersByCanonicalSidecar {
             let everyOwnerDeleted = owners.allSatisfy { planItems[$0] != nil }
             guard everyOwnerDeleted else { continue }
             let anyOwnerHasSurvivingPartner = owners.contains { ownerPath in
@@ -300,19 +330,28 @@ public enum DeduplicationPlanner {
             guard !anyOwnerHasSurvivingPartner else { continue }
             guard let anchorPath = owners.sorted().first,
                   let anchorItem = planItems[anchorPath] else { continue }
-            guard let sidecarIdentity = snapshot.identitiesByPath[sidecar] else {
-                continue
+            // Spellings that differ only in case are one file on case-insensitive APFS. The plan
+            // names a file once: a spelling whose contents match one already planned is the same
+            // file there, and on a case-sensitive volume leaving it is the safe side.
+            var plannedIdentities: Set<FileIdentity> = []
+            for sidecar in (sidecarPathsByCanonicalKey[key] ?? []).sorted() {
+                guard !protection.contains(sidecar) else { continue }
+                guard planItems[sidecar] == nil else { continue }
+                guard let sidecarIdentity = snapshot.identitiesByPath[sidecar] else {
+                    continue
+                }
+                guard plannedIdentities.insert(sidecarIdentity).inserted else { continue }
+                planItems[sidecar] = DeduplicationPlan.Item(
+                    path: sidecar,
+                    sizeBytes: sidecarIdentity.size,
+                    owningClusterID: anchorItem.owningClusterID,
+                    owningClusterKind: anchorItem.owningClusterKind,
+                    pairOrigin: .sidecar,
+                    mediaKind: .photo,
+                    expectedIdentity: sidecarIdentity,
+                    sidecarOwnerPaths: owners
+                )
             }
-            planItems[sidecar] = DeduplicationPlan.Item(
-                path: sidecar,
-                sizeBytes: sidecarIdentity.size,
-                owningClusterID: anchorItem.owningClusterID,
-                owningClusterKind: anchorItem.owningClusterKind,
-                pairOrigin: .sidecar,
-                mediaKind: .photo,
-                expectedIdentity: sidecarIdentity,
-                sidecarOwnerPaths: owners
-            )
         }
 
         // INV-35 tripwire: nothing protected, and no unit with a protected
@@ -394,6 +433,7 @@ public enum DeduplicationPlanner {
 
     private static func clusterKeepsAMemberWithItsOwnPartner(
         of kind: DeduplicatePairDetector.Pair.Kind,
+        excluding partner: String,
         in cluster: DuplicateCluster,
         planItems: [String: DeduplicationPlan.Item],
         configuration: DeduplicateConfiguration
@@ -401,6 +441,7 @@ public enum DeduplicationPlanner {
         cluster.members.contains { member in
             planItems[member.path] == nil
                 && member.pairedPath != nil
+                && member.pairedPath != partner
                 && pairKind(for: member) == kind
                 && pairKindEnabled(kind, in: configuration)
         }
