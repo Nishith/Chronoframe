@@ -331,6 +331,35 @@ final class DeduplicateTests: XCTestCase {
         )
     }
 
+    func testExactDuplicatePhotoKeeperHonorsFolderPriorityOverAlphabeticalPath() {
+        let secondary = candidate(
+            path: "/a_secondary/IMG_0001.jpg",
+            qualityScore: 0.7,
+            sharpness: 0.5,
+            size: 500,
+            folderRoot: "/a_secondary"
+        )
+        let primary = candidate(
+            path: "/z_primary/IMG_0001.jpg",
+            qualityScore: 0.7,
+            sharpness: 0.5,
+            size: 500,
+            folderRoot: "/z_primary"
+        )
+        let identity = FileIdentity(size: 500, digest: "same-photo")
+        let clusters = DuplicateClusterer.exactDuplicateClusters(
+            candidatesByIdentity: [identity: [secondary, primary]],
+            folderPriority: ["/z_primary": 0, "/a_secondary": 1]
+        )
+
+        XCTAssertEqual(clusters.count, 1)
+        XCTAssertEqual(
+            clusters.first?.suggestedKeeperIDs,
+            [primary.id],
+            "Exact-duplicate photos must honor folderPriority before alphabetical path tie-breaking (CF-42)"
+        )
+    }
+
     func testClustererDoesNotCreateMutableClusterFromDhashOnlyMatch() {
         let baseDate = Date(timeIntervalSinceReferenceDate: 0)
         let candidates = [

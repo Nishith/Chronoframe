@@ -413,6 +413,7 @@ public final class DeduplicateScanner: @unchecked Sendable {
                     let near = DuplicateClusterer.cluster(
                         candidates: candidates,
                         configuration: configuration,
+                        folderPriority: folderPriority,
                         featurePrintDataProvider: { path in
                             preloadedPrints[path]
                                 ?? preloadedPrints[URL(fileURLWithPath: path).standardizedFileURL.path]
@@ -1208,7 +1209,21 @@ struct DefaultDedupeImageAnalyzer: DedupeImageAnalyzing {
             else {
                 return nil
             }
-            return FaceExpressionAnalyzer.analyze(cgImage: cgImage, faceObservations: faces)
+            let orientation: CGImagePropertyOrientation = {
+                guard
+                    let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                    let raw = properties[kCGImagePropertyOrientation] as? UInt32,
+                    let parsed = CGImagePropertyOrientation(rawValue: raw)
+                else {
+                    return .up
+                }
+                return parsed
+            }()
+            return FaceExpressionAnalyzer.analyze(
+                cgImage: cgImage,
+                orientation: orientation,
+                faceObservations: faces
+            )
         }
 
         return DedupeVisionAnalysis(

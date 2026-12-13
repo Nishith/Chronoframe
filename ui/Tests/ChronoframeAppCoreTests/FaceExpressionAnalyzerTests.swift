@@ -159,6 +159,47 @@ final class FaceExpressionAnalyzerTests: XCTestCase {
         XCTAssertEqual(sharpness, 0.0)
     }
 
+    func testRegionSharpnessRespectsExifOrientationOnRotatedPortrait() throws {
+        // Raw landscape buffer (160x80) representing an EXIF `.right` (orientation 6, 90° CW)
+        // portrait photo. Paint a sharp checkerboard ONLY in the raw bottom-left quadrant
+        // (u in [0, 0.25], v in [0.65, 1.0]), which rotates 90° CW to displayed top-left
+        // (x_d in [0.0, 0.35], y_d in [0.0, 0.25] -> Vision bottom-left y in [0.75, 1.0]).
+        let width = 160
+        let height = 80
+        var pixels = [UInt8](repeating: 128, count: width * height)
+        for y in 52..<height {
+            for x in 0..<40 {
+                pixels[y * width + x] = ((x + y) % 2 == 0) ? 255 : 0
+            }
+        }
+        let ctx = try XCTUnwrap(CGContext(
+            data: &pixels,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width,
+            space: CGColorSpaceCreateDeviceGray(),
+            bitmapInfo: CGImageAlphaInfo.none.rawValue
+        ))
+        let cgImage = try XCTUnwrap(ctx.makeImage())
+        // Vision bounding box at displayed top-left of the oriented portrait.
+        let visionFaceRect = CGRect(x: 0.02, y: 0.77, width: 0.28, height: 0.20)
+
+        let unoriented = FaceExpressionAnalyzer.regionSharpness(
+            cgImage: cgImage,
+            orientation: .up,
+            normalizedRect: visionFaceRect
+        )
+        let oriented = FaceExpressionAnalyzer.regionSharpness(
+            cgImage: cgImage,
+            orientation: .right,
+            normalizedRect: visionFaceRect
+        )
+
+        XCTAssertEqual(unoriented, 0.0, "Unoriented crop misses the rotated face and reads flat gray")
+        XCTAssertGreaterThan(oriented, 0.5, "EXIF .right-oriented crop must read the sharp face pixels (CF-42)")
+    }
+
     func testSmileScore() {
         // Wide mouth (smile)
         let smilePoints = [
