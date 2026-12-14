@@ -1000,4 +1000,47 @@ final class ChronoframeCoreGuardianRestoreExecutorTests: XCTestCase {
         XCTAssertEqual(try GuardianRestoreExecutor().recoverPendingRestores(in: fixture.state, libraryRoot: fixture.library), [])
         XCTAssertEqual(try Data(contentsOf: primary), Data("edited-by-user".utf8))
     }
+
+    // AGENTS-INVARIANT: 25
+    func testRestoredFileKeepsTheMirrorCopysDatesPermissionsAndFinderTags() throws {
+        let library = try dir("library")
+        let mirror = try dir("mirror")
+        let state = try dir("state")
+        let relative = "2019/07/04/a.jpg"
+        let mirrorFile = mirror.appendingPathComponent(relative)
+        try write("good-bytes", to: mirrorFile)
+        let created = Date(timeIntervalSince1970: 1_262_304_000)
+        let modified = Date(timeIntervalSince1970: 1_562_241_600)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o644, .modificationDate: modified, .creationDate: created],
+            ofItemAtPath: mirrorFile.path
+        )
+        let tagName = "com.apple.metadata:_kMDItemUserTags"
+        let tagValue = Data("bplist-tags-Red".utf8)
+        XCTAssertEqual(tagValue.withUnsafeBytes { setxattr(mirrorFile.path, tagName, $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW) }, 0)
+        let trusted = try FileIdentityHasher().hashIdentity(at: mirrorFile)
+
+        let result = try GuardianRestoreExecutor().execute(
+            plan: plan(library: library, mirror: mirror, restorable: [
+                GuardianRestoreAction(relativePath: relative, trustedIdentity: trusted, reason: .primaryMissing),
+            ]),
+            selectedPaths: [relative],
+            libraryRoot: library,
+            mirrorRoot: mirror,
+            stateDirectory: state
+        )
+
+        XCTAssertEqual(result.restored, [relative])
+        let restored = library.appendingPathComponent(relative)
+        let attributes = try FileManager.default.attributesOfItem(atPath: restored.path)
+        XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o644)
+        let restoredModified = try XCTUnwrap(attributes[.modificationDate] as? Date)
+        XCTAssertEqual(restoredModified.timeIntervalSince1970, modified.timeIntervalSince1970, accuracy: 1)
+        let restoredCreated = try XCTUnwrap(attributes[.creationDate] as? Date)
+        XCTAssertEqual(restoredCreated.timeIntervalSince1970, created.timeIntervalSince1970, accuracy: 1)
+        var buffer = [UInt8](repeating: 0, count: 256)
+        let length = getxattr(restored.path, tagName, &buffer, buffer.count, 0, XATTR_NOFOLLOW)
+        XCTAssertEqual(length, tagValue.count, "Finder tags must come back with the restored file")
+        if length > 0 { XCTAssertEqual(Data(buffer.prefix(length)), tagValue) }
+    }
 }
