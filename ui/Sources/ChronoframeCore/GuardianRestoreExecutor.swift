@@ -755,6 +755,9 @@ public struct GuardianRestoreExecutor: Sendable {
                 }
             }
         }
+        // Bring back the mirror copy's dates, permissions and Finder tags, not just
+        // its bytes: the restored file may have no other record of its date.
+        try GuardianFileMetadata.copy(from: sourceDescriptor, to: out)
         try ReceiptDurability.flushFileDescriptor(out, for: destinationURL)
     }
 
