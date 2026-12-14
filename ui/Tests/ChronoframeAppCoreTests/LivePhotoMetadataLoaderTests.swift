@@ -147,13 +147,15 @@ final class LivePhotoMetadataLoaderTests: XCTestCase {
     func testSingleTimedOutLoadDoesNotTripCircuitBreakerForSubsequentHealthyMovies() async {
         let stuckURL = URL(fileURLWithPath: "/tmp/cf20-stuck-0.mov")
         let healthyURLs = (1...7).map { URL(fileURLWithPath: "/tmp/cf20-ok-\($0).mov") }
+        // Generous margins: an 8 ms healthy load must never reach the timeout, even on a
+        // slow coverage-instrumented CI runner, or the breaker trips and the test flakes.
         let loader = BoundedLivePhotoMetadataLoader(
             workerCount: 4,
-            timeoutSeconds: 0.03,
+            timeoutSeconds: 0.25,
             circuitBreakerTimeoutCount: 4,
             identifierLoader: { asset in
                 if asset.url.path == stuckURL.path {
-                    await Self.delayIgnoringTaskCancellation(for: 0.35)
+                    await Self.delayIgnoringTaskCancellation(for: 1.0)
                     return nil
                 }
                 await Self.delayIgnoringTaskCancellation(for: 0.008)
