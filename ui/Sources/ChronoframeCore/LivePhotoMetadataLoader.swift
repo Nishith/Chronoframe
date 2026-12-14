@@ -436,6 +436,7 @@ public final class BoundedLivePhotoMetadataLoader: LivePhotoMetadataLoading, @un
 
     var outstandingLoadCount: Int { lock.synchronized { active.count } }
     var observedTimeoutCount: Int { lock.synchronized { timeoutCount } }
+    var queuedSlotWaiterCount: Int { lock.synchronized { slotWaiters.count } }
 
     private static func identifier(from asset: AVURLAsset) async -> String? {
         guard !Task.isCancelled, let metadata = try? await asset.load(.metadata) else { return nil }
