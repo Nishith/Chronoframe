@@ -143,6 +143,15 @@ public struct SwiftGuardianEngine: GuardianEngine {
         )
     }
 
+    @discardableResult
+    public func recoverInterruptedRestores(
+        libraryURL: URL,
+        libraryIdentity: GuardianLibraryIdentity
+    ) async throws -> [String] {
+        let stateDirectory = GuardianPaths.stateDirectory(for: libraryIdentity)
+        return try restoreExecutor.recoverPendingRestores(in: stateDirectory, libraryRoot: libraryURL)
+    }
+
     private func openStore(for identity: GuardianLibraryIdentity) throws -> GuardianManifestStore {
         try GuardianManifestStore(url: GuardianPaths.manifestURL(for: identity), libraryIdentity: identity)
     }

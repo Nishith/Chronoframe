@@ -434,6 +434,16 @@ final class AppState: ObservableObject {
                     operation: "recovery"
                 )
                 _ = DestinationRecovery.recoverAndReconcile(destinationRoot: root)
+                if GuardianCapability.isEnabled,
+                   let guardianUUID = UserDefaults.standard.string(forKey: "guardian.libraryUUID." + path) {
+                    let stateDirectory = GuardianPaths.stateDirectory(
+                        for: GuardianLibraryIdentity(libraryUUID: guardianUUID)
+                    )
+                    _ = try GuardianRestoreExecutor().recoverPendingRestoresLocked(
+                        in: stateDirectory,
+                        libraryRoot: root
+                    )
+                }
                 lease.release()
             } catch is DestinationBusyError {
                 // A live process owns the destination. Its journal remains

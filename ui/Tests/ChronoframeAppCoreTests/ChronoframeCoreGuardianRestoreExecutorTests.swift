@@ -300,4 +300,337 @@ final class ChronoframeCoreGuardianRestoreExecutorTests: XCTestCase {
         XCTAssertEqual(rolledBack, [relative])
         XCTAssertEqual(try Data(contentsOf: library.appendingPathComponent(relative)), Data("rotten-bytes".utf8))
     }
+
+    // AGENTS-INVARIANT: 25
+    func testCancelledRestoreStampsReceiptAborted() throws {
+        let library = try dir("library")
+        let mirror = try dir("mirror")
+        let state = try dir("state")
+        let relative = "a.jpg"
+        try write("good-bytes", to: mirror.appendingPathComponent(relative))
+        let trusted = try FileIdentityHasher().hashIdentity(at: mirror.appendingPathComponent(relative))
+
+        let result = try GuardianRestoreExecutor().execute(
+            plan: plan(library: library, mirror: mirror, restorable: [
+                GuardianRestoreAction(relativePath: relative, trustedIdentity: trusted, reason: .primaryMissing),
+            ]),
+            selectedPaths: [relative],
+            libraryRoot: library,
+            mirrorRoot: mirror,
+            stateDirectory: state,
+            isCancelled: { true }
+        )
+
+        XCTAssertTrue(result.restored.isEmpty)
+        let receiptURL = try XCTUnwrap(result.receiptURL)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let receipt = try decoder.decode(GuardianRestoreReceipt.self, from: Data(contentsOf: receiptURL))
+        XCTAssertEqual(receipt.status, .aborted)
+    }
+
+    // AGENTS-INVARIANT: 25
+    func testTwoRestoresInSameSecondDoNotCollideInQuarantine() throws {
+        let library = try dir("library")
+        let mirror = try dir("mirror")
+        let state = try dir("state")
+        let relative = "a.jpg"
+        let fixedNow = Date(timeIntervalSince1970: 1_700_000_000)
+        try write("good-bytes", to: mirror.appendingPathComponent(relative))
+        let hasher = FileIdentityHasher()
+        let trusted = try hasher.hashIdentity(at: mirror.appendingPathComponent(relative))
+
+        try write("rot-1", to: library.appendingPathComponent(relative))
+        let rot1 = try hasher.hashIdentity(at: library.appendingPathComponent(relative))
+        let first = try GuardianRestoreExecutor().execute(
+            plan: plan(library: library, mirror: mirror, restorable: [
+                GuardianRestoreAction(
+                    relativePath: relative,
+                    trustedIdentity: trusted,
+                    reason: .primaryCorrupt,
+                    expectedCurrentPrimaryIdentity: rot1
+                ),
+            ]),
+            selectedPaths: [relative],
+            libraryRoot: library,
+            mirrorRoot: mirror,
+            stateDirectory: state,
+            now: fixedNow
+        )
+        XCTAssertEqual(first.restored, [relative])
+
+        // Second corrupt restore at the exact same second must not collide in quarantine.
+        try write("rot-2", to: library.appendingPathComponent(relative))
+        let rot2 = try hasher.hashIdentity(at: library.appendingPathComponent(relative))
+        let second = try GuardianRestoreExecutor().execute(
+            plan: plan(library: library, mirror: mirror, restorable: [
+                GuardianRestoreAction(
+                    relativePath: relative,
+                    trustedIdentity: trusted,
+                    reason: .primaryCorrupt,
+                    expectedCurrentPrimaryIdentity: rot2
+                ),
+            ]),
+            selectedPaths: [relative],
+            libraryRoot: library,
+            mirrorRoot: mirror,
+            stateDirectory: state,
+            now: fixedNow
+        )
+        XCTAssertEqual(second.restored, [relative])
+        XCTAssertEqual(try Data(contentsOf: library.appendingPathComponent(relative)), Data("good-bytes".utf8))
+    }
+
+    // AGENTS-INVARIANT: 25
+    func testPrimaryIsNotQuarantinedWhenCopyFails() throws {
+        let library = try dir("library")
+        let mirror = try dir("mirror")
+        let state = try dir("state")
+        let relative = "a.jpg"
+        try write("rotten-bytes", to: library.appendingPathComponent(relative))
+        try write("good-bytes", to: mirror.appendingPathComponent(relative))
+        let hasher = FileIdentityHasher()
+        let trusted = try hasher.hashIdentity(at: mirror.appendingPathComponent(relative))
+        let currentPrimary = try hasher.hashIdentity(at: library.appendingPathComponent(relative))
+
+        let savedFull = ReceiptDurability.fullFsyncProvider
+        defer { ReceiptDurability.fullFsyncProvider = savedFull }
+        ReceiptDurability.fullFsyncProvider = { fd in
+            var pathBuf = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+            if fcntl(fd, F_GETPATH, &pathBuf) == 0 {
+                let path = String(decoding: pathBuf.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+                if path.contains(".guardian_restore_tmp_") {
+                    errno = EIO
+                    return -1
+                }
+            }
+            return fcntl(fd, F_FULLFSYNC)
+        }
+
+        let result = try GuardianRestoreExecutor().execute(
+            plan: plan(library: library, mirror: mirror, restorable: [
+                GuardianRestoreAction(
+                    relativePath: relative,
+                    trustedIdentity: trusted,
+                    reason: .primaryCorrupt,
+                    expectedCurrentPrimaryIdentity: currentPrimary
+                ),
+            ]),
+            selectedPaths: [relative],
+            libraryRoot: library,
+            mirrorRoot: mirror,
+            stateDirectory: state
+        )
+
+        XCTAssertTrue(result.restored.isEmpty)
+        XCTAssertEqual(result.blockedAtCommit.first?.reason, .ioError)
+        XCTAssertEqual(try Data(contentsOf: library.appendingPathComponent(relative)), Data("rotten-bytes".utf8))
+        let quarantineRoot = library.appendingPathComponent(GuardianRestoreExecutor.quarantineDirectoryName)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: quarantineRoot.path), "primary must not be moved to quarantine before replacement copy+verify succeeds")
+    }
+
+    // AGENTS-INVARIANT: 25
+    func testRefusesDanglingSymlinkAtMissingPrimaryAndSymlinkParentAtCorruptPrimary() throws {
+        let library = try dir("library")
+        let mirror = try dir("mirror")
+        let state = try dir("state")
+        let outside = try dir("outside")
+        let hasher = FileIdentityHasher()
+
+        // Case 1: dangling symlink at a planned-missing primary must be treated as primaryReappeared.
+        try write("good-bytes", to: mirror.appendingPathComponent("missing.jpg"))
+        let missingTrusted = try hasher.hashIdentity(at: mirror.appendingPathComponent("missing.jpg"))
+        try FileManager.default.createSymbolicLink(
+            atPath: library.appendingPathComponent("missing.jpg").path,
+            withDestinationPath: outside.appendingPathComponent("nonexistent.jpg").path
+        )
+
+        // Case 2: symlinked parent directory under library pointing outside must be refused for primaryCorrupt.
+        try write("rotten", to: outside.appendingPathComponent("evil.jpg"))
+        try write("good-evil", to: mirror.appendingPathComponent("sub/evil.jpg"))
+        let evilTrusted = try hasher.hashIdentity(at: mirror.appendingPathComponent("sub/evil.jpg"))
+        let evilOutsideIdentity = try hasher.hashIdentity(at: outside.appendingPathComponent("evil.jpg"))
+        try FileManager.default.createSymbolicLink(
+            atPath: library.appendingPathComponent("sub").path,
+            withDestinationPath: outside.path
+        )
+
+        let result = try GuardianRestoreExecutor().execute(
+            plan: plan(library: library, mirror: mirror, restorable: [
+                GuardianRestoreAction(relativePath: "missing.jpg", trustedIdentity: missingTrusted, reason: .primaryMissing),
+                GuardianRestoreAction(
+                    relativePath: "sub/evil.jpg",
+                    trustedIdentity: evilTrusted,
+                    reason: .primaryCorrupt,
+                    expectedCurrentPrimaryIdentity: evilOutsideIdentity
+                ),
+            ]),
+            selectedPaths: ["missing.jpg", "sub/evil.jpg"],
+            libraryRoot: library,
+            mirrorRoot: mirror,
+            stateDirectory: state
+        )
+
+        XCTAssertTrue(result.restored.isEmpty)
+        XCTAssertEqual(
+            result.blockedAtCommit.first(where: { $0.relativePath == "missing.jpg" })?.reason,
+            .primaryReappeared
+        )
+        XCTAssertEqual(
+            result.blockedAtCommit.first(where: { $0.relativePath == "sub/evil.jpg" })?.reason,
+            .primaryChangedSincePlanning
+        )
+        XCTAssertEqual(try Data(contentsOf: outside.appendingPathComponent("evil.jpg")), Data("rotten".utf8))
+    }
+
+    // AGENTS-INVARIANT: 25
+    func testSubsequentExecuteAutomaticallyRecoversInterruptedRestoreJournal() throws {
+        let library = try dir("library")
+        let mirror = try dir("mirror")
+        let state = try dir("state")
+        let relative = "2024/04/30/a.jpg"
+        try write("rotten-bytes", to: library.appendingPathComponent(relative))
+        try write("good-bytes", to: mirror.appendingPathComponent(relative))
+        let hasher = FileIdentityHasher()
+        let trusted = try hasher.hashIdentity(at: mirror.appendingPathComponent(relative))
+        let currentPrimary = try hasher.hashIdentity(at: library.appendingPathComponent(relative))
+
+        let executor = GuardianRestoreExecutor()
+        let action = GuardianRestoreAction(
+            relativePath: relative,
+            trustedIdentity: trusted,
+            reason: .primaryCorrupt,
+            expectedCurrentPrimaryIdentity: currentPrimary
+        )
+
+        struct SimulatedCrash: Error {}
+        XCTAssertThrowsError(
+            try executor.execute(
+                plan: plan(library: library, mirror: mirror, restorable: [action]),
+                selectedPaths: [relative],
+                libraryRoot: library,
+                mirrorRoot: mirror,
+                stateDirectory: state,
+                afterState: { restoreState, _ in
+                    if restoreState == .originalQuarantined { throw SimulatedCrash() }
+                }
+            )
+        )
+        XCTAssertFalse(FileManager.default.fileExists(atPath: library.appendingPathComponent(relative).path))
+
+        // Running execute again (even with an empty selection) must automatically run
+        // recovery under the lock and roll back the quarantined original + mark prior receipt aborted.
+        _ = try executor.execute(
+            plan: plan(library: library, mirror: mirror, restorable: []),
+            selectedPaths: [],
+            libraryRoot: library,
+            mirrorRoot: mirror,
+            stateDirectory: state
+        )
+
+        XCTAssertEqual(try Data(contentsOf: library.appendingPathComponent(relative)), Data("rotten-bytes".utf8))
+        let receipts = try FileManager.default.contentsOfDirectory(atPath: state.path)
+            .filter { $0.hasPrefix("guardian_restore_receipt_") && $0.hasSuffix(".json") }
+            .sorted()
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let statuses = try receipts.map { name in
+            try decoder.decode(GuardianRestoreReceipt.self, from: Data(contentsOf: state.appendingPathComponent(name))).status
+        }
+        XCTAssertTrue(statuses.contains(.aborted), "interrupted pending receipt should be reconciled to aborted, got \(statuses)")
+        XCTAssertFalse(statuses.contains(.pending), "no pending receipt should remain after recovery, got \(statuses)")
+    }
+
+    // AGENTS-INVARIANT: 25
+    func testRecoveryHandlesCrashBetweenQuarantineMoveAndOriginalQuarantinedJournalEntry() throws {
+        let library = try dir("library")
+        let mirror = try dir("mirror")
+        let state = try dir("state")
+        let relative = "2024/04/30/a.jpg"
+        try write("rotten-bytes", to: library.appendingPathComponent(relative))
+        try write("good-bytes", to: mirror.appendingPathComponent(relative))
+        let hasher = FileIdentityHasher()
+        let trusted = try hasher.hashIdentity(at: mirror.appendingPathComponent(relative))
+        let currentPrimary = try hasher.hashIdentity(at: library.appendingPathComponent(relative))
+
+        struct SimulatedCrashBeforeJournal: Error {}
+        var executor = GuardianRestoreExecutor()
+        executor.afterQuarantineBeforeJournal = { _ in throw SimulatedCrashBeforeJournal() }
+
+        XCTAssertThrowsError(
+            try executor.execute(
+                plan: plan(library: library, mirror: mirror, restorable: [
+                    GuardianRestoreAction(
+                        relativePath: relative,
+                        trustedIdentity: trusted,
+                        reason: .primaryCorrupt,
+                        expectedCurrentPrimaryIdentity: currentPrimary
+                    ),
+                ]),
+                selectedPaths: [relative],
+                libraryRoot: library,
+                mirrorRoot: mirror,
+                stateDirectory: state
+            )
+        )
+
+        // Primary was moved to quarantine before `.originalQuarantined` was written.
+        XCTAssertFalse(FileManager.default.fileExists(atPath: library.appendingPathComponent(relative).path))
+
+        // Recovery must still locate the pre-journaled quarantine path from `.intentRecorded`
+        // and roll the original back into place.
+        let journalURL = try locate(prefix: "guardian_restore_journal_", ext: ".jsonl", under: state)
+        let rolledBack = try GuardianRestoreExecutor().recover(journalURL: journalURL, libraryRoot: library)
+        XCTAssertEqual(rolledBack, [relative])
+        XCTAssertEqual(try Data(contentsOf: library.appendingPathComponent(relative)), Data("rotten-bytes".utf8))
+
+        // Subsequent recovery call is idempotent.
+        let secondPass = try GuardianRestoreExecutor().recover(journalURL: journalURL, libraryRoot: library)
+        XCTAssertTrue(secondPass.isEmpty)
+    }
+
+    // AGENTS-INVARIANT: 25
+    func testRollbackFailureThrowsInsteadOfSwallowingAndLeavesRecoverableJournal() throws {
+        let library = try dir("library")
+        let mirror = try dir("mirror")
+        let state = try dir("state")
+        let relative = "a.jpg"
+        try write("rotten-bytes", to: library.appendingPathComponent(relative))
+        try write("good-bytes", to: mirror.appendingPathComponent(relative))
+        let hasher = FileIdentityHasher()
+        let trusted = try hasher.hashIdentity(at: mirror.appendingPathComponent(relative))
+        let currentPrimary = try hasher.hashIdentity(at: library.appendingPathComponent(relative))
+
+        struct SimulatedRenameFailure: Error {}
+        var executor = GuardianRestoreExecutor()
+        executor.beforeInstallRename = { _, _ in throw SimulatedRenameFailure() }
+        executor.beforeRollbackRename = { _, _ in throw SimulatedRenameFailure() }
+
+        XCTAssertThrowsError(
+            try executor.execute(
+                plan: plan(library: library, mirror: mirror, restorable: [
+                    GuardianRestoreAction(
+                        relativePath: relative,
+                        trustedIdentity: trusted,
+                        reason: .primaryCorrupt,
+                        expectedCurrentPrimaryIdentity: currentPrimary
+                    ),
+                ]),
+                selectedPaths: [relative],
+                libraryRoot: library,
+                mirrorRoot: mirror,
+                stateDirectory: state
+            )
+        ) { error in
+            guard case let GuardianRestoreExecutorError.rollbackFailed(path, _) = error else {
+                return XCTFail("expected GuardianRestoreExecutorError.rollbackFailed, got \(error)")
+            }
+            XCTAssertEqual(path, relative)
+        }
+
+        // Recovery still rolls back the quarantined original once the transient failure clears.
+        let rolledBack = try GuardianRestoreExecutor().recoverPendingRestores(in: state, libraryRoot: library)
+        XCTAssertEqual(rolledBack, [relative])
+        XCTAssertEqual(try Data(contentsOf: library.appendingPathComponent(relative)), Data("rotten-bytes".utf8))
+    }
 }
