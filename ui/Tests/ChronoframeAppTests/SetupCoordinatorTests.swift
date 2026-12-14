@@ -212,6 +212,12 @@ final class SetupCoordinatorTests: XCTestCase {
         coordinator.refreshProfiles()
         coordinator.useProfile(named: "travel")
 
+        // CF-25: choosing a profile is user-started, so it may mount the
+        // profile's share; only launch and background restores never mount.
+        let profileRequests = harness.folderAccessService.mountingRequests.filter { $0.key.hasPrefix("profile.travel.") }
+        XCTAssertFalse(profileRequests.isEmpty)
+        XCTAssertTrue(profileRequests.allSatisfy { $0.mounting == .allowed })
+
         XCTAssertEqual(harness.setupStore.sourcePath, "/Volumes/Resolved-Card")
         XCTAssertEqual(harness.setupStore.destinationPath, "/Volumes/Resolved-Trips")
         XCTAssertEqual(harness.historyStore.destinationRoot, "/Volumes/Resolved-Trips")

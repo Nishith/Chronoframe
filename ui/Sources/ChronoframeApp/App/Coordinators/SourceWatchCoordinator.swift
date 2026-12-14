@@ -289,7 +289,9 @@ final class SourceWatchCoordinator {
             return
         }
 
-        guard let resolved = folderAccessService.resolveBookmark(bookmark) else {
+        // Watching is background work: never mount a share to watch it. A
+        // mount event activates the source again (CF-25).
+        guard let resolved = folderAccessService.resolveBookmark(bookmark, mounting: .never) else {
             // Resolution failure alone cannot distinguish an ejected
             // volume from lost access; only claim access is lost when
             // the path is demonstrably present.
@@ -302,7 +304,7 @@ final class SourceWatchCoordinator {
         }
 
         let activeBookmark = resolved.refreshedBookmark ?? bookmark
-        let outcome = folderAccessService.verifiedScopedAccess(for: [activeBookmark])
+        let outcome = folderAccessService.verifiedScopedAccess(for: [activeBookmark], mounting: .never)
         guard outcome.startedKeys.contains(activeBookmark.key) else {
             outcome.access.close()
             let pathExists = FileManager.default.fileExists(atPath: resolved.url.path)

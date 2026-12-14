@@ -206,14 +206,20 @@ final class ModelAndServiceTests: XCTestCase {
         XCTAssertEqual(home.path, URL(fileURLWithPath: String(cString: entry.pointee.pw_dir)).path)
     }
 
-    // CF-25: Bookmark resolution must use .withoutMounting so disconnected
-    // network shares or ejected volumes never stall launch.
+    // CF-25: launch and background restores resolve with .withoutMounting so
+    // disconnected network shares or ejected volumes never stall them; a
+    // user-started action may still mount the share.
     @MainActor
-    func testBookmarkResolutionOptionsIncludeWithoutMounting() {
-        let options = FolderAccessService.bookmarkResolutionOptions
-        XCTAssertTrue(options.contains(.withSecurityScope))
-        XCTAssertTrue(options.contains(.withoutUI))
-        XCTAssertTrue(options.contains(.withoutMounting))
+    func testBookmarkResolutionOptionsMountOnlyWhenAllowed() {
+        let never = FolderAccessService.bookmarkResolutionOptions(for: .never)
+        XCTAssertTrue(never.contains(.withSecurityScope))
+        XCTAssertTrue(never.contains(.withoutUI))
+        XCTAssertTrue(never.contains(.withoutMounting))
+
+        let allowed = FolderAccessService.bookmarkResolutionOptions(for: .allowed)
+        XCTAssertTrue(allowed.contains(.withSecurityScope))
+        XCTAssertTrue(allowed.contains(.withoutUI))
+        XCTAssertFalse(allowed.contains(.withoutMounting))
     }
 
     // CF-38: Under App Sandbox, FileManager.default.homeDirectoryForCurrentUser points

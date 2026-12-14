@@ -58,12 +58,12 @@ final class SetupCoordinator {
     func bootstrap(restoreBookmarks: Bool = true) {
         droppedItemStager.cleanupAllStagingDirectories()
         if restoreBookmarks {
-            bookmarkPathResolver.restoreManualPaths(into: setupStore)
-            restoreSourceItems()
+            bookmarkPathResolver.restoreManualPaths(into: setupStore, mounting: .never)
+            restoreSourceItems(mounting: .never)
         }
         refreshProfiles()
         if restoreBookmarks, let activeProfile = setupStore.activeProfile {
-            bookmarkPathResolver.restoreProfilePaths(named: activeProfile.name, into: setupStore)
+            bookmarkPathResolver.restoreProfilePaths(named: activeProfile.name, into: setupStore, mounting: .never)
         }
         reloadHistory(destinationRoot: setupStore.destinationPath)
     }
@@ -448,8 +448,8 @@ final class SetupCoordinator {
     /// session (an unmounted drive, a deleted file) are skipped but stay in the
     /// saved list; resolving never deletes a bookmark. The list that was last
     /// chosen wins over the older single folder, even when it holds one item.
-    private func restoreSourceItems() {
-        let saved = resolveSavedSourceItems()
+    private func restoreSourceItems(mounting: BookmarkMounting = .allowed) {
+        let saved = resolveSavedSourceItems(mounting: mounting)
         unreachableSavedItems = saved.filter { $0.url == nil }.map(\.bookmark)
         guard !saved.isEmpty else { return }
 
@@ -501,7 +501,7 @@ final class SetupCoordinator {
     /// Resolves the saved folder list in index order without removing anything:
     /// a bookmark that does not resolve is reported, not deleted (an
     /// inaccessible folder is not a missing one).
-    private func resolveSavedSourceItems() -> [SavedSourceItem] {
+    private func resolveSavedSourceItems(mounting: BookmarkMounting) -> [SavedSourceItem] {
         let prefix = Self.sourceItemKeyPrefix
         let keys = preferencesStore.bookmarkKeys(withPrefix: prefix)
             .compactMap { key -> (index: Int, key: String)? in
@@ -511,7 +511,7 @@ final class SetupCoordinator {
             .map(\.key)
         return keys.compactMap { key in
             guard let bookmark = preferencesStore.bookmark(for: key) else { return nil }
-            guard let resolved = folderAccessService.resolveBookmark(bookmark) else {
+            guard let resolved = folderAccessService.resolveBookmark(bookmark, mounting: mounting) else {
                 return SavedSourceItem(bookmark: bookmark, url: nil)
             }
             if let refreshed = resolved.refreshedBookmark {

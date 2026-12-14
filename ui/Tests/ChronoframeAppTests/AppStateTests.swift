@@ -427,9 +427,9 @@ final class AppStateTests: XCTestCase {
     @MainActor
     func testBootstrapClearsDeduplicateDestinationWhenBookmarkResolutionFails() {
         let harness = AppStateHarness()
-        harness.preferencesStore.lastDeduplicateDestinationPath = "/Volumes/Gone"
+        harness.preferencesStore.lastDeduplicateDestinationPath = "/Users/someone/Gone"
         harness.preferencesStore.storeBookmark(
-            FolderBookmark(key: "deduplicate.destination", path: "/Volumes/Gone", data: Data([0x09]))
+            FolderBookmark(key: "deduplicate.destination", path: "/Users/someone/Gone", data: Data([0x09]))
         )
         harness.folderAccessService.bookmarkResolutionFailures.insert("deduplicate.destination")
 
@@ -438,6 +438,53 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(harness.preferencesStore.lastDeduplicateDestinationPath, "")
         XCTAssertNil(harness.preferencesStore.bookmark(for: "deduplicate.destination"))
         XCTAssertFalse(appState.hasDedicatedDeduplicateDestinationPath)
+    }
+
+    /// CF-25: launch restore never mounts, so a Deduplicate folder on an
+    /// unmounted drive or share does not resolve. That is not a missing
+    /// folder: the bookmark and path stay, so reconnecting restores them.
+    @MainActor
+    func testBootstrapKeepsUnmountedVolumeDeduplicateDestinationWithoutMounting() {
+        let harness = AppStateHarness()
+        harness.preferencesStore.lastDeduplicateDestinationPath = "/Volumes/NAS/Photos"
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "deduplicate.destination", path: "/Volumes/NAS/Photos", data: Data([0x0A]))
+        )
+        harness.folderAccessService.bookmarkResolutionFailures.insert("deduplicate.destination")
+
+        let appState = harness.makeAppState()
+
+        XCTAssertEqual(harness.preferencesStore.lastDeduplicateDestinationPath, "/Volumes/NAS/Photos")
+        XCTAssertNotNil(harness.preferencesStore.bookmark(for: "deduplicate.destination"))
+        XCTAssertTrue(appState.hasDedicatedDeduplicateDestinationPath)
+        let requests = harness.folderAccessService.mountingRequests.filter { $0.key == "deduplicate.destination" }
+        XCTAssertFalse(requests.isEmpty)
+        XCTAssertTrue(requests.allSatisfy { $0.mounting == .never })
+    }
+
+    /// CF-25: every bookmark launch restores (manual paths, session scope,
+    /// Verify folder) resolves without mounting.
+    @MainActor
+    func testBootstrapRestoresBookmarksWithoutMounting() {
+        let harness = AppStateHarness()
+        harness.preferencesStore.lastManualSourcePath = "/Volumes/Card"
+        harness.preferencesStore.lastManualDestinationPath = "/Volumes/NAS/Archive"
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "manual.source", path: "/Volumes/Card", data: Data([0x01]))
+        )
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "manual.destination", path: "/Volumes/NAS/Archive", data: Data([0x02]))
+        )
+
+        _ = harness.makeAppState()
+
+        let requests = harness.folderAccessService.mountingRequests
+        XCTAssertTrue(requests.contains { $0.key == "manual.source" })
+        XCTAssertTrue(requests.contains { $0.key == "manual.destination" })
+        XCTAssertTrue(
+            requests.allSatisfy { $0.mounting == .never },
+            "Launch must not mount a share: \(requests.filter { $0.mounting != .never }.map(\.key))"
+        )
     }
 
     /// Production-realistic version of the above: `FolderAccessService`

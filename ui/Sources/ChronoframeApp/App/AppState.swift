@@ -349,11 +349,13 @@ final class AppState: ObservableObject {
         self.previewReviewStore.setDestinationScopeProvider { [weak self] destinationRoot in
             self?.destinationSecurityScope(destinationRoot: destinationRoot)
         }
+        // History and the lookup index load on their own (at launch, on a
+        // destination change), so they never mount a share (CF-25).
         self.historyStore.setDestinationScopeProvider { [weak self] destinationRoot in
-            self?.destinationSecurityScope(destinationRoot: destinationRoot)
+            self?.destinationSecurityScope(destinationRoot: destinationRoot, mounting: .never)
         }
         mediaLookupStore.setDestinationScopeProvider { [weak self] destinationRoot in
-            self?.destinationSecurityScope(destinationRoot: destinationRoot)
+            self?.destinationSecurityScope(destinationRoot: destinationRoot, mounting: .never)
         }
         // History keeps its destination scope open while this runs, so the
         // lookup index reads the same receipts and records History just listed.
@@ -389,7 +391,9 @@ final class AppState: ObservableObject {
             queue: nil
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.refreshDeduplicateFolderRulesIfChanged()
+                // Passive re-read: never mount a share for it (CF-25). An
+                // unreadable list pauses removal until a scan or commit reads it.
+                self?.refreshDeduplicateFolderRulesIfChanged(mounting: .never)
             }
         }
         // INV-35: when Deduplicate shares the Organize destination, switching
@@ -416,7 +420,8 @@ final class AppState: ObservableObject {
                 // the root: the held review's folder when there is one, else the new folder.
                 self.loadDeduplicateFolderRules(
                     alwaysApply: true,
-                    rootOverride: self.deduplicateSessionStore.activeScanDestinationPath ?? effective
+                    rootOverride: self.deduplicateSessionStore.activeScanDestinationPath ?? effective,
+                    mounting: .never
                 )
             }
 
@@ -425,7 +430,7 @@ final class AppState: ObservableObject {
         if performInitialBootstrap {
             setupCoordinator.bootstrap(restoreBookmarks: restoreBookmarksDuringBootstrap)
             restoreDeduplicateDestinationBookmark()
-            restoreVerifyFolder()
+            restoreVerifyFolder(mounting: .never)
             recoverInterruptedMutationsAfterBootstrap()
             self.photosImportStore.refreshResumableImport(destination: currentDestinationCapture())
         }
@@ -438,7 +443,7 @@ final class AppState: ObservableObject {
             deduplicateDestinationPath,
         ].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
         for path in paths {
-            let scope = destinationSecurityScope(destinationRoot: path)
+            let scope = destinationSecurityScope(destinationRoot: path, mounting: .never)
             let root = URL(fileURLWithPath: path, isDirectory: true)
             do {
                 let lease = try DestinationOperationLock.acquire(
@@ -1204,18 +1209,21 @@ final class AppState: ObservableObject {
     /// For moments when nothing the person did changed the list (the app coming to the front, the
     /// start of a commit): the store is only told when what was read differs from what it was given,
     /// so a plan frozen for the confirmation dialog is not thrown away for nothing.
-    private func refreshDeduplicateFolderRulesIfChanged() {
-        loadDeduplicateFolderRules(alwaysApply: false)
+    private func refreshDeduplicateFolderRulesIfChanged(mounting: BookmarkMounting = .allowed) {
+        loadDeduplicateFolderRules(alwaysApply: false, mounting: mounting)
     }
 
-    private func resolveDeduplicateFolderRules(forRoot root: String) -> ResolvedDeduplicateFolderRules {
+    private func resolveDeduplicateFolderRules(
+        forRoot root: String,
+        mounting: BookmarkMounting = .allowed
+    ) -> ResolvedDeduplicateFolderRules {
         let trimmed = root.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             return ResolvedDeduplicateFolderRules(protectedFolders: [], preferredFolders: [], problems: [])
         }
         // The resolver checks each protected folder on disk. In the sandbox that check fails
         // without the folder's bookmark scope and would read as "unavailable", pausing removal.
-        let scope = deduplicateSecurityScope(destination: trimmed)
+        let scope = deduplicateSecurityScope(destination: trimmed, mounting: mounting)
         defer { scope?.close() }
         return DeduplicateFolderRulesResolver.resolve(
             deduplicateFolderRulesStore.load(folderPath: trimmed),
@@ -1223,9 +1231,13 @@ final class AppState: ObservableObject {
         )
     }
 
-    private func loadDeduplicateFolderRules(alwaysApply: Bool, rootOverride: String? = nil) {
+    private func loadDeduplicateFolderRules(
+        alwaysApply: Bool,
+        rootOverride: String? = nil,
+        mounting: BookmarkMounting = .allowed
+    ) {
         let root = (rootOverride ?? deduplicateFolderRulesRootPath).trimmingCharacters(in: .whitespacesAndNewlines)
-        let resolved = resolveDeduplicateFolderRules(forRoot: root)
+        let resolved = resolveDeduplicateFolderRules(forRoot: root, mounting: mounting)
         let changed = resolved != deduplicateFolderRules
         if changed {
             deduplicateFolderRules = resolved
@@ -1334,7 +1346,13 @@ final class AppState: ObservableObject {
             // Never set a Deduplicate folder; nothing to restore.
             return
         }
-        let resolvedBookmark = folderAccessService.resolveBookmark(bookmark)
+        // Launch-time restore: never mount (CF-25). An unmounted drive or share
+        // is not a missing folder, so keep a /Volumes/ bookmark that does not
+        // resolve, the same rule BookmarkPathResolver applies.
+        let resolvedBookmark = folderAccessService.resolveBookmark(bookmark, mounting: .never)
+        if resolvedBookmark == nil, BookmarkPathResolver.shouldPreserveUnresolvedBookmark(bookmark) {
+            return
+        }
         // FolderAccessService.resolveBookmark returns a fallback URL
         // built from the stored path when the bookmark data is no
         // longer valid. That URL may point at a folder that no longer
@@ -1614,17 +1632,20 @@ final class AppState: ObservableObject {
             .appendingPathComponent("index.db")
     }
 
-    private func deduplicateSecurityScope(destination: String) -> SecurityScopedFolderAccess? {
+    private func deduplicateSecurityScope(
+        destination: String,
+        mounting: BookmarkMounting = .allowed
+    ) -> SecurityScopedFolderAccess? {
         if hasDedicatedDeduplicateDestinationPath {
             let dedicated = URL(fileURLWithPath: preferencesStore.lastDeduplicateDestinationPath)
                 .standardizedFileURL.path.precomposedStringWithCanonicalMapping.lowercased()
             let requested = URL(fileURLWithPath: destination)
                 .standardizedFileURL.path.precomposedStringWithCanonicalMapping.lowercased()
             if dedicated == requested {
-                return scopedAccess(forKeys: [Self.deduplicateDestinationBookmarkKey])
+                return scopedAccess(forKeys: [Self.deduplicateDestinationBookmarkKey], mounting: mounting)
             }
         }
-        return destinationSecurityScope(destinationRoot: destination)
+        return destinationSecurityScope(destinationRoot: destination, mounting: mounting)
     }
 
     /// Receipt inspection happens after the history scan's scope has closed.
@@ -1633,7 +1654,12 @@ final class AppState: ObservableObject {
         destinationSecurityScope(destinationRoot: destinationRoot ?? historyStore.destinationRoot)
     }
 
-    private func destinationSecurityScope(destinationRoot: String) -> SecurityScopedFolderAccess? {
+    /// `mounting: .never` for launch and passive loads; user-started work may
+    /// mount the destination's drive or share (CF-25).
+    private func destinationSecurityScope(
+        destinationRoot: String,
+        mounting: BookmarkMounting = .allowed
+    ) -> SecurityScopedFolderAccess? {
         guard !destinationRoot.isEmpty else { return nil }
         let archiveKey = PreferencesStore.historyDestinationBookmarkKey(for: destinationRoot)
         let keys = [archiveKey] + activeDestinationBookmarkKeys()
@@ -1647,13 +1673,13 @@ final class AppState: ObservableObject {
         // substitute access to an unrelated current Setup folder.
         let bookmarks = matchingKeys.compactMap { key -> FolderBookmark? in
             guard let bookmark = preferencesStore.bookmark(for: key),
-                  let resolved = folderAccessService.resolveBookmark(bookmark) else { return nil }
+                  let resolved = folderAccessService.resolveBookmark(bookmark, mounting: mounting) else { return nil }
             let current = resolved.refreshedBookmark ?? bookmark
             preferencesStore.storeBookmark(current)
             preferencesStore.storeHistoryDestinationBookmark(current, destinationRoot: destinationRoot)
             return current
         }
-        return bookmarks.isEmpty ? nil : folderAccessService.scopedAccess(for: bookmarks)
+        return bookmarks.isEmpty ? nil : folderAccessService.scopedAccess(for: bookmarks, mounting: mounting)
     }
 
     func reconnectHistoryFolder() async {
@@ -1710,13 +1736,13 @@ final class AppState: ObservableObject {
         return keys
     }
 
-    func scopedAccess(forKeys keys: [String]) -> SecurityScopedFolderAccess? {
+    func scopedAccess(forKeys keys: [String], mounting: BookmarkMounting = .allowed) -> SecurityScopedFolderAccess? {
         let bookmarks = keys.compactMap { preferencesStore.bookmark(for: $0) }
         guard !bookmarks.isEmpty else { return nil }
         for bookmark in bookmarks where bookmark.key.hasSuffix(".destination") {
             preferencesStore.storeHistoryDestinationBookmark(bookmark, destinationRoot: bookmark.path)
         }
-        return folderAccessService.scopedAccess(for: bookmarks)
+        return folderAccessService.scopedAccess(for: bookmarks, mounting: mounting)
     }
 
     /// Repopulates the Setup view with a previously-used source path and switches to it.
