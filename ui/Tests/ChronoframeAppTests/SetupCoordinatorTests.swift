@@ -1146,7 +1146,7 @@ final class SetupCoordinatorTests: XCTestCase {
         fixture.coordinator.refreshProfiles()
         fixture.coordinator.useProfile(named: "travel")
         await fixture.coordinator.selectDestinationFolder(chosen)
-        XCTAssertTrue(setup.usingProfile, "Setup for the test")
+        XCTAssertFalse(setup.usingProfile, "CF-27: choosing a manual destination leaves profile mode")
         XCTAssertEqual(setup.destinationPath, chosen.path, "Setup for the test")
         let chosenBookmark = preferences.bookmark(for: "manual.destination")
         XCTAssertEqual(chosenBookmark?.path, chosen.path, "Setup for the test")
@@ -1206,6 +1206,74 @@ final class SetupCoordinatorTests: XCTestCase {
             fixture.harness.folderAccessService.scopedAccessRequests.contains(["profile.travel.source", "profile.travel.destination"]),
             "Profile-mode launch must acquire session scope for profile bookmarks"
         )
+    }
+
+    // CF-27: Choosing a new destination while a profile is active must leave
+    // profile mode (adopting the profile's source) so runs use the chosen folder.
+    @MainActor
+    func testSelectingDestinationWhileProfileActiveClearsProfileAndAdoptsProfileSource() async throws {
+        let fixture = try SetupCoordinatorFixture()
+        defer { fixture.tearDown() }
+        let profileSource = try fixture.makeFolder("ProfileSource")
+        let profileDest = try fixture.makeFolder("ProfileDest")
+        let chosenDest = try fixture.makeFolder("ChosenDest")
+        let setup = fixture.harness.setupStore
+        let preferences = fixture.harness.preferencesStore
+
+        preferences.storeBookmark(
+            FolderBookmark(key: "profile.travel.source", path: profileSource.path, data: Data([0x03]))
+        )
+        fixture.harness.repository.profiles = [
+            Profile(name: "travel", sourcePath: profileSource.path, destinationPath: profileDest.path)
+        ]
+        fixture.coordinator.refreshProfiles()
+        fixture.coordinator.useProfile(named: "travel")
+        XCTAssertTrue(setup.usingProfile)
+
+        await fixture.coordinator.selectDestinationFolder(chosenDest)
+
+        XCTAssertFalse(setup.usingProfile, "Picking a manual destination must clear selectedProfileName")
+        XCTAssertEqual(setup.selectedProfileName, "")
+        XCTAssertEqual(preferences.lastSelectedProfileName, "")
+        XCTAssertEqual(setup.destinationPath, chosenDest.path)
+        XCTAssertEqual(setup.sourcePath, profileSource.path)
+        XCTAssertEqual(preferences.lastManualSourcePath, profileSource.path)
+        XCTAssertEqual(preferences.bookmark(for: "manual.source")?.path, profileSource.path)
+        XCTAssertNil(setup.makeConfiguration(preferences: preferences, mode: .preview).profileName)
+    }
+
+    // CF-27: Choosing a new source while a profile is active must leave
+    // profile mode (adopting the profile's destination) so runs use the chosen folder.
+    @MainActor
+    func testSelectingSourceWhileProfileActiveClearsProfileAndAdoptsProfileDestination() async throws {
+        let fixture = try SetupCoordinatorFixture()
+        defer { fixture.tearDown() }
+        let profileSource = try fixture.makeFolder("ProfileSource")
+        let profileDest = try fixture.makeFolder("ProfileDest")
+        let chosenSource = try fixture.makeFolder("ChosenSource")
+        let setup = fixture.harness.setupStore
+        let preferences = fixture.harness.preferencesStore
+
+        preferences.storeBookmark(
+            FolderBookmark(key: "profile.travel.destination", path: profileDest.path, data: Data([0x04]))
+        )
+        fixture.harness.repository.profiles = [
+            Profile(name: "travel", sourcePath: profileSource.path, destinationPath: profileDest.path)
+        ]
+        fixture.coordinator.refreshProfiles()
+        fixture.coordinator.useProfile(named: "travel")
+        XCTAssertTrue(setup.usingProfile)
+
+        await fixture.coordinator.selectSourceFolder(chosenSource)
+
+        XCTAssertFalse(setup.usingProfile, "Picking a manual source must clear selectedProfileName")
+        XCTAssertEqual(setup.selectedProfileName, "")
+        XCTAssertEqual(preferences.lastSelectedProfileName, "")
+        XCTAssertEqual(setup.sourcePath, chosenSource.path)
+        XCTAssertEqual(setup.destinationPath, profileDest.path)
+        XCTAssertEqual(preferences.lastManualDestinationPath, profileDest.path)
+        XCTAssertEqual(preferences.bookmark(for: "manual.destination")?.path, profileDest.path)
+        XCTAssertNil(setup.makeConfiguration(preferences: preferences, mode: .preview).profileName)
     }
 }
 

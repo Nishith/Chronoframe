@@ -3106,6 +3106,90 @@ final class AppStateTests: XCTestCase {
         XCTAssertTrue(AppState.productionRestoresBookmarksDuringBootstrap)
     }
 
+    // CF-28: reorganizeDestination must prefer setupStore.destinationPath over
+    // historyStore.destinationRoot (which may hold a dedicated Deduplicate folder).
+    @MainActor
+    func testReorganizeDestinationPrefersOrganizeDestinationOverHistoryRoot() async throws {
+        let harness = AppStateHarness()
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ReorgTarget-\(UUID().uuidString)", isDirectory: true)
+        let organizeDest = root.appendingPathComponent("OrganizeDest", isDirectory: true)
+        let dedupeDest = root.appendingPathComponent("DedupeDest", isDirectory: true)
+        try FileManager.default.createDirectory(at: organizeDest, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dedupeDest, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        harness.setupStore.destinationPath = organizeDest.path
+        harness.historyStore.setDestinationRoot(dedupeDest.path)
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "manual.destination", path: organizeDest.path, data: Data([0x01]))
+        )
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "deduplicate.destination", path: dedupeDest.path, data: Data([0x02]))
+        )
+        harness.folderAccessService.scopedAccessRequests = []
+
+        XCTAssertEqual(appState.reorganizeTargetDestinationPath, organizeDest.path)
+        appState.reorganizeDestination(targetStructure: .yyyyMM)
+
+        let requestedKeys = harness.folderAccessService.scopedAccessRequests.first ?? []
+        XCTAssertTrue(
+            requestedKeys.contains("manual.destination"),
+            "reorganizeDestination must target Organize destination, got \(requestedKeys)"
+        )
+        XCTAssertFalse(
+            requestedKeys.contains("deduplicate.destination"),
+            "reorganizeDestination must not target historyStore.destinationRoot when Organize destination is set"
+        )
+    }
+
+    // CF-31: Mutating Setup source folders during an active staged run must not
+    // delete the live staging directory or alter the running source configuration.
+    @MainActor
+    func testAddingOrDroppingFoldersDuringActiveStagedRunPreservesStagingDirectory() async throws {
+        let harness = AppStateHarness()
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("StagedRunGuard-\(UUID().uuidString)", isDirectory: true)
+        let folderA = root.appendingPathComponent("A", isDirectory: true)
+        let folderB = root.appendingPathComponent("B", isDirectory: true)
+        let folderC = root.appendingPathComponent("C", isDirectory: true)
+        let dest = root.appendingPathComponent("Dest", isDirectory: true)
+        for dir in [folderA, folderB, folderC, dest] {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        harness.setupStore.destinationPath = dest.path
+        await appState.addSourceItems([folderA, folderB])
+        let stagedPath = harness.setupStore.sourcePath
+        XCTAssertTrue(DroppedItemStager.isStagingPath(stagedPath))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: stagedPath))
+
+        let config = RunConfiguration(mode: .transfer, sourcePath: stagedPath, destinationPath: dest.path)
+        harness.engine.preflightResult = .success(
+            RunPreflight(configuration: config, resolvedSourcePath: stagedPath, resolvedDestinationPath: dest.path)
+        )
+        harness.engine.startMode = .pending
+        await harness.runSessionStore.requestRun(mode: .transfer, configuration: config)
+        harness.runSessionStore.confirmPrompt()
+        let running = await waitForCondition { harness.engine.pendingContinuation != nil }
+        XCTAssertTrue(running)
+
+        await appState.addSourceItems([folderC])
+        await appState.applyDrop(urls: [folderC])
+        await appState.selectSourceFolder(folderC)
+        await appState.removeSourceItem(folderA)
+
+        XCTAssertTrue(
+            FileManager.default.fileExists(atPath: stagedPath),
+            "Active staging directory must not be deleted while a run is in progress"
+        )
+        XCTAssertEqual(harness.setupStore.sourcePath, stagedPath)
+        XCTAssertEqual(harness.setupStore.sourceItems.count, 2)
+    }
+
 }
 
 /// Plays one canned run and records every revert it is asked for.

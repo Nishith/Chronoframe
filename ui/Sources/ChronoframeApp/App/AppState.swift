@@ -118,6 +118,10 @@ final class AppState: ObservableObject {
         },
         setTransientErrorMessage: { [weak self] message in
             self?.transientErrorMessage = message
+        },
+        isRunActive: { [weak self] in
+            guard let self else { return false }
+            return self.runSessionStore.isRunning || self.runSessionStore.isCancelling
         }
     )
     private lazy var runCoordinator = RunCoordinator(
@@ -555,6 +559,7 @@ final class AppState: ObservableObject {
     }
 
     func chooseSourceFolder() async {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         runCoordinator.invalidateWatchedImportContext()
         await setupCoordinator.chooseSourceFolder()
     }
@@ -562,26 +567,31 @@ final class AppState: ObservableObject {
     /// Opens the picker at `directory` (nil: the default start) and, when a folder is chosen, makes it the one source folder. True when chosen.
     @discardableResult
     func chooseSourceFolder(openingAt directory: URL?) async -> Bool {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return false }
         runCoordinator.invalidateWatchedImportContext()
         return await setupCoordinator.chooseSourceFolder(openingAt: directory)
     }
 
     func addSourceItems(_ urls: [URL]) async {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         runCoordinator.invalidateWatchedImportContext()
         await setupCoordinator.addSourceItems(urls)
     }
 
     func removeSourceItem(_ url: URL) async {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         runCoordinator.invalidateWatchedImportContext()
         await setupCoordinator.removeSourceItem(url)
     }
 
     func selectSourceFolder(_ url: URL) async {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         runCoordinator.invalidateWatchedImportContext()
         await setupCoordinator.selectSourceFolder(url)
     }
 
     func selectDestinationFolder(_ url: URL) async {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         runCoordinator.invalidateWatchedImportContext()
         await setupCoordinator.selectDestinationFolder(url)
     }
@@ -591,21 +601,25 @@ final class AppState: ObservableObject {
     /// a symlink directory so the existing pipeline can walk them. Falls
     /// back to `transientErrorMessage` on failure.
     func applyDrop(urls: [URL]) async {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         runCoordinator.invalidateWatchedImportContext()
         await setupCoordinator.applyDrop(urls: urls)
     }
 
     func chooseDestinationFolder() async {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         runCoordinator.invalidateWatchedImportContext()
         await setupCoordinator.chooseDestinationFolder()
     }
 
     func useProfile(named name: String) {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         runCoordinator.invalidateWatchedImportContext()
         setupCoordinator.useProfile(named: name)
     }
 
     func clearSelectedProfile() {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         runCoordinator.invalidateWatchedImportContext()
         setupCoordinator.clearSelectedProfile()
     }
@@ -1446,6 +1460,18 @@ final class AppState: ObservableObject {
         revertHistoryEntry(entry)
     }
 
+    /// The destination folder targeted by "Reorganize Destination Now".
+    /// Prefers the Organize destination (`setupStore.destinationPath`) over
+    /// `historyStore.destinationRoot` (which can point at a dedicated
+    /// Deduplicate folder after opening Run History from Deduplicate).
+    var reorganizeTargetDestinationPath: String {
+        let setupDestination = setupStore.destinationPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !setupDestination.isEmpty {
+            return setupDestination
+        }
+        return historyStore.destinationRoot.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// Reorganize the current destination so its folder layout matches the
     /// preferred `FolderStructure`. Streams progress through the Run workspace.
     func reorganizeDestination(targetStructure: FolderStructure) {
@@ -1454,9 +1480,7 @@ final class AppState: ObservableObject {
             return
         }
 
-        let destination = historyStore.destinationRoot.isEmpty
-            ? setupStore.destinationPath
-            : historyStore.destinationRoot
+        let destination = reorganizeTargetDestinationPath
         guard !destination.isEmpty else {
             transientErrorMessage = String(localized: "Choose a destination folder before reorganizing.", bundle: .module)
             return

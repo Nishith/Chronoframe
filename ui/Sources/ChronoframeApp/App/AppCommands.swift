@@ -38,11 +38,13 @@ struct AppCommands: Commands {
                 Task { await appState.chooseSourceFolder() }
             }
             .keyboardShortcut("o", modifiers: [.command])
+            .disabled(runSessionStore.isRunning || runSessionStore.isCancelling)
 
             Button("Choose Destination…") {
                 Task { await appState.chooseDestinationFolder() }
             }
             .keyboardShortcut("o", modifiers: [.command, .shift])
+            .disabled(runSessionStore.isRunning || runSessionStore.isCancelling)
 
             Divider()
 

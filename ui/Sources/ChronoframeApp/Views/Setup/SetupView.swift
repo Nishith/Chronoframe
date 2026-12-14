@@ -237,6 +237,7 @@ struct SetupView: View {
         .darkroom()
         .navigationTitle("Choose Folders")
         .onDrop(of: [UTType.fileURL], isTargeted: $isDropTargeted) { providers in
+            guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return false }
             didOnboard = true
             return handleDrop(providers: providers)
         }
@@ -293,6 +294,7 @@ struct SetupView: View {
     }
 
     private func handleDrop(providers: [NSItemProvider]) -> Bool {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return false }
         let fileProviders = providers.filter { $0.hasItemConformingToTypeIdentifier("public.file-url") }
         guard !fileProviders.isEmpty else { return false }
 
