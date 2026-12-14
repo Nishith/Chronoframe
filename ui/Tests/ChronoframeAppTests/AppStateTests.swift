@@ -1392,13 +1392,16 @@ final class AppStateTests: XCTestCase {
         let appState = harness.makeAppState(watchedSourcesStore: store, performInitialBootstrap: false)
 
         await appState.reviewAndImportWatchedSource(id: source.id)
+        let firstFinished = await waitForCondition { !harness.runSessionStore.isRunning }
+        XCTAssertTrue(firstFinished)
         XCTAssertTrue(appState.hasActiveWatchedImport, "Setup for the test: an import is pending")
 
         await appState.addSourceItems([listed])
         XCTAssertFalse(appState.hasActiveWatchedImport, "Adding a folder drops the pending import")
 
-        _ = await waitForCondition { !harness.runSessionStore.isRunning }
         await appState.reviewAndImportWatchedSource(id: source.id)
+        let secondFinished = await waitForCondition { !harness.runSessionStore.isRunning }
+        XCTAssertTrue(secondFinished)
         XCTAssertTrue(appState.hasActiveWatchedImport, "Setup for the test: an import is pending again")
 
         await appState.removeSourceItem(listed)
@@ -3188,6 +3191,98 @@ final class AppStateTests: XCTestCase {
         )
         XCTAssertEqual(harness.setupStore.sourcePath, stagedPath)
         XCTAssertEqual(harness.setupStore.sourceItems.count, 2)
+    }
+
+    // CF-30: Settings layout/suggestion changes must mark a ready preview stale;
+    // Setup folder/profile changes must reset a ready preview back to .idle.
+    @MainActor
+    func testSettingsAndSetupChangesInvalidateReadyPreview() async throws {
+        let harness = AppStateHarness()
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        harness.setupStore.sourcePath = "/tmp/sourceA"
+        harness.setupStore.destinationPath = "/tmp/destA"
+
+        await appState.startPreview()
+        let ready = await waitForCondition { harness.runSessionStore.status == .dryRunFinished }
+        XCTAssertTrue(ready)
+        XCTAssertFalse(appState.previewReviewStore.isStale)
+
+        // 1. Settings layout change marks preview stale without clearing it.
+        harness.preferencesStore.folderStructure = .yyyy
+        XCTAssertEqual(harness.runSessionStore.status, .dryRunFinished)
+        XCTAssertTrue(
+            appState.previewReviewStore.isStale,
+            "Changing folderStructure in Settings must mark a ready preview stale"
+        )
+
+        // 2. Setup destination change resets a ready preview back to .idle.
+        harness.setupStore.destinationPath = "/tmp/destB"
+        XCTAssertEqual(
+            harness.runSessionStore.status,
+            .idle,
+            "Changing Setup destination must reset a ready preview back to .idle"
+        )
+        XCTAssertFalse(appState.previewReviewStore.isStale)
+    }
+
+    // CF-30: ⌘↩ Start Copying menu command must require a ready, non-stale preview.
+    @MainActor
+    func testStartCopyingCommandRequiresReadyNonStalePreview() {
+        XCTAssertFalse(AppCommands.canStartCopyingCommand(
+            isOrganizeSelected: true,
+            canStartRun: true,
+            runStatus: .idle,
+            isRunning: false,
+            isCancelling: false,
+            previewIsStale: false
+        ))
+        XCTAssertFalse(AppCommands.canStartCopyingCommand(
+            isOrganizeSelected: true,
+            canStartRun: true,
+            runStatus: .dryRunFinished,
+            isRunning: false,
+            isCancelling: false,
+            previewIsStale: true
+        ))
+        XCTAssertFalse(AppCommands.canStartCopyingCommand(
+            isOrganizeSelected: false,
+            canStartRun: true,
+            runStatus: .dryRunFinished,
+            isRunning: false,
+            isCancelling: false,
+            previewIsStale: false
+        ))
+        XCTAssertTrue(AppCommands.canStartCopyingCommand(
+            isOrganizeSelected: true,
+            canStartRun: true,
+            runStatus: .dryRunFinished,
+            isRunning: false,
+            isCancelling: false,
+            previewIsStale: false
+        ))
+    }
+
+    // CF-54b: PreviewReviewPanel.syncedEventName must return "" when acceptedEventName
+    // and eventSuggestion are nil (so undoing an event name clears the field).
+    @MainActor
+    func testPreviewReviewRowSyncedEventNameClearsUndoneValue() {
+        let undoneItem = PreviewReviewItem(
+            sourcePath: "/src/IMG_1.JPG",
+            identityRawValue: "10_abc",
+            resolvedDate: Date(timeIntervalSince1970: 1_000_000),
+            dateSource: .photoMetadata,
+            dateConfidence: .high,
+            plannedDestinationPath: nil,
+            status: .ready,
+            issues: [],
+            eventSuggestion: nil,
+            acceptedEventName: nil
+        )
+        XCTAssertEqual(PreviewReviewPanel.syncedEventName(for: undoneItem), "")
+
+        var acceptedItem = undoneItem
+        acceptedItem.acceptedEventName = "Road Trip"
+        XCTAssertEqual(PreviewReviewPanel.syncedEventName(for: acceptedItem), "Road Trip")
     }
 
 }

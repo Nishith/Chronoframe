@@ -94,6 +94,8 @@ final class AppState: ObservableObject {
     /// Resets any non-committing Deduplicate review when the shared Organize destination changes (INV-35).
     private var setupDestinationObserver: AnyCancellable?
     private var lastObservedSetupDestinationPath: String = ""
+    /// Invalidates a finished preview when Settings or Setup inputs change (CF-30).
+    private var previewInvalidationObservers: Set<AnyCancellable> = []
     /// Prevents overlapping `startPreview()` invocations across the async
     /// `previewReviewStore.resetAfterPendingWrites()` suspension (INV-19).
     private var isStartingPreview = false
@@ -415,6 +417,8 @@ final class AppState: ObservableObject {
                 )
             }
 
+        observePreviewInvalidation()
+
         if performInitialBootstrap {
             setupCoordinator.bootstrap(restoreBookmarks: restoreBookmarksDuringBootstrap)
             restoreDeduplicateDestinationBookmark()
@@ -662,11 +666,54 @@ final class AppState: ObservableObject {
             transientErrorMessage = String(localized: "Finish the duplicate cleanup before organizing.", bundle: .module)
             return
         }
-        if previewReviewStore.isStale {
+        if previewReviewStore.isStale || previewReviewStore.hasPendingWrites {
             transientErrorMessage = String(localized: "Rebuild the preview before copying so Chronoframe copies exactly the corrected plan.", bundle: .module)
             return
         }
         await runCoordinator.startTransfer()
+    }
+
+    /// Watches Settings and Setup changes so a finished preview never stays
+    /// fresh under modified inputs (CF-30):
+    /// - Settings layout or Smart Events changes mark the preview stale (keeping
+    ///   it visible with Rebuild Preview promoted and Start Copying disabled).
+    /// - Setup source, destination, source-list, or profile changes reset the
+    ///   finished preview back to `.idle`.
+    private func observePreviewInvalidation() {
+        let markStaleIfPreviewReady: @MainActor () -> Void = { [weak self] in
+            guard let self, self.runSessionStore.status == .dryRunFinished else { return }
+            self.previewReviewStore.markStale()
+        }
+        preferencesStore.$folderStructure
+            .dropFirst()
+            .sink { _ in markStaleIfPreviewReady() }
+            .store(in: &previewInvalidationObservers)
+        preferencesStore.$smartEventSuggestionsEnabled
+            .dropFirst()
+            .sink { _ in markStaleIfPreviewReady() }
+            .store(in: &previewInvalidationObservers)
+
+        let resetPreviewIfReady: @MainActor () -> Void = { [weak self] in
+            guard let self, self.runSessionStore.status == .dryRunFinished else { return }
+            self.runSessionStore.invalidateFinishedPreview()
+            self.previewReviewStore.reset()
+        }
+        setupStore.$sourcePath
+            .dropFirst()
+            .sink { _ in resetPreviewIfReady() }
+            .store(in: &previewInvalidationObservers)
+        setupStore.$destinationPath
+            .dropFirst()
+            .sink { _ in resetPreviewIfReady() }
+            .store(in: &previewInvalidationObservers)
+        setupStore.$sourceItems
+            .dropFirst()
+            .sink { _ in resetPreviewIfReady() }
+            .store(in: &previewInvalidationObservers)
+        setupStore.$selectedProfileName
+            .dropFirst()
+            .sink { _ in resetPreviewIfReady() }
+            .store(in: &previewInvalidationObservers)
     }
 
     func confirmRunPrompt() {

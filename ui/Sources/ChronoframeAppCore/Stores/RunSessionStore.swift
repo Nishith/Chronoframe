@@ -203,6 +203,16 @@ public final class RunSessionStore: ObservableObject {
         status == .running || status == .preflighting
     }
 
+    /// Resets a finished preview back to `.idle` when the user changes source,
+    /// destination, or profile in Setup so a stale plan for different folders
+    /// cannot remain shown or be copied (CF-30).
+    public func invalidateFinishedPreview() {
+        guard status == .dryRunFinished else { return }
+        resetSessionState(mode: nil)
+        status = .idle
+        currentTaskTitle = CoreL10n.text("Idle")
+    }
+
     public var logLines: [String] {
         logStore.lines
     }
@@ -617,7 +627,7 @@ public final class RunSessionStore: ObservableObject {
         closeSecurityScope()
     }
 
-    private func resetSessionState(mode: RunMode) {
+    private func resetSessionState(mode: RunMode?) {
         isCancelling = false
         directOperationCancellation?.cancel()
         directOperationCancellation = nil

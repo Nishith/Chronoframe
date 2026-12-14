@@ -193,6 +193,13 @@ struct PreviewReviewPanel: View {
         )
     }
 
+    /// Resolves the text-field value for a row from the store's current item so
+    /// undoing an accepted event name clears the editor instead of keeping stale
+    /// `@State` text (CF-54).
+    static func syncedEventName(for item: PreviewReviewItem) -> String {
+        item.acceptedEventName ?? item.eventSuggestion?.suggestedName ?? ""
+    }
+
     private var headerMessage: String {
         if store.isStale {
             return String(localized: "Your changes are saved. Rebuild the preview before copying.", bundle: .module)
@@ -220,7 +227,7 @@ private struct PreviewReviewRow: View {
         self.isSelected = isSelected
         self.onSelect = onSelect
         self._selectedDate = State(initialValue: Self.pickerDay(for: item) ?? Self.todayPickerDay())
-        self._eventName = State(initialValue: item.acceptedEventName ?? item.eventSuggestion?.suggestedName ?? "")
+        self._eventName = State(initialValue: PreviewReviewPanel.syncedEventName(for: item))
     }
 
     /// Midnight UTC of the day the row shows, which is the value the picker works in.
@@ -301,9 +308,7 @@ private struct PreviewReviewRow: View {
         // the package targets macOS 14+.
         .onChange(of: item) { _, newItem in
             selectedDate = Self.pickerDay(for: newItem) ?? selectedDate
-            eventName = newItem.acceptedEventName
-                ?? newItem.eventSuggestion?.suggestedName
-                ?? eventName
+            eventName = PreviewReviewPanel.syncedEventName(for: newItem)
         }
         .contentShape(Rectangle())
         .onTapGesture {

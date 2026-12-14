@@ -435,4 +435,94 @@ final class PreviewReviewUndoTests: XCTestCase {
             try utc("2019-07-21T00:00:00Z")
         )
     }
+
+    // CF-29: Switching destinations / reloading / resetting PreviewReviewStore must
+    // clear UndoManager registrations so ⌘Z never writes Dest A's override into Dest B.
+    func testLoadAndResetClearUndoManagerPreventingCrossDestinationWrites() throws {
+        let destA = tempDir.appendingPathComponent("DestA", isDirectory: true)
+        let destB = tempDir.appendingPathComponent("DestB", isDirectory: true)
+        try FileManager.default.createDirectory(at: destA, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: destB, withIntermediateDirectories: true)
+
+        let itemA = makeItem()
+        var itemB = makeItem()
+        itemB.sourcePath = "/src/IMG_0002.HEIC"
+        itemB.identityRawValue = "2048_cafebabedead"
+
+        let artifactA = destA.appendingPathComponent("previewA.jsonl")
+        let artifactB = destB.appendingPathComponent("previewB.jsonl")
+        let encoder = JSONEncoder()
+        try String(data: encoder.encode(itemA), encoding: .utf8)!.write(to: artifactA, atomically: true, encoding: .utf8)
+        try String(data: encoder.encode(itemB), encoding: .utf8)!.write(to: artifactB, atomically: true, encoding: .utf8)
+
+        let store = PreviewReviewStore()
+        let undoManager = UndoManager()
+        undoManager.groupsByEvent = false
+        store.undoManager = undoManager
+
+        runAsync { await store.load(artifactPath: artifactA.path, destinationRoot: destA.path) }
+        undoManager.beginUndoGrouping()
+        runAsync {
+            await store.saveOverride(
+                for: store.items[0],
+                captureDate: Date(timeIntervalSince1970: 2_000_000),
+                eventName: "TripA"
+            )
+        }
+        undoManager.endUndoGrouping()
+        XCTAssertTrue(undoManager.canUndo)
+
+        // Switching to Destination B must drop Destination A's undo registrations.
+        runAsync { await store.load(artifactPath: artifactB.path, destinationRoot: destB.path) }
+        XCTAssertFalse(undoManager.canUndo, "Loading a new preview must clear prior destination undo history")
+
+        undoManager.undo()
+        runAsync { await store.drainPendingPersists() }
+        let dbBURL = destB.appendingPathComponent(".organize_cache.db")
+        if FileManager.default.fileExists(atPath: dbBURL.path) {
+            let dbB = try OrganizerDatabase(url: dbBURL)
+            let leaked = try dbB.loadReviewOverride(
+                identity: FileIdentity(rawValue: itemA.identityRawValue!)!,
+                sourcePath: itemA.sourcePath
+            )
+            XCTAssertNil(leaked, "Undo from Destination A must never write into Destination B's DB")
+        }
+
+        // Edit in Dest B, then reset() must also clear undoManager.
+        undoManager.beginUndoGrouping()
+        runAsync {
+            await store.saveOverride(
+                for: store.items[0],
+                captureDate: Date(timeIntervalSince1970: 3_000_000),
+                eventName: "TripB"
+            )
+        }
+        undoManager.endUndoGrouping()
+        XCTAssertTrue(undoManager.canUndo)
+
+        store.reset()
+        XCTAssertFalse(undoManager.canUndo, "reset() must clear registered undo actions")
+        runAsync { await store.drainPendingPersists() }
+    }
+
+    // CF-30: Starting an async batch undo must mark isStale synchronously before
+    // the detached SQLite write finishes so Start Copying cannot race it.
+    func testPerformUndoMarksPreviewStaleSynchronouslyBeforeDatabaseWriteCompletes() throws {
+        let store = try makeLoadedStore(makeItem())
+        XCTAssertFalse(store.isStale)
+        let batch = ReviewOverrideBatchRecord(
+            id: UUID(),
+            createdAt: Date(),
+            kind: "shift",
+            detail: "{}",
+            itemCount: 1,
+            undoneAt: nil
+        )
+        store.performUndo(of: batch)
+        XCTAssertTrue(
+            store.isStale,
+            "isStale must flip synchronously before async SQLite write completes"
+        )
+        runAsync { await store.drainPendingPersists() }
+    }
 }
