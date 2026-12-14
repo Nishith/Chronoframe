@@ -633,6 +633,7 @@ final class SetupCoordinator {
     }
 
     func saveCurrentPathsAsProfile() {
+        guard canMutateSetupDuringSession() else { return }
         let name = setupStore.newProfileName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else {
             setTransientErrorMessage(String(localized: "Enter a profile name before saving.", bundle: .module))
@@ -689,6 +690,7 @@ final class SetupCoordinator {
     }
 
     func deleteProfile(named name: String) {
+        guard canMutateSetupDuringSession() else { return }
         do {
             try profilesRepository.deleteProfile(named: name)
             bookmarkPathResolver.removeBookmark(for: .source, profileName: name)

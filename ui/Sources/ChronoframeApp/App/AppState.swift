@@ -1748,6 +1748,8 @@ final class AppState: ObservableObject {
     /// Repopulates the Setup view with a previously-used source path and switches to it.
     /// Clears any active profile selection so the manual source path takes effect.
     func useHistoricalSource(_ record: TransferredSourceRecord) async {
+        // CF-31: Setup stays as the run started it until the run ends.
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         runCoordinator.invalidateWatchedImportContext()
         await historyCoordinator.useHistoricalSource(record)
     }

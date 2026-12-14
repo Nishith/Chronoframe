@@ -3240,6 +3240,49 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(harness.setupStore.sourceItems.count, 2)
     }
 
+    // CF-31: History's "Use as source again" and saving or deleting a profile
+    // are Setup changes too, so they wait for an active run to end.
+    @MainActor
+    func testHistorySourceReuseAndProfileEditsWaitForActiveRun() async throws {
+        let harness = AppStateHarness()
+        harness.repository.profiles = [
+            Profile(name: "travel", sourcePath: "/tmp/cf31-profile-src", destinationPath: "/tmp/cf31-profile-dest")
+        ]
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        appState.refreshProfiles()
+        harness.setupStore.sourcePath = "/tmp/cf31-src"
+        harness.setupStore.destinationPath = "/tmp/cf31-dest"
+
+        let config = RunConfiguration(mode: .transfer, sourcePath: "/tmp/cf31-src", destinationPath: "/tmp/cf31-dest")
+        harness.engine.preflightResult = .success(
+            RunPreflight(configuration: config, resolvedSourcePath: "/tmp/cf31-src", resolvedDestinationPath: "/tmp/cf31-dest")
+        )
+        harness.engine.startMode = .pending
+        await harness.runSessionStore.requestRun(mode: .transfer, configuration: config)
+        harness.runSessionStore.confirmPrompt()
+        let running = await waitForCondition { harness.engine.pendingContinuation != nil }
+        XCTAssertTrue(running)
+
+        let record = TransferredSourceRecord(
+            sourcePath: "/Volumes/OldCard",
+            firstTransferredAt: Date(),
+            lastTransferredAt: Date(),
+            runCount: 1,
+            lastCopiedCount: 1,
+            totalCopiedCount: 1
+        )
+        await appState.useHistoricalSource(record)
+        harness.setupStore.newProfileName = "midrun"
+        appState.saveCurrentPathsAsProfile()
+        appState.deleteProfile(named: "travel")
+
+        XCTAssertEqual(harness.setupStore.sourcePath, "/tmp/cf31-src")
+        XCTAssertEqual(harness.setupStore.destinationPath, "/tmp/cf31-dest")
+        XCTAssertTrue(harness.repository.savedProfiles.isEmpty)
+        XCTAssertTrue(harness.repository.deletedProfileNames.isEmpty)
+        XCTAssertEqual(harness.setupStore.newProfileName, "midrun")
+    }
+
     // CF-30: Settings layout/suggestion changes must mark a ready preview stale;
     // Setup folder/profile changes must reset a ready preview back to .idle.
     @MainActor
