@@ -3072,6 +3072,40 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(scopeClosedCount, 0, "Active transfer security scope must remain open")
     }
 
+    // CF-37: refreshLibraryHealth() must acquire destination security scope before scanning.
+    @MainActor
+    func testRefreshLibraryHealthAcquiresDestinationSecurityScope() async throws {
+        let harness = AppStateHarness()
+        let destination = FileManager.default.temporaryDirectory
+            .appendingPathComponent("HealthScope-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: destination) }
+
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        harness.setupStore.destinationPath = destination.path
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "manual.destination", path: destination.path, data: Data([0x02]))
+        )
+        harness.folderAccessService.scopedAccessRequests = []
+
+        await appState.refreshLibraryHealth()
+
+        XCTAssertFalse(
+            harness.folderAccessService.scopedAccessRequests.isEmpty,
+            "refreshLibraryHealth() must acquire destination security scope"
+        )
+        XCTAssertTrue(
+            harness.folderAccessService.openScopedAccessKeys.isEmpty,
+            "refreshLibraryHealth() must close its security scope when done"
+        )
+    }
+
+    // CF-25: Production AppState launch must restore bookmarks during bootstrap.
+    @MainActor
+    func testProductionAppStateRestoresBookmarksDuringBootstrap() {
+        XCTAssertTrue(AppState.productionRestoresBookmarksDuringBootstrap)
+    }
+
 }
 
 /// Plays one canned run and records every revert it is asked for.

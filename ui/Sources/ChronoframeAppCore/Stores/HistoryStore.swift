@@ -148,6 +148,8 @@ public final class HistoryStore: ObservableObject {
         let trimmedDest = destinationRoot.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedSource.isEmpty, !trimmedDest.isEmpty else { return }
 
+        let scope = destinationScopeProvider?(trimmedDest)
+        defer { scope?.close() }
         transferredSources = transferredSourcesLog.recordTransfer(
             sourcePath: trimmedSource,
             destinationRoot: trimmedDest,
@@ -159,6 +161,8 @@ public final class HistoryStore: ObservableObject {
     public func removeTransferredSource(_ record: TransferredSourceRecord) {
         let trimmedDest = destinationRoot.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedDest.isEmpty else { return }
+        let scope = destinationScopeProvider?(trimmedDest)
+        defer { scope?.close() }
         transferredSources = transferredSourcesLog.removeRecord(
             sourcePath: record.sourcePath,
             destinationRoot: trimmedDest
@@ -168,6 +172,10 @@ public final class HistoryStore: ObservableObject {
     /// Moves the artifact file for `entry` to the Trash and removes it from the in-memory list.
     /// Removes missing entries from the in-memory list because there is nothing left to trash.
     public func remove(entry: RunHistoryEntry) {
+        let trimmedDest = destinationRoot.trimmingCharacters(in: .whitespacesAndNewlines)
+        let scope = trimmedDest.isEmpty ? nil : destinationScopeProvider?(trimmedDest)
+        defer { scope?.close() }
+
         let url = URL(fileURLWithPath: entry.path)
         guard FileManager.default.fileExists(atPath: url.path) else {
             if let index = entries.firstIndex(where: { $0.id == entry.id }) {
@@ -197,6 +205,10 @@ public final class HistoryStore: ObservableObject {
 
     /// Moves all artifact files to the Trash and clears the in-memory list.
     public func removeAll() {
+        let trimmedDest = destinationRoot.trimmingCharacters(in: .whitespacesAndNewlines)
+        let scope = trimmedDest.isEmpty ? nil : destinationScopeProvider?(trimmedDest)
+        defer { scope?.close() }
+
         var failedCount = 0
         var removedIDs: Set<UUID> = []
         for entry in entries {

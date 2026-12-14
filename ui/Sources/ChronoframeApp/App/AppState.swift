@@ -255,9 +255,11 @@ final class AppState: ObservableObject {
             folderAccessService: folderAccessService,
             finderService: finderService,
             profilesRepository: profilesRepository,
-            restoreBookmarksDuringBootstrap: false
+            restoreBookmarksDuringBootstrap: Self.productionRestoresBookmarksDuringBootstrap
         )
     }
+
+    static let productionRestoresBookmarksDuringBootstrap = true
 
     init(
         route: AppRoute = .organize(.setup),
@@ -1309,6 +1311,8 @@ final class AppState: ObservableObject {
         let destination = setupStore.destinationPath.isEmpty
             ? historyStore.destinationRoot
             : setupStore.destinationPath
+        let scope = destinationSecurityScope(destinationRoot: destination)
+        defer { scope?.close() }
         await libraryHealthStore.refresh(
             sourceRoot: setupStore.sourcePath,
             destinationRoot: destination,

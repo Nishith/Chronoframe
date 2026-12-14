@@ -1162,6 +1162,51 @@ final class SetupCoordinatorTests: XCTestCase {
         relaunched.coordinator.bootstrap()
         XCTAssertEqual(relaunched.setupStore.destinationPath, chosen.path)
     }
+
+    // CF-25: Profile-mode launch must resolve profile bookmarks and retain session scope.
+    @MainActor
+    func testBootstrapInProfileModeRestoresProfileBookmarksAndAcquiresScope() throws {
+        let fixture = try SetupCoordinatorFixture()
+        defer { fixture.tearDown() }
+
+        let oldSource = try fixture.makeFolder("old-src")
+        let oldDest = try fixture.makeFolder("old-dest")
+        let movedSource = try fixture.makeFolder("moved-src")
+        let movedDest = try fixture.makeFolder("moved-dest")
+
+        fixture.harness.repository.profiles = [
+            Profile(name: "travel", sourcePath: oldSource.path, destinationPath: oldDest.path)
+        ]
+        fixture.harness.preferencesStore.lastSelectedProfileName = "travel"
+        fixture.harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "profile.travel.source", path: oldSource.path, data: Data([0x01]))
+        )
+        fixture.harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "profile.travel.destination", path: oldDest.path, data: Data([0x02]))
+        )
+        fixture.harness.folderAccessService.resolvedBookmarks["profile.travel.source"] = ResolvedFolderBookmark(
+            url: movedSource,
+            refreshedBookmark: FolderBookmark(key: "profile.travel.source", path: movedSource.path, data: Data([0x11]))
+        )
+        fixture.harness.folderAccessService.resolvedBookmarks["profile.travel.destination"] = ResolvedFolderBookmark(
+            url: movedDest,
+            refreshedBookmark: FolderBookmark(key: "profile.travel.destination", path: movedDest.path, data: Data([0x22]))
+        )
+
+        let relaunchedStore = SetupStore(selectedProfileName: "travel")
+        let relaunchedCoordinator = fixture.makeCoordinator(setupStore: relaunchedStore)
+        fixture.harness.folderAccessService.scopedAccessRequests = []
+
+        relaunchedCoordinator.bootstrap(restoreBookmarks: true)
+
+        XCTAssertTrue(relaunchedStore.usingProfile)
+        XCTAssertEqual(relaunchedStore.sourcePath, movedSource.path)
+        XCTAssertEqual(relaunchedStore.destinationPath, movedDest.path)
+        XCTAssertTrue(
+            fixture.harness.folderAccessService.scopedAccessRequests.contains(["profile.travel.source", "profile.travel.destination"]),
+            "Profile-mode launch must acquire session scope for profile bookmarks"
+        )
+    }
 }
 
 @MainActor

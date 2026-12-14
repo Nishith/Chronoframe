@@ -55,6 +55,9 @@ final class SetupCoordinator {
             restoreSourceItems()
         }
         refreshProfiles()
+        if restoreBookmarks, let activeProfile = setupStore.activeProfile {
+            bookmarkPathResolver.restoreProfilePaths(named: activeProfile.name, into: setupStore)
+        }
         reloadHistory(destinationRoot: setupStore.destinationPath)
     }
 

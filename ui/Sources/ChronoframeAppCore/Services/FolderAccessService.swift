@@ -188,17 +188,38 @@ public final class FolderAccessService: FolderAccessServicing {
         return panel.runModal() == .OK ? panel.urls : []
     }
 
+    /// Options used when resolving persisted security-scoped bookmarks.
+    /// `.withoutMounting` ensures launch-time and background restoration never
+    /// stalls trying to auto-mount a disconnected network share or ejected drive.
+    static let bookmarkResolutionOptions: URL.BookmarkResolutionOptions = [
+        .withSecurityScope,
+        .withoutUI,
+        .withoutMounting,
+    ]
+
     public static func initialPanelDirectoryURL(startingAt path: String?, allowNetworkStart: Bool = false) -> URL {
-        let homeDirectory = FileManager.default.homeDirectoryForCurrentUser
+        initialPanelDirectoryURL(
+            startingAt: path,
+            allowNetworkStart: allowNetworkStart,
+            homeDirectory: Self.realHomeDirectoryURL()
+        )
+    }
+
+    static func initialPanelDirectoryURL(
+        startingAt path: String?,
+        allowNetworkStart: Bool = false,
+        homeDirectory: URL
+    ) -> URL {
+        let resolvedHome = homeDirectory.standardizedFileURL
         guard let path = path?.trimmingCharacters(in: .whitespacesAndNewlines),
               !path.isEmpty
         else {
-            return homeDirectory
+            return resolvedHome
         }
 
         let url = URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL
-        if isProtectedMediaLibraryPath(url) {
-            return homeDirectory
+        if isProtectedMediaLibraryPath(url, homeDirectory: resolvedHome) {
+            return resolvedHome
         }
 
         if FileManager.default.fileExists(atPath: url.path) {
@@ -208,12 +229,12 @@ public final class FolderAccessService: FolderAccessServicing {
             if !allowNetworkStart,
                let values = try? url.resourceValues(forKeys: [.volumeIsLocalKey]),
                values.volumeIsLocal == false {
-                return homeDirectory
+                return resolvedHome
             }
         } else if url.path.hasPrefix("/Volumes/") {
             // Path no longer exists but looks like an external/network mount
             // (stale bookmark, ejected drive). Avoid it.
-            return homeDirectory
+            return resolvedHome
         }
 
         let parent = url.deletingLastPathComponent()
@@ -223,10 +244,12 @@ public final class FolderAccessService: FolderAccessServicing {
         return parent
     }
 
-    private static func isProtectedMediaLibraryPath(_ url: URL) -> Bool {
-        let homeDirectory = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL
-        let homePath = homeDirectory.path
-        let path = url.path
+    static func isProtectedMediaLibraryPath(
+        _ url: URL,
+        homeDirectory: URL = FolderAccessService.realHomeDirectoryURL()
+    ) -> Bool {
+        let homePath = homeDirectory.standardizedFileURL.path
+        let path = url.standardizedFileURL.path
         guard path == homePath || path.hasPrefix(homePath + "/") else {
             return false
         }
@@ -247,7 +270,7 @@ public final class FolderAccessService: FolderAccessServicing {
         var isStale = false
         guard let url = try? URL(
             resolvingBookmarkData: bookmark.data,
-            options: [.withSecurityScope, .withoutUI],
+            options: Self.bookmarkResolutionOptions,
             relativeTo: nil,
             bookmarkDataIsStale: &isStale
         ) else {
@@ -280,7 +303,7 @@ public final class FolderAccessService: FolderAccessServicing {
             var isStale = false
             guard let url = try? URL(
                 resolvingBookmarkData: bookmark.data,
-                options: [.withSecurityScope, .withoutUI],
+                options: Self.bookmarkResolutionOptions,
                 relativeTo: nil,
                 bookmarkDataIsStale: &isStale
             ) else {

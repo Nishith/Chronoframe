@@ -149,13 +149,23 @@ final class BookmarkPathResolver {
         restoredPathAccess = bookmarks.isEmpty ? nil : folderAccessService.scopedAccess(for: bookmarks)
     }
 
+    /// Bookmarks pointing under `/Volumes/` may fail to resolve simply because
+    /// the external drive or network share is currently unmounted (especially
+    /// with `.withoutMounting`). Preserve those so reconnecting restores access,
+    /// while still pruning dead bookmarks on the boot volume.
+    static func shouldPreserveUnresolvedBookmark(_ bookmark: FolderBookmark) -> Bool {
+        URL(fileURLWithPath: bookmark.path).standardizedFileURL.path.hasPrefix("/Volumes/")
+    }
+
     func resolveBookmarkedURL(for role: FolderRole, profileName: String?) -> URL? {
         let key = bookmarkKey(for: role, profileName: profileName)
         guard let bookmark = preferencesStore.bookmark(for: key) else {
             return nil
         }
         guard let resolvedBookmark = folderAccessService.resolveBookmark(bookmark) else {
-            preferencesStore.removeBookmark(for: key)
+            if !Self.shouldPreserveUnresolvedBookmark(bookmark) {
+                preferencesStore.removeBookmark(for: key)
+            }
             return nil
         }
 
@@ -172,12 +182,14 @@ final class BookmarkPathResolver {
             return nil
         }
         // Phase 1 finding #5: when the cached bookmark no longer
-        // resolves (volume gone, app re-installed, sandbox metadata
-        // wiped), drop it from preferences instead of leaving it to
-        // re-fail every launch. Mirrors the AppState dedupe-destination
-        // bootstrap behavior.
+        // resolves (app re-installed, sandbox metadata wiped, local folder
+        // deleted), drop it from preferences instead of leaving it to
+        // re-fail every launch. Preserve /Volumes/ bookmarks so an ejected
+        // drive or unmounted share is not permanently forgotten.
         guard let resolvedBookmark = folderAccessService.resolveBookmark(bookmark) else {
-            preferencesStore.removeBookmark(for: key)
+            if !Self.shouldPreserveUnresolvedBookmark(bookmark) {
+                preferencesStore.removeBookmark(for: key)
+            }
             return nil
         }
 

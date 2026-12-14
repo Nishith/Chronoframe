@@ -230,4 +230,35 @@ final class BookmarkPathResolverTests: XCTestCase {
             ["manual.source", "manual.destination", "manual.sourceItem.0"]
         )
     }
+
+    // CF-25: Unresolved bookmarks under /Volumes/ represent unmounted drives or
+    // network shares (when resolved with .withoutMounting) and must be preserved
+    // across relaunches, while broken local-disk bookmarks are still pruned.
+    @MainActor
+    func testRestoreManualPathsPreservesUnmountedVolumeBookmarksAndPrunesLocalDeadBookmarks() {
+        let harness = AppStateHarness()
+        let resolver = BookmarkPathResolver(
+            preferencesStore: harness.preferencesStore,
+            folderAccessService: harness.folderAccessService
+        )
+
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "manual.source", path: "/Volumes/OfflineNAS/Inbox", data: Data([0x01]))
+        )
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "manual.destination", path: "/Users/example/DeletedArchive", data: Data([0x02]))
+        )
+        harness.folderAccessService.bookmarkResolutionFailures = ["manual.source", "manual.destination"]
+
+        resolver.restoreManualPaths(into: harness.setupStore)
+
+        XCTAssertNotNil(
+            harness.preferencesStore.bookmark(for: "manual.source"),
+            "Unmounted /Volumes/ bookmark must be preserved so reconnecting the drive restores access"
+        )
+        XCTAssertNil(
+            harness.preferencesStore.bookmark(for: "manual.destination"),
+            "Dead non-/Volumes/ bookmark should still be removed"
+        )
+    }
 }
