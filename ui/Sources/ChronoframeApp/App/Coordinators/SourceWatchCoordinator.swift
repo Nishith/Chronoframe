@@ -604,14 +604,8 @@ final class SourceWatchCoordinator {
             store.applyCompleteScan(id: id, pendingEstimate: pending.count, capturedAt: capturedAt)
         } else {
             // Incremental updates refresh the number without claiming a
-            // full check happened.
-            if let state = store.state(for: id) {
-                store.applyCompleteScan(
-                    id: id,
-                    pendingEstimate: pending.count,
-                    capturedAt: state.lastCompleteScanAt ?? capturedAt
-                )
-            }
+            // full check happened, and keep a partial-check warning.
+            store.applyIncrementalEstimate(id: id, pendingEstimate: pending.count, capturedAt: capturedAt)
         }
     }
 

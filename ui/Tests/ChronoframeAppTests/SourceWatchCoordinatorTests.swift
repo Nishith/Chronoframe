@@ -1196,6 +1196,47 @@ final class SourceWatchCoordinatorTests: XCTestCase {
         harness.coordinator.stop()
     }
 
+    // CF-32 / PR #339 review: a settling follow-up that fires after a later scan
+    // came back partial may refresh the count, but it is not a complete check.
+    // "Couldn't fully check this folder" must stay until a complete scan succeeds.
+    @MainActor
+    func testSettlingFollowUpAfterPartialScanKeepsPartialWarning() async throws {
+        // Inside the 5s settling window now, settled ~0.6s later.
+        let unsettledNs = Int64((Date().timeIntervalSince1970 - 4.4) * 1_000_000_000)
+        let fresh = WatchedFileStamp(sizeBytes: 7, mtimeNanoseconds: unsettledNs, ctimeNanoseconds: unsettledNs)
+        let script = ScanScript(results: [
+            completeScan(["fresh.jpg": fresh]),
+            partialScan([:])
+        ])
+        let harness = Harness(testDirectory: temporaryDirectoryURL, scanScript: script)
+
+        await harness.coordinator.start()
+        let initial = await waitForCondition {
+            harness.store.state(for: harness.source.id)?.lastCompleteScanAt != nil
+        }
+        XCTAssertTrue(initial)
+        XCTAssertEqual(harness.store.state(for: harness.source.id)?.pendingEstimate, 0,
+                       "The unsettled file is held back by the first complete scan")
+
+        harness.monitor.send(.reconcileRequired(.mustScanSubDirs))
+        let flagged = await waitForCondition {
+            harness.store.state(for: harness.source.id)?.lastScanWasPartial == true
+        }
+        XCTAssertTrue(flagged)
+
+        // The settling follow-up fires and recounts from the last complete scan.
+        let recounted = await waitForCondition(timeoutNanoseconds: 3_000_000_000) {
+            harness.store.state(for: harness.source.id)?.pendingEstimate == 1
+        }
+        XCTAssertTrue(recounted, "The settled arrival still surfaces")
+        XCTAssertEqual(
+            harness.store.state(for: harness.source.id)?.lastScanWasPartial,
+            true,
+            "An incremental recount must not clear the partial-check warning"
+        )
+        harness.coordinator.stop()
+    }
+
     // CF-34: When a watched folder is moved/renamed in Finder and its bookmark
     // resolves to the new path, activate() must persist and use the resolved path
     // instead of scanning the old missing path and getting stuck .unavailable.

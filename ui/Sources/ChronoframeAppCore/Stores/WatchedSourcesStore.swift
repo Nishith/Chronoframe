@@ -194,6 +194,18 @@ public final class WatchedSourcesStore: ObservableObject {
         }
     }
 
+    /// An incremental recount (a file event, the settling follow-up, a
+    /// checkpoint advance) refreshes the number but is not a complete check:
+    /// it leaves `lastScanWasPartial` as it is, so "Couldn't fully check this
+    /// folder" stays until a complete scan succeeds.
+    public func applyIncrementalEstimate(id: UUID, pendingEstimate: Int, capturedAt: Date) {
+        mutate(id) { state in
+            state.pendingEstimate = pendingEstimate
+            state.lastCompleteScanAt = state.lastCompleteScanAt ?? capturedAt
+            state.isChecking = false
+        }
+    }
+
     /// A partial scan never updates the estimate — it only flags that
     /// the folder couldn't be fully checked. The previous complete
     /// count stays on screen.
