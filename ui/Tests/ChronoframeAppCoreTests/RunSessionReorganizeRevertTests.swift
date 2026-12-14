@@ -259,6 +259,44 @@ final class RunSessionReorganizeRevertTests: XCTestCase {
         XCTAssertTrue(engineAsked)
     }
 
+    // CF-48: Late unstructured Task callbacks from requestReorganizeRevert's
+    // observer must not overwrite finished title, progress, or errorCount once
+    // completion has been consumed.
+    @MainActor
+    func testLateReorganizeRevertObserverCallbacksDoNotOverwriteCompletedState() async throws {
+        let fixture = try makeFixture(fileCount: 2)
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let tracker = SecurityScopeCloseTracker()
+        let store = makeStore(root: fixture.root)
+
+        store.requestReorganizeRevert(
+            receiptURL: fixture.receipt,
+            destinationRoot: fixture.root.path,
+            securityScope: tracker.makeScope()
+        )
+        // Capture an observer tagged with the run's starting epoch while it is running.
+        // Epoch starts at 1 after the first resetSessionState(mode: .revert).
+        let staleObserver = store.makeReorganizeRevertObserver(epoch: 1)
+
+        let finished = await waitForCondition { store.lastRunCompletion != nil }
+        XCTAssertTrue(finished)
+        XCTAssertEqual(store.status, .reorganized)
+        XCTAssertEqual(store.currentTaskTitle, "Reorganize undone")
+        XCTAssertEqual(store.metrics.errorCount, 0)
+        let scopeClosed = await waitForCondition { tracker.closeCount == 1 }
+        XCTAssertTrue(scopeClosed, "Security scope must still close after completion advances epoch")
+
+        // Simulate late main-actor callbacks arriving after `.complete`.
+        staleObserver.onTaskStart(2)
+        staleObserver.onTaskProgress(1, 2)
+        staleObserver.onIssue(RunIssue(severity: .error, message: "late error"))
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        XCTAssertEqual(store.status, .reorganized)
+        XCTAssertEqual(store.currentTaskTitle, "Reorganize undone", "Late progress must not overwrite completed title")
+        XCTAssertEqual(store.metrics.errorCount, 0, "Late issue must not increment errorCount after completion")
+    }
+
     @MainActor
     private func makeStoreAndEngine(
         root: URL,

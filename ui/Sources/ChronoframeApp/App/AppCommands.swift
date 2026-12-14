@@ -84,7 +84,7 @@ struct AppCommands: Commands {
             Divider()
 
             Button("Stop") {
-                appState.cancelRun()
+                Self.stopOrganizeRun(for: appState)
             }
             .disabled(!runSessionStore.isRunning || runSessionStore.isCancelling)
         }
@@ -148,6 +148,12 @@ struct AppCommands: Commands {
             && !isCancelling
             && runStatus == .dryRunFinished
             && !previewIsStale
+    }
+
+    /// Organize → Stop must always stop the Organize run even when the user
+    /// is currently viewing Deduplicate, Verify, or another sidebar tab (CF-47).
+    static func stopOrganizeRun(for appState: AppState) {
+        appState.cancelOrganizeRun()
     }
 
     private var canStartRun: Bool {

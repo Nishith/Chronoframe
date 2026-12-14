@@ -3285,6 +3285,52 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(PreviewReviewPanel.syncedEventName(for: acceptedItem), "Road Trip")
     }
 
+    // CF-47: Toolbar Stop and Organize → Stop must cancel an active Organize run
+    // even when the user is currently viewing Deduplicate or Verify.
+    @MainActor
+    func testToolbarAndOrganizeMenuStopCancelOrganizeRunRegardlessOfActiveSidebarTab() async throws {
+        let harness = AppStateHarness()
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        harness.setupStore.sourcePath = "/tmp/source"
+        harness.setupStore.destinationPath = "/tmp/destination"
+
+        let config = RunConfiguration(mode: .transfer, sourcePath: "/tmp/source", destinationPath: "/tmp/destination")
+        harness.engine.preflightResult = .success(
+            RunPreflight(configuration: config, resolvedSourcePath: "/tmp/source", resolvedDestinationPath: "/tmp/destination")
+        )
+        harness.engine.startMode = .pending
+
+        // 1. Toolbar Stop while viewing Deduplicate.
+        await harness.runSessionStore.requestRun(mode: .transfer, configuration: config)
+        harness.runSessionStore.confirmPrompt()
+        let firstRunning = await waitForCondition { harness.engine.pendingContinuation != nil }
+        XCTAssertTrue(firstRunning)
+
+        appState.selection = .deduplicate
+        RootSplitView.stopOrganizeRun(for: appState)
+        XCTAssertEqual(harness.engine.cancelCallCount, 1, "Toolbar Stop must cancel Organize run from Deduplicate tab")
+        XCTAssertTrue(harness.runSessionStore.isCancelling)
+        let firstStopped = await waitForCondition { !harness.runSessionStore.isRunning }
+        XCTAssertTrue(firstStopped)
+
+        // 2. Organize → Stop menu command while viewing Verify.
+        harness.engine.startMode = .pending
+        await harness.runSessionStore.requestRun(mode: .transfer, configuration: config)
+        harness.runSessionStore.confirmPrompt()
+        let secondRunning = await waitForCondition { harness.engine.pendingContinuation != nil }
+        XCTAssertTrue(secondRunning)
+
+        appState.selection = .verify
+        let cancelsBeforeSecondStop = harness.engine.cancelCallCount
+        AppCommands.stopOrganizeRun(for: appState)
+        XCTAssertEqual(
+            harness.engine.cancelCallCount,
+            cancelsBeforeSecondStop + 1,
+            "Organize → Stop must cancel Organize run from Verify tab"
+        )
+        XCTAssertTrue(harness.runSessionStore.isCancelling)
+    }
+
 }
 
 /// Plays one canned run and records every revert it is asked for.

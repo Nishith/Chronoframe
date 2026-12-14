@@ -1201,6 +1201,20 @@ public final class OrganizerDatabase: @unchecked Sendable {
         try execute("DELETE FROM CopyJobs WHERE status = '\(CopyJobStatus.pending.rawValue)'")
     }
 
+    /// Removes only pending jobs belonging to `runID`, leaving any other run's
+    /// queue intact (used when releasing an unexecuted trial reservation, CF-49).
+    public func clearPendingJobs(runID: UUID) throws {
+        let statement = try prepare(
+            "DELETE FROM CopyJobs WHERE status = ? AND run_id = ?"
+        )
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_text(statement, 1, CopyJobStatus.pending.rawValue, -1, Self.sqliteTransient)
+        sqlite3_bind_text(statement, 2, runID.uuidString, -1, Self.sqliteTransient)
+        guard sqlite3_step(statement) == SQLITE_DONE else {
+            throw OrganizerDatabaseError.stepFailed(lastErrorMessage())
+        }
+    }
+
     /// Truncates the entire `CopyJobs` table.
     /// Call this before a "Start Fresh" transfer so that stale records left by
     /// a previous run (including entries from older backend implementations) do not
