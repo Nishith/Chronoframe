@@ -226,7 +226,7 @@ public final class GuardianStore: ObservableObject {
                 )
             }
         } catch {
-            guard generation == scanGeneration else { return }
+            guard generation == scanGeneration, !token.isCancelled() else { return }
             statusMessage = CoreL10n.text("Chronoframe couldn't complete the integrity scan. Your files were not changed.")
         }
     }
@@ -437,7 +437,13 @@ public final class GuardianStore: ObservableObject {
                 )
             }
         } catch {
-            guard generation == scanGeneration else { return false }
+            guard generation == scanGeneration, !token.isCancelled() else {
+                if generation == scanGeneration {
+                    isScanning = false
+                    activeToken = nil
+                }
+                return false
+            }
             statusMessage = CoreL10n.text("Chronoframe couldn't complete the scheduled integrity scan. Your files were not changed.")
         }
         if generation == scanGeneration {

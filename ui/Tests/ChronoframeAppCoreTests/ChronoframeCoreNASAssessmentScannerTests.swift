@@ -826,6 +826,50 @@ final class ChronoframeCoreNASAssessmentScannerTests: XCTestCase {
                 rootPath: uppercasedRoot.standardizedFileURL.path
             )
         )
+
+        // Unicode NFC vs NFD spelling mismatch must also be refused (INV-27).
+        let nfcRoot = fixture.containerURL.appendingPathComponent("Caf\u{00E9}", isDirectory: true)
+        try FileManager.default.createDirectory(at: nfcRoot, withIntermediateDirectories: true)
+        let nfdState = fixture.containerURL
+            .appendingPathComponent("Cafe\u{0301}", isDirectory: true)
+            .appendingPathComponent("NonExistent/.nas-state/assessment.sqlite")
+        var nfdError: Error?
+        do {
+            for try await _ in scanner.run(
+                NASAssessmentConfiguration(rootURL: nfcRoot, stateURL: nfdState),
+                isCancelled: { false }
+            ) {}
+        } catch {
+            nfdError = error
+        }
+        XCTAssertEqual(
+            nfdError as? NASAssessmentError,
+            .stateInsideLibrary(
+                statePath: nfdState.standardizedFileURL.path,
+                rootPath: nfcRoot.standardizedFileURL.path
+            )
+        )
+
+        // Symlinked state ancestor reaching into a differing-case spelling of the root must be refused.
+        let aliasDir = fixture.containerURL.appendingPathComponent("alias-to-root")
+        try FileManager.default.createSymbolicLink(atPath: aliasDir.path, withDestinationPath: uppercasedRoot.path)
+        let symlinkedState = aliasDir.appendingPathComponent("nested/assessment.sqlite")
+        var symlinkError: Error?
+        do {
+            for try await _ in scanner.run(
+                NASAssessmentConfiguration(rootURL: fixture.rootURL, stateURL: symlinkedState),
+                isCancelled: { false }
+            ) {}
+        } catch {
+            symlinkError = error
+        }
+        XCTAssertEqual(
+            symlinkError as? NASAssessmentError,
+            .stateInsideLibrary(
+                statePath: symlinkedState.standardizedFileURL.path,
+                rootPath: configuredRootPath
+            )
+        )
     }
 
     func testRefusesSymlinkRoot() async throws {

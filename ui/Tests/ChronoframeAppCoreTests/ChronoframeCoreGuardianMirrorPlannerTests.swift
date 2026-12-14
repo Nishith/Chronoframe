@@ -124,4 +124,27 @@ final class ChronoframeCoreGuardianMirrorPlannerTests: XCTestCase {
         )
         XCTAssertTrue(plan.copies.isEmpty, "must never produce mirror copies for Library B from Library A's report")
     }
+
+    // AGENTS-INVARIANT: 24
+    func testAllowsCanonicallyEquivalentLibraryRootTrailingSlashAndSymlinkAlias() throws {
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MirrorPlannerCanonical-\(UUID().uuidString)", isDirectory: true)
+        let realLib = tmp.appendingPathComponent("LibraryA", isDirectory: true)
+        let aliasLib = tmp.appendingPathComponent("LibraryAlias")
+        try FileManager.default.createDirectory(at: realLib, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(atPath: aliasLib.path, withDestinationPath: realLib.path)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let reportA = GuardianIntegrityReport(
+            libraryRoot: realLib.path + "/",
+            findings: [verifiedFinding("a.jpg", size: 10, digest: "good")]
+        )
+        let plan = planner.plan(
+            libraryRoot: aliasLib.path,
+            mirrorRoot: "/Volumes/Mirror",
+            libraryReport: reportA,
+            mirrorObservations: []
+        )
+        XCTAssertEqual(plan.copies.map(\.relativePath), ["a.jpg"])
+    }
 }

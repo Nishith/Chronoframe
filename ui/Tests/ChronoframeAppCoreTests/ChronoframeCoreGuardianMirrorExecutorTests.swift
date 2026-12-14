@@ -329,6 +329,146 @@ final class ChronoframeCoreGuardianMirrorExecutorTests: XCTestCase {
         XCTAssertEqual(second.quarantinedDivergent, [relative])
     }
 
+    // AGENTS-INVARIANT: 24
+    func testSymlinkPrimaryIsBlockedAndNeverCopiedToMirror() throws {
+        let library = try dir("library")
+        let mirror = try dir("mirror")
+        let state = try dir("state")
+        let outside = try dir("outside")
+        let target = outside.appendingPathComponent("secret.jpg")
+        try write("secret-bytes", to: target)
+        let identity = try FileIdentityHasher().hashIdentity(at: target)
+
+        let linkInLibrary = library.appendingPathComponent("a.jpg")
+        try FileManager.default.createSymbolicLink(atPath: linkInLibrary.path, withDestinationPath: target.path)
+
+        let result = try GuardianMirrorExecutor().execute(
+            plan: plan(library: library, mirror: mirror, copies: [
+                GuardianMirrorCopy(relativePath: "a.jpg", expectedIdentity: identity, kind: .create),
+            ]),
+            libraryRoot: library,
+            mirrorRoot: mirror,
+            stateDirectory: state
+        )
+
+        XCTAssertTrue(result.copied.isEmpty)
+        XCTAssertEqual(result.blockedAtCommit.first?.reason, .primaryNotVerified)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: mirror.appendingPathComponent("a.jpg").path))
+    }
+
+    // AGENTS-INVARIANT: 24
+    // AGENTS-INVARIANT: 2
+    func testLocalMirrorDoesNotFallBackToPlainFsyncWhenFullFsyncUnsupported() throws {
+        let library = try dir("library")
+        let mirror = try dir("mirror")
+        let state = try dir("state")
+        let relative = "local.jpg"
+        try write("local-bytes", to: library.appendingPathComponent(relative))
+        let identity = try FileIdentityHasher().hashIdentity(at: library.appendingPathComponent(relative))
+
+        let savedFull = ReceiptDurability.fullFsyncProvider
+        let savedPlain = ReceiptDurability.plainFsyncProvider
+        let savedPolicy = ReceiptDurability.remotePolicyProvider
+        defer {
+            ReceiptDurability.fullFsyncProvider = savedFull
+            ReceiptDurability.plainFsyncProvider = savedPlain
+            ReceiptDurability.remotePolicyProvider = savedPolicy
+        }
+
+        final class Counter: @unchecked Sendable {
+            let lock = NSLock()
+            var count = 0
+            func inc() { lock.lock(); count += 1; lock.unlock() }
+        }
+        let plainCalls = Counter()
+
+        ReceiptDurability.remotePolicyProvider = { _ in
+            NASRemoteCopyPolicy(isRemote: false, volume: NASVolumeObservation(
+                kind: .local,
+                fileSystemType: "apfs",
+                mountPoint: "/",
+                serverHost: nil,
+                shareName: nil,
+                fileSystemID: 1,
+                observedPath: "/"
+            ))
+        }
+        ReceiptDurability.fullFsyncProvider = { fd in
+            var pathBuf = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+            if fcntl(fd, F_GETPATH, &pathBuf) == 0 {
+                let path = String(decoding: pathBuf.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+                if path.contains(".guardian_tmp_") {
+                    errno = ENOTSUP
+                    return -1
+                }
+            }
+            return fcntl(fd, F_FULLFSYNC)
+        }
+        ReceiptDurability.plainFsyncProvider = { fd in
+            plainCalls.inc()
+            return fsync(fd)
+        }
+
+        let result = try GuardianMirrorExecutor().execute(
+            plan: plan(library: library, mirror: mirror, copies: [
+                GuardianMirrorCopy(relativePath: relative, expectedIdentity: identity, kind: .create),
+            ]),
+            libraryRoot: library,
+            mirrorRoot: mirror,
+            stateDirectory: state
+        )
+
+        XCTAssertTrue(result.copied.isEmpty)
+        XCTAssertEqual(result.blockedAtCommit.count, 1)
+        XCTAssertEqual(plainCalls.count, 0, "local disk must never fall back from F_FULLFSYNC to plain fsync")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: mirror.appendingPathComponent(relative).path))
+    }
+
+    // AGENTS-INVARIANT: 24
+    func testPartialCancellationRecordsCompletedItemsAndAbortedStatus() throws {
+        let library = try dir("library")
+        let mirror = try dir("mirror")
+        let state = try dir("state")
+        try write("one", to: library.appendingPathComponent("a.jpg"))
+        try write("two", to: library.appendingPathComponent("b.jpg"))
+        let hasher = FileIdentityHasher()
+        let idA = try hasher.hashIdentity(at: library.appendingPathComponent("a.jpg"))
+        let idB = try hasher.hashIdentity(at: library.appendingPathComponent("b.jpg"))
+
+        final class Gate: @unchecked Sendable {
+            let lock = NSLock()
+            var checks = 0
+            func shouldCancel() -> Bool {
+                lock.lock()
+                defer { lock.unlock() }
+                checks += 1
+                return checks > 1
+            }
+        }
+        let gate = Gate()
+
+        let result = try GuardianMirrorExecutor().execute(
+            plan: plan(library: library, mirror: mirror, copies: [
+                GuardianMirrorCopy(relativePath: "a.jpg", expectedIdentity: idA, kind: .create),
+                GuardianMirrorCopy(relativePath: "b.jpg", expectedIdentity: idB, kind: .create),
+            ]),
+            libraryRoot: library,
+            mirrorRoot: mirror,
+            stateDirectory: state,
+            isCancelled: { gate.shouldCancel() }
+        )
+
+        XCTAssertEqual(result.copied, ["a.jpg"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: mirror.appendingPathComponent("a.jpg").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: mirror.appendingPathComponent("b.jpg").path))
+        let receiptURL = try XCTUnwrap(result.receiptURL)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let receipt = try decoder.decode(GuardianMirrorReceipt.self, from: Data(contentsOf: receiptURL))
+        XCTAssertEqual(receipt.status, .aborted)
+        XCTAssertEqual(receipt.copied, ["a.jpg"])
+    }
+
     private func locateFile(named name: String, under root: URL) throws -> URL {
         let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)
         while let candidate = enumerator?.nextObject() as? URL {

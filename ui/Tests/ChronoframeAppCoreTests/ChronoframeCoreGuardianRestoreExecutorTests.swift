@@ -633,4 +633,212 @@ final class ChronoframeCoreGuardianRestoreExecutorTests: XCTestCase {
         XCTAssertEqual(rolledBack, [relative])
         XCTAssertEqual(try Data(contentsOf: library.appendingPathComponent(relative)), Data("rotten-bytes".utf8))
     }
+
+    // AGENTS-INVARIANT: 25
+    func testDirectSymlinkAtPrimaryURLIsRefusedEvenWhenTargetMatchesExpectedIdentity() throws {
+        let library = try dir("library")
+        let mirror = try dir("mirror")
+        let state = try dir("state")
+        let outside = try dir("outside")
+
+        let outsideTarget = outside.appendingPathComponent("victim.jpg")
+        try write("rotten-outside", to: outsideTarget)
+        try write("good-bytes", to: mirror.appendingPathComponent("a.jpg"))
+        let hasher = FileIdentityHasher()
+        let trusted = try hasher.hashIdentity(at: mirror.appendingPathComponent("a.jpg"))
+        let victimIdentity = try hasher.hashIdentity(at: outsideTarget)
+
+        let symlinkPrimary = library.appendingPathComponent("a.jpg")
+        try FileManager.default.createSymbolicLink(atPath: symlinkPrimary.path, withDestinationPath: outsideTarget.path)
+
+        let result = try GuardianRestoreExecutor().execute(
+            plan: plan(library: library, mirror: mirror, restorable: [
+                GuardianRestoreAction(
+                    relativePath: "a.jpg",
+                    trustedIdentity: trusted,
+                    reason: .primaryCorrupt,
+                    expectedCurrentPrimaryIdentity: victimIdentity
+                ),
+            ]),
+            selectedPaths: ["a.jpg"],
+            libraryRoot: library,
+            mirrorRoot: mirror,
+            stateDirectory: state
+        )
+
+        XCTAssertTrue(result.restored.isEmpty)
+        XCTAssertEqual(result.blockedAtCommit.first?.reason, .primaryChangedSincePlanning)
+        XCTAssertEqual(try Data(contentsOf: outsideTarget), Data("rotten-outside".utf8))
+    }
+
+    // AGENTS-INVARIANT: 25
+    func testRecoverRejectsPathEscapeOutsideQuarantineAndExistingPrimary() throws {
+        let library = try dir("library")
+        let state = try dir("state")
+        let outside = try dir("outside")
+
+        // Plant a decoy outside quarantine, an existing primary, and a valid quarantined file.
+        let outsideFile = outside.appendingPathComponent("decoy.jpg")
+        try write("decoy", to: outsideFile)
+
+        let existingPrimary = library.appendingPathComponent("occupied.jpg")
+        try write("live-primary", to: existingPrimary)
+        let occupiedQuarantine = library
+            .appendingPathComponent(GuardianRestoreExecutor.quarantineDirectoryName)
+            .appendingPathComponent("run-1/occupied.jpg")
+        try write("old-quarantined", to: occupiedQuarantine)
+
+        let escapeQuarantine = library
+            .appendingPathComponent(GuardianRestoreExecutor.quarantineDirectoryName)
+            .appendingPathComponent("run-1/escape.jpg")
+        try write("escape-bytes", to: escapeQuarantine)
+
+        let journalURL = state.appendingPathComponent("guardian_restore_journal_20240101_000000_test.jsonl")
+        let entries = """
+        {"quarantinePath":"\(outsideFile.path)","relativePath":"from-outside.jpg","state":"originalQuarantined"}
+        {"quarantinePath":"\(escapeQuarantine.path)","relativePath":"../escaped.jpg","state":"originalQuarantined"}
+        {"quarantinePath":"\(occupiedQuarantine.path)","relativePath":"occupied.jpg","state":"originalQuarantined"}
+        """
+        try Data((entries + "\n").utf8).write(to: journalURL)
+
+        let rolledBack = try GuardianRestoreExecutor().recover(journalURL: journalURL, libraryRoot: library)
+        XCTAssertTrue(rolledBack.isEmpty, "unsafe or occupied entries must never be moved by recovery")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: outsideFile.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: library.appendingPathComponent("from-outside.jpg").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: tmp.appendingPathComponent("escaped.jpg").path))
+        XCTAssertEqual(try Data(contentsOf: existingPrimary), Data("live-primary".utf8))
+    }
+
+    // AGENTS-INVARIANT: 25
+    // AGENTS-INVARIANT: 28
+    func testRemoteRestoreFallsBackToFsyncWhileLocalRestoreDoesNot() throws {
+        let library = try dir("library")
+        let mirror = try dir("mirror")
+        let state = try dir("state")
+        try write("good-bytes", to: mirror.appendingPathComponent("a.jpg"))
+        let trusted = try FileIdentityHasher().hashIdentity(at: mirror.appendingPathComponent("a.jpg"))
+
+        let savedFull = ReceiptDurability.fullFsyncProvider
+        let savedPlain = ReceiptDurability.plainFsyncProvider
+        let savedPolicy = ReceiptDurability.remotePolicyProvider
+        defer {
+            ReceiptDurability.fullFsyncProvider = savedFull
+            ReceiptDurability.plainFsyncProvider = savedPlain
+            ReceiptDurability.remotePolicyProvider = savedPolicy
+        }
+
+        final class Counter: @unchecked Sendable {
+            let lock = NSLock()
+            var count = 0
+            func inc() { lock.lock(); count += 1; lock.unlock() }
+            func reset() { lock.lock(); count = 0; lock.unlock() }
+        }
+        let plainCalls = Counter()
+
+        // Negative (local): F_FULLFSYNC ENOTSUP on temp file must NOT fall back to fsync.
+        ReceiptDurability.remotePolicyProvider = { _ in
+            NASRemoteCopyPolicy(isRemote: false, volume: NASVolumeObservation(
+                kind: .local, fileSystemType: "apfs", mountPoint: "/",
+                serverHost: nil, shareName: nil, fileSystemID: 1, observedPath: "/"
+            ))
+        }
+        ReceiptDurability.fullFsyncProvider = { fd in
+            var pathBuf = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+            if fcntl(fd, F_GETPATH, &pathBuf) == 0 {
+                let path = String(decoding: pathBuf.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+                if path.contains(".guardian_restore_tmp_") {
+                    errno = ENOTSUP
+                    return -1
+                }
+            }
+            return fcntl(fd, F_FULLFSYNC)
+        }
+        ReceiptDurability.plainFsyncProvider = { fd in
+            plainCalls.inc()
+            return fsync(fd)
+        }
+
+        let localResult = try GuardianRestoreExecutor().execute(
+            plan: plan(library: library, mirror: mirror, restorable: [
+                GuardianRestoreAction(relativePath: "a.jpg", trustedIdentity: trusted, reason: .primaryMissing),
+            ]),
+            selectedPaths: ["a.jpg"],
+            libraryRoot: library,
+            mirrorRoot: mirror,
+            stateDirectory: state
+        )
+        XCTAssertTrue(localResult.restored.isEmpty)
+        XCTAssertEqual(localResult.blockedAtCommit.first?.reason, .ioError)
+        XCTAssertEqual(plainCalls.count, 0)
+
+        // Positive (remote): F_FULLFSYNC ENOTSUP falls back to fsync and restores cleanly.
+        ReceiptDurability.remotePolicyProvider = { _ in
+            NASRemoteCopyPolicy(isRemote: true, volume: NASVolumeObservation(
+                kind: .remote, fileSystemType: "smbfs", mountPoint: "/Volumes/nas",
+                serverHost: "nas.local", shareName: "photos", fileSystemID: 7, observedPath: "/Volumes/nas"
+            ))
+        }
+        ReceiptDurability.fullFsyncProvider = { _ in
+            errno = ENOTSUP
+            return -1
+        }
+        let remoteResult = try GuardianRestoreExecutor().execute(
+            plan: plan(library: library, mirror: mirror, restorable: [
+                GuardianRestoreAction(relativePath: "a.jpg", trustedIdentity: trusted, reason: .primaryMissing),
+            ]),
+            selectedPaths: ["a.jpg"],
+            libraryRoot: library,
+            mirrorRoot: mirror,
+            stateDirectory: state
+        )
+        XCTAssertEqual(remoteResult.restored, ["a.jpg"])
+        XCTAssertGreaterThan(plainCalls.count, 0)
+        XCTAssertEqual(try Data(contentsOf: library.appendingPathComponent("a.jpg")), Data("good-bytes".utf8))
+    }
+
+    // AGENTS-INVARIANT: 25
+    func testPartialCancellationRecordsRestoredItemsAndAbortedStatus() throws {
+        let library = try dir("library")
+        let mirror = try dir("mirror")
+        let state = try dir("state")
+        try write("one", to: mirror.appendingPathComponent("a.jpg"))
+        try write("two", to: mirror.appendingPathComponent("b.jpg"))
+        let hasher = FileIdentityHasher()
+        let idA = try hasher.hashIdentity(at: mirror.appendingPathComponent("a.jpg"))
+        let idB = try hasher.hashIdentity(at: mirror.appendingPathComponent("b.jpg"))
+
+        final class Gate: @unchecked Sendable {
+            let lock = NSLock()
+            var checks = 0
+            func shouldCancel() -> Bool {
+                lock.lock()
+                defer { lock.unlock() }
+                checks += 1
+                return checks > 1
+            }
+        }
+        let gate = Gate()
+
+        let result = try GuardianRestoreExecutor().execute(
+            plan: plan(library: library, mirror: mirror, restorable: [
+                GuardianRestoreAction(relativePath: "a.jpg", trustedIdentity: idA, reason: .primaryMissing),
+                GuardianRestoreAction(relativePath: "b.jpg", trustedIdentity: idB, reason: .primaryMissing),
+            ]),
+            selectedPaths: ["a.jpg", "b.jpg"],
+            libraryRoot: library,
+            mirrorRoot: mirror,
+            stateDirectory: state,
+            isCancelled: { gate.shouldCancel() }
+        )
+
+        XCTAssertEqual(result.restored, ["a.jpg"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: library.appendingPathComponent("a.jpg").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: library.appendingPathComponent("b.jpg").path))
+        let receiptURL = try XCTUnwrap(result.receiptURL)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let receipt = try decoder.decode(GuardianRestoreReceipt.self, from: Data(contentsOf: receiptURL))
+        XCTAssertEqual(receipt.status, .aborted)
+        XCTAssertEqual(receipt.restored, ["a.jpg"])
+    }
 }

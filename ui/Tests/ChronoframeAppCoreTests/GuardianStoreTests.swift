@@ -16,6 +16,9 @@ private final class MockGuardianEngine: GuardianEngine, @unchecked Sendable {
     var onScanStarted: (@Sendable (@escaping @Sendable () -> Bool) async -> Void)?
 
     private(set) var scanCount = 0
+    private(set) var planMirrorCount = 0
+    private(set) var runMirrorCount = 0
+    private(set) var planRestoreCount = 0
     private(set) var acceptedPaths: Set<String> = []
     private(set) var acknowledgedPaths: Set<String> = []
     private(set) var lastRestoreContext: GuardianRestoreContext?
@@ -44,15 +47,18 @@ private final class MockGuardianEngine: GuardianEngine, @unchecked Sendable {
     }
 
     func planMirror(context: GuardianMirrorContext, libraryReport: GuardianIntegrityReport) async throws -> GuardianMirrorPlan {
-        GuardianMirrorPlan(libraryRoot: context.libraryURL.path, mirrorRoot: context.mirrorURL.path, copies: [], blocked: [], retainedExtras: [], alreadyMirrored: [])
+        planMirrorCount += 1
+        return GuardianMirrorPlan(libraryRoot: context.libraryURL.path, mirrorRoot: context.mirrorURL.path, copies: [], blocked: [], retainedExtras: [], alreadyMirrored: [])
     }
 
     func runMirror(context: GuardianMirrorContext, plan: GuardianMirrorPlan) async throws -> GuardianMirrorExecutionResult {
-        mirrorResult
+        runMirrorCount += 1
+        return mirrorResult
     }
 
     func planRestore(libraryURL: URL, mirrorURL: URL, libraryReport: GuardianIntegrityReport) async throws -> GuardianRestorePlan {
-        restorePlan ?? GuardianRestorePlan(libraryRoot: libraryURL.path, mirrorRoot: mirrorURL.path, restorable: [], blocked: [])
+        planRestoreCount += 1
+        return restorePlan ?? GuardianRestorePlan(libraryRoot: libraryURL.path, mirrorRoot: mirrorURL.path, restorable: [], blocked: [])
     }
 
     func runRestore(context: GuardianRestoreContext) async throws -> GuardianRestoreExecutionResult {
@@ -416,5 +422,230 @@ final class GuardianStoreTests: XCTestCase {
         defer { manifestStore.close() }
         let manifest = try manifestStore.loadKeyed()
         XCTAssertEqual(manifest["a.jpg"]?.trustState, .trusted)
+    }
+
+    // AGENTS-INVARIANT: 23
+    func testSwiftGuardianEngineCancelledScanDoesNotMutateManifestAndAcceptAfterChangeSurvivesRace() async throws {
+        let sandbox = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SwiftGuardianCancelAndChangedRace-\(UUID().uuidString)", isDirectory: true)
+        let library = sandbox.appendingPathComponent("library", isDirectory: true)
+        let stateRoot = sandbox.appendingPathComponent("state", isDirectory: true)
+        try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: stateRoot, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: sandbox) }
+
+        let fileURL = library.appendingPathComponent("a.jpg")
+        try Data("v1".utf8).write(to: fileURL)
+
+        let id = GuardianLibraryIdentity(libraryUUID: "cancel-race-lib")
+        let baseEngine = SwiftGuardianEngine { identity in
+            stateRoot.appendingPathComponent(identity.libraryUUID, isDirectory: true)
+        }
+
+        // Negative 1: scan cancelled during probe throws CancellationError and never writes manifest rows.
+        do {
+            _ = try await baseEngine.scan(libraryURL: library, libraryIdentity: id, isCancelled: { true })
+            XCTFail("expected CancellationError when scan is cancelled during probe")
+        } catch is CancellationError {
+            // Expected
+        }
+        let manifestURL = stateRoot.appendingPathComponent(id.libraryUUID).appendingPathComponent("manifest.db")
+        let storeAfterProbeCancel = try GuardianManifestStore(url: manifestURL, libraryIdentity: id)
+        XCTAssertTrue(try storeAfterProbeCancel.loadKeyed().isEmpty, "cancelled scan must not write manifest upserts")
+        storeAfterProbeCancel.close()
+
+        // Negative 2: scan cancelled right after probe completes still skips manifest upserts.
+        final class LateCancelFlag: @unchecked Sendable {
+            let lock = NSLock()
+            var cancelled = false
+            func cancel() { lock.lock(); cancelled = true; lock.unlock() }
+            func isCancelled() -> Bool { lock.lock(); defer { lock.unlock() }; return cancelled }
+        }
+        let lateCancel = LateCancelFlag()
+        var lateCancelEngine = baseEngine
+        lateCancelEngine.onAfterProbeBeforeManifestRead = {
+            lateCancel.cancel()
+        }
+        _ = try await lateCancelEngine.scan(libraryURL: library, libraryIdentity: id, isCancelled: { lateCancel.isCancelled() })
+        let storeAfterLateCancel = try GuardianManifestStore(url: manifestURL, libraryIdentity: id)
+        XCTAssertTrue(try storeAfterLateCancel.loadKeyed().isEmpty, "late-cancelled scan must not write manifest upserts")
+        storeAfterLateCancel.close()
+
+        // Positive: scan -> accept v1 -> modify to v2 -> scan marks changedPendingReview ->
+        // concurrent accept of v2 during next scan's probe must stay `.trusted` (not demoted back).
+        let scan1 = try await baseEngine.scan(libraryURL: library, libraryIdentity: id, isCancelled: { false })
+        try await baseEngine.acceptTrust(relativePaths: ["a.jpg"], report: scan1.report, libraryIdentity: id)
+        try Data("v2-edited".utf8).write(to: fileURL)
+        let scan2 = try await baseEngine.scan(libraryURL: library, libraryIdentity: id, isCancelled: { false })
+        XCTAssertEqual(scan2.report.findings.first?.trustState, .changedPendingReview)
+
+        var racingEngine = baseEngine
+        racingEngine.onAfterProbeBeforeManifestRead = {
+            try await baseEngine.acceptTrust(relativePaths: ["a.jpg"], report: scan2.report, libraryIdentity: id)
+        }
+        let scan3 = try await racingEngine.scan(libraryURL: library, libraryIdentity: id, isCancelled: { false })
+        XCTAssertEqual(scan3.report.findings.first?.status, .verified)
+        XCTAssertEqual(scan3.report.findings.first?.trustState, .trusted)
+    }
+
+    // AGENTS-INVARIANT: 24
+    // AGENTS-INVARIANT: 25
+    @MainActor
+    func testPrepareRestoreAndRunMirrorRefuseMismatchedLibraryRootReport() async {
+        let trusted = FileIdentity(size: 10, digest: "good")
+        let libA = URL(fileURLWithPath: "/lib/A")
+        let libB = URL(fileURLWithPath: "/lib/B")
+        let mirror = URL(fileURLWithPath: "/mir/A")
+        let engine = MockGuardianEngine(scanReport: report([
+            finding("a.jpg", .corrupt, expected: trusted, observed: FileIdentity(size: 10, digest: "rot")),
+        ], libraryRoot: libA.path))
+        let store = GuardianStore(engine: engine, schedulePersistence: InMemorySchedulePersistence())
+        store.configure(libraryIdentity: identity, libraryURL: libA)
+        await store.scan()
+        XCTAssertEqual(store.report?.libraryRoot, libA.path)
+
+        // Negative: prepareRestore targeting Library B with Library A's report must refuse and clear stale state.
+        await store.prepareRestore(libraryURL: libB, mirrorURL: mirror)
+        XCTAssertEqual(engine.planRestoreCount, 0)
+        XCTAssertNil(store.restorePlan)
+        XCTAssertNil(store.report)
+
+        // Re-scan Library A, then test runMirror targeting Library B.
+        store.configure(libraryIdentity: identity, libraryURL: libA)
+        await store.scan()
+        let bookmark = FolderBookmark(key: "k", path: libB.path, data: Data())
+        let mirrorContext = GuardianMirrorContext(
+            libraryIdentity: identity, libraryURL: libB, libraryBookmark: bookmark,
+            mirrorURL: mirror, mirrorBookmark: bookmark
+        )
+        await store.runMirror(context: mirrorContext)
+        XCTAssertEqual(engine.planMirrorCount, 0)
+        XCTAssertEqual(engine.runMirrorCount, 0)
+        XCTAssertNil(store.report)
+    }
+
+    // AGENTS-INVARIANT: 23
+    @MainActor
+    func testScheduledScrubSupersededByConfigureDiscardsResultAndDoesNotSaveSchedule() async {
+        let reportA = GuardianIntegrityReport(
+            libraryRoot: "/lib/A",
+            findings: [finding("a.jpg", .verified)]
+        )
+        let engine = MockGuardianEngine(scanReport: reportA)
+        let persistence = InMemorySchedulePersistence()
+        let scanStarted = expectation(description: "scheduled scrub started")
+        let releaseScan = AsyncStream<Void>.makeStream()
+        engine.onScanStarted = { _ in
+            scanStarted.fulfill()
+            for await _ in releaseScan.stream { break }
+        }
+
+        let store = GuardianStore(engine: engine, schedulePersistence: persistence)
+        store.configure(libraryIdentity: GuardianLibraryIdentity(libraryUUID: "lib-a"), libraryURL: URL(fileURLWithPath: "/lib/A"))
+
+        let scrubTask = Task { @MainActor in
+            await store.runDueScrubIfNeeded(interval: 3_600, autoScrubEnabled: true, now: Date(timeIntervalSince1970: 2_000_000))
+        }
+        await fulfillment(of: [scanStarted], timeout: 2.0)
+
+        store.configure(libraryIdentity: GuardianLibraryIdentity(libraryUUID: "lib-b"), libraryURL: URL(fileURLWithPath: "/lib/B"))
+        releaseScan.continuation.yield(())
+        releaseScan.continuation.finish()
+        let ran = await scrubTask.value
+
+        XCTAssertFalse(ran)
+        XCTAssertNil(store.report)
+        XCTAssertEqual(persistence.saveCount, 0, "superseded scheduled scrub must not overwrite the new library's schedule")
+    }
+
+    // AGENTS-INVARIANT: 23
+    @MainActor
+    func testExplicitCancelScanPreservesPriorReportAndAllowsSubsequentAcceptTrust() async {
+        let cleanReport = report([finding("a.jpg", .new, observed: FileIdentity(size: 1, digest: "x"))])
+        let engine = MockGuardianEngine(scanReport: cleanReport)
+        let store = GuardianStore(engine: engine, schedulePersistence: InMemorySchedulePersistence())
+        store.configure(libraryIdentity: identity, libraryURL: libraryURL)
+        await store.scan()
+        XCTAssertEqual(store.report, cleanReport)
+
+        let scanStarted = expectation(description: "rescan started")
+        let releaseScan = AsyncStream<Void>.makeStream()
+        engine.scanReport = report([finding("partial.jpg", .unreadable)], partial: true)
+        engine.onScanStarted = { _ in
+            scanStarted.fulfill()
+            for await _ in releaseScan.stream { break }
+        }
+
+        let scanTask = Task { @MainActor in await store.scan() }
+        await fulfillment(of: [scanStarted], timeout: 2.0)
+        store.cancelScan()
+        releaseScan.continuation.yield(())
+        releaseScan.continuation.finish()
+        await scanTask.value
+
+        // Cancelled rescan must not overwrite the existing report.
+        XCTAssertEqual(store.report, cleanReport)
+        XCTAssertFalse(store.isScanning)
+
+        // Positive: once the scan ends, accepting trust proceeds normally.
+        engine.onScanStarted = nil
+        engine.scanReport = report([finding("a.jpg", .verified)])
+        store.toggleTrustSelection("a.jpg")
+        await store.acceptSelectedTrust()
+        XCTAssertEqual(engine.acceptedPaths, ["a.jpg"])
+        XCTAssertEqual(store.report?.findings.first?.status, .verified)
+    }
+
+    // AGENTS-INVARIANT: 25
+    func testSwiftGuardianEngineRecoverInterruptedRestoresEndToEnd() async throws {
+        let sandbox = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SwiftGuardianRecoverE2E-\(UUID().uuidString)", isDirectory: true)
+        let library = sandbox.appendingPathComponent("library", isDirectory: true)
+        let mirror = sandbox.appendingPathComponent("mirror", isDirectory: true)
+        let stateRoot = sandbox.appendingPathComponent("state", isDirectory: true)
+        try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: mirror, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: stateRoot, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: sandbox) }
+
+        let id = GuardianLibraryIdentity(libraryUUID: "recover-e2e")
+        let stateDir = stateRoot.appendingPathComponent(id.libraryUUID, isDirectory: true)
+        let relative = "a.jpg"
+        try Data("rotten".utf8).write(to: library.appendingPathComponent(relative))
+        try Data("good".utf8).write(to: mirror.appendingPathComponent(relative))
+        let hasher = FileIdentityHasher()
+        let trusted = try hasher.hashIdentity(at: mirror.appendingPathComponent(relative))
+        let rotten = try hasher.hashIdentity(at: library.appendingPathComponent(relative))
+
+        struct SimulatedCrash: Error {}
+        let restorePlan = GuardianRestorePlan(
+            libraryRoot: library.path,
+            mirrorRoot: mirror.path,
+            restorable: [GuardianRestoreAction(
+                relativePath: relative,
+                trustedIdentity: trusted,
+                reason: .primaryCorrupt,
+                expectedCurrentPrimaryIdentity: rotten
+            )],
+            blocked: []
+        )
+        XCTAssertThrowsError(
+            try GuardianRestoreExecutor().execute(
+                plan: restorePlan,
+                selectedPaths: [relative],
+                libraryRoot: library,
+                mirrorRoot: mirror,
+                stateDirectory: stateDir,
+                afterState: { state, _ in if state == .originalQuarantined { throw SimulatedCrash() } }
+            )
+        )
+        XCTAssertFalse(FileManager.default.fileExists(atPath: library.appendingPathComponent(relative).path))
+
+        let engine = SwiftGuardianEngine { identity in
+            stateRoot.appendingPathComponent(identity.libraryUUID, isDirectory: true)
+        }
+        let recovered = try await engine.recoverInterruptedRestores(libraryURL: library, libraryIdentity: id)
+        XCTAssertEqual(recovered, [relative])
+        XCTAssertEqual(try Data(contentsOf: library.appendingPathComponent(relative)), Data("rotten".utf8))
     }
 }

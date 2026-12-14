@@ -344,4 +344,49 @@ final class ChronoframeCoreNASShareLeaseTests: XCTestCase {
         }
         sameShareLease.release()
     }
+
+    // AGENTS-INVARIANT: 28
+    // AGENTS-INVARIANT: 19
+    func testGuardianMultiRootLockAcrossTwoDifferentSharesSerializesBothAndRollsBackOnBusy() throws {
+        let shareARoot = try makeDestination("share-a-lib")
+        let shareASibling = try makeDestination("share-a-sibling")
+        let shareBRoot = try makeDestination("share-b-mirror")
+        let shareBSibling = try makeDestination("share-b-sibling")
+
+        let volumeA = remoteVolume(share: "alpha", host: "nas-a.local", mountPoint: "/Volumes/alpha", fileSystemID: 101)
+        let volumeB = remoteVolume(share: "beta", host: "nas-b.local", mountPoint: "/Volumes/beta", fileSystemID: 202)
+        let pathA = shareARoot.standardizedFileURL.path
+        let siblingAPath = shareASibling.standardizedFileURL.path
+        DestinationOperationLock.volumeClassifierProvider = { url in
+            let p = url.standardizedFileURL.path
+            return (p.hasPrefix(pathA) || p.hasPrefix(siblingAPath)) ? volumeA : volumeB
+        }
+
+        // Positive: acquiring across two distinct remote shares locks both shares and releases both cleanly.
+        let lease = try GuardianMultiRootLock.acquire([
+            GuardianLockRoot.inRoot(shareARoot, surface: "app", operation: "guardian-restore"),
+            GuardianLockRoot.inRoot(shareBRoot, surface: "app", operation: "guardian-restore"),
+        ])
+        XCTAssertThrowsError(try acquire(shareASibling, surface: "other-a")) { XCTAssertTrue($0 is DestinationBusyError) }
+        XCTAssertThrowsError(try acquire(shareBSibling, surface: "other-b")) { XCTAssertTrue($0 is DestinationBusyError) }
+        lease.release()
+
+        // Negative: if share B is busy, acquiring [shareA, shareB] fails with DestinationBusyError
+        // and releases share A's companion lease (all-or-nothing).
+        let blockerB = try acquire(shareBSibling, surface: "blocker-b")
+        defer { blockerB.release() }
+
+        XCTAssertThrowsError(
+            try GuardianMultiRootLock.acquire([
+                GuardianLockRoot.inRoot(shareARoot, surface: "app", operation: "guardian-restore"),
+                GuardianLockRoot.inRoot(shareBRoot, surface: "app", operation: "guardian-restore"),
+            ])
+        ) { error in
+            XCTAssertTrue(error is DestinationBusyError, "expected DestinationBusyError, got \(error)")
+        }
+
+        // Share A must have been released cleanly on partial failure.
+        let freeA = try acquire(shareASibling, surface: "after-rollback")
+        freeA.release()
+    }
 }
