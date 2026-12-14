@@ -91,8 +91,9 @@ final class AppState: ObservableObject {
     /// Re-reads the protected-folder list when the app comes back to the front, so a folder
     /// renamed in Finder is noticed before the next removal.
     private var activationObserver: NSObjectProtocol?
-    /// Resets any non-committing Deduplicate review when the shared Organize destination changes (INV-35).
+    /// Resets any non-committing Deduplicate review and stale Guardian report when the shared Organize destination changes (INV-23/24/25/35).
     private var setupDestinationObserver: AnyCancellable?
+    private var historyDestinationObserver: AnyCancellable?
     private var lastObservedSetupDestinationPath: String = ""
     /// Prevents overlapping `startPreview()` invocations across the async
     /// `previewReviewStore.resetAfterPendingWrites()` suspension (INV-19).
@@ -272,6 +273,7 @@ final class AppState: ObservableObject {
         watchedSourcesStore: WatchedSourcesStore? = nil,
         photosImportStore: PhotosImportStore? = nil,
         mediaLookupStore: MediaLookupStore? = nil,
+        guardianStore: GuardianStore? = nil,
         deduplicateFolderRulesStore: any DeduplicateFolderRulesStoring = DeduplicateFolderRulesFileStore(),
         folderAccessService: any FolderAccessServicing,
         finderService: any FinderServicing,
@@ -312,7 +314,7 @@ final class AppState: ObservableObject {
         self.photosImportStore = photosImportStore ?? AppState.makePhotosImportStore()
         let mediaLookupStore = mediaLookupStore ?? AppState.makeMediaLookupStore()
         self.mediaLookupStore = mediaLookupStore
-        self.guardianStore = GuardianStore(engine: SwiftGuardianEngine(), notifier: GuardianUserNotifier())
+        self.guardianStore = guardianStore ?? GuardianStore(engine: SwiftGuardianEngine(), notifier: GuardianUserNotifier())
         self.verifyStore = GuardianVerifyStore(engine: SwiftGuardianVerifyEngine(), notifier: GuardianUserNotifier())
         self.nasWorkspaceStore = NASWorkspaceStore(
             engine: SwiftNASAssessmentEngine(),
@@ -391,10 +393,17 @@ final class AppState: ObservableObject {
                 guard let self else { return }
                 let previous = self.lastObservedSetupDestinationPath
                 self.lastObservedSetupDestinationPath = newDestination
-                guard !self.hasDedicatedDeduplicateDestinationPath else { return }
                 let effective = newDestination.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     ? self.historyStore.destinationRoot
                     : newDestination
+                // INV-23/24/25: switching Organize destination without re-scanning in
+                // Guardian must immediately clear Library A's report and restore plan.
+                self.guardianStore.syncLibraryRoot(
+                    effective.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? nil
+                        : URL(fileURLWithPath: effective, isDirectory: true)
+                )
+                guard !self.hasDedicatedDeduplicateDestinationPath else { return }
                 if !previous.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                    let scanRoot = self.deduplicateSessionStore.activeScanDestinationPath,
                    DeduplicateSessionStore.sameFolderPath(scanRoot, previous)
@@ -406,6 +415,17 @@ final class AppState: ObservableObject {
                 self.loadDeduplicateFolderRules(
                     alwaysApply: true,
                     rootOverride: self.deduplicateSessionStore.activeScanDestinationPath ?? effective
+                )
+            }
+        historyDestinationObserver = historyStore.$destinationRoot
+            .dropFirst()
+            .sink { [weak self] newHistoryRoot in
+                guard let self else { return }
+                guard self.setupStore.destinationPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                self.guardianStore.syncLibraryRoot(
+                    newHistoryRoot.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? nil
+                        : URL(fileURLWithPath: newHistoryRoot, isDirectory: true)
                 )
             }
 
@@ -1769,13 +1789,20 @@ final class AppState: ObservableObject {
         scope?.close()
     }
 
+    private func syncGuardianStoreWithActiveLibrary() {
+        let path = guardianLibraryPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guardianStore.syncLibraryRoot(path.isEmpty ? nil : URL(fileURLWithPath: path, isDirectory: true))
+    }
+
     func acceptGuardianTrust() async {
+        syncGuardianStoreWithActiveLibrary()
         let scope = destinationSecurityScope(destinationRoot: guardianLibraryPath)
         await guardianStore.acceptSelectedTrust()
         scope?.close()
     }
 
     func acknowledgeGuardianDeletions() async {
+        syncGuardianStoreWithActiveLibrary()
         let scope = destinationSecurityScope(destinationRoot: guardianLibraryPath)
         await guardianStore.acknowledgeSelectedDeletions()
         scope?.close()
@@ -1822,6 +1849,7 @@ final class AppState: ObservableObject {
     }
 
     func runGuardianMirror() async {
+        syncGuardianStoreWithActiveLibrary()
         let libraryPath = guardianLibraryPath
         let mirrorPath = guardianMirrorPath
         guard !libraryPath.isEmpty, !mirrorPath.isEmpty else { return }
@@ -1846,6 +1874,7 @@ final class AppState: ObservableObject {
     }
 
     func prepareGuardianRestore() async {
+        syncGuardianStoreWithActiveLibrary()
         let libraryPath = guardianLibraryPath
         let mirrorPath = guardianMirrorPath
         guard !libraryPath.isEmpty, !mirrorPath.isEmpty else { return }
@@ -1860,6 +1889,7 @@ final class AppState: ObservableObject {
     }
 
     func runGuardianRestore() async {
+        syncGuardianStoreWithActiveLibrary()
         let libraryPath = guardianLibraryPath
         let mirrorPath = guardianMirrorPath
         guard !libraryPath.isEmpty, !mirrorPath.isEmpty else { return }

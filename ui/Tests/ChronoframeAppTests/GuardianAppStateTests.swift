@@ -31,4 +31,35 @@ final class GuardianAppStateTests: XCTestCase {
         XCTAssertNil(appState.guardianStore.report)
         XCTAssertFalse(appState.guardianStore.isScanning)
     }
+
+    // AGENTS-INVARIANT: 23
+    // AGENTS-INVARIANT: 24
+    // AGENTS-INVARIANT: 25
+    func testSwitchingOrganizeDestinationClearsStaleGuardianReport() async {
+        let sandbox = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GuardianSwitch-\(UUID().uuidString)", isDirectory: true)
+        let libraryA = sandbox.appendingPathComponent("LibraryA", isDirectory: true)
+        let libraryB = sandbox.appendingPathComponent("LibraryB", isDirectory: true)
+        let stateRoot = sandbox.appendingPathComponent("State", isDirectory: true)
+        try? FileManager.default.createDirectory(at: libraryA, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: libraryB, withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: stateRoot, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: sandbox) }
+
+        let engine = SwiftGuardianEngine { identity in
+            stateRoot.appendingPathComponent(identity.libraryUUID, isDirectory: true)
+        }
+        let store = GuardianStore(engine: engine)
+        let harness = AppStateHarness()
+        harness.setupStore.destinationPath = libraryA.path
+        let appState = harness.makeAppState(guardianStore: store, performInitialBootstrap: false)
+
+        await appState.scanGuardianLibrary()
+        XCTAssertEqual(appState.guardianStore.report?.libraryRoot, libraryA.path)
+
+        // Switching Organize destination without re-scanning must clear Library A's report.
+        appState.setupStore.destinationPath = libraryB.path
+        XCTAssertNil(appState.guardianStore.report, "switching Organize destination must discard Library A's Guardian report")
+        XCTAssertNil(appState.guardianStore.restorePlan)
+    }
 }

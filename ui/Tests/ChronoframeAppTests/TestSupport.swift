@@ -110,6 +110,7 @@ final class AppStateHarness {
     func makeAppState(
         photosImportStore: PhotosImportStore? = nil,
         watchedSourcesStore: WatchedSourcesStore? = nil,
+        guardianStore: GuardianStore? = nil,
         performInitialBootstrap: Bool = true,
         restoreBookmarksDuringBootstrap: Bool = true,
         entitlementStore: EntitlementStore? = nil,
@@ -130,6 +131,7 @@ final class AppStateHarness {
                 exporter: AppStatePhotosExporterStub(),
                 stagingParentURL: photosStagingParent
             ),
+            guardianStore: guardianStore,
             folderAccessService: self.folderAccessService,
             finderService: self.finderService,
             profilesRepository: self.repository,

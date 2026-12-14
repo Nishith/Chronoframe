@@ -92,4 +92,21 @@ final class ChronoframeCoreGuardianRestorePlannerTests: XCTestCase {
         XCTAssertTrue(plan.restorable.isEmpty)
         XCTAssertTrue(plan.blocked.isEmpty)
     }
+
+    // AGENTS-INVARIANT: 25
+    func testRefusesWhenReportLibraryRootDiffersFromRequestedLibraryRoot() {
+        let trusted = FileIdentity(size: 10, digest: "good")
+        let reportA = GuardianIntegrityReport(
+            libraryRoot: "/Volumes/Disk/LibraryA",
+            findings: [corruptFinding("a.jpg", trusted: trusted, observed: FileIdentity(size: 10, digest: "rot"))]
+        )
+        let plan = planner.plan(
+            libraryRoot: "/Volumes/Disk/LibraryB",
+            mirrorRoot: "/Volumes/Mirror",
+            libraryReport: reportA,
+            mirrorObservations: [mirrorObs("a.jpg", size: 10, digest: "good")]
+        )
+        XCTAssertTrue(plan.restorable.isEmpty, "must never produce restore actions for Library B from Library A's report")
+        XCTAssertTrue(plan.blocked.isEmpty)
+    }
 }

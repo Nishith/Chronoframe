@@ -109,4 +109,19 @@ final class ChronoframeCoreGuardianMirrorPlannerTests: XCTestCase {
         XCTAssertTrue(plan.copies.isEmpty)
         XCTAssertEqual(plan.blocked.first?.reason, .mirrorUnreadable)
     }
+
+    // AGENTS-INVARIANT: 24
+    func testRefusesWhenReportLibraryRootDiffersFromRequestedLibraryRoot() {
+        let reportA = GuardianIntegrityReport(
+            libraryRoot: "/Volumes/Disk/LibraryA",
+            findings: [verifiedFinding("a.jpg", size: 10, digest: "good")]
+        )
+        let plan = planner.plan(
+            libraryRoot: "/Volumes/Disk/LibraryB",
+            mirrorRoot: "/Volumes/Mirror",
+            libraryReport: reportA,
+            mirrorObservations: []
+        )
+        XCTAssertTrue(plan.copies.isEmpty, "must never produce mirror copies for Library B from Library A's report")
+    }
 }
