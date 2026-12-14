@@ -66,8 +66,15 @@ private final class MockGuardianEngine: GuardianEngine, @unchecked Sendable {
         return restorePlan ?? GuardianRestorePlan(libraryRoot: libraryURL.path, mirrorRoot: mirrorURL.path, restorable: [], blocked: [])
     }
 
+    var restoreError: Error?
+    var onRestoreStarted: (@Sendable () async -> Void)?
+
     func runRestore(context: GuardianRestoreContext) async throws -> GuardianRestoreExecutionResult {
         lastRestoreContext = context
+        if let onRestoreStarted {
+            await onRestoreStarted()
+        }
+        if let restoreError { throw restoreError }
         return restoreResult
     }
 }
@@ -261,6 +268,122 @@ final class GuardianStoreTests: XCTestCase {
         XCTAssertNil(store.restorePlan)
         XCTAssertNil(store.report)
         XCTAssertTrue(store.selectedRestorePaths.isEmpty)
+    }
+
+    private func restoreContext(libraryURL: URL) -> GuardianRestoreContext {
+        let bookmark = FolderBookmark(key: "k", path: "/p", data: Data())
+        return GuardianRestoreContext(
+            libraryIdentity: identity, libraryURL: libraryURL, libraryBookmark: bookmark,
+            mirrorURL: URL(fileURLWithPath: "/Volumes/Mirror"), mirrorBookmark: bookmark,
+            plan: GuardianRestorePlan(libraryRoot: libraryURL.path, mirrorRoot: "/Volumes/Mirror", restorable: [], blocked: []),
+            selectedPaths: ["2024/a.jpg"]
+        )
+    }
+
+    // AGENTS-INVARIANT: 25
+    @MainActor
+    func testFailedRollbackSaysTheOriginalIsInQuarantineNotThatNothingChanged() async {
+        let engine = MockGuardianEngine(scanReport: report([]))
+        engine.restoreError = GuardianRestoreExecutorError.rollbackFailed(
+            relativePath: "2024/a.jpg",
+            quarantinePath: "/Volumes/Photos/Library/.guardian_restore_quarantine/run/2024/a.jpg"
+        )
+        let store = GuardianStore(engine: engine, schedulePersistence: InMemorySchedulePersistence())
+        store.configure(libraryIdentity: identity, libraryURL: libraryURL)
+        await store.scan()
+
+        await store.runRestore(context: restoreContext(libraryURL: libraryURL))
+
+        let message = store.statusMessage
+        XCTAssertTrue(message?.contains("2024/a.jpg") == true, "names the file: \(message ?? "nil")")
+        XCTAssertTrue(message?.contains("quarantine") == true, "says where the original is: \(message ?? "nil")")
+        XCTAssertFalse(message?.contains("were not changed") == true, "must not claim nothing changed: \(message ?? "nil")")
+        XCTAssertFalse(message?.contains(".guardian_restore_quarantine/run") == true, "no raw path: \(message ?? "nil")")
+    }
+
+    // AGENTS-INVARIANT: 25
+    @MainActor
+    func testRestoreErrorIsStillShownAfterTheLibraryChangesMidRestore() async {
+        let familyLibrary = URL(fileURLWithPath: "/Volumes/Photos/Family Library")
+        let engine = MockGuardianEngine(scanReport: report([], libraryRoot: familyLibrary.path))
+        engine.restoreError = GuardianRestoreExecutorError.rollbackFailed(
+            relativePath: "2024/a.jpg",
+            quarantinePath: "/x"
+        )
+        let restoreStarted = expectation(description: "restore started")
+        let releaseRestore = AsyncStream<Void>.makeStream()
+        engine.onRestoreStarted = {
+            restoreStarted.fulfill()
+            for await _ in releaseRestore.stream { break }
+        }
+        let store = GuardianStore(engine: engine, schedulePersistence: InMemorySchedulePersistence())
+        store.configure(libraryIdentity: identity, libraryURL: familyLibrary)
+        await store.scan()
+
+        let restoreTask = Task { @MainActor in
+            await store.runRestore(context: self.restoreContext(libraryURL: familyLibrary))
+        }
+        await fulfillment(of: [restoreStarted], timeout: 2.0)
+
+        // The user switches the Organize destination while the restore is running.
+        store.syncLibraryRoot(URL(fileURLWithPath: "/Volumes/Other"))
+        XCTAssertNil(store.report)
+
+        releaseRestore.continuation.yield(())
+        releaseRestore.continuation.finish()
+        await restoreTask.value
+
+        let message = store.statusMessage ?? ""
+        XCTAssertTrue(message.contains("Family Library"), "names the library the restore ran on: \(message)")
+        XCTAssertTrue(message.contains("2024/a.jpg"), "names the file left in quarantine: \(message)")
+        XCTAssertNil(store.report, "the late failure must not bring back the old library's report")
+        XCTAssertEqual(engine.scanCount, 1, "no re-scan for a library that is no longer active")
+    }
+
+    @MainActor
+    func testRestoreErrorAfterTheLibraryChangesNamesTheLibraryForOtherErrorsToo() async {
+        let familyLibrary = URL(fileURLWithPath: "/Volumes/Photos/Family Library")
+        let engine = MockGuardianEngine(scanReport: report([], libraryRoot: familyLibrary.path))
+        engine.restoreError = GuardianStoreTestError.boom
+        let restoreStarted = expectation(description: "restore started")
+        let releaseRestore = AsyncStream<Void>.makeStream()
+        engine.onRestoreStarted = {
+            restoreStarted.fulfill()
+            for await _ in releaseRestore.stream { break }
+        }
+        let store = GuardianStore(engine: engine, schedulePersistence: InMemorySchedulePersistence())
+        store.configure(libraryIdentity: identity, libraryURL: familyLibrary)
+        await store.scan()
+
+        let restoreTask = Task { @MainActor in
+            await store.runRestore(context: self.restoreContext(libraryURL: familyLibrary))
+        }
+        await fulfillment(of: [restoreStarted], timeout: 2.0)
+        store.syncLibraryRoot(URL(fileURLWithPath: "/Volumes/Other"))
+        releaseRestore.continuation.yield(())
+        releaseRestore.continuation.finish()
+        await restoreTask.value
+
+        XCTAssertTrue(store.statusMessage?.contains("Family Library") == true, "got \(store.statusMessage ?? "nil")")
+    }
+
+    func testSameRootComparesPathsWithoutResolvingThemOnDisk() throws {
+        // Lexically equal spellings are the same root.
+        XCTAssertTrue(GuardianStore.sameRoot(URL(fileURLWithPath: "/lib/A/"), URL(fileURLWithPath: "/lib/./A")))
+        XCTAssertTrue(GuardianStore.sameRoot(URL(fileURLWithPath: "/lib/x/../A"), URL(fileURLWithPath: "/lib/A")))
+        XCTAssertFalse(GuardianStore.sameRoot(URL(fileURLWithPath: "/lib/A"), URL(fileURLWithPath: "/lib/AB")))
+
+        // A symlink alias is not followed: comparing must never touch the disk, which
+        // could stall the main actor on an offline network share. Treating an alias
+        // as a different root only clears state or refuses an action.
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GuardianSameRoot-\(UUID().uuidString)", isDirectory: true)
+        let real = tmp.appendingPathComponent("real", isDirectory: true)
+        try FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        let alias = tmp.appendingPathComponent("alias", isDirectory: true)
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: real)
+        XCTAssertFalse(GuardianStore.sameRoot(alias, real))
     }
 
     // MARK: - Scheduling (in-app + catch-up)

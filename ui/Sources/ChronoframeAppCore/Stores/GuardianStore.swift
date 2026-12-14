@@ -177,8 +177,18 @@ public final class GuardianStore: ObservableObject {
         statusMessage = nil
     }
 
-    private static func sameRoot(_ lhs: URL, _ rhs: URL) -> Bool {
-        GuardianMultiRootLock.canonicalPath(lhs) == GuardianMultiRootLock.canonicalPath(rhs)
+    /// Compares two roots by their spelled-out paths only. This runs on the main
+    /// actor, so it must never touch the disk: resolving symlinks on an offline
+    /// network share would freeze the UI. A symlink alias therefore counts as a
+    /// different root, which only ever clears review state or refuses an action.
+    nonisolated static func sameRoot(_ lhs: URL, _ rhs: URL) -> Bool {
+        lexicalPath(lhs) == lexicalPath(rhs)
+    }
+
+    private nonisolated static func lexicalPath(_ url: URL) -> String {
+        var path = url.standardized.path
+        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        return path
     }
 
     // MARK: - Scan
@@ -364,7 +374,13 @@ public final class GuardianStore: ObservableObject {
             selectedRestorePaths = []
             await scan()
         } catch {
-            guard generation == actionGeneration else { return }
+            guard generation == actionGeneration else {
+                // The restore still ran against the library it was started on, and a
+                // failure there (a file left in quarantine) must not go unreported.
+                // Name that library, since another one is now showing.
+                statusMessage = Self.restoreMessage(for: error, inLibraryNamed: context.libraryURL.lastPathComponent)
+                return
+            }
             statusMessage = Self.message(for: error)
         }
     }
@@ -490,6 +506,26 @@ public final class GuardianStore: ObservableObject {
         if let engineError = error as? GuardianEngineError, let description = engineError.errorDescription {
             return description
         }
+        if case let GuardianRestoreExecutorError.rollbackFailed(relativePath, _) = error {
+            let template = CoreL10n.text(String.LocalizationValue(
+                "Chronoframe couldn't restore “%@” or put the original back in its place. The original is kept safe in this library's hidden Guardian quarantine folder, and Chronoframe will try to put it back the next time it restores this library."
+            ))
+            return String(format: template, relativePath)
+        }
         return CoreL10n.text("Chronoframe couldn't complete the Guardian operation. Your files were not changed.")
+    }
+
+    /// A restore failure reported after the user moved to another library.
+    private static func restoreMessage(for error: Error, inLibraryNamed libraryName: String) -> String {
+        if case let GuardianRestoreExecutorError.rollbackFailed(relativePath, _) = error {
+            let template = CoreL10n.text(String.LocalizationValue(
+                "Chronoframe couldn't restore “%@” in “%@” or put the original back in its place. The original is kept safe in that library's hidden Guardian quarantine folder, and Chronoframe will try to put it back the next time it restores that library."
+            ))
+            return String(format: template, relativePath, libraryName)
+        }
+        let template = CoreL10n.text(String.LocalizationValue(
+            "Chronoframe couldn't complete the restore in “%@”. Your files were not changed."
+        ))
+        return String(format: template, libraryName)
     }
 }
