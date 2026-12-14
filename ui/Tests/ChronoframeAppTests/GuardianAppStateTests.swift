@@ -99,4 +99,22 @@ final class GuardianAppStateTests: XCTestCase {
         appState.setupStore.destinationPath = ""
         XCTAssertNil(appState.guardianStore.report)
     }
+
+    // AGENTS-INVARIANT: 25
+    func testLaunchRecoveryCoversTheHistoryRootGuardianLibraryWhenSetupHasNoDestination() {
+        // Setup has no destination, so Guardian protects the History root. Launch
+        // recovery only visits the Setup and Deduplicate folders, so that library
+        // needs its own Guardian recovery pass.
+        XCTAssertEqual(
+            AppState.guardianOnlyRecoveryPath(guardianLibraryPath: "/Volumes/Photos/History", alreadyRecovered: []),
+            "/Volumes/Photos/History"
+        )
+        // Already covered inside the destination-lock pass: no second pass.
+        XCTAssertNil(AppState.guardianOnlyRecoveryPath(
+            guardianLibraryPath: "/Volumes/Photos/Library",
+            alreadyRecovered: ["/Volumes/Photos/Library"]
+        ))
+        // No library at all.
+        XCTAssertNil(AppState.guardianOnlyRecoveryPath(guardianLibraryPath: "  ", alreadyRecovered: []))
+    }
 }

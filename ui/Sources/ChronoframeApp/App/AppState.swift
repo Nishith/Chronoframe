@@ -491,6 +491,39 @@ final class AppState: ObservableObject {
             }
             scope?.close()
         }
+        // With no Setup destination, Guardian protects the History root, which the
+        // pass above does not visit (INV-25).
+        if GuardianCapability.isEnabled,
+           let path = Self.guardianOnlyRecoveryPath(guardianLibraryPath: guardianLibraryPath, alreadyRecovered: paths) {
+            recoverInterruptedGuardianRestores(atPath: path)
+        }
+    }
+
+    /// The Guardian library that needs its own launch-time restore recovery, or nil
+    /// when there is none or the destination recovery pass already covers it.
+    nonisolated static func guardianOnlyRecoveryPath(guardianLibraryPath: String, alreadyRecovered: Set<String>) -> String? {
+        let path = guardianLibraryPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !path.isEmpty, !alreadyRecovered.contains(path) else { return nil }
+        return path
+    }
+
+    /// Guardian restore recovery only: puts back originals an interrupted restore
+    /// left in quarantine. Organize recovery is not run here.
+    private func recoverInterruptedGuardianRestores(atPath path: String) {
+        guard let guardianUUID = UserDefaults.standard.string(forKey: "guardian.libraryUUID." + path) else { return }
+        let scope = destinationSecurityScope(destinationRoot: path, mounting: .never)
+        defer { scope?.close() }
+        let stateDirectory = GuardianPaths.stateDirectory(for: GuardianLibraryIdentity(libraryUUID: guardianUUID))
+        do {
+            _ = try GuardianRestoreExecutor().recoverPendingRestores(
+                in: stateDirectory,
+                libraryRoot: URL(fileURLWithPath: path, isDirectory: true)
+            )
+        } catch is DestinationBusyError {
+            // Another process holds the library; the next restore recovers it.
+        } catch {
+            transientErrorMessage = UserFacingErrorMessage.message(for: error, context: .history)
+        }
     }
 
     var canStartRun: Bool {
