@@ -688,10 +688,12 @@ final class AppState: ObservableObject {
             self.previewReviewStore.markStale()
         }
         preferencesStore.$folderStructure
+            .removeDuplicates()
             .dropFirst()
             .sink { _ in markStaleIfPreviewReady() }
             .store(in: &previewInvalidationObservers)
         preferencesStore.$smartEventSuggestionsEnabled
+            .removeDuplicates()
             .dropFirst()
             .sink { _ in markStaleIfPreviewReady() }
             .store(in: &previewInvalidationObservers)
@@ -702,18 +704,22 @@ final class AppState: ObservableObject {
             self.previewReviewStore.reset()
         }
         setupStore.$sourcePath
+            .removeDuplicates()
             .dropFirst()
             .sink { _ in resetPreviewIfReady() }
             .store(in: &previewInvalidationObservers)
         setupStore.$destinationPath
+            .removeDuplicates()
             .dropFirst()
             .sink { _ in resetPreviewIfReady() }
             .store(in: &previewInvalidationObservers)
         setupStore.$sourceItems
+            .removeDuplicates()
             .dropFirst()
             .sink { _ in resetPreviewIfReady() }
             .store(in: &previewInvalidationObservers)
         setupStore.$selectedProfileName
+            .removeDuplicates()
             .dropFirst()
             .sink { _ in resetPreviewIfReady() }
             .store(in: &previewInvalidationObservers)

@@ -1007,6 +1007,23 @@ public final class OrganizerDatabase: @unchecked Sendable {
         return Int(sqlite3_column_int64(statement, 0))
     }
 
+    /// How many of `runID`'s jobs the executor has started to mutate (any
+    /// recorded `mutation_state`). Zero proves nothing was written under the
+    /// run, which is the only condition in which its reservation may be
+    /// released after execution began (CF-49).
+    public func mutationStartedJobCount(runID: UUID) throws -> Int {
+        let statement = try prepare(
+            "SELECT COUNT(*) FROM CopyJobs WHERE run_id = ? AND mutation_state IS NOT NULL"
+        )
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_text(statement, 1, runID.uuidString, -1, Self.sqliteTransient)
+
+        guard sqlite3_step(statement) == SQLITE_ROW else {
+            throw OrganizerDatabaseError.stepFailed(lastErrorMessage())
+        }
+        return Int(sqlite3_column_int64(statement, 0))
+    }
+
     public func queuedJobCount(status: CopyJobStatus? = nil, runID: UUID? = nil) throws -> Int {
         var clauses: [String] = []
         if status != nil { clauses.append("status = ?") }

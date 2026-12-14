@@ -1069,11 +1069,13 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
                 runID: runID
             )
         } catch {
-            // CF-49: If execution threw before copying any file, remove the
-            // unexecuted pending jobs for `runID` and release the reservation
+            // CF-49: If execution threw before it began mutating any job, remove
+            // the unexecuted pending jobs for `runID` and release the reservation
             // (only once zero pending jobs remain, so a future resume can never
-            // inherit a released runID). Otherwise settle whatever completed.
-            if let landed = try? database.completedJobCount(runID: runID), landed == 0 {
+            // inherit a released runID). A job with a recorded mutation state
+            // may have a file in the destination and is the recovery record for
+            // it, so that outcome is ambiguous: keep the rows and settle instead.
+            if let started = try? database.mutationStartedJobCount(runID: runID), started == 0 {
                 try? database.clearPendingJobs(runID: runID)
                 if let remaining = try? database.resumableJobCount(runID: runID), remaining == 0 {
                     await authorizer.releaseMeteredWork(runID: runID)
@@ -1315,10 +1317,13 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
             )
         } catch {
             // CF-49: For a freshly minted fallback runID (not inherited from an
-            // earlier run's queue), release if nothing landed; otherwise settle.
+            // earlier run's queue), release only if no job was stamped with it,
+            // which happens when the executor begins mutating that job; a
+            // stamped row could let a later resume inherit a released runID.
+            // Otherwise settle.
             if inheritedRunID == nil,
-               let landed = try? database.completedJobCount(runID: resumeRunID),
-               landed == 0 {
+               let started = try? database.mutationStartedJobCount(runID: resumeRunID),
+               started == 0 {
                 await authorizer.releaseMeteredWork(runID: resumeRunID)
             } else {
                 await settleReservation(runID: resumeRunID, database: database, authorizer: authorizer)

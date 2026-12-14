@@ -3225,6 +3225,28 @@ final class AppStateTests: XCTestCase {
         XCTAssertFalse(appState.previewReviewStore.isStale)
     }
 
+    // CF-30 negative: re-assigning unchanged Setup values (Refresh Profiles
+    // re-selects the active profile this way) must not discard a ready preview.
+    @MainActor
+    func testReassigningUnchangedSetupValuesKeepsReadyPreview() async throws {
+        let harness = AppStateHarness()
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        harness.setupStore.sourcePath = "/tmp/sourceA"
+        harness.setupStore.destinationPath = "/tmp/destA"
+
+        await appState.startPreview()
+        let ready = await waitForCondition { harness.runSessionStore.status == .dryRunFinished }
+        XCTAssertTrue(ready)
+
+        harness.setupStore.sourcePath = "/tmp/sourceA"
+        harness.setupStore.destinationPath = "/tmp/destA"
+        harness.setupStore.selectedProfileName = harness.setupStore.selectedProfileName
+        harness.preferencesStore.folderStructure = harness.preferencesStore.folderStructure
+
+        XCTAssertEqual(harness.runSessionStore.status, .dryRunFinished)
+        XCTAssertFalse(appState.previewReviewStore.isStale)
+    }
+
     // CF-30: ⌘↩ Start Copying menu command must require a ready, non-stale preview.
     @MainActor
     func testStartCopyingCommandRequiresReadyNonStalePreview() {
@@ -3283,6 +3305,19 @@ final class AppStateTests: XCTestCase {
         var acceptedItem = undoneItem
         acceptedItem.acceptedEventName = "Road Trip"
         XCTAssertEqual(PreviewReviewPanel.syncedEventName(for: acceptedItem), "Road Trip")
+
+        // An undo (event name changed in the store) clears unsaved text.
+        XCTAssertEqual(
+            PreviewReviewPanel.resyncedEventName(current: "Road Trip", from: acceptedItem, to: undoneItem),
+            ""
+        )
+        // An unrelated change (a new date) keeps text the person is still typing.
+        var redatedItem = undoneItem
+        redatedItem.resolvedDate = Date(timeIntervalSince1970: 2_000_000)
+        XCTAssertEqual(
+            PreviewReviewPanel.resyncedEventName(current: "Half-typed", from: undoneItem, to: redatedItem),
+            "Half-typed"
+        )
     }
 
     // CF-47: Toolbar Stop and Organize → Stop must cancel an active Organize run

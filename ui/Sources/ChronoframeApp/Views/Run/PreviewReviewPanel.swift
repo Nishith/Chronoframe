@@ -200,6 +200,19 @@ struct PreviewReviewPanel: View {
         item.acceptedEventName ?? item.eventSuggestion?.suggestedName ?? ""
     }
 
+    /// The text-field value after `item` changes: follows the store only when
+    /// the row's event name itself changed (an undo, an accept), so text the
+    /// person is still typing survives an unrelated change such as a new date.
+    static func resyncedEventName(
+        current: String,
+        from oldItem: PreviewReviewItem,
+        to newItem: PreviewReviewItem
+    ) -> String {
+        let oldName = syncedEventName(for: oldItem)
+        let newName = syncedEventName(for: newItem)
+        return oldName == newName ? current : newName
+    }
+
     private var headerMessage: String {
         if store.isStale {
             return String(localized: "Your changes are saved. Rebuild the preview before copying.", bundle: .module)
@@ -306,9 +319,9 @@ private struct PreviewReviewRow: View {
         //
         // Using the two-arg `onChange(of:perform:)` form because
         // the package targets macOS 14+.
-        .onChange(of: item) { _, newItem in
+        .onChange(of: item) { oldItem, newItem in
             selectedDate = Self.pickerDay(for: newItem) ?? selectedDate
-            eventName = PreviewReviewPanel.syncedEventName(for: newItem)
+            eventName = PreviewReviewPanel.resyncedEventName(current: eventName, from: oldItem, to: newItem)
         }
         .contentShape(Rectangle())
         .onTapGesture {
