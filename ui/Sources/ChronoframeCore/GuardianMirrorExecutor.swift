@@ -311,6 +311,13 @@ public struct GuardianMirrorExecutor: Sendable {
                 }
             }
         }
+        // Keep the primary's permission bits and dates, as the former
+        // FileManager.copyItem did, so the mirror is a faithful second copy.
+        var sourceStat = stat()
+        guard fstat(sourceDescriptor, &sourceStat) == 0 else { throw posixError() }
+        guard fchmod(out, sourceStat.st_mode & 0o7777) == 0 else { throw posixError() }
+        var times = [sourceStat.st_atimespec, sourceStat.st_mtimespec]
+        guard futimens(out, &times) == 0 else { throw posixError() }
         try ReceiptDurability.flushFileDescriptor(out, for: destinationURL)
     }
 

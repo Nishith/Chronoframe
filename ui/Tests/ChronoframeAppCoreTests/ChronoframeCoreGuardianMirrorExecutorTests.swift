@@ -76,6 +76,36 @@ final class ChronoframeCoreGuardianMirrorExecutorTests: XCTestCase {
         XCTAssertTrue(receiptURL.path.hasPrefix(state.path))
     }
 
+    func testMirrorCopyKeepsPrimaryPermissionsAndModificationDate() throws {
+        let library = try dir("library")
+        let mirror = try dir("mirror")
+        let state = try dir("state")
+        let relative = "2019/07/04/b.jpg"
+        let source = library.appendingPathComponent(relative)
+        try write("keep my dates", to: source)
+        let originalDate = Date(timeIntervalSince1970: 1_562_241_600)
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o644, .modificationDate: originalDate],
+            ofItemAtPath: source.path
+        )
+        let identity = try FileIdentityHasher().hashIdentity(at: source)
+
+        let result = try GuardianMirrorExecutor().execute(
+            plan: plan(library: library, mirror: mirror, copies: [
+                GuardianMirrorCopy(relativePath: relative, expectedIdentity: identity, kind: .create),
+            ]),
+            libraryRoot: library,
+            mirrorRoot: mirror,
+            stateDirectory: state
+        )
+
+        XCTAssertEqual(result.copied, [relative])
+        let attributes = try FileManager.default.attributesOfItem(atPath: mirror.appendingPathComponent(relative).path)
+        XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o644)
+        let mirrorDate = try XCTUnwrap(attributes[.modificationDate] as? Date)
+        XCTAssertEqual(mirrorDate.timeIntervalSince1970, originalDate.timeIntervalSince1970, accuracy: 1)
+    }
+
     func testBlocksWhenPrimaryChangedSincePlanning() throws {
         let library = try dir("library")
         let mirror = try dir("mirror")

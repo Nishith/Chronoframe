@@ -38,7 +38,12 @@ private final class MockGuardianEngine: GuardianEngine, @unchecked Sendable {
         return GuardianScanOutcome(report: scanReport, libraryIdentity: libraryIdentity)
     }
 
+    var onAcceptStarted: (@Sendable () async -> Void)?
+
     func acceptTrust(relativePaths: Set<String>, report: GuardianIntegrityReport, libraryIdentity: GuardianLibraryIdentity) async throws {
+        if let onAcceptStarted {
+            await onAcceptStarted()
+        }
         acceptedPaths = relativePaths
     }
 
@@ -302,6 +307,47 @@ final class GuardianStoreTests: XCTestCase {
 
         XCTAssertFalse(ran)
         XCTAssertEqual(engine.scanCount, 0)
+    }
+
+    // AGENTS-INVARIANT: 23
+    @MainActor
+    func testScanIsRefusedWhileTrustAcceptanceIsInFlight() async {
+        let initialReport = GuardianIntegrityReport(
+            libraryRoot: libraryURL.path,
+            findings: [finding("a.jpg", .new, observed: FileIdentity(size: 1, digest: "x"))]
+        )
+        let engine = MockGuardianEngine(scanReport: initialReport)
+        let store = GuardianStore(engine: engine, schedulePersistence: InMemorySchedulePersistence())
+        store.configure(libraryIdentity: identity, libraryURL: libraryURL)
+        await store.scan()
+        XCTAssertEqual(engine.scanCount, 1)
+
+        let acceptStarted = expectation(description: "accept started")
+        let releaseAccept = AsyncStream<Void>.makeStream()
+        engine.onAcceptStarted = {
+            acceptStarted.fulfill()
+            for await _ in releaseAccept.stream { break }
+        }
+
+        store.toggleTrustSelection("a.jpg")
+        let acceptTask = Task { @MainActor in
+            await store.acceptSelectedTrust()
+        }
+        await fulfillment(of: [acceptStarted], timeout: 2.0)
+
+        // A scan started while the trust write is in flight could load the manifest
+        // before the write and upsert the file back to unprotected.
+        await store.scan()
+        let ran = await store.runDueScrubIfNeeded(interval: 3_600, autoScrubEnabled: true, now: Date.distantFuture)
+        XCTAssertFalse(ran)
+        XCTAssertEqual(engine.scanCount, 1, "no scan may start while trust acceptance is in flight")
+
+        releaseAccept.continuation.yield(())
+        releaseAccept.continuation.finish()
+        await acceptTask.value
+
+        XCTAssertEqual(engine.acceptedPaths, ["a.jpg"])
+        XCTAssertEqual(engine.scanCount, 2, "the post-accept rescan still runs")
     }
 
     // AGENTS-INVARIANT: 23

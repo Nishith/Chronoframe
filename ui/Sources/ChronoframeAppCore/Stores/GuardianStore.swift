@@ -91,6 +91,10 @@ public final class GuardianStore: ObservableObject {
     private let schedulePersistence: any GuardianSchedulePersisting
     private let notifier: (any GuardianNotifying)?
     private var activeToken: GuardianCancellationToken?
+    /// True while a trust acceptance or deletion acknowledgement is being written. A
+    /// scan started in that window could load the manifest before the write lands and
+    /// upsert the stale classification over it, so scans are refused meanwhile (INV-23).
+    private var isUpdatingTrust = false
     /// Monotonic generation bumped on every library switch/reset so an in-flight
     /// scan, mirror, restore, or trust decision from a previous library can never
     /// apply its late result to the newly active library (INV-23/24/25).
@@ -181,7 +185,7 @@ public final class GuardianStore: ObservableObject {
 
     /// Run a manual integrity scan of the configured library.
     public func scan() async {
-        guard let libraryIdentity, let libraryURL, !isScanning else { return }
+        guard let libraryIdentity, let libraryURL, !isScanning, !isUpdatingTrust else { return }
         await runScan(libraryIdentity: libraryIdentity, libraryURL: libraryURL)
     }
 
@@ -245,16 +249,19 @@ public final class GuardianStore: ObservableObject {
     /// new known-good baseline. Refused while a scan or restore is in flight so a
     /// completing scan cannot race with or overwrite the accepted trust rows (INV-23).
     public func acceptSelectedTrust() async {
-        guard !isScanning, !isRestoring,
+        guard !isScanning, !isRestoring, !isUpdatingTrust,
               let libraryIdentity, let report, !selectedTrustPaths.isEmpty else { return }
         let actionGeneration = generation
         let paths = selectedTrustPaths
+        isUpdatingTrust = true
         do {
             try await engine.acceptTrust(relativePaths: paths, report: report, libraryIdentity: libraryIdentity)
+            isUpdatingTrust = false
             guard generation == actionGeneration else { return }
             selectedTrustPaths = []
             await scan()
         } catch {
+            isUpdatingTrust = false
             guard generation == actionGeneration else { return }
             statusMessage = CoreL10n.text("Chronoframe couldn't update the trusted baseline. Your files were not changed.")
         }
@@ -262,16 +269,19 @@ public final class GuardianStore: ObservableObject {
 
     /// Mark the selected missing paths as intentionally deleted (`retired`).
     public func acknowledgeSelectedDeletions() async {
-        guard !isScanning, !isRestoring,
+        guard !isScanning, !isRestoring, !isUpdatingTrust,
               let libraryIdentity, let report, !selectedTrustPaths.isEmpty else { return }
         let actionGeneration = generation
         let paths = selectedTrustPaths
+        isUpdatingTrust = true
         do {
             try await engine.acknowledgeDeletions(relativePaths: paths, report: report, libraryIdentity: libraryIdentity)
+            isUpdatingTrust = false
             guard generation == actionGeneration else { return }
             selectedTrustPaths = []
             await scan()
         } catch {
+            isUpdatingTrust = false
             guard generation == actionGeneration else { return }
             statusMessage = CoreL10n.text("Chronoframe couldn't update the trusted baseline. Your files were not changed.")
         }
@@ -399,7 +409,7 @@ public final class GuardianStore: ObservableObject {
         autoScrubEnabled: Bool,
         now: Date = Date()
     ) async -> Bool {
-        guard let libraryIdentity, let libraryURL, !isScanning else { return false }
+        guard let libraryIdentity, let libraryURL, !isScanning, !isUpdatingTrust else { return false }
         let decision = scheduler.scrubDecision(
             state: scheduleState,
             interval: interval,
