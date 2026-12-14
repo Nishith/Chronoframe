@@ -288,4 +288,105 @@ final class ChronoframeCoreNASShareLeaseTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: zeroLock.path), "expected \(zeroLock.path)")
         secondLease.release()
     }
+
+    // AGENTS-INVARIANT: 28
+    // AGENTS-INVARIANT: 19
+    func testGuardianMultiRootLockAcquiresNetworkShareCompanionLeaseAndRefusesWhenUnconfigured() throws {
+        let localLib = try makeDestination("local-lib")
+        let remoteMirror = try makeDestination("remote-mirror")
+        let remoteSibling = try makeDestination("remote-sibling")
+        let localPath = localLib.standardizedFileURL.path
+        let remote = remoteVolume()
+        let local = localVolume()
+        DestinationOperationLock.volumeClassifierProvider = { url in
+            url.standardizedFileURL.path.hasPrefix(localPath) ? local : remote
+        }
+
+        // Unconfigured leaseDirectory must refuse before creating any in-root lock file.
+        NASRemoteLeaseConfiguration.leaseDirectory = nil
+        XCTAssertThrowsError(
+            try GuardianMultiRootLock.acquire([
+                GuardianLockRoot.inRoot(localLib, surface: "app", operation: "guardian-restore"),
+                GuardianLockRoot.inRoot(remoteMirror, surface: "app", operation: "guardian-restore"),
+            ])
+        ) { error in
+            guard case NASShareLeaseError.leaseDirectoryNotConfigured = error else {
+                return XCTFail("expected NASShareLeaseError.leaseDirectoryNotConfigured, got \(error)")
+            }
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: inRootLockURL(localLib).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: inRootLockURL(remoteMirror).path))
+
+        // Configured leaseDirectory acquires the per-share companion lease and blocks a sibling on that share.
+        NASRemoteLeaseConfiguration.leaseDirectory = leaseDirectory
+        let lease = try GuardianMultiRootLock.acquire([
+            GuardianLockRoot.inRoot(localLib, surface: "app", operation: "guardian-restore"),
+            GuardianLockRoot.inRoot(remoteMirror, surface: "app", operation: "guardian-restore"),
+        ])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: companionLockURL(for: remote).path))
+        XCTAssertThrowsError(try acquire(remoteSibling, surface: "other")) { error in
+            XCTAssertTrue(error is DestinationBusyError, "got \(error)")
+        }
+        lease.release()
+
+        // Released lease frees the share companion lease.
+        let afterRelease = try acquire(remoteSibling, surface: "other")
+        afterRelease.release()
+
+        // Two roots on the same network share deduplicate the share companion lease instead of self-blocking.
+        DestinationOperationLock.volumeClassifierProvider = { _ in remote }
+        let sameShareLease = try GuardianMultiRootLock.acquire([
+            GuardianLockRoot.inRoot(localLib, surface: "app", operation: "guardian-restore"),
+            GuardianLockRoot.inRoot(remoteMirror, surface: "app", operation: "guardian-restore"),
+        ])
+        XCTAssertThrowsError(try acquire(remoteSibling, surface: "other")) { error in
+            XCTAssertTrue(error is DestinationBusyError, "got \(error)")
+        }
+        sameShareLease.release()
+    }
+
+    // AGENTS-INVARIANT: 28
+    // AGENTS-INVARIANT: 19
+    func testGuardianMultiRootLockAcrossTwoDifferentSharesSerializesBothAndRollsBackOnBusy() throws {
+        let shareARoot = try makeDestination("share-a-lib")
+        let shareASibling = try makeDestination("share-a-sibling")
+        let shareBRoot = try makeDestination("share-b-mirror")
+        let shareBSibling = try makeDestination("share-b-sibling")
+
+        let volumeA = remoteVolume(share: "alpha", host: "nas-a.local", mountPoint: "/Volumes/alpha", fileSystemID: 101)
+        let volumeB = remoteVolume(share: "beta", host: "nas-b.local", mountPoint: "/Volumes/beta", fileSystemID: 202)
+        let pathA = shareARoot.standardizedFileURL.path
+        let siblingAPath = shareASibling.standardizedFileURL.path
+        DestinationOperationLock.volumeClassifierProvider = { url in
+            let p = url.standardizedFileURL.path
+            return (p.hasPrefix(pathA) || p.hasPrefix(siblingAPath)) ? volumeA : volumeB
+        }
+
+        // Positive: acquiring across two distinct remote shares locks both shares and releases both cleanly.
+        let lease = try GuardianMultiRootLock.acquire([
+            GuardianLockRoot.inRoot(shareARoot, surface: "app", operation: "guardian-restore"),
+            GuardianLockRoot.inRoot(shareBRoot, surface: "app", operation: "guardian-restore"),
+        ])
+        XCTAssertThrowsError(try acquire(shareASibling, surface: "other-a")) { XCTAssertTrue($0 is DestinationBusyError) }
+        XCTAssertThrowsError(try acquire(shareBSibling, surface: "other-b")) { XCTAssertTrue($0 is DestinationBusyError) }
+        lease.release()
+
+        // Negative: if share B is busy, acquiring [shareA, shareB] fails with DestinationBusyError
+        // and releases share A's companion lease (all-or-nothing).
+        let blockerB = try acquire(shareBSibling, surface: "blocker-b")
+        defer { blockerB.release() }
+
+        XCTAssertThrowsError(
+            try GuardianMultiRootLock.acquire([
+                GuardianLockRoot.inRoot(shareARoot, surface: "app", operation: "guardian-restore"),
+                GuardianLockRoot.inRoot(shareBRoot, surface: "app", operation: "guardian-restore"),
+            ])
+        ) { error in
+            XCTAssertTrue(error is DestinationBusyError, "expected DestinationBusyError, got \(error)")
+        }
+
+        // Share A must have been released cleanly on partial failure.
+        let freeA = try acquire(shareASibling, surface: "after-rollback")
+        freeA.release()
+    }
 }

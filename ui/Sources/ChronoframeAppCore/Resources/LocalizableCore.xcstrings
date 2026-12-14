@@ -7442,6 +7442,57 @@
           }
         }
       }
+    },
+    "Chronoframe couldn't restore “%@” or put the original back in its place. The original is kept safe in this library's hidden Guardian quarantine folder, and Chronoframe will try to put it back the next time it restores this library.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe couldn't restore “%@” or put the original back in its place. The original is kept safe in this library's hidden Guardian quarantine folder, and Chronoframe will try to put it back the next time it restores this library."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe konnte „%@“ nicht wiederherstellen und das Original nicht an seinen Platz zurücklegen. Das Original ist im versteckten Guardian-Quarantäneordner dieser Mediathek sicher aufbewahrt. Chronoframe versucht, es bei der nächsten Wiederherstellung dieser Mediathek zurückzulegen."
+          }
+        }
+      }
+    },
+    "Chronoframe couldn't restore “%@” in “%@” or put the original back in its place. The original is kept safe in that library's hidden Guardian quarantine folder, and Chronoframe will try to put it back the next time it restores that library.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe couldn't restore “%1$@” in “%2$@” or put the original back in its place. The original is kept safe in that library's hidden Guardian quarantine folder, and Chronoframe will try to put it back the next time it restores that library."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe konnte „%1$@“ in „%2$@“ nicht wiederherstellen und das Original nicht an seinen Platz zurücklegen. Das Original ist im versteckten Guardian-Quarantäneordner dieser Mediathek sicher aufbewahrt. Chronoframe versucht, es bei der nächsten Wiederherstellung dieser Mediathek zurückzulegen."
+          }
+        }
+      }
+    },
+    "Chronoframe couldn't complete the restore in “%@”. Your files were not changed.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe couldn't complete the restore in “%@”. Your files were not changed."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe konnte die Wiederherstellung in „%@“ nicht abschließen. Deine Dateien wurden nicht verändert."
+          }
+        }
+      }
     }
   }
 }

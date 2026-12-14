@@ -278,9 +278,22 @@ public final class NASAssessmentScanner: @unchecked Sendable {
     }
 
     private static func isInside(path: String, root: String) -> Bool {
-        if path == root { return true }
-        let prefix = root.hasSuffix("/") ? root : root + "/"
-        return path.hasPrefix(prefix)
+        let normalizedPath = normalizedComparisonPath(path)
+        let normalizedRoot = normalizedComparisonPath(root)
+        if normalizedPath == normalizedRoot { return true }
+        let prefix = normalizedRoot.hasSuffix("/") ? normalizedRoot : normalizedRoot + "/"
+        return normalizedPath.hasPrefix(prefix)
+    }
+
+    /// Case-insensitive, NFC-normalized path spelling for containment checks on
+    /// APFS and SMB (INV-27). A false "inside" only refuses; a false "outside"
+    /// could place state inside the assessed library.
+    private static func normalizedComparisonPath(_ path: String) -> String {
+        var normalized = path.precomposedStringWithCanonicalMapping.lowercased()
+        while normalized.count > 1 && normalized.hasSuffix("/") {
+            normalized.removeLast()
+        }
+        return normalized
     }
 
     /// Also catches a state path that reaches into the library through a symbolic link.

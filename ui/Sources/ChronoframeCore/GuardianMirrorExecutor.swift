@@ -113,8 +113,11 @@ public struct GuardianMirrorExecutor: Sendable {
         defer { lease.release() }
 
         try FileManager.default.createDirectory(at: stateDirectory, withIntermediateDirectories: true)
+        let stamp = Self.timestamp(now)
+        let runUnique = UUID().uuidString
+        let quarantineRunID = "\(stamp)_\(runUnique)"
         let receiptURL = stateDirectory.appendingPathComponent(
-            "guardian_mirror_receipt_\(Self.timestamp(now))_\(UUID().uuidString).json"
+            "guardian_mirror_receipt_\(quarantineRunID).json"
         )
 
         var receipt = GuardianMirrorReceipt(
@@ -129,15 +132,41 @@ public struct GuardianMirrorExecutor: Sendable {
         var copied: [String] = []
         var quarantined: [String] = []
         var blockedAtCommit: [GuardianMirrorBlock] = []
+        var wasCancelled = false
 
         for copy in plan.copies {
-            if isCancelled() { break }
+            if isCancelled() {
+                wasCancelled = true
+                break
+            }
             let primaryURL = libraryRoot.appendingPathComponent(copy.relativePath)
             let mirrorURL = mirrorRoot.appendingPathComponent(copy.relativePath)
 
-            // Commit-time verification: the primary must STILL be the verified,
-            // trusted file the plan recorded. Anything else preserves the mirror.
-            guard let currentPrimary = try? hasher.hashIdentity(at: primaryURL),
+            // A symlinked folder inside the mirror would send the copy outside the
+            // locked mirror root, so refuse it before staging anything.
+            guard !Self.hasSymlinkComponent(inRelativePath: copy.relativePath, under: mirrorRoot) else {
+                blockedAtCommit.append(
+                    GuardianMirrorBlock(relativePath: copy.relativePath, reason: .mirrorUnreadable)
+                )
+                continue
+            }
+
+            // Commit-time verification: open the primary O_NOFOLLOW, require a regular
+            // file, and hash the SAME descriptor we will copy from. Anything else
+            // preserves the mirror untouched.
+            let primaryDescriptor = primaryURL.path.withCString { Darwin.open($0, O_RDONLY | O_CLOEXEC | O_NOFOLLOW) }
+            guard primaryDescriptor >= 0 else {
+                blockedAtCommit.append(
+                    GuardianMirrorBlock(relativePath: copy.relativePath, reason: .primaryNotVerified)
+                )
+                continue
+            }
+            defer { _ = Darwin.close(primaryDescriptor) }
+
+            var primaryStat = stat()
+            guard fstat(primaryDescriptor, &primaryStat) == 0,
+                  (primaryStat.st_mode & S_IFMT) == S_IFREG,
+                  let currentPrimary = try? hasher.hashIdentity(descriptor: primaryDescriptor, size: Int64(primaryStat.st_size)),
                   currentPrimary == copy.expectedIdentity else {
                 blockedAtCommit.append(
                     GuardianMirrorBlock(relativePath: copy.relativePath, reason: .primaryNotVerified)
@@ -145,29 +174,50 @@ public struct GuardianMirrorExecutor: Sendable {
                 continue
             }
 
+            // Stage and verify the replacement temp file BEFORE quarantining any
+            // divergent mirror file so a copy/flush/verify failure never strands the mirror.
+            let temporaryURL: URL
+            do {
+                temporaryURL = try stageVerifiedCopy(
+                    fromDescriptor: primaryDescriptor,
+                    target: mirrorURL,
+                    expected: copy.expectedIdentity
+                )
+            } catch {
+                blockedAtCommit.append(
+                    GuardianMirrorBlock(relativePath: copy.relativePath, reason: .primaryNotVerified)
+                )
+                continue
+            }
+
+            var quarantinedURL: URL?
             do {
                 if copy.kind == .replaceDivergent,
-                   FileManager.default.fileExists(atPath: mirrorURL.path) {
-                    try quarantineDivergentMirror(
+                   Self.entryExists(atPath: mirrorURL.path) {
+                    quarantinedURL = try quarantineDivergentMirror(
                         at: mirrorURL,
                         mirrorRoot: mirrorRoot,
                         relativePath: copy.relativePath,
-                        now: now
+                        runID: quarantineRunID
                     )
+                }
+                try Self.atomicRenameNoOverwrite(from: temporaryURL.path, to: mirrorURL.path)
+                if quarantinedURL != nil {
                     quarantined.append(copy.relativePath)
                 }
-                try verifiedCopy(from: primaryURL, to: mirrorURL, expected: copy.expectedIdentity)
                 copied.append(copy.relativePath)
             } catch {
-                // The library is never touched; the mirror copy is simply not
-                // installed (a quarantined predecessor, if any, is retained).
+                try? FileManager.default.removeItem(at: temporaryURL)
+                if let quarantinedURL {
+                    try? Self.atomicRenameNoOverwrite(from: quarantinedURL.path, to: mirrorURL.path)
+                }
                 blockedAtCommit.append(
                     GuardianMirrorBlock(relativePath: copy.relativePath, reason: .primaryNotVerified)
                 )
             }
         }
 
-        receipt.status = .completed
+        receipt.status = wasCancelled ? .aborted : .completed
         receipt.copied = copied
         receipt.quarantinedDivergent = quarantined
         receipt.blocked = plan.blocked + blockedAtCommit
@@ -183,20 +233,19 @@ public struct GuardianMirrorExecutor: Sendable {
 
     // MARK: - Verified copy
 
-    private func verifiedCopy(from source: URL, to target: URL, expected: FileIdentity) throws {
+    private func stageVerifiedCopy(fromDescriptor sourceDescriptor: Int32, target: URL, expected: FileIdentity) throws -> URL {
         let targetDirectory = target.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: targetDirectory, withIntermediateDirectories: true)
         let temporaryURL = targetDirectory.appendingPathComponent(".guardian_tmp_\(UUID().uuidString)")
 
         do {
-            try FileManager.default.copyItem(at: source, to: temporaryURL)
-            try Self.fullFsync(atPath: temporaryURL.path)
-            let identity = try hasher.hashIdentity(at: temporaryURL)
+            try Self.copyFromDescriptor(sourceDescriptor, to: temporaryURL)
+            let identity = try hashRegularFileNoFollow(at: temporaryURL)
             guard identity == expected else {
                 try? FileManager.default.removeItem(at: temporaryURL)
                 throw GuardianMirrorExecutorError.verificationFailed(target.path)
             }
-            try Self.atomicRenameNoOverwrite(from: temporaryURL.path, to: target.path)
+            return temporaryURL
         } catch {
             try? FileManager.default.removeItem(at: temporaryURL)
             throw error
@@ -209,17 +258,18 @@ public struct GuardianMirrorExecutor: Sendable {
         at mirrorURL: URL,
         mirrorRoot: URL,
         relativePath: String,
-        now: Date
-    ) throws {
+        runID: String
+    ) throws -> URL {
         let quarantineRoot = mirrorRoot
             .appendingPathComponent(Self.quarantineDirectoryName, isDirectory: true)
-            .appendingPathComponent(Self.timestamp(now), isDirectory: true)
+            .appendingPathComponent(runID, isDirectory: true)
         let destination = quarantineRoot.appendingPathComponent(relativePath)
         try FileManager.default.createDirectory(
             at: destination.deletingLastPathComponent(),
             withIntermediateDirectories: true
         )
-        try FileManager.default.moveItem(at: mirrorURL, to: destination)
+        try Self.atomicRenameNoOverwrite(from: mirrorURL.path, to: destination.path)
+        return destination
     }
 
     // MARK: - Low-level
@@ -229,20 +279,91 @@ public struct GuardianMirrorExecutor: Sendable {
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
         let data = try encoder.encode(receipt)
-        let temporaryURL = url.appendingPathExtension("tmp")
-        try data.write(to: temporaryURL, options: .atomic)
-        if FileManager.default.fileExists(atPath: url.path) {
-            try FileManager.default.removeItem(at: url)
-        }
-        try FileManager.default.moveItem(at: temporaryURL, to: url)
+        try ReceiptDurability.durablyWrite(data: data, to: url)
     }
 
-    private static func fullFsync(atPath path: String) throws {
-        let descriptor = open(path, O_RDWR)
-        guard descriptor >= 0 else { throw posixError() }
-        defer { close(descriptor) }
-        // F_FULLFSYNC flushes to the storage device on macOS, unlike fsync().
-        guard fcntl(descriptor, F_FULLFSYNC) == 0 else { throw posixError() }
+    private func hashRegularFileNoFollow(at url: URL) throws -> FileIdentity {
+        let fd = url.path.withCString { Darwin.open($0, O_RDONLY | O_CLOEXEC | O_NOFOLLOW) }
+        guard fd >= 0 else { throw Self.posixError() }
+        defer { _ = Darwin.close(fd) }
+        var st = stat()
+        guard fstat(fd, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else {
+            throw GuardianMirrorExecutorError.verificationFailed(url.path)
+        }
+        return try hasher.hashIdentity(descriptor: fd, size: Int64(st.st_size))
+    }
+
+    private static func copyFromDescriptor(_ sourceDescriptor: Int32, to destinationURL: URL) throws {
+        guard lseek(sourceDescriptor, 0, SEEK_SET) >= 0 else { throw posixError() }
+        let out = destinationURL.path.withCString {
+            Darwin.open($0, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, S_IRUSR | S_IWUSR)
+        }
+        guard out >= 0 else { throw posixError() }
+        defer { _ = Darwin.close(out) }
+
+        let capacity = 1 << 20
+        var buffer = [UInt8](repeating: 0, count: capacity)
+        while true {
+            let readCount = buffer.withUnsafeMutableBytes { Darwin.read(sourceDescriptor, $0.baseAddress, capacity) }
+            if readCount == 0 { break }
+            if readCount < 0 {
+                if errno == EINTR { continue }
+                throw posixError()
+            }
+            try buffer.withUnsafeBytes { rawBuffer in
+                var written = 0
+                while written < readCount {
+                    let result = Darwin.write(out, rawBuffer.baseAddress!.advanced(by: written), readCount - written)
+                    if result < 0 && errno == EINTR { continue }
+                    guard result > 0 else { throw posixError() }
+                    written += result
+                }
+            }
+        }
+        // Keep the primary's metadata, as the former FileManager.copyItem did, so the
+        // mirror is a faithful second copy: extended attributes (Finder tags) and
+        // ACL, permission bits, and access, modification and creation dates. Dates
+        // can be the only record of when a photo was taken.
+        var sourceStat = stat()
+        guard fstat(sourceDescriptor, &sourceStat) == 0 else { throw posixError() }
+        guard fcopyfile(sourceDescriptor, out, nil, copyfile_flags_t(COPYFILE_ACL | COPYFILE_XATTR)) == 0 else {
+            throw posixError()
+        }
+        guard fchmod(out, sourceStat.st_mode & 0o7777) == 0 else { throw posixError() }
+        var times = [sourceStat.st_atimespec, sourceStat.st_mtimespec]
+        guard futimens(out, &times) == 0 else { throw posixError() }
+        // Set last: an earlier modification date would otherwise pull it forward.
+        try setCreationDate(sourceStat.st_birthtimespec, on: out)
+        try ReceiptDurability.flushFileDescriptor(out, for: destinationURL)
+    }
+
+    private static func setCreationDate(_ date: timespec, on descriptor: Int32) throws {
+        var attributes = attrlist()
+        attributes.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
+        attributes.commonattr = attrgroup_t(ATTR_CMN_CRTIME)
+        var value = date
+        let result = withUnsafeMutablePointer(to: &attributes) { attributesPointer in
+            withUnsafeMutablePointer(to: &value) { valuePointer in
+                fsetattrlist(descriptor, attributesPointer, valuePointer, MemoryLayout<timespec>.size, 0)
+            }
+        }
+        guard result == 0 else { throw posixError() }
+    }
+
+    private static func hasSymlinkComponent(inRelativePath relativePath: String, under root: URL) -> Bool {
+        var current = root
+        for component in relativePath.split(separator: "/") {
+            current.appendPathComponent(String(component))
+            var st = stat()
+            guard current.path.withCString({ lstat($0, &st) }) == 0 else { break }
+            if (st.st_mode & S_IFMT) == S_IFLNK { return true }
+        }
+        return false
+    }
+
+    private static func entryExists(atPath path: String) -> Bool {
+        var st = stat()
+        return path.withCString { lstat($0, &st) == 0 }
     }
 
     private static func atomicRenameNoOverwrite(from sourcePath: String, to destinationPath: String) throws {
