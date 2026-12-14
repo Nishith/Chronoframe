@@ -142,6 +142,15 @@ public struct GuardianMirrorExecutor: Sendable {
             let primaryURL = libraryRoot.appendingPathComponent(copy.relativePath)
             let mirrorURL = mirrorRoot.appendingPathComponent(copy.relativePath)
 
+            // A symlinked folder inside the mirror would send the copy outside the
+            // locked mirror root, so refuse it before staging anything.
+            guard !Self.hasSymlinkComponent(inRelativePath: copy.relativePath, under: mirrorRoot) else {
+                blockedAtCommit.append(
+                    GuardianMirrorBlock(relativePath: copy.relativePath, reason: .mirrorUnreadable)
+                )
+                continue
+            }
+
             // Commit-time verification: open the primary O_NOFOLLOW, require a regular
             // file, and hash the SAME descriptor we will copy from. Anything else
             // preserves the mirror untouched.
@@ -319,6 +328,17 @@ public struct GuardianMirrorExecutor: Sendable {
         var times = [sourceStat.st_atimespec, sourceStat.st_mtimespec]
         guard futimens(out, &times) == 0 else { throw posixError() }
         try ReceiptDurability.flushFileDescriptor(out, for: destinationURL)
+    }
+
+    private static func hasSymlinkComponent(inRelativePath relativePath: String, under root: URL) -> Bool {
+        var current = root
+        for component in relativePath.split(separator: "/") {
+            current.appendPathComponent(String(component))
+            var st = stat()
+            guard current.path.withCString({ lstat($0, &st) }) == 0 else { break }
+            if (st.st_mode & S_IFMT) == S_IFLNK { return true }
+        }
+        return false
     }
 
     private static func entryExists(atPath path: String) -> Bool {

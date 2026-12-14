@@ -106,6 +106,35 @@ final class ChronoframeCoreGuardianMirrorExecutorTests: XCTestCase {
         XCTAssertEqual(mirrorDate.timeIntervalSince1970, originalDate.timeIntervalSince1970, accuracy: 1)
     }
 
+    // AGENTS-INVARIANT: 24
+    func testRefusesToWriteThroughASymlinkedFolderInsideTheMirror() throws {
+        let library = try dir("library")
+        let mirror = try dir("mirror")
+        let state = try dir("state")
+        let outside = try dir("outside")
+        let relative = "2024/a.jpg"
+        try write("good", to: library.appendingPathComponent(relative))
+        let identity = try FileIdentityHasher().hashIdentity(at: library.appendingPathComponent(relative))
+        try FileManager.default.createSymbolicLink(
+            atPath: mirror.appendingPathComponent("2024").path,
+            withDestinationPath: outside.path
+        )
+
+        let result = try GuardianMirrorExecutor().execute(
+            plan: plan(library: library, mirror: mirror, copies: [
+                GuardianMirrorCopy(relativePath: relative, expectedIdentity: identity, kind: .create),
+            ]),
+            libraryRoot: library,
+            mirrorRoot: mirror,
+            stateDirectory: state
+        )
+
+        XCTAssertTrue(result.copied.isEmpty)
+        XCTAssertEqual(result.blockedAtCommit, [GuardianMirrorBlock(relativePath: relative, reason: .mirrorUnreadable)])
+        // Nothing, not even a temp file, was written outside the mirror.
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: outside.path), [])
+    }
+
     func testBlocksWhenPrimaryChangedSincePlanning() throws {
         let library = try dir("library")
         let mirror = try dir("mirror")
