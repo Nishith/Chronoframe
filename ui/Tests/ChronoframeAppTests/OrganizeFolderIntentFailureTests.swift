@@ -102,4 +102,27 @@ final class OrganizeFolderIntentFailureTests: XCTestCase {
         XCTAssertFalse(message.contains("Unknown error"))
         XCTAssertTrue(message.contains("could not complete"))
     }
+
+    // CF-35: RunSessionStore.handleRefusal sets status = .idle (not .failed).
+    // OrganizeFolderIntent must still throw code 1004 when lastRefusal != nil
+    // instead of returning a success string.
+    func testResolveOutcomeThrowsPurchaseErrorWhenTrialRefusedLeavesStatusIdle() {
+        let refusal = TrialAuthorizationRefusal.allowanceSpent(
+            TrialRefusal(meter: .organize, requested: 40, remaining: 0)
+        )
+        XCTAssertThrowsError(
+            try OrganizeFolderIntent.resolveOutcome(
+                status: .idle,
+                copiedCount: 0,
+                lastRefusal: refusal,
+                summary: nil,
+                lastErrorMessage: nil
+            )
+        ) { error in
+            let nsError = error as NSError
+            XCTAssertEqual(nsError.domain, "com.chronoframe.AppIntents")
+            XCTAssertEqual(nsError.code, 1004)
+            XCTAssertTrue(nsError.localizedDescription.contains("free allowance is used up"))
+        }
+    }
 }

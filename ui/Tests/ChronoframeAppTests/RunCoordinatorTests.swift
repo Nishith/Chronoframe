@@ -705,4 +705,39 @@ final class RunCoordinatorTests: XCTestCase {
 
         XCTAssertNil(coordinator.lastTransferOrigin)
     }
+
+    // CF-54a: Starting a new Photos import preview while a previous unconsumed
+    // Photos import preview is active must clean up the prior staging directory.
+    @MainActor
+    func testStartPreviewPhotosImportDiscardsPriorUnconsumedStagingDirectory() async throws {
+        let harness = AppStateHarness()
+        let coordinator = makeRoutingCoordinator(harness: harness, routes: RouteLog())
+
+        let first = try makePhotosContext(destinationPath: "/tmp/photos-dest")
+        let second = try makePhotosContext(destinationPath: "/tmp/photos-dest")
+        defer {
+            try? FileManager.default.removeItem(at: first.stagingDirectoryURL)
+            try? FileManager.default.removeItem(at: second.stagingDirectoryURL)
+        }
+
+        allowFollowUpPreview(harness, destination: "/tmp/photos-dest")
+        await coordinator.startPreview(photosImportContext: first)
+        let firstReady = await waitForCondition { harness.runSessionStore.status == .dryRunFinished }
+        XCTAssertTrue(firstReady)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: first.stagingDirectoryURL.path))
+
+        allowFollowUpPreview(harness, destination: "/tmp/photos-dest")
+        await coordinator.startPreview(photosImportContext: second)
+        let secondReady = await waitForCondition { harness.runSessionStore.status == .dryRunFinished }
+        XCTAssertTrue(secondReady)
+
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: first.stagingDirectoryURL.path),
+            "Prior unconsumed Photos staging directory must be cleaned up when replaced"
+        )
+        XCTAssertTrue(
+            FileManager.default.fileExists(atPath: second.stagingDirectoryURL.path),
+            "New Photos staging directory must stay intact"
+        )
+    }
 }

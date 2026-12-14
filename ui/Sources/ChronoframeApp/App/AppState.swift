@@ -149,7 +149,10 @@ final class AppState: ObservableObject {
             self?.photosImportSecurityScope(for: context)
         },
         cleanupPhotosStaging: { [weak self] context in
-            self?.photosImportStore.cleanupStaging(for: context)
+            guard let self else { return }
+            let scope = self.photosImportSecurityScope(for: context)
+            defer { scope?.close() }
+            self.photosImportStore.cleanupStaging(for: context)
         },
         reportTransientError: { [weak self] message in
             self?.transientErrorMessage = message
