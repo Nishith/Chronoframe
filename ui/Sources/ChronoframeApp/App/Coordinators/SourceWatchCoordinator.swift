@@ -42,6 +42,7 @@ final class SourceWatchCoordinator {
     private struct WatchState {
         var monitor: (any FileSystemMonitoring)?
         var monitorTask: Task<Void, Never>?
+        var settlingTask: Task<Void, Never>?
         var access: SecurityScopedFolderAccess?
         var revision: Int = 0
         var scanGeneration: UInt64 = 0
@@ -300,8 +301,9 @@ final class SourceWatchCoordinator {
             preferencesStore.storeBookmark(refreshed)
         }
 
-        let outcome = folderAccessService.verifiedScopedAccess(for: [bookmark])
-        guard outcome.startedKeys.contains(bookmark.key) else {
+        let activeBookmark = resolved.refreshedBookmark ?? bookmark
+        let outcome = folderAccessService.verifiedScopedAccess(for: [activeBookmark])
+        guard outcome.startedKeys.contains(activeBookmark.key) else {
             outcome.access.close()
             let pathExists = FileManager.default.fileExists(atPath: resolved.url.path)
             store.setAvailability(id: id, pathExists ? .accessLost : .unavailable)
@@ -324,6 +326,19 @@ final class SourceWatchCoordinator {
         }
 
         let rootPath = resolved.url.path
+        // CF-34: When a watched folder is moved or renamed in Finder and its
+        // security-scoped bookmark resolves to the new location, persist and
+        // adopt the resolved path (keeping the checkpoint intact) before the
+        // initial scan runs so it doesn't scan the old missing path.
+        let previousStandardized = URL(fileURLWithPath: state.source.path).standardizedFileURL.path
+        let resolvedStandardized = resolved.url.standardizedFileURL.path
+        if resolvedStandardized != previousStandardized {
+            try? repository.replaceSourcePath(id: id, newPath: rootPath, clearCheckpoint: false)
+            var updatedSource = state.source
+            updatedSource.path = rootPath
+            store.updateSource(updatedSource)
+        }
+
         let monitor = makeMonitor(rootPath)
         watchStates[id]?.access = outcome.access
         watchStates[id]?.monitor = monitor
@@ -346,9 +361,11 @@ final class SourceWatchCoordinator {
         if var watchState = watchStates[id] {
             watchState.revision += 1
             watchState.monitorTask?.cancel()
+            watchState.settlingTask?.cancel()
             watchState.monitor?.stop()
             watchState.access?.close()
             watchState.monitorTask = nil
+            watchState.settlingTask = nil
             watchState.monitor = nil
             watchState.access = nil
             if keepStoreEntry {
@@ -532,8 +549,40 @@ final class SourceWatchCoordinator {
             store.markPartialScan(id: id)
             return
         }
-        let settled = WatchedSourceFreshness.settledEntries(entries, now: now())
+        watchStates[id]?.settlingTask?.cancel()
+        watchStates[id]?.settlingTask = nil
+
+        let currentNow = now()
+        let settled = WatchedSourceFreshness.settledEntries(entries, now: currentNow)
         let pending = WatchedSourceFreshness.pendingRelativePaths(current: settled, acknowledged: checkpoint)
+
+        // CF-32: If new/changed files were held back solely by the 5s settling
+        // window, schedule a follow-up recompute for when the earliest entry
+        // crosses the window so arrivals never stay invisible until another event.
+        if let settlingDelay = WatchedSourceFreshness.nextSettlingDelay(
+            entries: entries,
+            acknowledged: checkpoint,
+            now: currentNow
+        ), let revision = watchStates[id]?.revision {
+            let sleepSeconds = settlingDelay + 0.05
+            watchStates[id]?.settlingTask = Task { @MainActor [weak self] in
+                let nanoseconds = UInt64(max(0.01, sleepSeconds) * 1_000_000_000)
+                try? await Task.sleep(nanoseconds: nanoseconds)
+                guard !Task.isCancelled,
+                      let self,
+                      let currentWatch = self.watchStates[id],
+                      currentWatch.revision == revision,
+                      let liveEntries = currentWatch.liveEntries else {
+                    return
+                }
+                self.recomputeEstimate(
+                    sourceID: id,
+                    entries: liveEntries,
+                    capturedAt: self.now(),
+                    fromCompleteScan: false
+                )
+            }
+        }
 
         // Attention generation: bump when the pending set GAINS entries,
         // so 1 → 0 → 1 re-alerts. The in-memory previous set starts

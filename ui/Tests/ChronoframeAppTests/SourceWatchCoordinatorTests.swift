@@ -1154,4 +1154,103 @@ final class SourceWatchCoordinatorTests: XCTestCase {
         ), "No lock or logs directory may appear — the watch path never takes the destination lock")
         harness.coordinator.stop()
     }
+
+    // CF-32: A newly arrived file held out by the 5s settling window must become
+    // visible in pendingEstimate once the settling window elapses, without needing
+    // another FSEvents trigger or manual refresh.
+    @MainActor
+    func testUnsettledArrivalBecomesPendingOnceSettlingWindowElapses() async throws {
+        let script = ScanScript(results: [completeScan([:])])
+        let harness = Harness(testDirectory: temporaryDirectoryURL, scanScript: script)
+
+        await harness.coordinator.start()
+        let initialReady = await waitForCondition {
+            harness.store.state(for: harness.source.id)?.pendingEstimate == 0
+        }
+        XCTAssertTrue(initialReady)
+
+        // Create a file whose mtime is 4.7s ago — still inside the 5.0s settling window,
+        // so the immediate incremental check holds it back, and it settles ~0.3s later.
+        let fileURL = harness.sourceURL.appendingPathComponent("fresh.jpg")
+        try Data("fresh-photo".utf8).write(to: fileURL)
+        let recentDate = Date().addingTimeInterval(-4.7)
+        try FileManager.default.setAttributes([.modificationDate: recentDate], ofItemAtPath: fileURL.path)
+
+        harness.monitor.send(.events([
+            FileSystemEvent(path: fileURL.path, isFile: true, isCreated: true)
+        ]))
+
+        // Give the incremental check a moment to run while still unsettled.
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(
+            harness.store.state(for: harness.source.id)?.pendingEstimate,
+            0,
+            "File inside the 5s settling window should be held back initially"
+        )
+
+        // Without any further FS events, the follow-up settling timer must reveal it.
+        let settled = await waitForCondition(timeoutNanoseconds: 2_000_000_000) {
+            harness.store.state(for: harness.source.id)?.pendingEstimate == 1
+        }
+        XCTAssertTrue(settled, "Unsettled file must appear in pendingEstimate once settlingWindow elapses")
+        harness.coordinator.stop()
+    }
+
+    // CF-34: When a watched folder is moved/renamed in Finder and its bookmark
+    // resolves to the new path, activate() must persist and use the resolved path
+    // instead of scanning the old missing path and getting stuck .unavailable.
+    @MainActor
+    func testMovedWatchedFolderUpdatesStoredPathAndStaysAvailable() async throws {
+        let oldURL = temporaryDirectoryURL.appendingPathComponent("old-watched-folder", isDirectory: true)
+        let movedURL = temporaryDirectoryURL.appendingPathComponent("renamed-watched-folder", isDirectory: true)
+        try FileManager.default.createDirectory(at: movedURL, withIntermediateDirectories: true)
+        let photoURL = movedURL.appendingPathComponent("moved.jpg")
+        try Data("photo".utf8).write(to: photoURL)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-60)],
+            ofItemAtPath: photoURL.path
+        )
+
+        let appHarness = AppStateHarness()
+        let store = WatchedSourcesStore()
+        let repository = InMemoryWatchedSourcesRepository()
+        let source = WatchedSource(path: oldURL.path, label: "old-watched-folder")
+        repository.sources = [source]
+        repository.checkpoints[source.id] = [:]
+        let key = SourceWatchCoordinator.bookmarkKey(for: source.id)
+        appHarness.preferencesStore.storeBookmark(
+            FolderBookmark(key: key, path: oldURL.path, data: Data(oldURL.path.utf8))
+        )
+        appHarness.folderAccessService.resolvedBookmarks[key] = ResolvedFolderBookmark(
+            url: movedURL,
+            refreshedBookmark: FolderBookmark(key: key, path: movedURL.path, data: Data(movedURL.path.utf8))
+        )
+
+        let scheduler = WatchedScanScheduler(
+            configuration: .init(maxConcurrent: 1, debounce: 0, backoffSteps: []),
+            sleeper: { _ in }
+        )
+        let monitor = ScriptedMonitor(logBox: LogBox())
+        let coordinator = SourceWatchCoordinator(
+            store: store,
+            preferencesStore: appHarness.preferencesStore,
+            setupStore: appHarness.setupStore,
+            runSessionStore: appHarness.runSessionStore,
+            folderAccessService: appHarness.folderAccessService,
+            repository: repository,
+            scheduler: scheduler,
+            makeMonitor: { _ in monitor }
+        )
+
+        await coordinator.start()
+
+        let scanned = await waitForCondition(timeoutNanoseconds: 2_000_000_000) {
+            store.state(for: source.id)?.pendingEstimate == 1
+        }
+        XCTAssertTrue(scanned, "Moved watched folder should scan at its resolved bookmark path")
+        XCTAssertEqual(store.state(for: source.id)?.availability, .available)
+        XCTAssertEqual(store.state(for: source.id)?.source.path, movedURL.path)
+        XCTAssertEqual(repository.sources.first?.path, movedURL.path)
+        coordinator.stop()
+    }
 }
