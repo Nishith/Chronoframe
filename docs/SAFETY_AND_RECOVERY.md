@@ -465,7 +465,11 @@ a count, not file paths.
 protected folders as paths relative to the folder you are deduplicating. The
 file is named for the identity of that folder (not its path), so if you rename
 that folder or remount its drive under another name, it keeps its protected
-folders; a folder you delete and create again starts with none. A protected folder inside it that is renamed or missing pauses
+folders. A folder you delete and create again, or copy or move to another
+drive, starts with none. On a volume that reports no volume ID (some network
+shares), the file is named for the folder's path instead, so renaming the
+folder there also starts it with none. The Protected Folders card shows the
+empty list in each case. A protected folder inside it that is renamed or missing pauses
 removal (see above). It is stored on this Mac,
 outside your photo folder, and Chronoframe never writes anything into a protected
 folder or into the folder you deduplicate for this feature. It holds no photo

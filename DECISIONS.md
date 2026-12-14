@@ -1,5 +1,15 @@
 # Decisions
 
+## Owner decisions on the 2.1 checklist, Section 1 (2026-12-12)
+
+The owner took every recommendation.
+
+- **Verify stays on in `main`.** `GuardianVerifyCapability` stays enabled although its owner rows (H-GVF-1 to H-GVF-11) have not run. Those rows run before any other owner section and before any build goes to the App Store (planning#15, planning#39).
+- **Keeper preference is out of 2.1.** Stage 2 of protected folders (preferred subfolders break ties) moves to planning#75, unscheduled; planning#19 now covers stage 1 only.
+- **An AI session may drive the app for quick checks**, only in a test window, only on test folders, and only while the owner is nearby.
+- **The remaining rename gap in protected folders is accepted for 2.1** and described in the FAQ and the safety doc (D-PRF-143). The checklist described the gap as it stood before D-PRF-135; since #320 the list follows the folder's identity, so only a volume with no UUID and a folder that is recreated or moved to another drive start with an empty list.
+- **A 2.2 milestone exists** in the planning tracker and holds B11 (planning#17) and B12 (planning#20).
+
 ## RAW+JPEG partners share a sequence number (2026-12-10)
 
 - Found by the B13 sample-library session: Organize numbered every file on its own, so `IMG_1.CR3` and `IMG_1.JPG` became `…_011.CR3` and `…_012.JPG`, and Deduplicate (which pairs RAW+JPEG by base name, INV-14) no longer saw the pair on an organized library. No unique content was at risk; the paired copy could lose the keeper preference to a lone copy. Owner, 2026-12-10: investigate and fix as a bug.
