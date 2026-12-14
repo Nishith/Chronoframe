@@ -151,9 +151,9 @@ struct GuardianView: View {
             }
             HStack {
                 Button("Accept as trusted") { Task { await appState.acceptGuardianTrust() } }
-                    .disabled(store.selectedTrustPaths.isEmpty)
+                    .disabled(store.selectedTrustPaths.isEmpty || store.isScanning || store.isRestoring)
                 Button("Acknowledge deletion") { Task { await appState.acknowledgeGuardianDeletions() } }
-                    .disabled(store.selectedTrustPaths.isEmpty)
+                    .disabled(store.selectedTrustPaths.isEmpty || store.isScanning || store.isRestoring)
             }
         }
     }
@@ -180,7 +180,7 @@ struct GuardianView: View {
                     ProgressView().controlSize(.small)
                 } else {
                     Button("Mirror now") { Task { await appState.runGuardianMirror() } }
-                        .disabled(appState.guardianMirrorPath.isEmpty || store.report == nil)
+                        .disabled(appState.guardianMirrorPath.isEmpty || store.report == nil || store.isScanning || store.isRestoring)
                 }
             }
         }
@@ -219,7 +219,7 @@ struct GuardianView: View {
                 }
             } else {
                 Button("Review restore") { Task { await appState.prepareGuardianRestore() } }
-                    .disabled(appState.guardianMirrorPath.isEmpty || store.report == nil)
+                    .disabled(appState.guardianMirrorPath.isEmpty || store.report == nil || store.isScanning || store.isRestoring)
             }
         }
     }

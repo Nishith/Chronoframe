@@ -16,6 +16,25 @@ public struct GuardianMirrorPlanner: Sendable {
         libraryReport: GuardianIntegrityReport,
         mirrorObservations: [GuardianFileObservation]
     ) -> GuardianMirrorPlan {
+        // Never plan mirror copies for Library B using an integrity report generated
+        // against Library A (INV-24).
+        let reportRootCanonical = GuardianMultiRootLock.canonicalPath(
+            URL(fileURLWithPath: libraryReport.libraryRoot, isDirectory: true)
+        )
+        let requestedRootCanonical = GuardianMultiRootLock.canonicalPath(
+            URL(fileURLWithPath: libraryRoot, isDirectory: true)
+        )
+        guard reportRootCanonical == requestedRootCanonical else {
+            return GuardianMirrorPlan(
+                libraryRoot: libraryRoot,
+                mirrorRoot: mirrorRoot,
+                copies: [],
+                blocked: [],
+                retainedExtras: [],
+                alreadyMirrored: []
+            )
+        }
+
         var mirrorByPath: [String: GuardianFileObservation] = [:]
         for observation in mirrorObservations where mirrorByPath[observation.relativePath] == nil {
             mirrorByPath[observation.relativePath] = observation

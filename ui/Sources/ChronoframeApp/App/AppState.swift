@@ -91,8 +91,9 @@ final class AppState: ObservableObject {
     /// Re-reads the protected-folder list when the app comes back to the front, so a folder
     /// renamed in Finder is noticed before the next removal.
     private var activationObserver: NSObjectProtocol?
-    /// Resets any non-committing Deduplicate review when the shared Organize destination changes (INV-35).
+    /// Resets any non-committing Deduplicate review and stale Guardian report when the shared Organize destination changes (INV-23/24/25/35).
     private var setupDestinationObserver: AnyCancellable?
+    private var historyDestinationObserver: AnyCancellable?
     private var lastObservedSetupDestinationPath: String = ""
     /// Invalidates a finished preview when Settings or Setup inputs change (CF-30).
     private var previewInvalidationObservers: Set<AnyCancellable> = []
@@ -283,6 +284,7 @@ final class AppState: ObservableObject {
         watchedSourcesStore: WatchedSourcesStore? = nil,
         photosImportStore: PhotosImportStore? = nil,
         mediaLookupStore: MediaLookupStore? = nil,
+        guardianStore: GuardianStore? = nil,
         deduplicateFolderRulesStore: any DeduplicateFolderRulesStoring = DeduplicateFolderRulesFileStore(),
         folderAccessService: any FolderAccessServicing,
         finderService: any FinderServicing,
@@ -323,7 +325,7 @@ final class AppState: ObservableObject {
         self.photosImportStore = photosImportStore ?? AppState.makePhotosImportStore()
         let mediaLookupStore = mediaLookupStore ?? AppState.makeMediaLookupStore()
         self.mediaLookupStore = mediaLookupStore
-        self.guardianStore = GuardianStore(engine: SwiftGuardianEngine(), notifier: GuardianUserNotifier())
+        self.guardianStore = guardianStore ?? GuardianStore(engine: SwiftGuardianEngine(), notifier: GuardianUserNotifier())
         self.verifyStore = GuardianVerifyStore(engine: SwiftGuardianVerifyEngine(), notifier: GuardianUserNotifier())
         self.nasWorkspaceStore = NASWorkspaceStore(
             engine: SwiftNASAssessmentEngine(),
@@ -406,10 +408,17 @@ final class AppState: ObservableObject {
                 guard let self else { return }
                 let previous = self.lastObservedSetupDestinationPath
                 self.lastObservedSetupDestinationPath = newDestination
-                guard !self.hasDedicatedDeduplicateDestinationPath else { return }
                 let effective = newDestination.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                     ? self.historyStore.destinationRoot
                     : newDestination
+                // INV-23/24/25: switching Organize destination without re-scanning in
+                // Guardian must immediately clear Library A's report and restore plan.
+                self.guardianStore.syncLibraryRoot(
+                    effective.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? nil
+                        : URL(fileURLWithPath: effective, isDirectory: true)
+                )
+                guard !self.hasDedicatedDeduplicateDestinationPath else { return }
                 if !previous.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                    let scanRoot = self.deduplicateSessionStore.activeScanDestinationPath,
                    DeduplicateSessionStore.sameFolderPath(scanRoot, previous)
@@ -422,6 +431,17 @@ final class AppState: ObservableObject {
                     alwaysApply: true,
                     rootOverride: self.deduplicateSessionStore.activeScanDestinationPath ?? effective,
                     mounting: .never
+                )
+            }
+        historyDestinationObserver = historyStore.$destinationRoot
+            .dropFirst()
+            .sink { [weak self] newHistoryRoot in
+                guard let self else { return }
+                guard self.setupStore.destinationPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                self.guardianStore.syncLibraryRoot(
+                    newHistoryRoot.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? nil
+                        : URL(fileURLWithPath: newHistoryRoot, isDirectory: true)
                 )
             }
 
@@ -452,6 +472,16 @@ final class AppState: ObservableObject {
                     operation: "recovery"
                 )
                 _ = DestinationRecovery.recoverAndReconcile(destinationRoot: root)
+                if GuardianCapability.isEnabled,
+                   let guardianUUID = UserDefaults.standard.string(forKey: "guardian.libraryUUID." + path) {
+                    let stateDirectory = GuardianPaths.stateDirectory(
+                        for: GuardianLibraryIdentity(libraryUUID: guardianUUID)
+                    )
+                    _ = try GuardianRestoreExecutor().recoverPendingRestoresLocked(
+                        in: stateDirectory,
+                        libraryRoot: root
+                    )
+                }
                 lease.release()
             } catch is DestinationBusyError {
                 // A live process owns the destination. Its journal remains
@@ -460,6 +490,39 @@ final class AppState: ObservableObject {
                 transientErrorMessage = UserFacingErrorMessage.message(for: error, context: .history)
             }
             scope?.close()
+        }
+        // With no Setup destination, Guardian protects the History root, which the
+        // pass above does not visit (INV-25).
+        if GuardianCapability.isEnabled,
+           let path = Self.guardianOnlyRecoveryPath(guardianLibraryPath: guardianLibraryPath, alreadyRecovered: paths) {
+            recoverInterruptedGuardianRestores(atPath: path)
+        }
+    }
+
+    /// The Guardian library that needs its own launch-time restore recovery, or nil
+    /// when there is none or the destination recovery pass already covers it.
+    nonisolated static func guardianOnlyRecoveryPath(guardianLibraryPath: String, alreadyRecovered: Set<String>) -> String? {
+        let path = guardianLibraryPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !path.isEmpty, !alreadyRecovered.contains(path) else { return nil }
+        return path
+    }
+
+    /// Guardian restore recovery only: puts back originals an interrupted restore
+    /// left in quarantine. Organize recovery is not run here.
+    private func recoverInterruptedGuardianRestores(atPath path: String) {
+        guard let guardianUUID = UserDefaults.standard.string(forKey: "guardian.libraryUUID." + path) else { return }
+        let scope = destinationSecurityScope(destinationRoot: path, mounting: .never)
+        defer { scope?.close() }
+        let stateDirectory = GuardianPaths.stateDirectory(for: GuardianLibraryIdentity(libraryUUID: guardianUUID))
+        do {
+            _ = try GuardianRestoreExecutor().recoverPendingRestores(
+                in: stateDirectory,
+                libraryRoot: URL(fileURLWithPath: path, isDirectory: true)
+            )
+        } catch is DestinationBusyError {
+            // Another process holds the library; the next restore recovers it.
+        } catch {
+            transientErrorMessage = UserFacingErrorMessage.message(for: error, context: .history)
         }
     }
 
@@ -1871,13 +1934,20 @@ final class AppState: ObservableObject {
         scope?.close()
     }
 
+    private func syncGuardianStoreWithActiveLibrary() {
+        let path = guardianLibraryPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guardianStore.syncLibraryRoot(path.isEmpty ? nil : URL(fileURLWithPath: path, isDirectory: true))
+    }
+
     func acceptGuardianTrust() async {
+        syncGuardianStoreWithActiveLibrary()
         let scope = destinationSecurityScope(destinationRoot: guardianLibraryPath)
         await guardianStore.acceptSelectedTrust()
         scope?.close()
     }
 
     func acknowledgeGuardianDeletions() async {
+        syncGuardianStoreWithActiveLibrary()
         let scope = destinationSecurityScope(destinationRoot: guardianLibraryPath)
         await guardianStore.acknowledgeSelectedDeletions()
         scope?.close()
@@ -1924,6 +1994,7 @@ final class AppState: ObservableObject {
     }
 
     func runGuardianMirror() async {
+        syncGuardianStoreWithActiveLibrary()
         let libraryPath = guardianLibraryPath
         let mirrorPath = guardianMirrorPath
         guard !libraryPath.isEmpty, !mirrorPath.isEmpty else { return }
@@ -1948,6 +2019,7 @@ final class AppState: ObservableObject {
     }
 
     func prepareGuardianRestore() async {
+        syncGuardianStoreWithActiveLibrary()
         let libraryPath = guardianLibraryPath
         let mirrorPath = guardianMirrorPath
         guard !libraryPath.isEmpty, !mirrorPath.isEmpty else { return }
@@ -1962,6 +2034,7 @@ final class AppState: ObservableObject {
     }
 
     func runGuardianRestore() async {
+        syncGuardianStoreWithActiveLibrary()
         let libraryPath = guardianLibraryPath
         let mirrorPath = guardianMirrorPath
         guard !libraryPath.isEmpty, !mirrorPath.isEmpty else { return }

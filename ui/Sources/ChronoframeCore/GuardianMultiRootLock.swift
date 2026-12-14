@@ -96,14 +96,51 @@ public final class GuardianMultiRootLease: @unchecked Sendable {
 }
 
 public enum GuardianMultiRootLock {
+    private struct CompanionLockRequest {
+        let lockFileURL: URL
+        let pathKey: String
+        let surface: String
+        let operation: String
+    }
+
     /// Acquire an exclusive lease on every root, in a canonical order, atomically.
     /// Throws `GuardianMultiRootLockError.overlappingRoots` if two roots overlap, or
-    /// the underlying `DestinationBusyError`/POSIX error if a root is already locked.
+    /// the underlying `DestinationBusyError`/`NASShareLeaseError`/POSIX error if a root
+    /// is already locked or a network root has no configured share-lease directory.
     public static func acquire(_ roots: [GuardianLockRoot]) throws -> GuardianMultiRootLease {
         let ordered = try canonicallyOrdered(roots)
 
+        // Resolve per-share companion leases for all non-local roots BEFORE touching
+        // any lock file so an unconfigured lease directory fails closed cleanly (INV-28).
+        // Deduplicate by companion lock path so two roots on the same share do not
+        // conflict with each other, and acquire share leases first in canonical order
+        // to match `DestinationOperationLock.acquire(destinationRoot:)` and avoid deadlock.
+        var companionsByPath: [String: CompanionLockRequest] = [:]
+        for root in ordered {
+            if let companionURL = try DestinationOperationLock.shareCompanionLockURL(for: root.url) {
+                let key = companionURL.standardizedFileURL.path
+                if companionsByPath[key] == nil {
+                    companionsByPath[key] = CompanionLockRequest(
+                        lockFileURL: companionURL,
+                        pathKey: key,
+                        surface: root.surface,
+                        operation: root.operation
+                    )
+                }
+            }
+        }
+        let orderedCompanions = companionsByPath.values.sorted { $0.pathKey < $1.pathKey }
+
         var acquired: [DestinationOperationLease] = []
         do {
+            for companion in orderedCompanions {
+                let lease = try DestinationOperationLock.acquire(
+                    lockFileURL: companion.lockFileURL,
+                    surface: companion.surface,
+                    operation: companion.operation
+                )
+                acquired.append(lease)
+            }
             for root in ordered {
                 let lease = try DestinationOperationLock.acquire(
                     lockFileURL: root.lockFileURL,
