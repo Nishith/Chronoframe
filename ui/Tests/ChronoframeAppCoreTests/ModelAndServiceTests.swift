@@ -206,6 +206,96 @@ final class ModelAndServiceTests: XCTestCase {
         XCTAssertEqual(home.path, URL(fileURLWithPath: String(cString: entry.pointee.pw_dir)).path)
     }
 
+    // CF-25: launch and background restores resolve with .withoutMounting so
+    // disconnected network shares or ejected volumes never stall them; a
+    // user-started action may still mount the share.
+    @MainActor
+    func testBookmarkResolutionOptionsMountOnlyWhenAllowed() {
+        let never = FolderAccessService.bookmarkResolutionOptions(for: .never)
+        XCTAssertTrue(never.contains(.withSecurityScope))
+        XCTAssertTrue(never.contains(.withoutUI))
+        XCTAssertTrue(never.contains(.withoutMounting))
+
+        let allowed = FolderAccessService.bookmarkResolutionOptions(for: .allowed)
+        XCTAssertTrue(allowed.contains(.withSecurityScope))
+        XCTAssertTrue(allowed.contains(.withoutUI))
+        XCTAssertFalse(allowed.contains(.withoutMounting))
+    }
+
+    // CF-38: Under App Sandbox, FileManager.default.homeDirectoryForCurrentUser points
+    // inside the app container, whereas realHomeDirectoryURL() returns the user's real home.
+    // initialPanelDirectoryURL and protected media library checks must use realHomeDirectoryURL().
+    @MainActor
+    func testInitialPanelDirectoryAndProtectedMediaCheckUseRealHomeNotContainerHome() throws {
+        let realHome = FolderAccessService.realHomeDirectoryURL().standardizedFileURL
+        XCTAssertEqual(
+            FolderAccessService.initialPanelDirectoryURL(startingAt: nil).standardizedFileURL.path,
+            realHome.path,
+            "Fallback panel directory must be the user's real home, not the sandbox container"
+        )
+
+        let syntheticRealHome = URL(fileURLWithPath: "/Users/realuser", isDirectory: true)
+        XCTAssertEqual(
+            FolderAccessService.initialPanelDirectoryURL(
+                startingAt: nil,
+                homeDirectory: syntheticRealHome
+            ).path,
+            "/Users/realuser"
+        )
+        XCTAssertTrue(
+            FolderAccessService.isProtectedMediaLibraryPath(
+                URL(fileURLWithPath: "/Users/realuser/Music/Library", isDirectory: true),
+                homeDirectory: syntheticRealHome
+            )
+        )
+        XCTAssertTrue(
+            FolderAccessService.isProtectedMediaLibraryPath(
+                URL(fileURLWithPath: "/Users/realuser/Movies/Archive", isDirectory: true),
+                homeDirectory: syntheticRealHome
+            )
+        )
+        XCTAssertFalse(
+            FolderAccessService.isProtectedMediaLibraryPath(
+                URL(fileURLWithPath: "/Users/realuser/Library/Containers/app.chronoframe/Data/Music", isDirectory: true),
+                homeDirectory: syntheticRealHome
+            )
+        )
+        XCTAssertEqual(
+            FolderAccessService.initialPanelDirectoryURL(
+                startingAt: "/Users/realuser/Music/iTunes",
+                homeDirectory: syntheticRealHome
+            ).path,
+            "/Users/realuser"
+        )
+        XCTAssertEqual(
+            FolderAccessService.initialPanelDirectoryURL(
+                startingAt: "/Users/realuser/Movies/Archive",
+                homeDirectory: syntheticRealHome
+            ).path,
+            "/Users/realuser"
+        )
+        // Negative: ordinary folders and prefix-similar names ("MusicArchive") must not be treated as protected.
+        XCTAssertFalse(
+            FolderAccessService.isProtectedMediaLibraryPath(
+                URL(fileURLWithPath: "/Users/realuser/Pictures/Trips", isDirectory: true),
+                homeDirectory: syntheticRealHome
+            )
+        )
+        XCTAssertFalse(
+            FolderAccessService.isProtectedMediaLibraryPath(
+                URL(fileURLWithPath: "/Users/realuser/MusicArchive/Album", isDirectory: true),
+                homeDirectory: syntheticRealHome
+            )
+        )
+        XCTAssertEqual(
+            FolderAccessService.initialPanelDirectoryURL(
+                startingAt: "/Users/realuser/MusicArchive/Album",
+                homeDirectory: syntheticRealHome
+            ).path,
+            "/Users/realuser/MusicArchive"
+        )
+    }
+
     @MainActor
     func testFolderAccessServiceValidatesDirectoryCapabilities() throws {
         let service = FolderAccessService()

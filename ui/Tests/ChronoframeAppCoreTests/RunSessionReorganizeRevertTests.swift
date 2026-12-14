@@ -259,6 +259,88 @@ final class RunSessionReorganizeRevertTests: XCTestCase {
         XCTAssertTrue(engineAsked)
     }
 
+    // CF-48: Late unstructured Task callbacks from requestReorganizeRevert's
+    // observer must not overwrite finished title, progress, or errorCount once
+    // completion has been consumed.
+    @MainActor
+    func testLateReorganizeRevertObserverCallbacksDoNotOverwriteCompletedState() async throws {
+        let fixture = try makeFixture(fileCount: 2)
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let tracker = SecurityScopeCloseTracker()
+        let store = makeStore(root: fixture.root)
+
+        store.requestReorganizeRevert(
+            receiptURL: fixture.receipt,
+            destinationRoot: fixture.root.path,
+            securityScope: tracker.makeScope()
+        )
+        // Capture an observer tagged with the run's starting epoch while it is running.
+        // Epoch starts at 1 after the first resetSessionState(mode: .revert).
+        let staleObserver = store.makeReorganizeRevertObserver(epoch: 1)
+
+        let finished = await waitForCondition { store.lastRunCompletion != nil }
+        XCTAssertTrue(finished)
+        XCTAssertEqual(store.status, .reorganized)
+        XCTAssertEqual(store.currentTaskTitle, "Reorganize undone")
+        XCTAssertEqual(store.metrics.errorCount, 0)
+        let scopeClosed = await waitForCondition { tracker.closeCount == 1 }
+        XCTAssertTrue(scopeClosed, "Security scope must still close after completion advances epoch")
+
+        // Simulate late main-actor callbacks arriving after `.complete`.
+        staleObserver.onTaskStart(2)
+        staleObserver.onTaskProgress(1, 2)
+        staleObserver.onIssue(RunIssue(severity: .error, message: "late error"))
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        XCTAssertEqual(store.status, .reorganized)
+        XCTAssertEqual(store.currentTaskTitle, "Reorganize undone", "Late progress must not overwrite completed title")
+        XCTAssertEqual(store.metrics.errorCount, 0, "Late issue must not increment errorCount after completion")
+    }
+
+    // CF-48 positive + failure negative: active-epoch callbacks update running
+    // state normally, while late callbacks after a failed revert are ignored.
+    @MainActor
+    func testReorganizeRevertObserverUpdatesWhileRunningAndIgnoresLateCallbacksAfterFailure() async throws {
+        let fixture = try makeFixture(fileCount: 2)
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let gate = GatedReorganizeFileOperations()
+        defer { gate.resume() }
+        let store = makeStore(root: fixture.root)
+        store.reorganizeRevertExecutor = ReorganizeExecutor(fileOperations: gate)
+
+        store.requestReorganizeRevert(receiptURL: fixture.receipt, destinationRoot: fixture.root.path)
+        let paused = await waitForCondition { gate.isPaused }
+        XCTAssertTrue(paused)
+
+        // Positive: active epoch + status == .running accepts observer progress & issues.
+        let activeObserver = store.makeReorganizeRevertObserver(epoch: 1)
+        activeObserver.onIssue(RunIssue(severity: .error, message: "in-flight issue"))
+        let sawIssue = await waitForCondition { store.metrics.errorCount == 1 }
+        XCTAssertTrue(sawIssue, "Observer callbacks during an active run must still update store state")
+
+        gate.resume()
+        let done = await waitForCondition { store.lastRunCompletion != nil }
+        XCTAssertTrue(done)
+
+        // Negative: late callbacks after a failed reorganize revert must not overwrite `.failed`.
+        let missingReceipt = fixture.root.appendingPathComponent(".organize_logs/missing_reorg.json")
+        store.requestReorganizeRevert(receiptURL: missingReceipt, destinationRoot: fixture.root.path)
+        let failed = await waitForCondition { store.status == .failed }
+        XCTAssertTrue(failed)
+        let errorCountAtFailure = store.metrics.errorCount
+        let titleAtFailure = store.currentTaskTitle
+
+        // Fire observer tagged with the pre-failure epoch (and any older epoch).
+        let postFailureObserver = store.makeReorganizeRevertObserver(epoch: 2)
+        postFailureObserver.onTaskProgress(1, 5)
+        postFailureObserver.onIssue(RunIssue(severity: .error, message: "late post-failure error"))
+        try await Task.sleep(nanoseconds: 50_000_000)
+
+        XCTAssertEqual(store.status, .failed)
+        XCTAssertEqual(store.currentTaskTitle, titleAtFailure)
+        XCTAssertEqual(store.metrics.errorCount, errorCountAtFailure)
+    }
+
     @MainActor
     private func makeStoreAndEngine(
         root: URL,
