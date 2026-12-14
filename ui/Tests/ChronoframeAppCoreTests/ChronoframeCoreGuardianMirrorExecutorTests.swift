@@ -132,6 +132,203 @@ final class ChronoframeCoreGuardianMirrorExecutorTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: quarantined), Data("stale-mirror".utf8))
     }
 
+    // AGENTS-INVARIANT: 24
+    func testDivergentMirrorIsPreservedInPlaceWhenCopyFails() throws {
+        let library = try dir("library")
+        let mirror = try dir("mirror")
+        let state = try dir("state")
+        let relative = "photo.jpg"
+        let primaryURL = library.appendingPathComponent(relative)
+        let mirrorURL = mirror.appendingPathComponent(relative)
+        try write("good", to: primaryURL)
+        try write("stale-mirror", to: mirrorURL)
+        let identity = try FileIdentityHasher().hashIdentity(at: primaryURL)
+
+        // Make the mirror directory read-only so creating the temp copy fails,
+        // while still allowing the test to verify whether the divergent copy was
+        // moved before the replacement was ready. Use a nested subdir so quarantine
+        // dir at mirror root remains writable.
+        let nestedRelative = "sub/photo.jpg"
+        let nestedPrimary = library.appendingPathComponent(nestedRelative)
+        let nestedMirror = mirror.appendingPathComponent(nestedRelative)
+        try write("good", to: nestedPrimary)
+        try write("stale-mirror", to: nestedMirror)
+        let nestedIdentity = try FileIdentityHasher().hashIdentity(at: nestedPrimary)
+
+        // Fail flush on temp copy files (not receipts) via ReceiptDurability seam;
+        // also check with an unwritable/failing temp copy by locking out temp creation
+        // only on the mirror copy via a pre-existing failure or read-only copy.
+        let savedFull = ReceiptDurability.fullFsyncProvider
+        defer { ReceiptDurability.fullFsyncProvider = savedFull }
+        ReceiptDurability.fullFsyncProvider = { fd in
+            // Let receipts flush normally; fail only non-receipt flushes if called,
+            // or fail when mirror copy runs by failing after the initial PENDING receipt.
+            var pathBuf = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+            if fcntl(fd, F_GETPATH, &pathBuf) == 0 {
+                let path = String(decoding: pathBuf.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+                if path.contains(".guardian_tmp_") {
+                    errno = EIO
+                    return -1
+                }
+            }
+            return fcntl(fd, F_FULLFSYNC)
+        }
+
+        // Also simulate a read-only source with 0400 permissions on a copy whose
+        // flush would fail before fix:
+        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: nestedPrimary.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: nestedPrimary.path) }
+
+        let result = try GuardianMirrorExecutor().execute(
+            plan: plan(library: library, mirror: mirror, copies: [
+                GuardianMirrorCopy(
+                    relativePath: nestedRelative,
+                    expectedIdentity: nestedIdentity,
+                    kind: .replaceDivergent,
+                    divergentMirrorIdentity: FileIdentity(size: 12, digest: "stale")
+                ),
+            ]),
+            libraryRoot: library,
+            mirrorRoot: mirror,
+            stateDirectory: state
+        )
+
+        XCTAssertTrue(result.copied.isEmpty)
+        XCTAssertTrue(result.quarantinedDivergent.isEmpty, "must not record quarantine when copy fails")
+        XCTAssertEqual(result.blockedAtCommit.count, 1)
+        XCTAssertEqual(try Data(contentsOf: nestedMirror), Data("stale-mirror".utf8), "existing mirror copy must not be stranded in quarantine when replacement fails")
+        let quarantineRoot = mirror.appendingPathComponent(GuardianMirrorExecutor.quarantineDirectoryName)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: quarantineRoot.path))
+        _ = identity
+    }
+
+    // AGENTS-INVARIANT: 24
+    func testCancelledMirrorStampsReceiptAborted() throws {
+        let library = try dir("library")
+        let mirror = try dir("mirror")
+        let state = try dir("state")
+        try write("a", to: library.appendingPathComponent("a.jpg"))
+        try write("b", to: library.appendingPathComponent("b.jpg"))
+        let hasher = FileIdentityHasher()
+        let idA = try hasher.hashIdentity(at: library.appendingPathComponent("a.jpg"))
+        let idB = try hasher.hashIdentity(at: library.appendingPathComponent("b.jpg"))
+
+        let result = try GuardianMirrorExecutor().execute(
+            plan: plan(library: library, mirror: mirror, copies: [
+                GuardianMirrorCopy(relativePath: "a.jpg", expectedIdentity: idA, kind: .create),
+                GuardianMirrorCopy(relativePath: "b.jpg", expectedIdentity: idB, kind: .create),
+            ]),
+            libraryRoot: library,
+            mirrorRoot: mirror,
+            stateDirectory: state,
+            isCancelled: { true }
+        )
+
+        XCTAssertTrue(result.copied.isEmpty)
+        let receiptURL = try XCTUnwrap(result.receiptURL)
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let receipt = try decoder.decode(GuardianMirrorReceipt.self, from: Data(contentsOf: receiptURL))
+        XCTAssertEqual(receipt.status, .aborted)
+    }
+
+    // AGENTS-INVARIANT: 24
+    // AGENTS-INVARIANT: 28
+    func testRemoteMirrorFallsBackToFsyncWhenFullFsyncUnsupported() throws {
+        let library = try dir("library")
+        let mirror = try dir("mirror")
+        let state = try dir("state")
+        let relative = "remote.jpg"
+        try write("remote-bytes", to: library.appendingPathComponent(relative))
+        let identity = try FileIdentityHasher().hashIdentity(at: library.appendingPathComponent(relative))
+
+        let savedFull = ReceiptDurability.fullFsyncProvider
+        let savedPlain = ReceiptDurability.plainFsyncProvider
+        let savedPolicy = ReceiptDurability.remotePolicyProvider
+        defer {
+            ReceiptDurability.fullFsyncProvider = savedFull
+            ReceiptDurability.plainFsyncProvider = savedPlain
+            ReceiptDurability.remotePolicyProvider = savedPolicy
+        }
+
+        final class Counter: @unchecked Sendable {
+            let lock = NSLock()
+            var count = 0
+            func inc() { lock.lock(); count += 1; lock.unlock() }
+        }
+        let plainFsyncCalls = Counter()
+
+        ReceiptDurability.remotePolicyProvider = { _ in
+            NASRemoteCopyPolicy(isRemote: true, volume: NASVolumeObservation(
+                kind: .remote,
+                fileSystemType: "smbfs",
+                mountPoint: "/Volumes/nas",
+                serverHost: "nas.local",
+                shareName: "photos",
+                fileSystemID: 7,
+                observedPath: "/Volumes/nas"
+            ))
+        }
+        ReceiptDurability.fullFsyncProvider = { _ in
+            errno = ENOTSUP
+            return -1
+        }
+        ReceiptDurability.plainFsyncProvider = { fd in
+            plainFsyncCalls.inc()
+            return fsync(fd)
+        }
+
+        let result = try GuardianMirrorExecutor().execute(
+            plan: plan(library: library, mirror: mirror, copies: [
+                GuardianMirrorCopy(relativePath: relative, expectedIdentity: identity, kind: .create),
+            ]),
+            libraryRoot: library,
+            mirrorRoot: mirror,
+            stateDirectory: state
+        )
+
+        XCTAssertEqual(result.copied, [relative])
+        XCTAssertGreaterThanOrEqual(plainFsyncCalls.count, 3, "expected plain fsync fallback for pending receipt, mirror temp file, and final receipt")
+    }
+
+    // AGENTS-INVARIANT: 24
+    func testTwoDivergentMirrorRunsInSameSecondDoNotCollideInQuarantine() throws {
+        let library = try dir("library")
+        let mirror = try dir("mirror")
+        let state = try dir("state")
+        let relative = "photo.jpg"
+        let fixedNow = Date(timeIntervalSince1970: 1_700_000_000)
+
+        try write("good-1", to: library.appendingPathComponent(relative))
+        try write("bad-1", to: mirror.appendingPathComponent(relative))
+        let id1 = try FileIdentityHasher().hashIdentity(at: library.appendingPathComponent(relative))
+
+        let first = try GuardianMirrorExecutor().execute(
+            plan: plan(library: library, mirror: mirror, copies: [
+                GuardianMirrorCopy(relativePath: relative, expectedIdentity: id1, kind: .replaceDivergent),
+            ]),
+            libraryRoot: library,
+            mirrorRoot: mirror,
+            stateDirectory: state,
+            now: fixedNow
+        )
+        XCTAssertEqual(first.copied, [relative])
+
+        // Second divergent replacement at the exact same timestamp must not collide.
+        try write("bad-2", to: mirror.appendingPathComponent(relative))
+        let second = try GuardianMirrorExecutor().execute(
+            plan: plan(library: library, mirror: mirror, copies: [
+                GuardianMirrorCopy(relativePath: relative, expectedIdentity: id1, kind: .replaceDivergent),
+            ]),
+            libraryRoot: library,
+            mirrorRoot: mirror,
+            stateDirectory: state,
+            now: fixedNow
+        )
+        XCTAssertEqual(second.copied, [relative])
+        XCTAssertEqual(second.quarantinedDivergent, [relative])
+    }
+
     private func locateFile(named name: String, under root: URL) throws -> URL {
         let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)
         while let candidate = enumerator?.nextObject() as? URL {
