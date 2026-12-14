@@ -148,15 +148,10 @@ public enum DestinationOperationLock {
         }
     }
 
-    /// One lease per network share, held beside the in-root lock. Nil for local
-    /// destinations. A network destination with no lease directory configured is refused with
-    /// `NASShareLeaseError` before anything is created (INV-28): running without the share
-    /// lease would let two Chronoframe processes mutate one share.
-    private static func acquireShareCompanion(
-        destinationRoot: URL,
-        surface: String,
-        operation: String
-    ) throws -> DestinationOperationLease? {
+    /// Resolve the per-share Application Support lock file URL for a non-local
+    /// destination, or `nil` for a local volume. Throws `NASShareLeaseError` when a
+    /// non-local destination has no configured `leaseDirectory` (INV-28).
+    internal static func shareCompanionLockURL(for destinationRoot: URL) throws -> URL? {
         let volume: NASVolumeObservation
         #if DEBUG
         if let volumeClassifierProvider {
@@ -185,8 +180,23 @@ public enum DestinationOperationLock {
             #endif
         }
         let key = NASShareLeaseKey.key(volume: volume, shareRootFileID: shareRootFileID)
+        return leaseDirectory.appendingPathComponent("\(key).lock")
+    }
+
+    /// One lease per network share, held beside the in-root lock. Nil for local
+    /// destinations. A network destination with no lease directory configured is refused with
+    /// `NASShareLeaseError` before anything is created (INV-28): running without the share
+    /// lease would let two Chronoframe processes mutate one share.
+    private static func acquireShareCompanion(
+        destinationRoot: URL,
+        surface: String,
+        operation: String
+    ) throws -> DestinationOperationLease? {
+        guard let lockFileURL = try shareCompanionLockURL(for: destinationRoot) else {
+            return nil
+        }
         return try acquire(
-            lockFileURL: leaseDirectory.appendingPathComponent("\(key).lock"),
+            lockFileURL: lockFileURL,
             surface: surface,
             operation: operation
         )
