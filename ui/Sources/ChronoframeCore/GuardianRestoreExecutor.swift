@@ -22,6 +22,9 @@ import Foundation
 //     order) and is receipt-backed.
 
 public enum GuardianRestoreState: String, Codable, Sendable {
+    /// The replacement temp file's name is journaled before the file is created, so
+    /// recovery can remove it if the run dies before the replacement is installed.
+    case replacementStaging
     case intentRecorded
     case originalQuarantined
     case replacementInstalled
@@ -114,11 +117,14 @@ public struct GuardianRestoreExecutionResult: Equatable, Sendable {
 
 public struct GuardianRestoreExecutor: Sendable {
     public static let quarantineDirectoryName = ".guardian_restore_quarantine"
+    static let temporaryNamePrefix = ".guardian_restore_tmp_"
 
     private struct JournalEntry: Codable {
         var relativePath: String
         var state: GuardianRestoreState
         var quarantinePath: String?
+        /// File name of the staged replacement, in the primary's own folder.
+        var temporaryName: String?
     }
 
     private let hasher: FileIdentityHasher
@@ -127,6 +133,9 @@ public struct GuardianRestoreExecutor: Sendable {
     /// Test-only seams for fault injection inside the quarantine/install/rollback
     /// window without touching production code paths.
     public var afterQuarantineBeforeJournal: (@Sendable (String) throws -> Void)?
+    /// Runs once the verified replacement is staged and before the intent is
+    /// journaled. A throw simulates a crash: the staged temp file is left behind.
+    public var afterStagingBeforeIntent: (@Sendable (String) throws -> Void)?
     public var beforeInstallRename: (@Sendable (String, URL) throws -> Void)?
     public var beforeRollbackRename: (@Sendable (String, URL) throws -> Void)?
     #endif
@@ -274,10 +283,17 @@ public struct GuardianRestoreExecutor: Sendable {
 
         // Stage and verify the replacement temp file BEFORE moving/quarantining the
         // primary so a copy/flush/verify error never touches the library file.
+        // The temp file's name is journaled first so a crash before install cannot
+        // strand a full-size hidden copy in the library.
         let temporaryURL: URL
+        let temporaryName = "\(Self.temporaryNamePrefix)\(UUID().uuidString)"
+        try appendJournal(
+            JournalEntry(relativePath: action.relativePath, state: .replacementStaging, temporaryName: temporaryName),
+            to: journalURL
+        )
         do {
             try FileManager.default.createDirectory(at: primaryURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            let candidate = primaryURL.deletingLastPathComponent().appendingPathComponent(".guardian_restore_tmp_\(UUID().uuidString)")
+            let candidate = primaryURL.deletingLastPathComponent().appendingPathComponent(temporaryName)
             do {
                 try Self.copyFromDescriptor(mirrorDescriptor, to: candidate)
                 let installedIdentity = try hashRegularFileNoFollow(at: candidate)
@@ -293,6 +309,10 @@ public struct GuardianRestoreExecutor: Sendable {
         } catch {
             return .blocked(.ioError)
         }
+
+        #if DEBUG
+        try afterStagingBeforeIntent?(action.relativePath)
+        #endif
 
         // Pre-compute the collision-proof quarantine destination and record it in the
         // durable intent journal BEFORE moving the primary out, eliminating the
@@ -347,6 +367,22 @@ public struct GuardianRestoreExecutor: Sendable {
                     ),
                     to: journalURL
                 )
+            } catch {
+                // The journal write failed with the original already in quarantine:
+                // put it straight back rather than leaving the library file missing
+                // until the next restore or launch (INV-25).
+                try? FileManager.default.removeItem(at: temporaryURL)
+                do {
+                    try Self.atomicRenameNoOverwrite(from: destination.path, to: primaryURL.path)
+                } catch {
+                    throw GuardianRestoreExecutorError.rollbackFailed(
+                        relativePath: action.relativePath,
+                        quarantinePath: destination.path
+                    )
+                }
+                throw error
+            }
+            do {
                 try afterState(.originalQuarantined, action.relativePath)
             } catch {
                 try? FileManager.default.removeItem(at: temporaryURL)
@@ -453,6 +489,10 @@ public struct GuardianRestoreExecutor: Sendable {
             libraryRoot.appendingPathComponent(Self.quarantineDirectoryName, isDirectory: true)
         )
 
+        for (path, name) in parsed.temporaryNames {
+            removeStagedTemporary(named: name, relativePath: path, libraryRoot: libraryRoot)
+        }
+
         var rolledBack: [String] = []
         for path in parsed.order {
             guard let state = parsed.lastState[path],
@@ -484,20 +524,54 @@ public struct GuardianRestoreExecutor: Sendable {
         var order: [String]
         var lastState: [String: GuardianRestoreState]
         var quarantineByPath: [String: String]
+        var temporaryNames: [(relativePath: String, name: String)]
+    }
+
+    /// Remove a replacement temp file a crashed run left behind. Only a regular file
+    /// with the journaled name, in the primary's own folder reached without
+    /// symlinks, is removed; anything else is left alone.
+    private func removeStagedTemporary(named name: String, relativePath: String, libraryRoot: URL) {
+        guard name.hasPrefix(Self.temporaryNamePrefix),
+              !name.contains("/"),
+              name != Self.temporaryNamePrefix,
+              Self.isSafeRelativePath(relativePath) else { return }
+        let parentComponents = relativePath.split(separator: "/").dropLast()
+        let parentRelative = parentComponents.joined(separator: "/")
+        if !parentRelative.isEmpty,
+           Self.hasSymlinkComponent(inRelativePath: parentRelative, under: libraryRoot) {
+            return
+        }
+        let folder = parentComponents.reduce(libraryRoot) { $0.appendingPathComponent(String($1), isDirectory: true) }
+        let temporaryURL = folder.appendingPathComponent(name)
+        var st = stat()
+        guard temporaryURL.path.withCString({ lstat($0, &st) }) == 0,
+              (st.st_mode & S_IFMT) == S_IFREG else { return }
+        _ = temporaryURL.path.withCString { Darwin.unlink($0) }
     }
 
     private static func parseJournal(_ data: Data) -> ParsedJournal {
         let decoder = JSONDecoder()
         var lastState: [String: GuardianRestoreState] = [:]
         var quarantineByPath: [String: String] = [:]
+        var temporaryNames: [(relativePath: String, name: String)] = []
         var order: [String] = []
         for line in data.split(separator: UInt8(ascii: "\n")) {
             guard let entry = try? decoder.decode(JournalEntry.self, from: Data(line)) else { continue }
+            if let name = entry.temporaryName {
+                temporaryNames.append((entry.relativePath, name))
+            }
+            // A staging entry only names the temp file; it is not a restore state.
+            guard entry.state != .replacementStaging else { continue }
             if lastState[entry.relativePath] == nil { order.append(entry.relativePath) }
             lastState[entry.relativePath] = entry.state
             if let q = entry.quarantinePath { quarantineByPath[entry.relativePath] = q }
         }
-        return ParsedJournal(order: order, lastState: lastState, quarantineByPath: quarantineByPath)
+        return ParsedJournal(
+            order: order,
+            lastState: lastState,
+            quarantineByPath: quarantineByPath,
+            temporaryNames: temporaryNames
+        )
     }
 
     private func reconcilePendingReceiptIfNeeded(receiptURL: URL, journalURL: URL) throws {

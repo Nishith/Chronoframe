@@ -841,4 +841,128 @@ final class ChronoframeCoreGuardianRestoreExecutorTests: XCTestCase {
         XCTAssertEqual(receipt.status, .aborted)
         XCTAssertEqual(receipt.restored, ["a.jpg"])
     }
+
+    private func corruptRestoreFixture(
+        relative: String
+    ) throws -> (library: URL, mirror: URL, state: URL, plan: GuardianRestorePlan) {
+        let library = try dir("library")
+        let mirror = try dir("mirror")
+        let state = try dir("state")
+        try write("rotten-bytes", to: library.appendingPathComponent(relative))
+        try write("good-bytes", to: mirror.appendingPathComponent(relative))
+        let hasher = FileIdentityHasher()
+        let trusted = try hasher.hashIdentity(at: mirror.appendingPathComponent(relative))
+        let currentPrimary = try hasher.hashIdentity(at: library.appendingPathComponent(relative))
+        let restorePlan = plan(library: library, mirror: mirror, restorable: [
+            GuardianRestoreAction(
+                relativePath: relative,
+                trustedIdentity: trusted,
+                reason: .primaryCorrupt,
+                expectedCurrentPrimaryIdentity: currentPrimary
+            ),
+        ])
+        return (library, mirror, state, restorePlan)
+    }
+
+    private func restoreTempNames(in folder: URL) throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: folder.path)
+            .filter { $0.hasPrefix(".guardian_restore_tmp_") }
+    }
+
+    // AGENTS-INVARIANT: 25
+    func testJournalFailureAfterQuarantinePutsOriginalBackImmediately() throws {
+        let relative = "2024/04/30/a.jpg"
+        let fixture = try corruptRestoreFixture(relative: relative)
+        let stateDirectory = fixture.state
+
+        // A real journal failure (not a simulated crash): make the journal read-only
+        // once the original has been quarantined, so the `.originalQuarantined`
+        // append fails.
+        var executor = GuardianRestoreExecutor()
+        executor.afterQuarantineBeforeJournal = { _ in
+            for name in try FileManager.default.contentsOfDirectory(atPath: stateDirectory.path)
+            where name.hasPrefix("guardian_restore_journal_") {
+                try FileManager.default.setAttributes(
+                    [.posixPermissions: 0o444],
+                    ofItemAtPath: stateDirectory.appendingPathComponent(name).path
+                )
+            }
+        }
+
+        XCTAssertThrowsError(
+            try executor.execute(
+                plan: fixture.plan,
+                selectedPaths: [relative],
+                libraryRoot: fixture.library,
+                mirrorRoot: fixture.mirror,
+                stateDirectory: fixture.state
+            )
+        )
+
+        // The original is back in the library straight away, not left in quarantine
+        // until the next restore or launch.
+        let primary = fixture.library.appendingPathComponent(relative)
+        XCTAssertEqual(try Data(contentsOf: primary), Data("rotten-bytes".utf8))
+        let quarantine = fixture.library.appendingPathComponent(GuardianRestoreExecutor.quarantineDirectoryName)
+        XCTAssertNil(locateFile(named: "a.jpg", under: quarantine))
+        XCTAssertEqual(try restoreTempNames(in: primary.deletingLastPathComponent()), [])
+    }
+
+    // AGENTS-INVARIANT: 25
+    func testRecoveryRemovesReplacementTempLeftByCrashBeforeIntent() throws {
+        let relative = "2024/04/30/a.jpg"
+        let fixture = try corruptRestoreFixture(relative: relative)
+        let folder = fixture.library.appendingPathComponent(relative).deletingLastPathComponent()
+
+        struct SimulatedCrash: Error {}
+        var executor = GuardianRestoreExecutor()
+        executor.afterStagingBeforeIntent = { _ in throw SimulatedCrash() }
+
+        XCTAssertThrowsError(
+            try executor.execute(
+                plan: fixture.plan,
+                selectedPaths: [relative],
+                libraryRoot: fixture.library,
+                mirrorRoot: fixture.mirror,
+                stateDirectory: fixture.state
+            )
+        )
+        // The crash left a full-size hidden replacement copy in the library.
+        XCTAssertEqual(try restoreTempNames(in: folder).count, 1)
+
+        let rolledBack = try GuardianRestoreExecutor().recoverPendingRestores(
+            in: fixture.state,
+            libraryRoot: fixture.library
+        )
+        XCTAssertEqual(rolledBack, [])
+        XCTAssertEqual(try restoreTempNames(in: folder), [])
+        // The library file itself was never touched.
+        XCTAssertEqual(
+            try Data(contentsOf: fixture.library.appendingPathComponent(relative)),
+            Data("rotten-bytes".utf8)
+        )
+    }
+
+    // AGENTS-INVARIANT: 25
+    func testRecoveryLeavesAUserFileWithTheTempPrefixAloneWhenNoJournalNamesIt() throws {
+        let relative = "a.jpg"
+        let fixture = try corruptRestoreFixture(relative: relative)
+        let lookalike = fixture.library.appendingPathComponent(".guardian_restore_tmp_not-ours")
+        try write("user-bytes", to: lookalike)
+
+        _ = try GuardianRestoreExecutor().execute(
+            plan: fixture.plan,
+            selectedPaths: [relative],
+            libraryRoot: fixture.library,
+            mirrorRoot: fixture.mirror,
+            stateDirectory: fixture.state
+        )
+        _ = try GuardianRestoreExecutor().recoverPendingRestores(in: fixture.state, libraryRoot: fixture.library)
+
+        XCTAssertEqual(try Data(contentsOf: lookalike), Data("user-bytes".utf8))
+        XCTAssertEqual(
+            try Data(contentsOf: fixture.library.appendingPathComponent(relative)),
+            Data("good-bytes".utf8)
+        )
+    }
 }
