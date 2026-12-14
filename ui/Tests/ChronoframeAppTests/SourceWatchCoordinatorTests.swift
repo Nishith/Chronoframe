@@ -1253,4 +1253,92 @@ final class SourceWatchCoordinatorTests: XCTestCase {
         XCTAssertEqual(repository.sources.first?.path, movedURL.path)
         coordinator.stop()
     }
+
+    // CF-34 positive + negative: moving a watched folder preserves its acknowledged
+    // checkpoint (already-imported files stay acknowledged), while moving it onto the
+    // Organize destination pauses it with `.pausedConflict` without overwriting path.
+    @MainActor
+    func testMovedWatchedFolderPreservesCheckpointAndPausesOnDestinationConflict() async throws {
+        let oldURL = temporaryDirectoryURL.appendingPathComponent("old-ckpt", isDirectory: true)
+        let movedURL = temporaryDirectoryURL.appendingPathComponent("moved-ckpt", isDirectory: true)
+        try FileManager.default.createDirectory(at: movedURL, withIntermediateDirectories: true)
+        let knownPhoto = movedURL.appendingPathComponent("already_imported.jpg")
+        try Data("known".utf8).write(to: knownPhoto)
+        try FileManager.default.setAttributes(
+            [.modificationDate: Date().addingTimeInterval(-60)],
+            ofItemAtPath: knownPhoto.path
+        )
+        let knownStamp = try XCTUnwrap(WatchedSourceFreshness.stamp(forPath: knownPhoto.path))
+
+        let appHarness = AppStateHarness()
+        let store = WatchedSourcesStore()
+        let repository = InMemoryWatchedSourcesRepository()
+        let source = WatchedSource(path: oldURL.path, label: "old-ckpt")
+        repository.sources = [source]
+        repository.checkpoints[source.id] = ["already_imported.jpg": knownStamp]
+        let key = SourceWatchCoordinator.bookmarkKey(for: source.id)
+        appHarness.preferencesStore.storeBookmark(
+            FolderBookmark(key: key, path: oldURL.path, data: Data(oldURL.path.utf8))
+        )
+        appHarness.folderAccessService.resolvedBookmarks[key] = ResolvedFolderBookmark(url: movedURL)
+
+        let scheduler = WatchedScanScheduler(
+            configuration: .init(maxConcurrent: 1, debounce: 0, backoffSteps: []),
+            sleeper: { _ in }
+        )
+        let coordinator = SourceWatchCoordinator(
+            store: store,
+            preferencesStore: appHarness.preferencesStore,
+            setupStore: appHarness.setupStore,
+            runSessionStore: appHarness.runSessionStore,
+            folderAccessService: appHarness.folderAccessService,
+            repository: repository,
+            scheduler: scheduler,
+            makeMonitor: { _ in ScriptedMonitor(logBox: LogBox()) }
+        )
+
+        await coordinator.start()
+        let checked = await waitForCondition(timeoutNanoseconds: 2_000_000_000) {
+            store.state(for: source.id)?.lastCompleteScanAt != nil
+        }
+        XCTAssertTrue(checked)
+        XCTAssertEqual(store.state(for: source.id)?.pendingEstimate, 0, "Checkpoint must survive folder move")
+        XCTAssertEqual(store.state(for: source.id)?.source.path, movedURL.path)
+        coordinator.stop()
+
+        // Negative: if the resolved moved path overlaps the Organize destination,
+        // activate() pauses with `.pausedConflict` and does not overwrite stored path.
+        let conflictDest = temporaryDirectoryURL.appendingPathComponent("conflict-dest", isDirectory: true)
+        try FileManager.default.createDirectory(at: conflictDest, withIntermediateDirectories: true)
+        let appHarness2 = AppStateHarness()
+        appHarness2.setupStore.destinationPath = conflictDest.path
+        let store2 = WatchedSourcesStore()
+        let repo2 = InMemoryWatchedSourcesRepository()
+        let source2 = WatchedSource(path: oldURL.path, label: "old-conflict")
+        repo2.sources = [source2]
+        repo2.checkpoints[source2.id] = [:]
+        let key2 = SourceWatchCoordinator.bookmarkKey(for: source2.id)
+        appHarness2.preferencesStore.storeBookmark(
+            FolderBookmark(key: key2, path: oldURL.path, data: Data(oldURL.path.utf8))
+        )
+        appHarness2.folderAccessService.resolvedBookmarks[key2] = ResolvedFolderBookmark(url: conflictDest)
+
+        let coordinator2 = SourceWatchCoordinator(
+            store: store2,
+            preferencesStore: appHarness2.preferencesStore,
+            setupStore: appHarness2.setupStore,
+            runSessionStore: appHarness2.runSessionStore,
+            folderAccessService: appHarness2.folderAccessService,
+            repository: repo2,
+            scheduler: WatchedScanScheduler(
+                configuration: .init(maxConcurrent: 1, debounce: 0, backoffSteps: []),
+                sleeper: { _ in }
+            ),
+            makeMonitor: { _ in ScriptedMonitor(logBox: LogBox()) }
+        )
+        await coordinator2.start()
+        XCTAssertEqual(store2.state(for: source2.id)?.availability, .pausedConflict)
+        XCTAssertEqual(repo2.sources.first?.path, oldURL.path)
+        coordinator2.stop()
+    }
 }

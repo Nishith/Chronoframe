@@ -260,5 +260,16 @@ final class BookmarkPathResolverTests: XCTestCase {
             harness.preferencesStore.bookmark(for: "manual.destination"),
             "Dead non-/Volumes/ bookmark should still be removed"
         )
+
+        // Symmetric check for resolveBookmarkedPath (destination under /Volumes/ vs local).
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "manual.destination", path: "/Volumes/OfflineNAS/Archive", data: Data([0x03]))
+        )
+        harness.folderAccessService.bookmarkResolutionFailures = ["manual.destination"]
+        XCTAssertNil(resolver.resolveBookmarkedPath(for: .destination, profileName: nil))
+        XCTAssertNotNil(
+            harness.preferencesStore.bookmark(for: "manual.destination"),
+            "resolveBookmarkedPath must also preserve unresolved /Volumes/ bookmarks"
+        )
     }
 }

@@ -268,6 +268,26 @@ final class ModelAndServiceTests: XCTestCase {
             ).path,
             "/Users/realuser"
         )
+        // Negative: ordinary folders and prefix-similar names ("MusicArchive") must not be treated as protected.
+        XCTAssertFalse(
+            FolderAccessService.isProtectedMediaLibraryPath(
+                URL(fileURLWithPath: "/Users/realuser/Pictures/Trips", isDirectory: true),
+                homeDirectory: syntheticRealHome
+            )
+        )
+        XCTAssertFalse(
+            FolderAccessService.isProtectedMediaLibraryPath(
+                URL(fileURLWithPath: "/Users/realuser/MusicArchive/Album", isDirectory: true),
+                homeDirectory: syntheticRealHome
+            )
+        )
+        XCTAssertEqual(
+            FolderAccessService.initialPanelDirectoryURL(
+                startingAt: "/Users/realuser/MusicArchive/Album",
+                homeDirectory: syntheticRealHome
+            ).path,
+            "/Users/realuser/MusicArchive"
+        )
     }
 
     @MainActor

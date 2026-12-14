@@ -1614,6 +1614,19 @@ final class PhotosImportResumeTests: XCTestCase {
             "Staging directory must be retained when destination reference status is .undetermined"
         )
 
+        let referencedStore = PhotosImportStore(
+            access: ResumeStubAccess(status: .authorized),
+            catalog: FakePhotosCatalog(albums: [], assetsByAlbum: [:]),
+            exporter: ScriptedExporter(),
+            stagingParentURL: staging,
+            stagingReferenceChecker: FixedChecker(result: .referenced)
+        )
+        referencedStore.cleanupStaging(for: context)
+        XCTAssertTrue(
+            exists(dir.path),
+            "Staging directory must be retained when destination reference status is .referenced"
+        )
+
         let unreferencedStore = PhotosImportStore(
             access: ResumeStubAccess(status: .authorized),
             catalog: FakePhotosCatalog(albums: [], assetsByAlbum: [:]),

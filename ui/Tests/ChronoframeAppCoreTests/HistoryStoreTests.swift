@@ -334,6 +334,64 @@ final class HistoryStoreTests: XCTestCase {
         store.removeTransferredSource(record)
         XCTAssertEqual(requestedRoots, [root.path, root.path, root.path])
         XCTAssertEqual(openScopeCount, 0)
+
+        // 4. recordSuccessfulTransfer(_:)
+        store.recordSuccessfulTransfer(sourcePath: "/tmp/card", destinationRoot: root.path, copiedCount: 2)
+        XCTAssertEqual(requestedRoots, [root.path, root.path, root.path, root.path])
+        XCTAssertEqual(openScopeCount, 0)
+    }
+
+    // CF-37 negative: empty destinationRoot does not request scope, and a failing
+    // trashItem still closes the acquired security scope cleanly.
+    func testHistoryMutationScopeClosedOnTrashErrorAndSkippedForEmptyRoot() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("HistoryScopeNeg-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let file = root.appendingPathComponent("locked.json")
+        try Data("{}".utf8).write(to: file)
+        let entry = RunHistoryEntry(kind: .auditReceipt, title: "Locked", path: file.path, createdAt: Date())
+
+        var requestedRoots: [String] = []
+        var openScopeCount = 0
+        struct TrashError: Error {}
+
+        let failingStore = HistoryStore(
+            entries: [entry],
+            destinationRoot: root.path,
+            trashItem: { _ in throw TrashError() }
+        )
+        failingStore.setDestinationScopeProvider { dest in
+            requestedRoots.append(dest)
+            openScopeCount += 1
+            return SecurityScopedFolderAccess(onClose: { _ in openScopeCount -= 1 })
+        }
+        failingStore.remove(entry: entry)
+        XCTAssertEqual(requestedRoots, [root.path])
+        XCTAssertEqual(openScopeCount, 0, "Security scope must close even when trashItem throws")
+        XCTAssertNotNil(failingStore.lastRefreshError)
+
+        // Empty destinationRoot must not invoke destinationScopeProvider.
+        var emptyRequests = 0
+        let emptyStore = HistoryStore(entries: [], destinationRoot: "")
+        emptyStore.setDestinationScopeProvider { _ in
+            emptyRequests += 1
+            return SecurityScopedFolderAccess()
+        }
+        let now = Date()
+        emptyStore.removeAll()
+        emptyStore.removeTransferredSource(
+            TransferredSourceRecord(
+                sourcePath: "/tmp/card",
+                firstTransferredAt: now,
+                lastTransferredAt: now,
+                runCount: 1,
+                lastCopiedCount: 1,
+                totalCopiedCount: 1
+            )
+        )
+        XCTAssertEqual(emptyRequests, 0)
     }
 }
 

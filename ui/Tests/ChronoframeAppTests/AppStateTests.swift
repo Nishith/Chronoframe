@@ -3331,6 +3331,164 @@ final class AppStateTests: XCTestCase {
         XCTAssertTrue(harness.runSessionStore.isCancelling)
     }
 
+    // CF-28 fallback & negative: falls back to historyStore.destinationRoot when
+    // setupStore.destinationPath is empty, and refuses when both are empty.
+    @MainActor
+    func testReorganizeTargetFallsBackToHistoryAndRefusesWhenEmpty() {
+        let harness = AppStateHarness()
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+
+        // Negative: empty Setup & History refuses with transient error.
+        XCTAssertEqual(appState.reorganizeTargetDestinationPath, "")
+        appState.reorganizeDestination(targetStructure: .yyyyMM)
+        XCTAssertNotNil(appState.transientErrorMessage)
+        XCTAssertEqual(harness.runSessionStore.status, .idle)
+
+        // Fallback: when Setup destination is empty, uses History destination.
+        harness.historyStore.setDestinationRoot("/tmp/history-fallback")
+        XCTAssertEqual(appState.reorganizeTargetDestinationPath, "/tmp/history-fallback")
+    }
+
+    // CF-30 negative & additional triggers: smartEventSuggestionsEnabled marks stale,
+    // sourcePath resets to idle, startTransfer refuses while stale, and non-preview
+    // states (.idle / .finished) are not clobbered by Settings/Setup changes.
+    @MainActor
+    func testPreviewInvalidationNegativeAndAdditionalTriggers() async {
+        let harness = AppStateHarness()
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        harness.setupStore.sourcePath = "/tmp/sourceA"
+        harness.setupStore.destinationPath = "/tmp/destA"
+
+        // Negative: changing layout while .idle must not mark previewReviewStore stale.
+        harness.preferencesStore.folderStructure = .yyyy
+        XCTAssertFalse(appState.previewReviewStore.isStale)
+        XCTAssertEqual(harness.runSessionStore.status, .idle)
+
+        // Positive: smartEventSuggestionsEnabled change marks ready preview stale
+        // and blocks startTransfer().
+        await appState.startPreview()
+        let ready1 = await waitForCondition { harness.runSessionStore.status == .dryRunFinished }
+        XCTAssertTrue(ready1)
+        harness.preferencesStore.smartEventSuggestionsEnabled.toggle()
+        XCTAssertTrue(appState.previewReviewStore.isStale)
+
+        let preflightCountBefore = harness.engine.preflightConfigurations.count
+        await appState.startTransfer()
+        XCTAssertEqual(
+            harness.engine.preflightConfigurations.count,
+            preflightCountBefore,
+            "startTransfer() must refuse when previewReviewStore.isStale is true"
+        )
+        XCTAssertNotNil(appState.transientErrorMessage)
+
+        // Positive: changing sourcePath resets a ready preview to .idle.
+        harness.setupStore.sourcePath = "/tmp/sourceB"
+        XCTAssertEqual(harness.runSessionStore.status, .idle)
+
+        // Negative: AppCommands.canStartCopyingCommand rejects isRunning, isCancelling,
+        // !canStartRun, and .finished status.
+        XCTAssertFalse(AppCommands.canStartCopyingCommand(
+            isOrganizeSelected: true, canStartRun: true, runStatus: .dryRunFinished,
+            isRunning: true, isCancelling: false, previewIsStale: false
+        ))
+        XCTAssertFalse(AppCommands.canStartCopyingCommand(
+            isOrganizeSelected: true, canStartRun: true, runStatus: .dryRunFinished,
+            isRunning: false, isCancelling: true, previewIsStale: false
+        ))
+        XCTAssertFalse(AppCommands.canStartCopyingCommand(
+            isOrganizeSelected: true, canStartRun: false, runStatus: .dryRunFinished,
+            isRunning: false, isCancelling: false, previewIsStale: false
+        ))
+        XCTAssertFalse(AppCommands.canStartCopyingCommand(
+            isOrganizeSelected: true, canStartRun: true, runStatus: .finished,
+            isRunning: false, isCancelling: false, previewIsStale: false
+        ))
+    }
+
+    // CF-31 positive after run finishes: once the active run completes, Setup
+    // folder mutations resume working normally.
+    @MainActor
+    func testSetupFolderMutationsWorkAgainOnceRunFinishes() async throws {
+        let harness = AppStateHarness()
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("StagedRunResume-\(UUID().uuidString)", isDirectory: true)
+        let folderA = root.appendingPathComponent("A", isDirectory: true)
+        let folderB = root.appendingPathComponent("B", isDirectory: true)
+        let dest = root.appendingPathComponent("Dest", isDirectory: true)
+        for dir in [folderA, folderB, dest] {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        harness.setupStore.destinationPath = dest.path
+        await appState.addSourceItems([folderA])
+        XCTAssertEqual(harness.setupStore.sourceItems.count, 1)
+
+        // Run completes normally, then adding folderB must succeed.
+        await appState.startPreview()
+        let finished = await waitForCondition { !harness.runSessionStore.isRunning }
+        XCTAssertTrue(finished)
+
+        await appState.addSourceItems([folderB])
+        XCTAssertEqual(harness.setupStore.sourceItems.count, 2)
+    }
+
+    // CF-37 negative: refreshLibraryHealth with empty destination requests no scope.
+    @MainActor
+    func testRefreshLibraryHealthWithEmptyDestinationAcquiresNoScope() async {
+        let harness = AppStateHarness()
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        harness.setupStore.destinationPath = ""
+        harness.folderAccessService.scopedAccessRequests = []
+
+        await appState.refreshLibraryHealth()
+
+        XCTAssertTrue(harness.folderAccessService.scopedAccessRequests.isEmpty)
+        XCTAssertTrue(harness.folderAccessService.openScopedAccessKeys.isEmpty)
+    }
+
+    // CF-47 negative: stopping Organize when idle is a safe no-op and does not
+    // touch Deduplicate when viewing the Deduplicate tab.
+    @MainActor
+    func testStopOrganizeRunWhenIdleIsSafeNoOp() {
+        let harness = AppStateHarness()
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        appState.selection = .deduplicate
+        let cancelsBefore = harness.engine.cancelCallCount
+
+        RootSplitView.stopOrganizeRun(for: appState)
+        AppCommands.stopOrganizeRun(for: appState)
+
+        XCTAssertEqual(harness.runSessionStore.status, .idle)
+        XCTAssertFalse(harness.runSessionStore.isCancelling)
+        XCTAssertGreaterThanOrEqual(harness.engine.cancelCallCount, cancelsBefore)
+    }
+
+    // CF-54b positive: when acceptedEventName is nil but an eventSuggestion is
+    // present, syncedEventName returns the suggested name.
+    @MainActor
+    func testPreviewReviewRowSyncedEventNameFallsBackToSuggestionBeforeEmpty() {
+        let suggested = PreviewReviewItem(
+            sourcePath: "/src/IMG_2.JPG",
+            identityRawValue: "20_def",
+            resolvedDate: Date(timeIntervalSince1970: 1_000_000),
+            dateSource: .photoMetadata,
+            dateConfidence: .high,
+            plannedDestinationPath: nil,
+            status: .ready,
+            issues: [],
+            eventSuggestion: EventSuggestion(
+                groupID: "g1",
+                suggestedName: "Beach Day",
+                source: .sourceFolder,
+                confidence: .medium
+            ),
+            acceptedEventName: nil
+        )
+        XCTAssertEqual(PreviewReviewPanel.syncedEventName(for: suggested), "Beach Day")
+    }
+
 }
 
 /// Plays one canned run and records every revert it is asked for.

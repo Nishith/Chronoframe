@@ -124,5 +124,70 @@ final class OrganizeFolderIntentFailureTests: XCTestCase {
             XCTAssertEqual(nsError.code, 1004)
             XCTAssertTrue(nsError.localizedDescription.contains("free allowance is used up"))
         }
+
+        // Also check other refusal kinds on .idle and .failed.
+        for otherRefusal in [
+            TrialAuthorizationRefusal.purchaseUnconfirmed(TrialRefusal(meter: .organize, requested: 5, remaining: 0)),
+            TrialAuthorizationRefusal.requiresUnlock,
+        ] {
+            XCTAssertThrowsError(
+                try OrganizeFolderIntent.resolveOutcome(
+                    status: .idle,
+                    copiedCount: 0,
+                    lastRefusal: otherRefusal,
+                    summary: nil,
+                    lastErrorMessage: nil
+                )
+            ) { error in
+                XCTAssertEqual((error as NSError).code, 1004)
+            }
+        }
+    }
+
+    // CF-35 positive & negative matrix: normal success, nothing-to-copy, generic
+    // failure (1002), and cancellation (1003) remain unaffected when lastRefusal is nil.
+    func testResolveOutcomeHandlesSuccessNothingToCopyFailureAndCancellation() throws {
+        let finished = try OrganizeFolderIntent.resolveOutcome(
+            status: .finished,
+            copiedCount: 3,
+            lastRefusal: nil,
+            summary: nil,
+            lastErrorMessage: nil
+        )
+        XCTAssertTrue(finished.contains("3"))
+
+        let nothing = try OrganizeFolderIntent.resolveOutcome(
+            status: .nothingToCopy,
+            copiedCount: 0,
+            lastRefusal: nil,
+            summary: nil,
+            lastErrorMessage: nil
+        )
+        XCTAssertTrue(nothing.contains("already organized"))
+
+        XCTAssertThrowsError(
+            try OrganizeFolderIntent.resolveOutcome(
+                status: .failed,
+                copiedCount: 0,
+                lastRefusal: nil,
+                summary: nil,
+                lastErrorMessage: "Disk full"
+            )
+        ) { error in
+            XCTAssertEqual((error as NSError).code, 1002)
+            XCTAssertTrue((error as NSError).localizedDescription.contains("Disk full"))
+        }
+
+        XCTAssertThrowsError(
+            try OrganizeFolderIntent.resolveOutcome(
+                status: .cancelled,
+                copiedCount: 0,
+                lastRefusal: nil,
+                summary: nil,
+                lastErrorMessage: nil
+            )
+        ) { error in
+            XCTAssertEqual((error as NSError).code, 1003)
+        }
     }
 }

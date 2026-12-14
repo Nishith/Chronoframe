@@ -1275,6 +1275,75 @@ final class SetupCoordinatorTests: XCTestCase {
         XCTAssertEqual(preferences.bookmark(for: "manual.destination")?.path, profileDest.path)
         XCTAssertNil(setup.makeConfiguration(preferences: preferences, mode: .preview).profileName)
     }
+
+    // CF-25 negative: bootstrap(restoreBookmarks: false) in profile mode skips
+    // bookmark resolution and scope acquisition.
+    @MainActor
+    func testBootstrapWithRestoreBookmarksFalseSkipsProfileBookmarkResolution() throws {
+        let fixture = try SetupCoordinatorFixture()
+        defer { fixture.tearDown() }
+
+        let oldSource = try fixture.makeFolder("old-src")
+        let oldDest = try fixture.makeFolder("old-dest")
+        let movedSource = try fixture.makeFolder("moved-src")
+        fixture.harness.repository.profiles = [
+            Profile(name: "travel", sourcePath: oldSource.path, destinationPath: oldDest.path)
+        ]
+        fixture.harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "profile.travel.source", path: oldSource.path, data: Data([0x01]))
+        )
+        fixture.harness.folderAccessService.resolvedBookmarks["profile.travel.source"] = ResolvedFolderBookmark(
+            url: movedSource
+        )
+
+        let store = SetupStore(selectedProfileName: "travel")
+        let coordinator = fixture.makeCoordinator(setupStore: store)
+        fixture.harness.folderAccessService.scopedAccessRequests = []
+
+        coordinator.bootstrap(restoreBookmarks: false)
+
+        XCTAssertEqual(store.sourcePath, oldSource.path)
+        XCTAssertTrue(fixture.harness.folderAccessService.scopedAccessRequests.isEmpty)
+    }
+
+    // CF-27 negative: a rejected source or destination pick (validation failure or
+    // overlap) while a profile is active must NOT exit profile mode.
+    @MainActor
+    func testRejectedFolderPickWhileProfileActiveKeepsProfileModeIntact() async throws {
+        let fixture = try SetupCoordinatorFixture()
+        defer { fixture.tearDown() }
+        let profileSource = try fixture.makeFolder("ProfileSource")
+        let profileDest = try fixture.makeFolder("ProfileDest")
+        let badFolder = try fixture.makeFolder("Unwritable")
+        let setup = fixture.harness.setupStore
+
+        fixture.harness.repository.profiles = [
+            Profile(name: "travel", sourcePath: profileSource.path, destinationPath: profileDest.path)
+        ]
+        fixture.coordinator.refreshProfiles()
+        fixture.coordinator.useProfile(named: "travel")
+
+        // 1. Unwritable destination rejected → profile stays active.
+        fixture.harness.folderAccessService.validationFailures[badFolder.path] =
+            FolderValidationError.unwritable(role: .destination, path: badFolder.path)
+        await fixture.coordinator.selectDestinationFolder(badFolder)
+        XCTAssertTrue(setup.usingProfile)
+        XCTAssertEqual(setup.selectedProfileName, "travel")
+        XCTAssertEqual(setup.destinationPath, profileDest.path)
+
+        // 2. Destination overlapping profile source rejected → profile stays active.
+        await fixture.coordinator.selectDestinationFolder(profileSource)
+        XCTAssertTrue(setup.usingProfile)
+        XCTAssertEqual(setup.selectedProfileName, "travel")
+
+        // 3. Unreadable source rejected → profile stays active.
+        fixture.harness.folderAccessService.validationFailures[badFolder.path] =
+            FolderValidationError.unreadable(role: .source, path: badFolder.path)
+        await fixture.coordinator.selectSourceFolder(badFolder)
+        XCTAssertTrue(setup.usingProfile)
+        XCTAssertEqual(setup.selectedProfileName, "travel")
+        XCTAssertEqual(setup.sourcePath, profileSource.path)
+    }
 }
 
 @MainActor

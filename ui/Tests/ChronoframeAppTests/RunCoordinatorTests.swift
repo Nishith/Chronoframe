@@ -739,5 +739,16 @@ final class RunCoordinatorTests: XCTestCase {
             FileManager.default.fileExists(atPath: second.stagingDirectoryURL.path),
             "New Photos staging directory must stay intact"
         )
+
+        // Negative: re-previewing the exact same PhotosImportContext must NOT
+        // delete its own staging directory.
+        allowFollowUpPreview(harness, destination: "/tmp/photos-dest")
+        await coordinator.startPreview(photosImportContext: second)
+        let thirdReady = await waitForCondition { harness.runSessionStore.status == .dryRunFinished }
+        XCTAssertTrue(thirdReady)
+        XCTAssertTrue(
+            FileManager.default.fileExists(atPath: second.stagingDirectoryURL.path),
+            "Re-previewing the same PhotosImportContext must keep its staging directory"
+        )
     }
 }

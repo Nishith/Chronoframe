@@ -524,5 +524,95 @@ final class PreviewReviewUndoTests: XCTestCase {
             "isStale must flip synchronously before async SQLite write completes"
         )
         runAsync { await store.drainPendingPersists() }
+        // Negative: because the unknown batch failed to undo and no prior edit was
+        // confirmed stale, isStale reverts to false once the failed write settles.
+        XCTAssertFalse(
+            store.isStale,
+            "A failed write when no prior edit succeeded should not leave preview permanently stale"
+        )
+
+        // Positive: once an edit succeeds (confirmedStale), a subsequent failed write
+        // must keep isStale == true.
+        runAsync {
+            await store.saveOverride(
+                for: store.items[0],
+                captureDate: Date(timeIntervalSince1970: 2_000_000),
+                eventName: "Kept"
+            )
+        }
+        XCTAssertTrue(store.isStale)
+        store.performUndo(of: batch)
+        runAsync { await store.drainPendingPersists() }
+        XCTAssertTrue(store.isStale, "A later failed write must not clear an already-confirmed stale state")
+    }
+
+    // CF-29 positive + batch-clock negative: undo still works within the same
+    // session, and switching destinations clears batch-clock undo targets too.
+    func testSameSessionUndoWorksAndBatchUndoIsClearedAcrossDestinations() throws {
+        let destA = tempDir.appendingPathComponent("BatchDestA", isDirectory: true)
+        let destB = tempDir.appendingPathComponent("BatchDestB", isDirectory: true)
+        try FileManager.default.createDirectory(at: destA, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: destB, withIntermediateDirectories: true)
+
+        var itemA = makeItem()
+        itemA.dateSource = .photoMetadata
+        itemA.dateConfidence = .high
+        itemA.issues = []
+        itemA.resolvedDate = Date(timeIntervalSince1970: 1_700_000_000)
+
+        var itemB = itemA
+        itemB.sourcePath = "/src/IMG_0009.HEIC"
+        itemB.identityRawValue = "4096_feedface0011"
+
+        let encoder = JSONEncoder()
+        let artifactA = destA.appendingPathComponent("previewA.jsonl")
+        let artifactB = destB.appendingPathComponent("previewB.jsonl")
+        try String(data: encoder.encode(itemA), encoding: .utf8)!.write(to: artifactA, atomically: true, encoding: .utf8)
+        try String(data: encoder.encode(itemB), encoding: .utf8)!.write(to: artifactB, atomically: true, encoding: .utf8)
+
+        let store = PreviewReviewStore()
+        let undoManager = UndoManager()
+        undoManager.groupsByEvent = false
+        store.undoManager = undoManager
+
+        runAsync { await store.load(artifactPath: artifactA.path, destinationRoot: destA.path) }
+
+        // Positive: same-session row edit + undo restores original state.
+        undoManager.beginUndoGrouping()
+        runAsync {
+            await store.saveOverride(
+                for: store.items[0],
+                captureDate: Date(timeIntervalSince1970: 1_700_050_000),
+                eventName: "SameSession"
+            )
+        }
+        undoManager.endUndoGrouping()
+        XCTAssertEqual(store.items[0].acceptedEventName, "SameSession")
+        XCTAssertTrue(undoManager.canUndo)
+        undoManager.undo()
+        runAsync { await store.drainPendingPersists() }
+        XCTAssertNil(store.items[0].acceptedEventName, "Same-session undo must still restore the prior item")
+
+        // Apply a camera-clock batch in Destination A (registers BatchUndoTarget).
+        let correction = BatchClockCorrection.shift(seconds: 3600)
+        let batchPreview = BatchClockPlanner.preview(
+            items: store.items,
+            selection: BatchClockSelection(),
+            correction: correction,
+            partners: [:],
+            context: BatchClockContext(sourceRoot: "/src", destinationRoot: destA.path, folderStructure: .yyyyMMDD)
+        )
+        undoManager.beginUndoGrouping()
+        let applied = runAsync {
+            await store.applyBatch(batchPreview, correction: correction)
+        }
+        undoManager.endUndoGrouping()
+        XCTAssertNotNil(applied)
+        XCTAssertTrue(undoManager.canUndo)
+
+        // Switching to Destination B must clear the batch undo target too.
+        runAsync { await store.load(artifactPath: artifactB.path, destinationRoot: destB.path) }
+        XCTAssertFalse(undoManager.canUndo, "Batch-clock undo target must be cleared when switching destinations")
+        runAsync { await store.drainPendingPersists() }
     }
 }

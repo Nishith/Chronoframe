@@ -2169,6 +2169,49 @@ extension SwiftOrganizerEngineIntegrationTests {
             "Unexecuted pending rows for a released run must be cleared to prevent free resume"
         )
     }
+
+    // CF-49 negative: a successful transfer must finalize (not release) its reservation.
+    @MainActor
+    func testSuccessfulTransferFinalizesRatherThanReleasesTrialReservation() async throws {
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SwiftOrganizerEngineCF49Success-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        let sourceURL = tempRoot.appendingPathComponent("src", isDirectory: true)
+        let destinationURL = tempRoot.appendingPathComponent("dest", isDirectory: true)
+        try FileManager.default.createDirectory(at: sourceURL, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: destinationURL, withIntermediateDirectories: true)
+        try Data("photo-ok".utf8).write(to: sourceURL.appendingPathComponent("IMG_0001.JPG"))
+
+        let authorizer = SlowAuthorizer()
+        let engine = SwiftOrganizerEngine(
+            authorizer: authorizer,
+            profilesRepository: TestProfilesRepository(
+                profiles: [],
+                profilesFileURL: tempRoot.appendingPathComponent("profiles.yaml")
+            )
+        )
+        let stream = try engine.start(
+            RunConfiguration(
+                mode: .transfer,
+                sourcePath: sourceURL.path,
+                destinationPath: destinationURL.path,
+                verifyCopies: true
+            )
+        )
+        var summary: RunSummary?
+        for try await event in stream {
+            if case let .complete(completed) = event {
+                summary = completed
+            }
+        }
+
+        XCTAssertEqual(summary?.status, .finished)
+        XCTAssertEqual(summary?.metrics.copiedCount, 1)
+        XCTAssertEqual(authorizer.finalizedRunIDs.count, 1, "Successful transfer must finalize reservation")
+        XCTAssertTrue(authorizer.releasedRunIDs.isEmpty, "Successful transfer must never release reservation")
+    }
 }
 
 /// Permits everything, but runs `whileAuthorizing` inside the gate's suspension
