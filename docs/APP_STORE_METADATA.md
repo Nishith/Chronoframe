@@ -76,27 +76,39 @@ The owner confirmed there are no existing users (2026-10-16), so the earlier pai
 
 Version 2.0's text is kept in `marketing/release-2.0/metadata/whats_new.txt`.
 
-> Chronoframe 2.1 makes the first run clearer and keeps your edits safe.
+The NAS Library line ships only if the NAS flag is turned on after the hardware checks (H1 to H8, H-NASP-3); otherwise delete it in both languages.
+
+> Chronoframe 2.1 checks your archive, fixes wrong camera dates and keeps the folders you care about safe.
 >
+> • Verify: check a folder of photos and videos for files that changed or went missing since you last looked. Nothing in the folder is changed. Free for everyone.
+> • Fix Camera Clock: if a camera's clock was wrong, shift every photo from it by the same amount, or give them one date, before anything is copied.
+> • Google Takeout: the capture date from a Takeout's .json file is offered when it is more than a day from the photo's own date, or when the photo has no date, and the .json is copied beside its photo.
+> • Protected Folders in Deduplicate: files in a folder you protect are never moved to the Trash.
+> • NAS Library: check that the photos on your NAS have an identical copy on this Mac. It only reads, and changes nothing on the NAS.
+> • Find a Photo in History shows where any file went, and See Every File… lists every file a copy found and what happened to it.
 > • Chronoframe now speaks German and follows your Mac's language setting.
 > • A short guided setup on first launch, and a preview that shows the free limit and how your library will be arranged before anything is copied.
 > • Try it free: copy one month of new photos, or remove whole groups of duplicates, within the free allowance. The allowance and the one-time unlock are unchanged.
-> • Edit files (.xmp and .aae) are copied with their photo, and Deduplicate never selects an edited version, such as IMG_0001-edited.jpg, on its own.
-> • Undo This Copy on the completion screen, with a count showing that every file found is accounted for.
-> • Fixes: conflicting capture dates are flagged in the preview, saved duplicate reviews survive a relaunch, a Photos import can be stopped and resumed, and the live Copied count counts only files that were copied.
+> • Edit files (.xmp and .aae) are copied with their photo, and Undo This Copy on the completion screen shows that every file found is accounted for.
+> • Fixes: a RAW file and its JPEG keep one name when copied, conflicting capture dates are flagged in the preview, saved duplicate reviews survive a relaunch, and a Photos import can be stopped and resumed.
 >
 > No subscription. Your source files and Photos library remain untouched.
 
 ### Was ist neu (Deutsch, Version 2.1)
 
-> Chronoframe 2.1 macht den ersten Start übersichtlicher und schützt deine Bearbeitungen.
+> Chronoframe 2.1 prüft dein Archiv, korrigiert falsche Kameradaten und schützt die Ordner, die dir wichtig sind.
 >
+> • Überprüfen: Prüfe einen Ordner mit Fotos und Videos auf Dateien, die sich seit der letzten Prüfung verändert haben oder fehlen. Im Ordner wird nichts verändert. Für alle kostenlos.
+> • Kamerauhr korrigieren: Lief die Uhr einer Kamera falsch, verschiebe alle ihre Fotos um denselben Betrag oder gib ihnen ein gemeinsames Datum, bevor etwas kopiert wird.
+> • Google Takeout: Das Aufnahmedatum aus der .json-Datei eines Takeouts wird vorgeschlagen, wenn es mehr als einen Tag vom Datum des Fotos abweicht oder das Foto kein Datum hat, und die .json-Datei wird neben ihr Foto kopiert.
+> • Geschützte Ordner unter „Duplikate entfernen“: Dateien in einem geschützten Ordner werden nie in den Papierkorb gelegt.
+> • NAS-Mediathek: Prüfe, ob die Fotos auf deinem NAS eine identische Kopie auf diesem Mac haben. Es wird nur gelesen, auf dem NAS wird nichts verändert.
+> • „Foto finden“ im Verlauf zeigt, wohin eine Datei kopiert wurde, und „Alle Dateien ansehen…“ listet jede gefundene Datei und was mit ihr geschah.
 > • Chronoframe gibt es jetzt auf Deutsch und folgt der Sprache deines Macs.
 > • Eine kurze geführte Einrichtung beim ersten Start und eine Vorschau, die das kostenlose Limit und die Struktur deiner Mediathek zeigt, bevor etwas kopiert wird.
 > • Kostenlos ausprobieren: Kopiere einen Monat neuer Fotos oder entferne ganze Duplikatgruppen im Rahmen des kostenlosen Kontingents. Kontingent und einmalige Freischaltung bleiben unverändert.
-> • Bearbeitungsdateien (.xmp und .aae) werden zusammen mit ihrem Foto kopiert, und beim Bereinigen von Duplikaten wählt Chronoframe eine bearbeitete Version, etwa IMG_0001-edited.jpg, nie von selbst aus.
-> • „Diesen Kopiervorgang rückgängig machen…“ auf dem Abschlussbildschirm, mit einer Zählung, die zeigt, dass alle gefundenen Dateien berücksichtigt sind.
-> • Korrekturen: Widersprüchliche Aufnahmedaten werden in der Vorschau markiert, gespeicherte Duplikatprüfungen bleiben nach einem Neustart erhalten, ein Fotos-Import lässt sich anhalten und fortsetzen, und der laufende Zähler „Kopiert“ zählt nur tatsächlich kopierte Dateien.
+> • Bearbeitungsdateien (.xmp und .aae) werden zusammen mit ihrem Foto kopiert, und „Diesen Kopiervorgang rückgängig machen…“ auf dem Abschlussbildschirm zeigt, dass alle gefundenen Dateien berücksichtigt sind.
+> • Korrekturen: Eine RAW-Datei und ihr JPEG behalten beim Kopieren einen gemeinsamen Namen, widersprüchliche Aufnahmedaten werden in der Vorschau markiert, gespeicherte Duplikatprüfungen bleiben nach einem Neustart erhalten, und ein Fotos-Import lässt sich anhalten und fortsetzen.
 >
 > Kein Abo. Deine Originaldateien und deine Fotos-Mediathek bleiben unverändert.
 
@@ -116,7 +128,7 @@ The purchase path below leads the saved review notes; it requires a build with t
 
 ### Version 2.1 addendum (draft)
 
-No new in-app purchase, product, price or allowance cap. Version 2.1 adds a guided first-run setup, a free copy of one month of new files and a free removal of whole duplicate groups, both inside the existing 500-file and 100-duplicate allowance, German localization, and protection for edit files. The free month lists its files and waits for confirmation before copying. The purchase path in the notes above is unchanged. Update the saved App Review notes in App Store Connect with this paragraph when 2.1 is submitted.
+No new in-app purchase, product, price or allowance cap. Version 2.1 adds Verify (a read-only check of a chosen folder, free and unlimited), Fix Camera Clock and Google Takeout dates in the Organize preview, Protected Folders in Deduplicate, a guided first-run setup, a free copy of one month of new files and a free removal of whole duplicate groups (both inside the existing 500-file and 100-duplicate allowance), German localization, and protection for edit files. The free month lists its files and waits for confirmation before copying. The purchase path in the notes above is unchanged. Update the saved App Review notes in App Store Connect with this paragraph when 2.1 is submitted.
 
 ## App Privacy (questionnaire answers)
 
