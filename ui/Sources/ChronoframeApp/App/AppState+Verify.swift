@@ -47,13 +47,15 @@ extension AppState {
     /// store follows it. When it doesn't, most often because the drive isn't
     /// connected, the store keeps the saved path: a check then says the folder can't
     /// be opened right now, and the next check resolves the bookmark again.
-    func restoreVerifyFolder() {
+    /// `mounting: .never` at launch and for scheduled checks; a check the user
+    /// starts may mount the drive or share (CF-25).
+    func restoreVerifyFolder(mounting: BookmarkMounting = .allowed) {
         guard verifyStore.phase == .idle || verifyStore.phase == .noFolder,
               let bookmark = preferencesStore.bookmark(for: Self.verifyBookmarkKey)
         else { return }
         let url: URL
         let bookmarkResolved: Bool
-        if let resolved = folderAccessService.resolveBookmark(bookmark) {
+        if let resolved = folderAccessService.resolveBookmark(bookmark, mounting: mounting) {
             if let refreshed = resolved.refreshedBookmark {
                 preferencesStore.storeBookmark(refreshed)
             }
@@ -214,9 +216,9 @@ extension AppState {
     @discardableResult
     func runScheduledVerifyTick(now: Date = Date()) async -> Bool {
         guard verifyScheduledChecksAllowed else { return false }
-        let scope = scopedAccess(forKeys: [Self.verifyBookmarkKey])
+        let scope = scopedAccess(forKeys: [Self.verifyBookmarkKey], mounting: .never)
         defer { scope?.close() }
-        restoreVerifyFolder()
+        restoreVerifyFolder(mounting: .never)
         guard verifyStore.libraryURL != nil else { return false }
         return await verifyStore.runDueCheckIfNeeded(interval: verifyCheckInterval, enabled: true, now: now)
     }

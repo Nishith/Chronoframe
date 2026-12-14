@@ -289,6 +289,62 @@ final class WatchedSourceFreshnessTests: XCTestCase {
         }
     }
 
+    // CF-32 positive & negative cases for nextSettlingDelay.
+    func testNextSettlingDelayReturnsEarliestUnsettledAndIgnoresSettledAcknowledgedAndFarFuture() {
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let nowNs = Int64(now.timeIntervalSince1970 * 1_000_000_000)
+        let sec: Int64 = 1_000_000_000
+
+        let settled = stamp(size: 10, mtime: nowNs - 10 * sec, ctime: nowNs - 10 * sec)
+        let unsettledSoon = stamp(size: 20, mtime: nowNs - 4 * sec, ctime: nowNs - 4 * sec) // settles in 1s
+        let unsettledLater = stamp(size: 30, mtime: nowNs - 1 * sec, ctime: nowNs - 1 * sec) // settles in 4s
+        let farFuture = stamp(size: 40, mtime: nowNs + 3600 * sec, ctime: nowNs + 3600 * sec)
+
+        // Positive: picks earliest unsettled unacknowledged entry (1.0s).
+        let delay = WatchedSourceFreshness.nextSettlingDelay(
+            entries: [
+                "old.jpg": settled,
+                "soon.jpg": unsettledSoon,
+                "later.jpg": unsettledLater,
+            ],
+            acknowledged: [:],
+            now: now,
+            settlingWindow: 5.0
+        )
+        XCTAssertNotNil(delay)
+        XCTAssertEqual(delay ?? -1, 1.0, accuracy: 0.05)
+
+        // Negative: already-settled entries return nil.
+        XCTAssertNil(
+            WatchedSourceFreshness.nextSettlingDelay(
+                entries: ["old.jpg": settled],
+                acknowledged: [:],
+                now: now,
+                settlingWindow: 5.0
+            )
+        )
+
+        // Negative: unsettled entry that is already acknowledged with identical stamp returns nil.
+        XCTAssertNil(
+            WatchedSourceFreshness.nextSettlingDelay(
+                entries: ["soon.jpg": unsettledSoon],
+                acknowledged: ["soon.jpg": unsettledSoon],
+                now: now,
+                settlingWindow: 5.0
+            )
+        )
+
+        // Negative: far-future clock-skewed mtime (>1s ahead) is ignored so no spin loop happens.
+        XCTAssertNil(
+            WatchedSourceFreshness.nextSettlingDelay(
+                entries: ["future.jpg": farFuture],
+                acknowledged: [:],
+                now: now,
+                settlingWindow: 5.0
+            )
+        )
+    }
+
     // MARK: - Helpers
 
     private func writeFile(_ relativePath: String, contents: String = "data") throws {

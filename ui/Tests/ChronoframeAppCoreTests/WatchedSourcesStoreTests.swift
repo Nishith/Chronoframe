@@ -178,6 +178,41 @@ final class WatchedSourcesStoreTests: XCTestCase {
         XCTAssertEqual(state?.lastScanWasPartial, true)
     }
 
+    /// An incremental recount updates the number but keeps the partial-check
+    /// warning and the time of the last complete scan.
+    func testIncrementalEstimateKeepsPartialFlagAndCompleteScanTime() {
+        let store = WatchedSourcesStore()
+        let source = makeSource()
+        store.load([source])
+        let scanDate = Date(timeIntervalSince1970: 1_000)
+        store.applyCompleteScan(id: source.id, pendingEstimate: 2, capturedAt: scanDate)
+        store.markPartialScan(id: source.id)
+
+        store.applyIncrementalEstimate(id: source.id, pendingEstimate: 5, capturedAt: Date(timeIntervalSince1970: 2_000))
+
+        let state = store.state(for: source.id)
+        XCTAssertEqual(state?.pendingEstimate, 5)
+        XCTAssertEqual(state?.lastScanWasPartial, true)
+        XCTAssertEqual(state?.lastCompleteScanAt, scanDate)
+        XCTAssertEqual(state?.isChecking, false)
+    }
+
+    /// Without an earlier complete scan, an incremental recount does not set
+    /// the partial flag either; it only records when the count was taken.
+    func testIncrementalEstimateWithoutEarlierScanLeavesFlagClear() {
+        let store = WatchedSourcesStore()
+        let source = makeSource()
+        store.load([source])
+        let capturedAt = Date(timeIntervalSince1970: 3_000)
+
+        store.applyIncrementalEstimate(id: source.id, pendingEstimate: 1, capturedAt: capturedAt)
+
+        let state = store.state(for: source.id)
+        XCTAssertEqual(state?.pendingEstimate, 1)
+        XCTAssertEqual(state?.lastScanWasPartial, false)
+        XCTAssertEqual(state?.lastCompleteScanAt, capturedAt)
+    }
+
     // MARK: - Totals and attention token
 
     func testTotalPendingEstimateIgnoresUnavailableSources() {

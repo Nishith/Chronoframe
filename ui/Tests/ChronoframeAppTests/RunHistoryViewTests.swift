@@ -239,4 +239,26 @@ final class RunHistoryViewTests: XCTestCase {
             "Chronoframe kann derzeit nicht auf „Reisen“ zugreifen. Wähle genau diesen Ordner erneut, um den Zugriff wiederherzustellen und den Verlauf zu laden. Das erneute Verbinden ändert deine Mediendateien nicht."
         )
     }
+
+    // CF-36: ReceiptDetailSheet "Undo…" must confirm using the same per-kind
+    // confirmation copy and role as RunHistoryView before reverting.
+    func testReceiptDetailSheetUsesPerKindRevertConfirmation() {
+        let organize = makeEntry(kind: .auditReceipt)
+        let dedupe = makeEntry(kind: .dedupeAuditReceipt)
+        let reorganize = makeEntry(kind: .reorganizeAuditReceipt)
+
+        let orgDetails = ReceiptDetailSheet.confirmationDetails(for: organize)
+        XCTAssertEqual(orgDetails.title, "Undo this copy?")
+        XCTAssertEqual(orgDetails.actionLabel, "Undo")
+        XCTAssertEqual(orgDetails.actionRole, .destructive)
+
+        let dedupeDetails = ReceiptDetailSheet.confirmationDetails(for: dedupe)
+        XCTAssertEqual(dedupeDetails.title, "Restore deduplicated files?")
+        XCTAssertEqual(dedupeDetails.actionLabel, "Restore")
+        XCTAssertNil(dedupeDetails.actionRole)
+
+        let reorgDetails = ReceiptDetailSheet.confirmationDetails(for: reorganize)
+        XCTAssertEqual(reorgDetails.title, RunHistoryView.confirmationTitle(for: reorganize))
+        XCTAssertEqual(reorgDetails.actionLabel, RunHistoryView.confirmationActionLabel(for: reorganize))
+    }
 }

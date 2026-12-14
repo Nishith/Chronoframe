@@ -104,6 +104,48 @@ public final class PreviewReviewStore: ObservableObject {
     /// batch another way can remove exactly those steps.
     private final class BatchUndoTarget {}
     private var batchUndoTargets: [UUID: BatchUndoTarget] = [:]
+    /// Monotonic session identifier rotated whenever the loaded preview resets
+    /// or reloads so stale UndoManager closures can never act on a newer preview
+    /// or write into another destination's database (CF-29).
+    private var undoSessionID = UUID()
+    /// Number of review override / batch database writes currently in flight.
+    /// `isStale` is flipped synchronously before each write starts and only
+    /// reverts on failure if no other stale state was confirmed (CF-30).
+    private var pendingWriteCount = 0
+    private var confirmedStale = false
+
+    public var hasPendingWrites: Bool { pendingWriteCount > 0 }
+
+    /// Marks the currently loaded preview stale (e.g. when Settings layout or
+    /// Smart Events change after a preview completed).
+    public func markStale() {
+        confirmedStale = true
+        isStale = true
+    }
+
+    private func beginPendingWrite() {
+        pendingWriteCount += 1
+        isStale = true
+    }
+
+    private func endPendingWrite(succeeded: Bool) {
+        pendingWriteCount = max(0, pendingWriteCount - 1)
+        if succeeded {
+            confirmedStale = true
+            isStale = true
+        } else if pendingWriteCount == 0 && !confirmedStale {
+            isStale = false
+        }
+    }
+
+    private func clearUndoHistory() {
+        undoSessionID = UUID()
+        undoManager?.removeAllActions(withTarget: self)
+        for target in batchUndoTargets.values {
+            undoManager?.removeAllActions(withTarget: target)
+        }
+        batchUndoTargets = [:]
+    }
 
     private var makeDestinationScope: @MainActor @Sendable (String) -> SecurityScopedFolderAccess?
 
@@ -145,12 +187,14 @@ public final class PreviewReviewStore: ObservableObject {
     }
 
     public func reset() {
+        clearUndoHistory()
         items = []
         artifactPath = nil
         destinationRoot = nil
         sourceRoot = nil
         folderStructure = nil
         isLoading = false
+        confirmedStale = false
         isStale = false
         errorMessage = nil
         lastBatch = nil
@@ -193,7 +237,9 @@ public final class PreviewReviewStore: ObservableObject {
             return
         }
 
+        clearUndoHistory()
         isLoading = true
+        confirmedStale = false
         isStale = false
         errorMessage = nil
         // A rebuilt preview replaces the items the snapshots were taken from.
@@ -293,7 +339,9 @@ public final class PreviewReviewStore: ObservableObject {
             bucketTimeZoneOffsetSeconds: keptOffset
         )
 
+        beginPendingWrite()
         if let error = await enqueuePersist(override, destinationRoot: destinationRoot).value {
+            endPendingWrite(succeeded: false)
             errorMessage = UserFacingErrorMessage.message(for: error, context: .run)
             return
         }
@@ -312,7 +360,7 @@ public final class PreviewReviewStore: ObservableObject {
             }
             current.acceptedEventName = ReviewOverride.normalizedEventName(eventName)
         }
-        isStale = true
+        endPendingWrite(succeeded: true)
         errorMessage = nil
         if let previous {
             registerUndo(restoring: previous, actionName: actionName)
@@ -344,7 +392,9 @@ public final class PreviewReviewStore: ObservableObject {
             dateConflictAcceptedSource: previous.alternativeDate?.source,
             bucketTimeZoneOffsetSeconds: previous.dateSource == .userOverride ? previous.bucketTimeZoneOffsetSeconds : nil
         )
+        beginPendingWrite()
         if let error = await enqueuePersist(override, destinationRoot: destinationRoot).value {
+            endPendingWrite(succeeded: false)
             errorMessage = UserFacingErrorMessage.message(for: error, context: .run)
             return
         }
@@ -354,7 +404,7 @@ public final class PreviewReviewStore: ObservableObject {
             current.dateConflictAccepted = true
             current.dateConflictAcceptedSource = previous.alternativeDate?.source
         }
-        isStale = true
+        endPendingWrite(succeeded: true)
         errorMessage = nil
         registerUndo(restoring: previous, actionName: CoreL10n.text("Keep This Date"))
     }
@@ -382,10 +432,16 @@ public final class PreviewReviewStore: ObservableObject {
     /// reconstruct the prior state.
     private func registerUndo(restoring snapshot: PreviewReviewItem, actionName: String) {
         guard let undoManager else { return }
+        let expectedSessionID = undoSessionID
+        let expectedDestinationRoot = destinationRoot
         undoManager.registerUndo(withTarget: self) { target in
             // `undo()`/`redo()` are dispatched on the main thread, so the
             // MainActor-isolated store is safe to touch synchronously here.
             MainActor.assumeIsolated {
+                guard target.undoSessionID == expectedSessionID,
+                      target.destinationRoot == expectedDestinationRoot else {
+                    return
+                }
                 target.applyRestore(snapshot, actionName: actionName)
             }
         }
@@ -398,6 +454,7 @@ public final class PreviewReviewStore: ObservableObject {
     func applyRestore(_ snapshot: PreviewReviewItem, actionName: String) {
         let current = items.first(where: { $0.sourcePath == snapshot.sourcePath })
         updateLocalItem(snapshot.sourcePath) { $0 = snapshot }
+        confirmedStale = true
         isStale = true
         errorMessage = nil
         persistOverrideInBackground(for: snapshot)
@@ -526,11 +583,13 @@ public final class PreviewReviewStore: ObservableObject {
         }
         guard undoingBatchIDs.insert(targetID).inserted else { return nil }
         defer { undoingBatchIDs.remove(targetID) }
+        beginPendingWrite()
         let result = await enqueueBatchWork(destinationRoot: destinationRoot) { database in
             (targetID, try database.undoReviewOverrideBatch(id: targetID, undoneAt: Date()))
         }.value
         switch result {
         case .failure(let error):
+            endPendingWrite(succeeded: false)
             batchMessage = Self.undoFailureMessage(for: error)
             return nil
         case .success(let output):
@@ -544,7 +603,7 @@ public final class PreviewReviewStore: ObservableObject {
             } else {
                 localBatchStates[batchID] = nil
             }
-            isStale = true
+            endPendingWrite(succeeded: true)
             batchMessage = nil
             if self.destinationRoot == destinationRoot, let ledger = output.ledger {
                 lastBatch = ledger.first
@@ -578,6 +637,7 @@ public final class PreviewReviewStore: ObservableObject {
             written[row.sourcePath] = (newDate, row.writtenBucketTimeZoneOffsetSeconds)
         }
         items = updated
+        confirmedStale = true
         isStale = true
         batchMessage = nil
 
@@ -603,6 +663,7 @@ public final class PreviewReviewStore: ObservableObject {
     func performUndo(of batch: ReviewOverrideBatchRecord, destinationRoot batchDestinationRoot: String? = nil) {
         guard let destinationRoot = batchDestinationRoot ?? destinationRoot else { return }
         batchMessage = nil
+        beginPendingWrite()
         let batchID = batch.id
         enqueueBatchWork(
             destinationRoot: destinationRoot,
@@ -624,12 +685,13 @@ public final class PreviewReviewStore: ObservableObject {
     ) {
         switch result {
         case .failure(let error):
+            endPendingWrite(succeeded: false)
             batchMessage = Self.undoFailureMessage(for: error)
         case .success(let output):
             if self.destinationRoot == destinationRoot {
                 restoreLocalItems(forBatch: batchID)
             }
-            isStale = true
+            endPendingWrite(succeeded: true)
             if self.destinationRoot == destinationRoot, let ledger = output.ledger {
                 lastBatch = ledger.first
             }
@@ -667,6 +729,7 @@ public final class PreviewReviewStore: ObservableObject {
             }
         }
 
+        beginPendingWrite()
         let pending = enqueueBatchWork(destinationRoot: destinationRoot) { database in
             let record = try database.applyReviewOverrideBatch(
                 id: batchID,
@@ -702,6 +765,7 @@ public final class PreviewReviewStore: ObservableObject {
     ) -> BatchClockApplyResult? {
         switch outcome {
         case .failure(let error):
+            endPendingWrite(succeeded: false)
             if let batchError = error as? ReviewOverrideBatchError, batchError == .tooManyEntries {
                 batchMessage = CoreL10n.text("That is more photos than one correction can change at once, so nothing was changed. Try a smaller selection.")
             } else {
@@ -714,8 +778,10 @@ public final class PreviewReviewStore: ObservableObject {
             // takes its dates and its Undo step: another preview loaded meanwhile
             // may hold rows with the same paths.
             guard self.destinationRoot == destinationRoot, artifactPath == artifactAtStart else {
+                endPendingWrite(succeeded: false)
                 return result
             }
+            endPendingWrite(succeeded: true)
             completeApply(result, snapshots: snapshots, rows: rows)
             lastBatch = output.ledger?.first ?? output.value
             return result
@@ -763,9 +829,12 @@ public final class PreviewReviewStore: ObservableObject {
         destinationRoot: String
     ) {
         guard let undoManager else { return }
+        let expectedSessionID = undoSessionID
         undoManager.registerUndo(withTarget: undoTarget(for: batch.id)) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self else { return }
+                guard let self,
+                      self.undoSessionID == expectedSessionID,
+                      self.destinationRoot == destinationRoot else { return }
                 self.performUndo(of: batch, destinationRoot: destinationRoot)
                 self.registerBatchRedo(batch: batch, changedRows: changedRows, destinationRoot: destinationRoot)
             }
@@ -779,9 +848,12 @@ public final class PreviewReviewStore: ObservableObject {
         destinationRoot: String
     ) {
         guard let undoManager else { return }
+        let expectedSessionID = undoSessionID
         undoManager.registerUndo(withTarget: undoTarget(for: batch.id)) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self else { return }
+                guard let self,
+                      self.undoSessionID == expectedSessionID,
+                      self.destinationRoot == destinationRoot else { return }
                 self.batchUndoTargets[batch.id] = nil
                 self.redoBatch(batch: batch, changedRows: changedRows, destinationRoot: destinationRoot)
             }

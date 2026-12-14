@@ -90,6 +90,16 @@ public struct ScopedAccessOutcome: Sendable {
     }
 }
 
+/// Whether resolving a saved bookmark may mount the volume it points at.
+public enum BookmarkMounting: Sendable, Equatable {
+    /// A user-started action: an unmounted network share or drive is mounted
+    /// when the system can do so without UI.
+    case allowed
+    /// Launch-time and background restores: never mount, so a disconnected
+    /// share or ejected drive cannot stall them (CF-25).
+    case never
+}
+
 public protocol FolderAccessServicing: AnyObject, Sendable {
     @MainActor func chooseFolder(startingAt path: String?, prompt: String) -> URL?
     /// Like `chooseFolder(startingAt:prompt:)`, but a caller that has already checked the
@@ -102,13 +112,17 @@ public protocol FolderAccessServicing: AnyObject, Sendable {
     /// start place when `directory` does not exist on a local volume.
     @MainActor func chooseFolder(openingAt directory: URL, prompt: String) -> URL?
     func makeBookmark(for url: URL, key: String) throws -> FolderBookmark
+    /// Resolves for a user-started action (`mounting: .allowed`).
     @MainActor func resolveBookmark(_ bookmark: FolderBookmark) -> ResolvedFolderBookmark?
+    @MainActor func resolveBookmark(_ bookmark: FolderBookmark, mounting: BookmarkMounting) -> ResolvedFolderBookmark?
     @MainActor func scopedAccess(for bookmarks: [FolderBookmark]) -> SecurityScopedFolderAccess
+    @MainActor func scopedAccess(for bookmarks: [FolderBookmark], mounting: BookmarkMounting) -> SecurityScopedFolderAccess
     /// Like `scopedAccess(for:)`, but reports per bookmark key whether
     /// `startAccessingSecurityScopedResource()` actually succeeded. A
     /// protocol requirement (not an extension default) so `any`-typed
     /// callers dispatch to the real implementation.
     @MainActor func verifiedScopedAccess(for bookmarks: [FolderBookmark]) -> ScopedAccessOutcome
+    @MainActor func verifiedScopedAccess(for bookmarks: [FolderBookmark], mounting: BookmarkMounting) -> ScopedAccessOutcome
     func validateFolder(_ url: URL, role: FolderRole) throws
 }
 
@@ -119,6 +133,18 @@ public extension FolderAccessServicing {
 
     @MainActor func chooseFolder(openingAt directory: URL, prompt: String) -> URL? {
         chooseFolder(startingAt: directory.path, prompt: prompt)
+    }
+
+    @MainActor func resolveBookmark(_ bookmark: FolderBookmark, mounting: BookmarkMounting) -> ResolvedFolderBookmark? {
+        resolveBookmark(bookmark)
+    }
+
+    @MainActor func scopedAccess(for bookmarks: [FolderBookmark], mounting: BookmarkMounting) -> SecurityScopedFolderAccess {
+        scopedAccess(for: bookmarks)
+    }
+
+    @MainActor func verifiedScopedAccess(for bookmarks: [FolderBookmark], mounting: BookmarkMounting) -> ScopedAccessOutcome {
+        verifiedScopedAccess(for: bookmarks)
     }
 }
 
@@ -188,17 +214,40 @@ public final class FolderAccessService: FolderAccessServicing {
         return panel.runModal() == .OK ? panel.urls : []
     }
 
+    /// Options used when resolving persisted security-scoped bookmarks.
+    /// `.never` adds `.withoutMounting` so launch-time and background
+    /// restoration never stalls trying to mount a disconnected network share
+    /// or ejected drive; a user-started action may still mount it.
+    static func bookmarkResolutionOptions(for mounting: BookmarkMounting) -> URL.BookmarkResolutionOptions {
+        switch mounting {
+        case .allowed: [.withSecurityScope, .withoutUI]
+        case .never: [.withSecurityScope, .withoutUI, .withoutMounting]
+        }
+    }
+
     public static func initialPanelDirectoryURL(startingAt path: String?, allowNetworkStart: Bool = false) -> URL {
-        let homeDirectory = FileManager.default.homeDirectoryForCurrentUser
+        initialPanelDirectoryURL(
+            startingAt: path,
+            allowNetworkStart: allowNetworkStart,
+            homeDirectory: Self.realHomeDirectoryURL()
+        )
+    }
+
+    static func initialPanelDirectoryURL(
+        startingAt path: String?,
+        allowNetworkStart: Bool = false,
+        homeDirectory: URL
+    ) -> URL {
+        let resolvedHome = homeDirectory.standardizedFileURL
         guard let path = path?.trimmingCharacters(in: .whitespacesAndNewlines),
               !path.isEmpty
         else {
-            return homeDirectory
+            return resolvedHome
         }
 
         let url = URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL
-        if isProtectedMediaLibraryPath(url) {
-            return homeDirectory
+        if isProtectedMediaLibraryPath(url, homeDirectory: resolvedHome) {
+            return resolvedHome
         }
 
         if FileManager.default.fileExists(atPath: url.path) {
@@ -208,12 +257,12 @@ public final class FolderAccessService: FolderAccessServicing {
             if !allowNetworkStart,
                let values = try? url.resourceValues(forKeys: [.volumeIsLocalKey]),
                values.volumeIsLocal == false {
-                return homeDirectory
+                return resolvedHome
             }
         } else if url.path.hasPrefix("/Volumes/") {
             // Path no longer exists but looks like an external/network mount
             // (stale bookmark, ejected drive). Avoid it.
-            return homeDirectory
+            return resolvedHome
         }
 
         let parent = url.deletingLastPathComponent()
@@ -223,10 +272,12 @@ public final class FolderAccessService: FolderAccessServicing {
         return parent
     }
 
-    private static func isProtectedMediaLibraryPath(_ url: URL) -> Bool {
-        let homeDirectory = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL
-        let homePath = homeDirectory.path
-        let path = url.path
+    static func isProtectedMediaLibraryPath(
+        _ url: URL,
+        homeDirectory: URL = FolderAccessService.realHomeDirectoryURL()
+    ) -> Bool {
+        let homePath = homeDirectory.standardizedFileURL.path
+        let path = url.standardizedFileURL.path
         guard path == homePath || path.hasPrefix(homePath + "/") else {
             return false
         }
@@ -244,10 +295,14 @@ public final class FolderAccessService: FolderAccessServicing {
     }
 
     public func resolveBookmark(_ bookmark: FolderBookmark) -> ResolvedFolderBookmark? {
+        resolveBookmark(bookmark, mounting: .allowed)
+    }
+
+    public func resolveBookmark(_ bookmark: FolderBookmark, mounting: BookmarkMounting) -> ResolvedFolderBookmark? {
         var isStale = false
         guard let url = try? URL(
             resolvingBookmarkData: bookmark.data,
-            options: [.withSecurityScope, .withoutUI],
+            options: Self.bookmarkResolutionOptions(for: mounting),
             relativeTo: nil,
             bookmarkDataIsStale: &isStale
         ) else {
@@ -269,18 +324,26 @@ public final class FolderAccessService: FolderAccessServicing {
         verifiedScopedAccess(for: bookmarks).access
     }
 
+    public func scopedAccess(for bookmarks: [FolderBookmark], mounting: BookmarkMounting) -> SecurityScopedFolderAccess {
+        verifiedScopedAccess(for: bookmarks, mounting: mounting).access
+    }
+
     /// Per-bookmark scope outcome: a key appears in `startedKeys` only
     /// when its bookmark resolved AND `startAccessingSecurityScopedResource`
     /// returned true. Watched sources use this to distinguish an ejected
     /// volume from permanently lost access.
     public func verifiedScopedAccess(for bookmarks: [FolderBookmark]) -> ScopedAccessOutcome {
+        verifiedScopedAccess(for: bookmarks, mounting: .allowed)
+    }
+
+    public func verifiedScopedAccess(for bookmarks: [FolderBookmark], mounting: BookmarkMounting) -> ScopedAccessOutcome {
         var accessedURLs: [URL] = []
         var startedKeys: Set<String> = []
         for bookmark in bookmarks {
             var isStale = false
             guard let url = try? URL(
                 resolvingBookmarkData: bookmark.data,
-                options: [.withSecurityScope, .withoutUI],
+                options: Self.bookmarkResolutionOptions(for: mounting),
                 relativeTo: nil,
                 bookmarkDataIsStale: &isStale
             ) else {

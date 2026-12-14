@@ -142,7 +142,13 @@ private struct LayoutSettingsTab: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Chronoframe will move every recognised file in the destination into the \(FolderLayoutPresentation.title(preferencesStore.folderStructure)) layout. Originals are not deleted, but files will appear at new paths. Open Preview & Copy to track progress.")
+            let targetPath = appState.reorganizeTargetDestinationPath
+            let base = Text("Chronoframe will move every recognised file in the destination into the \(FolderLayoutPresentation.title(preferencesStore.folderStructure)) layout. Originals are not deleted, but files will appear at new paths. Open Preview & Copy to track progress.")
+            if targetPath.isEmpty {
+                base
+            } else {
+                Text("\(base)\n\n\(targetPath)")
+            }
         }
     }
 }

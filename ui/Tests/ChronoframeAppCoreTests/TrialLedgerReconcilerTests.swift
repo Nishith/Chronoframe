@@ -185,6 +185,35 @@ final class TrialLedgerReconcilerTests: XCTestCase {
         XCTAssertEqual(try ledger.balance(accountKey: account).usage.organizeUsed, 2)
     }
 
+    /// CF-49: a pending job whose file may already be in place (mutation begun,
+    /// never finalized) counts as started, so a failed run cannot treat it as
+    /// "nothing copied" and release its reservation or delete its row.
+    func testMutationStartedJobCountIncludesUnfinalizedPendingJobs() throws {
+        let root = try destination("started")
+        let database = try OrganizerDatabase(url: root.appendingPathComponent(".organize_cache.db"))
+        defer { database.close() }
+        let runID = UUID()
+
+        try database.enqueueQueuedJobs([
+            QueuedCopyJob(
+                sourcePath: "/a.jpg", destinationPath: "/d/a.jpg", hash: "h1",
+                status: .pending, runID: runID
+            ),
+            QueuedCopyJob(
+                sourcePath: "/b.jpg", destinationPath: "/d/b.jpg", hash: "h2",
+                status: .pending, runID: runID, mutationState: .intended
+            ),
+            QueuedCopyJob(
+                sourcePath: "/c.jpg", destinationPath: "/d/c.jpg", hash: "h3",
+                status: .pending, runID: UUID(), mutationState: .intended
+            ),
+        ])
+
+        XCTAssertEqual(try database.completedJobCount(runID: runID), 0)
+        XCTAssertEqual(try database.mutationStartedJobCount(runID: runID), 1)
+        XCTAssertEqual(try database.mutationStartedJobCount(runID: UUID()), 0)
+    }
+
     /// Crash after some copies landed, with the rest terminally failed: nothing
     /// more can happen under this reservation, so it settles at the true count.
     func testCrashAfterMutationBeforeFinalizeReconcilesToTheTrueCount() throws {

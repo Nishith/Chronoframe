@@ -157,6 +157,10 @@ final class RunCoordinator {
         guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         lastTransferOrigin = nil
         activeWatchedImportContext = nil
+        if let prior = activePhotosImportContext,
+           prior.stagingDirectoryURL.standardizedFileURL.path != photosImportContext.stagingDirectoryURL.standardizedFileURL.path {
+            cleanupPhotosStaging(prior)
+        }
         activePhotosImportContext = photosImportContext
         photosImportEditedVersionCounts = editedVersionCounts
         navigate(.organize(.run))

@@ -14,6 +14,7 @@ struct AppCommands: Commands {
     @ObservedObject private var appState: AppState
     @ObservedObject private var setupStore: SetupStore
     @ObservedObject private var runSessionStore: RunSessionStore
+    @ObservedObject private var previewReviewStore: PreviewReviewStore
     @Environment(\.openWindow) private var openWindow
 
     static let addFoldersCommandTitle = "Add Folders…"
@@ -24,6 +25,7 @@ struct AppCommands: Commands {
         self._appState = ObservedObject(wrappedValue: appState)
         self._setupStore = ObservedObject(wrappedValue: appState.setupStore)
         self._runSessionStore = ObservedObject(wrappedValue: appState.runSessionStore)
+        self._previewReviewStore = ObservedObject(wrappedValue: appState.previewReviewStore)
     }
 
     var body: some Commands {
@@ -38,11 +40,13 @@ struct AppCommands: Commands {
                 Task { await appState.chooseSourceFolder() }
             }
             .keyboardShortcut("o", modifiers: [.command])
+            .disabled(runSessionStore.isRunning || runSessionStore.isCancelling)
 
             Button("Choose Destination…") {
                 Task { await appState.chooseDestinationFolder() }
             }
             .keyboardShortcut("o", modifiers: [.command, .shift])
+            .disabled(runSessionStore.isRunning || runSessionStore.isCancelling)
 
             Divider()
 
@@ -68,12 +72,19 @@ struct AppCommands: Commands {
                 Task { await appState.startTransfer() }
             }
             .keyboardShortcut(.return, modifiers: [.command])
-            .disabled(!isOrganizeSelected || !canStartRun || runSessionStore.isRunning)
+            .disabled(!Self.canStartCopyingCommand(
+                isOrganizeSelected: isOrganizeSelected,
+                canStartRun: canStartRun,
+                runStatus: runSessionStore.status,
+                isRunning: runSessionStore.isRunning,
+                isCancelling: runSessionStore.isCancelling,
+                previewIsStale: previewReviewStore.isStale || previewReviewStore.hasPendingWrites
+            ))
 
             Divider()
 
             Button("Stop") {
-                appState.cancelRun()
+                Self.stopOrganizeRun(for: appState)
             }
             .disabled(!runSessionStore.isRunning || runSessionStore.isCancelling)
         }
@@ -121,6 +132,28 @@ struct AppCommands: Commands {
                 openWindow(id: ChronoframeApp.helpWindowID)
             }
         }
+    }
+
+    static func canStartCopyingCommand(
+        isOrganizeSelected: Bool,
+        canStartRun: Bool,
+        runStatus: RunStatus,
+        isRunning: Bool,
+        isCancelling: Bool,
+        previewIsStale: Bool
+    ) -> Bool {
+        isOrganizeSelected
+            && canStartRun
+            && !isRunning
+            && !isCancelling
+            && runStatus == .dryRunFinished
+            && !previewIsStale
+    }
+
+    /// Organize → Stop must always stop the Organize run even when the user
+    /// is currently viewing Deduplicate, Verify, or another sidebar tab (CF-47).
+    static func stopOrganizeRun(for appState: AppState) {
+        appState.cancelOrganizeRun()
     }
 
     private var canStartRun: Bool {
