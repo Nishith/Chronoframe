@@ -116,6 +116,67 @@ final class KeyboardInteractionTests: XCTestCase {
         )
     }
 
+    // MARK: - Comparison Task Key & Cancellation (CF-45)
+
+    func testComparisonTaskKeyChangesWhenEitherPathChanges() {
+        let pairA = ComparisonTaskKey(leftPath: "/lib/a1.jpg", rightPath: "/lib/a2.jpg")
+        let pairB = ComparisonTaskKey(leftPath: "/lib/a1.jpg", rightPath: "/lib/b2.jpg")
+        let pairC = ComparisonTaskKey(leftPath: "/lib/b1.jpg", rightPath: "/lib/a2.jpg")
+        let swapped = ComparisonTaskKey(leftPath: "/lib/a2.jpg", rightPath: "/lib/a1.jpg")
+
+        XCTAssertNotEqual(pairA, pairB)
+        XCTAssertNotEqual(pairA, pairC)
+        XCTAssertNotEqual(pairA, swapped)
+        XCTAssertEqual(pairA, ComparisonTaskKey(leftPath: "/lib/a1.jpg", rightPath: "/lib/a2.jpg"))
+    }
+
+    @MainActor
+    func testComparisonImageLoadRunnerSkipsApplyWhenTaskIsCancelledMidLoad() async {
+        var appliedValues: [String] = []
+
+        // Active task delivers its result.
+        await ComparisonImageLoadRunner.run(
+            load: { "fresh-image" },
+            apply: { appliedValues.append($0) }
+        )
+        XCTAssertEqual(appliedValues, ["fresh-image"])
+
+        // Cancelled task must NOT overwrite state after `await load()` finishes (CF-45).
+        let cancelledTask = Task { @MainActor in
+            await ComparisonImageLoadRunner.run(
+                load: {
+                    await withCheckedContinuation { (continuation: CheckedContinuation<String, Never>) in
+                        DispatchQueue.global().asyncAfter(deadline: .now() + 0.03) {
+                            continuation.resume(returning: "stale-image")
+                        }
+                    }
+                },
+                apply: { appliedValues.append($0) }
+            )
+        }
+        try? await Task.sleep(nanoseconds: 5_000_000)
+        cancelledTask.cancel()
+        await cancelledTask.value
+
+        XCTAssertEqual(appliedValues, ["fresh-image"], "Cancelled comparison load must not apply stale image")
+
+        // Negative: pre-cancelled task must skip both `load` and `apply`.
+        var loadInvoked = false
+        let preCancelledTask = Task { @MainActor in
+            withUnsafeCurrentTask { $0?.cancel() }
+            await ComparisonImageLoadRunner.run(
+                load: {
+                    loadInvoked = true
+                    return "never"
+                },
+                apply: { appliedValues.append($0) }
+            )
+        }
+        await preCancelledTask.value
+        XCTAssertFalse(loadInvoked, "Pre-cancelled comparison load must exit before invoking load")
+        XCTAssertEqual(appliedValues, ["fresh-image"])
+    }
+
     private static func cluster(id: UUID, path: String, confidence: ConfidenceLevel?) -> DuplicateCluster {
         DuplicateCluster(
             id: id,

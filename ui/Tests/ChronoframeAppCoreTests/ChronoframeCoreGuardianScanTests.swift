@@ -332,6 +332,106 @@ final class ChronoframeCoreGuardianScanTests: XCTestCase {
         XCTAssertFalse(result.partialScan)
     }
 
+    // AGENTS-INVARIANT: 23
+    // AGENTS-INVARIANT: 33
+    func testProbeRecordsCloudDatalessFilesAndMarksEvictedDirectoryPartial() throws {
+        let libraryURL = temporaryDirectoryURL.appendingPathComponent("library", isDirectory: true)
+        let evictedDir = libraryURL.appendingPathComponent("evicted_album", isDirectory: true)
+        try FileManager.default.createDirectory(at: evictedDir, withIntermediateDirectories: true)
+        let localFile = libraryURL.appendingPathComponent("local.jpg")
+        let evictedFile = libraryURL.appendingPathComponent("evicted.jpg")
+        let insideEvictedDir = evictedDir.appendingPathComponent("inside.jpg")
+        try Data("local-bytes".utf8).write(to: localFile)
+        try Data("evicted-bytes".utf8).write(to: evictedFile)
+        try Data("inside-bytes".utf8).write(to: insideEvictedDir)
+
+        let originalProvider = MediaDiscovery.isICloudDatalessProvider
+        defer { MediaDiscovery.isICloudDatalessProvider = originalProvider }
+
+        // Case 1: single evicted media file must be recorded as `.dataless` (not missing).
+        MediaDiscovery.isICloudDatalessProvider = { $0.lastPathComponent == "evicted.jpg" }
+        let fileResult = try GuardianLibraryProbe().probe(libraryRoot: libraryURL)
+        let byPath = Dictionary(uniqueKeysWithValues: fileResult.observations.map { ($0.relativePath, $0) })
+        XCTAssertEqual(byPath["evicted.jpg"]?.outcome, .dataless, "Evicted file must produce a .dataless observation (CF-22)")
+        XCTAssertEqual(byPath["local.jpg"]?.outcome, .hashed)
+
+        let manifest = [
+            "evicted.jpg": trustedEntry("evicted.jpg", size: 13, mtime: 100, digest: "trusted-digest"),
+        ]
+        let report = GuardianIntegrityClassifier().classify(
+            libraryRoot: libraryURL.path,
+            manifest: manifest,
+            observations: fileResult.observations,
+            partialScan: fileResult.partialScan
+        )
+        XCTAssertEqual(report.count(of: .missing), 0, "Evicted tracked file must never be flagged .missing")
+        let evictedFinding = try XCTUnwrap(report.findings.first { $0.relativePath == "evicted.jpg" })
+        XCTAssertEqual(evictedFinding.status, .dataless)
+        XCTAssertEqual(evictedFinding.trustState, .trusted)
+
+        // Case 2: an evicted directory must mark the scan partial so files inside it are never flagged .missing.
+        MediaDiscovery.isICloudDatalessProvider = { $0.lastPathComponent == "evicted_album" }
+        let dirResult = try GuardianLibraryProbe().probe(libraryRoot: libraryURL)
+        XCTAssertTrue(dirResult.partialScan, "Evicted directory must mark partialScan = true (CF-22)")
+
+        // Case 3 (negative): an evicted non-media file must not emit an observation or mark the scan partial.
+        let nonMediaFile = libraryURL.appendingPathComponent("notes.txt")
+        try Data("notes".utf8).write(to: nonMediaFile)
+        MediaDiscovery.isICloudDatalessProvider = { $0.lastPathComponent == "notes.txt" }
+        let nonMediaResult = try GuardianLibraryProbe().probe(libraryRoot: libraryURL)
+        XCTAssertFalse(nonMediaResult.partialScan)
+        XCTAssertNil(nonMediaResult.observations.first { $0.relativePath == "notes.txt" })
+
+        // Case 4 (INV-23/33): scanUpserts must never demote or rewrite a trusted entry observed as `.dataless`.
+        let upserts = GuardianManifestUpdater().scanUpserts(report: report, manifest: manifest, now: Date())
+        XCTAssertNil(
+            upserts.first { $0.relativePath == "evicted.jpg" },
+            "Dataless observation must neither advance nor demote baseline trust"
+        )
+    }
+
+    // AGENTS-INVARIANT: 23
+    func testProbeDoesNotDeduplicateMatchingInodesAcrossDifferentDevices() throws {
+        let libraryURL = temporaryDirectoryURL.appendingPathComponent("library", isDirectory: true)
+        try FileManager.default.createDirectory(at: libraryURL, withIntermediateDirectories: true)
+        let mountAFile = libraryURL.appendingPathComponent("a.jpg")
+        let mountBFile = libraryURL.appendingPathComponent("b.jpg")
+        try Data("device-one-payload".utf8).write(to: mountAFile)
+        try Data("device-two-different-payload".utf8).write(to: mountBFile)
+
+        // Negative: matching st_ino (99) on different st_dev (1 vs 2) must NOT reuse digest (CF-43).
+        let crossDeviceProbe = GuardianLibraryProbe(fileNodeKeyProvider: { url in
+            let dev: Int64 = url.lastPathComponent == "a.jpg" ? 1 : 2
+            return GuardianLibraryProbe.FileNodeKey(device: dev, inode: 99)
+        })
+        let crossResult = try crossDeviceProbe.probe(libraryRoot: libraryURL)
+        let crossByPath = Dictionary(uniqueKeysWithValues: crossResult.observations.map { ($0.relativePath, $0) })
+        let obsA = try XCTUnwrap(crossByPath["a.jpg"])
+        let obsB = try XCTUnwrap(crossByPath["b.jpg"])
+        XCTAssertEqual(obsA.outcome, .hashed)
+        XCTAssertEqual(obsB.outcome, .hashed)
+        XCTAssertNotEqual(
+            obsA.digest,
+            obsB.digest,
+            "Matching inodes on different devices must be hashed independently (CF-43, INV-23)"
+        )
+        XCTAssertNotEqual(obsA.size, obsB.size)
+
+        // Positive: matching (st_dev, st_ino) on the SAME device DOES reuse the first reading.
+        let sameDeviceProbe = GuardianLibraryProbe(fileNodeKeyProvider: { _ in
+            GuardianLibraryProbe.FileNodeKey(device: 7, inode: 99)
+        })
+        let sameResult = try sameDeviceProbe.probe(libraryRoot: libraryURL)
+        let sameByPath = Dictionary(uniqueKeysWithValues: sameResult.observations.map { ($0.relativePath, $0) })
+        XCTAssertEqual(sameByPath["a.jpg"]?.digest, sameByPath["b.jpg"]?.digest)
+
+        // Negative: when stat returns nil for both files, neither is coalesced with the other.
+        let nilKeyProbe = GuardianLibraryProbe(fileNodeKeyProvider: { _ in nil })
+        let nilResult = try nilKeyProbe.probe(libraryRoot: libraryURL)
+        let nilByPath = Dictionary(uniqueKeysWithValues: nilResult.observations.map { ($0.relativePath, $0) })
+        XCTAssertNotEqual(nilByPath["a.jpg"]?.digest, nilByPath["b.jpg"]?.digest)
+    }
+
     // MARK: - Raw SQLite tamper helper
 
     private func overwriteMetaDigestAlgorithm(at url: URL, to value: String) throws {

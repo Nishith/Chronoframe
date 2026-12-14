@@ -1126,7 +1126,7 @@ struct DeduplicateView: View {
 
     private func resumePausedReview() {
         guard canResumePausedReview else { return }
-        sessionStore.resumePausedReview()
+        appState.resumePausedDeduplicateReview()
         alignFocusWithVisibleClusters()
     }
 

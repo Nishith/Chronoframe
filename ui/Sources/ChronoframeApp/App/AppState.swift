@@ -766,7 +766,7 @@ final class AppState: ObservableObject {
         requestedUnlockRefusal = nil
         // A refused commit paused the review, and the dialog lives on the
         // review footer. Does nothing when the review is already on screen.
-        deduplicateSessionStore.resumePausedReview()
+        resumePausedDeduplicateReview()
         deduplicateSessionStore.wantsFreeBatchConfirmation = true
     }
 
@@ -1121,6 +1121,14 @@ final class AppState: ObservableObject {
         deduplicateSessionStore.reset()
     }
 
+    func resumePausedDeduplicateReview() {
+        guard deduplicateSessionStore.hasPausedReview else { return }
+        let destination = (deduplicateSessionStore.activeScanDestinationPath ?? deduplicateDestinationPath)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let scope = destination.isEmpty ? nil : deduplicateSecurityScope(destination: destination)
+        deduplicateSessionStore.resumePausedReview(securityScope: scope)
+    }
+
     // MARK: - Protected folders (C-08)
 
     /// Reads the list for the current Deduplicate folder, publishes it and hands it to the session
@@ -1271,6 +1279,14 @@ final class AppState: ObservableObject {
         // readable, writable directory before keeping it.
         let isLive: Bool = {
             guard let url = resolvedBookmark?.url else { return false }
+            let scope = folderAccessService.scopedAccess(for: [bookmark])
+            let didAccess = url.startAccessingSecurityScopedResource()
+            defer {
+                if didAccess {
+                    url.stopAccessingSecurityScopedResource()
+                }
+                scope.close()
+            }
             do {
                 try folderAccessService.validateFolder(url, role: .destination)
                 return true

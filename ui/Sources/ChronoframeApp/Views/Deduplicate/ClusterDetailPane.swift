@@ -617,7 +617,7 @@ struct ClusterDetailPane: View {
                 // A protected member reads Keep and takes no other choice; the store ignores a Delete
                 // for it as well, so this is the second of two guards.
                 guard allowsDelete || newValue == .keep else { return }
-                sessionStore.setDecision(newValue, forPath: member.path)
+                sessionStore.setDecision(newValue, forPath: member.path, inCluster: cluster.id)
             }
         )) {
             Label("Keep", systemImage: "tray.and.arrow.down")
@@ -719,9 +719,9 @@ struct ClusterDetailPane: View {
             ForEach(review.decisionChoices(for: member), id: \.self) { choice in
                 switch choice {
                 case .keep:
-                    Button("Keep") { sessionStore.setDecision(.keep, forPath: member.path) }
+                    Button("Keep") { sessionStore.setDecision(.keep, forPath: member.path, inCluster: cluster.id) }
                 case .delete:
-                    Button("Delete", role: .destructive) { sessionStore.setDecision(.delete, forPath: member.path) }
+                    Button("Delete", role: .destructive) { sessionStore.setDecision(.delete, forPath: member.path, inCluster: cluster.id) }
                 }
             }
             if let folder = review.protectThisFolderTarget(for: member, root: rootPath), let onProtectFolder {
@@ -755,12 +755,12 @@ struct ClusterDetailPane: View {
             focusedMemberPath = member.path
         }
         .accessibilityAction(named: "Keep") {
-            sessionStore.setDecision(.keep, forPath: member.path)
+            sessionStore.setDecision(.keep, forPath: member.path, inCluster: cluster.id)
         }
         .accessibilityActions {
             // A protected member has no Delete action.
             if review.offersDelete(for: member) {
-                Button("Delete") { sessionStore.setDecision(.delete, forPath: member.path) }
+                Button("Delete") { sessionStore.setDecision(.delete, forPath: member.path, inCluster: cluster.id) }
             }
         }
     }
@@ -912,7 +912,7 @@ struct ClusterDetailPane: View {
 
     private func setFocusedDecision(_ decision: DedupeDecision, in cluster: DuplicateCluster) {
         guard let member = focusedMember(in: cluster) else { return }
-        sessionStore.setDecision(decision, forPath: member.path)
+        sessionStore.setDecision(decision, forPath: member.path, inCluster: cluster.id)
     }
 
     private func resizeThumbnailStrip(by translation: CGFloat, availableHeight: CGFloat) {

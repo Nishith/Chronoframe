@@ -290,6 +290,140 @@ final class DeduplicateTests: XCTestCase {
         XCTAssertEqual(clusters.first?.kind, .nearDuplicate)
     }
 
+    func testLowercaseHeicLivePhotosWithExcludedMovPartnersStillClusterInNearAndBurst() {
+        let baseDate = Date(timeIntervalSinceReferenceDate: 0)
+        // Live Photo `.MOV` partners are excluded from `candidates` by `DeduplicateScanner`.
+        // ASCII `'h' > 'M'` makes `IMG_1.heic > IMG_1.MOV`; the still must still be clustered (CF-19).
+        let candidates = [
+            candidate(
+                path: "/dest/IMG_0001.heic",
+                captureDate: baseDate,
+                dhash: 0xAAAA,
+                featurePrintData: Data([1]),
+                qualityScore: 0.8,
+                pairedPath: "/dest/IMG_0001.MOV",
+                isLivePhotoStill: true
+            ),
+            candidate(
+                path: "/dest/IMG_0001_2.HEIC",
+                captureDate: baseDate.addingTimeInterval(2),
+                dhash: 0xAAAA,
+                featurePrintData: Data([2]),
+                qualityScore: 0.5,
+                pairedPath: "/dest/IMG_0001.MOV",
+                isLivePhotoStill: true
+            ),
+        ]
+        let config = DeduplicateConfiguration(destinationPath: "/dest", timeWindowSeconds: 30, dhashHammingThreshold: 5)
+
+        let clusters = DuplicateClusterer.cluster(
+            candidates: candidates,
+            configuration: config,
+            burstWindowSeconds: 10,
+            featurePrintDistance: { _, _ in 0.1 }
+        )
+
+        XCTAssertEqual(clusters.count, 1, "Live Photo stills whose .MOV partners are absent from candidates must cluster")
+        XCTAssertEqual(clusters.first?.kind, .burst)
+        XCTAssertEqual(
+            Set(clusters.first?.members.map(\.path) ?? []),
+            ["/dest/IMG_0001.heic", "/dest/IMG_0001_2.HEIC"]
+        )
+
+        // Negative: visually dissimilar Live Photo stills with absent .MOV partners must still not cluster.
+        let dissimilar = DuplicateClusterer.cluster(
+            candidates: candidates,
+            configuration: config,
+            burstWindowSeconds: 10,
+            featurePrintDistance: { _, _ in 0.99 }
+        )
+        XCTAssertTrue(dissimilar.isEmpty)
+
+        // Positive regression guard: when BOTH halves of RAW+JPEG pairs ARE in `candidates`,
+        // each partner is attached back once without duplicating members.
+        let pairedCandidates = [
+            candidate(path: "/dest/IMG_0001.CR2", captureDate: baseDate, dhash: 0xAAAA, featurePrintData: Data([1]), pairedPath: "/dest/IMG_0001.JPG", isRaw: true),
+            candidate(path: "/dest/IMG_0001.JPG", captureDate: baseDate, dhash: 0xAAAA, featurePrintData: Data([1]), pairedPath: "/dest/IMG_0001.CR2"),
+            candidate(path: "/dest/IMG_0002.CR2", captureDate: baseDate.addingTimeInterval(2), dhash: 0xAAAA, featurePrintData: Data([2]), pairedPath: "/dest/IMG_0002.JPG", isRaw: true),
+            candidate(path: "/dest/IMG_0002.JPG", captureDate: baseDate.addingTimeInterval(2), dhash: 0xAAAA, featurePrintData: Data([2]), pairedPath: "/dest/IMG_0002.CR2"),
+        ]
+        let pairedClusters = DuplicateClusterer.cluster(
+            candidates: pairedCandidates,
+            configuration: config,
+            burstWindowSeconds: 10,
+            featurePrintDistance: { _, _ in 0.1 }
+        )
+        XCTAssertEqual(pairedClusters.count, 1)
+        XCTAssertEqual(pairedClusters.first?.members.count, 4)
+        XCTAssertEqual(Set(pairedClusters.first?.members.map(\.path) ?? []).count, 4)
+    }
+
+    // AGENTS-INVARIANT: 14
+    func testExactDuplicatePhotoKeeperHonorsFolderPriorityOverAlphabeticalPath() {
+        let secondary = candidate(
+            path: "/a_secondary/IMG_0001.jpg",
+            qualityScore: 0.7,
+            sharpness: 0.5,
+            size: 500,
+            folderRoot: "/a_secondary"
+        )
+        let primary = candidate(
+            path: "/z_primary/IMG_0001.jpg",
+            qualityScore: 0.7,
+            sharpness: 0.5,
+            size: 500,
+            folderRoot: "/z_primary"
+        )
+        let identity = FileIdentity(size: 500, digest: "same-photo")
+        let clusters = DuplicateClusterer.exactDuplicateClusters(
+            candidatesByIdentity: [identity: [secondary, primary]],
+            folderPriority: ["/z_primary": 0, "/a_secondary": 1]
+        )
+
+        XCTAssertEqual(clusters.count, 1)
+        XCTAssertEqual(
+            clusters.first?.suggestedKeeperIDs,
+            [primary.id],
+            "Exact-duplicate photos must honor folderPriority before alphabetical path tie-breaking (CF-42)"
+        )
+
+        // Negative / INV-14 precedence: a paired copy in a lower-priority folder must still beat
+        // an unpaired copy in a higher-priority folder so the pair partner is never stranded.
+        let pairedSecondary = candidate(
+            path: "/a_secondary/IMG_0002.jpg",
+            qualityScore: 0.7,
+            sharpness: 0.5,
+            size: 500,
+            pairedPath: "/a_secondary/IMG_0002.CR2",
+            folderRoot: "/a_secondary"
+        )
+        let lonePrimary = candidate(
+            path: "/z_primary/IMG_0002.jpg",
+            qualityScore: 0.7,
+            sharpness: 0.5,
+            size: 500,
+            folderRoot: "/z_primary"
+        )
+        let pairedClusters = DuplicateClusterer.exactDuplicateClusters(
+            candidatesByIdentity: [identity: [pairedSecondary, lonePrimary]],
+            folderPriority: ["/z_primary": 0, "/a_secondary": 1]
+        )
+        XCTAssertEqual(pairedClusters.first?.suggestedKeeperIDs, [pairedSecondary.id])
+
+        // Positive: near-duplicate tied photos also honor folderPriority.
+        let baseDate = Date(timeIntervalSinceReferenceDate: 0)
+        let nearClusters = DuplicateClusterer.cluster(
+            candidates: [
+                candidate(path: "/a_secondary/near.jpg", captureDate: baseDate, dhash: 0xAAAA, featurePrintData: Data([1]), qualityScore: 0.7, sharpness: 0.5, size: 500, folderRoot: "/a_secondary"),
+                candidate(path: "/z_primary/near.jpg", captureDate: baseDate.addingTimeInterval(2), dhash: 0xAAAA, featurePrintData: Data([2]), qualityScore: 0.7, sharpness: 0.5, size: 500, folderRoot: "/z_primary"),
+            ],
+            configuration: DeduplicateConfiguration(destinationPath: "/z_primary", timeWindowSeconds: 30, dhashHammingThreshold: 5),
+            folderPriority: ["/z_primary": 0, "/a_secondary": 1],
+            featurePrintDistance: { _, _ in 0.1 }
+        )
+        XCTAssertEqual(nearClusters.first?.suggestedKeeperIDs, ["/z_primary/near.jpg"])
+    }
+
     func testClustererDoesNotCreateMutableClusterFromDhashOnlyMatch() {
         let baseDate = Date(timeIntervalSinceReferenceDate: 0)
         let candidates = [

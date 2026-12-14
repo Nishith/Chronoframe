@@ -220,7 +220,11 @@ final class MockFolderAccessService: FolderAccessServicing {
         return FolderBookmark(key: key, path: url.path, data: Data(url.path.utf8))
     }
 
+    /// Snapshot of `openScopedAccessKeys` recorded on each `resolveBookmark` call.
+    var openScopesAtResolve: [[[String]]] = []
+
     func resolveBookmark(_ bookmark: FolderBookmark) -> ResolvedFolderBookmark? {
+        openScopesAtResolve.append(openScopedAccessKeys)
         if bookmarkResolutionFailures.contains(bookmark.key) {
             return nil
         }
@@ -256,7 +260,11 @@ final class MockFolderAccessService: FolderAccessServicing {
         return ScopedAccessOutcome(access: SecurityScopedFolderAccess(), startedKeys: startedKeys)
     }
 
+    /// Snapshot of `openScopedAccessKeys` recorded on each `validateFolder` call.
+    nonisolated(unsafe) var openScopesAtValidation: [[[String]]] = []
+
     nonisolated func validateFolder(_ url: URL, role: FolderRole) throws {
+        openScopesAtValidation.append(openScopedAccessKeys)
         if let error = validationFailures[url.path] {
             throw error
         }
