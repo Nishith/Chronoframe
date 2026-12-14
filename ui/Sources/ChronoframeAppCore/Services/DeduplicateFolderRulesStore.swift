@@ -42,27 +42,54 @@ public struct DeduplicateFolderRulesFileStore: DeduplicateFolderRulesStoring {
         self.directory = directory
     }
 
+    private enum RootIdentityLookup {
+        case identity(String)
+        case volumeHasNoUUID
+        case rootUnavailable
+    }
+
     /// Opaque key for the root's identity, or nil when the root cannot be examined (not mounted,
     /// no scope, or a volume without a UUID). Stable across a rename of the folder or its volume.
     public static func folderIdentityKey(for folderPath: String) -> String? {
+        guard case let .identity(key) = lookupRootIdentity(for: folderPath) else { return nil }
+        return key
+    }
+
+    private static func lookupRootIdentity(for folderPath: String) -> RootIdentityLookup {
         let url = URL(fileURLWithPath: folderPath, isDirectory: true)
-        guard
-            let uuid = try? url.resourceValues(forKeys: [.volumeUUIDStringKey]).volumeUUIDString
-        else { return nil }
         var status = stat()
-        guard stat(url.path, &status) == 0, (status.st_mode & S_IFMT) == S_IFDIR else { return nil }
+        guard stat(url.path, &status) == 0, (status.st_mode & S_IFMT) == S_IFDIR else {
+            return .rootUnavailable
+        }
+        let values: URLResourceValues
+        do {
+            values = try url.resourceValues(forKeys: [.volumeUUIDStringKey])
+        } catch {
+            return .rootUnavailable
+        }
+        guard let uuid = values.volumeUUIDString, !uuid.isEmpty else {
+            return .volumeHasNoUUID
+        }
         let identity = "\(uuid)|\(status.st_ino)"
-        return SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
+        let hash = SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
+        return .identity(hash)
     }
 
     public func load(folderPath: String) -> DeduplicateFolderRulesLoad {
-        let identityURL = identityFileURL(forFolderPath: folderPath)
-        if let identityURL {
-            let result = Self.followingTheRoot(read(identityURL), folderPath: folderPath)
+        let lookup = Self.lookupRootIdentity(for: folderPath)
+        let identityURL: URL?
+        switch lookup {
+        case let .identity(key):
+            let url = directory.appendingPathComponent("id-\(key)").appendingPathExtension("json")
+            let result = Self.followingTheRoot(read(url), folderPath: folderPath)
             if result != .none { return result }
+            identityURL = url
+        case .volumeHasNoUUID, .rootUnavailable:
+            identityURL = nil
         }
-        // No identity-keyed file: either the root's identity cannot be read, or the list was
-        // written by an earlier build under the path key.
+
+        // No identity-keyed file matched: check the legacy path-keyed file (for earlier builds
+        // or volumes without a UUID).
         let legacyURL = pathFileURL(forFolderPath: folderPath)
         let legacy = Self.followingTheRoot(read(legacyURL), folderPath: folderPath)
         if let identityURL, case .loaded(let rules) = legacy {
@@ -72,7 +99,31 @@ public struct DeduplicateFolderRulesFileStore: DeduplicateFolderRulesStoring {
                 try? FileManager.default.removeItem(at: legacyURL)
             }
         }
-        return legacy
+        if legacy != .none {
+            return legacy
+        }
+
+        // INV-35 (CF-21): When the root cannot be examined (unmounted volume, EACCES, closed
+        // sandbox scope) and identity-keyed rules exist (or the rules directory itself cannot be
+        // inspected), we cannot prove this root has no protected folders — fail closed.
+        if case .rootUnavailable = lookup, mayContainIdentityKeyedRules() {
+            return .unreadable
+        }
+        return .none
+    }
+
+    private func mayContainIdentityKeyedRules() -> Bool {
+        switch POSIXFilesystemPresenceChecker().presence(at: directory.path) {
+        case .missing:
+            return false
+        case .inaccessible:
+            return true
+        case .exists:
+            guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else {
+                return true
+            }
+            return names.contains { $0.hasPrefix("id-") && $0.hasSuffix(".json") }
+        }
     }
 
     public func save(_ rules: DeduplicateFolderRules) throws {
