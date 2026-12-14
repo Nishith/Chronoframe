@@ -107,6 +107,47 @@ final class ChronoframeCoreGuardianMirrorExecutorTests: XCTestCase {
     }
 
     // AGENTS-INVARIANT: 24
+    func testMirrorCopyKeepsCreationDateAndFinderTags() throws {
+        let library = try dir("library")
+        let mirror = try dir("mirror")
+        let state = try dir("state")
+        let relative = "2019/07/04/c.jpg"
+        let source = library.appendingPathComponent(relative)
+        try write("tagged", to: source)
+        let created = Date(timeIntervalSince1970: 1_262_304_000)
+        let modified = Date(timeIntervalSince1970: 1_562_241_600)
+        try FileManager.default.setAttributes(
+            [.modificationDate: modified, .creationDate: created],
+            ofItemAtPath: source.path
+        )
+        let tagName = "com.apple.metadata:_kMDItemUserTags"
+        let tagValue = Data("bplist-tags-Red".utf8)
+        XCTAssertEqual(tagValue.withUnsafeBytes { setxattr(source.path, tagName, $0.baseAddress, $0.count, 0, XATTR_NOFOLLOW) }, 0)
+        let identity = try FileIdentityHasher().hashIdentity(at: source)
+
+        let result = try GuardianMirrorExecutor().execute(
+            plan: plan(library: library, mirror: mirror, copies: [
+                GuardianMirrorCopy(relativePath: relative, expectedIdentity: identity, kind: .create),
+            ]),
+            libraryRoot: library,
+            mirrorRoot: mirror,
+            stateDirectory: state
+        )
+
+        XCTAssertEqual(result.copied, [relative])
+        let mirrored = mirror.appendingPathComponent(relative)
+        let attributes = try FileManager.default.attributesOfItem(atPath: mirrored.path)
+        let mirroredCreated = try XCTUnwrap(attributes[.creationDate] as? Date)
+        XCTAssertEqual(mirroredCreated.timeIntervalSince1970, created.timeIntervalSince1970, accuracy: 1)
+        let mirroredModified = try XCTUnwrap(attributes[.modificationDate] as? Date)
+        XCTAssertEqual(mirroredModified.timeIntervalSince1970, modified.timeIntervalSince1970, accuracy: 1)
+        var buffer = [UInt8](repeating: 0, count: 256)
+        let length = getxattr(mirrored.path, tagName, &buffer, buffer.count, 0, XATTR_NOFOLLOW)
+        XCTAssertEqual(length, tagValue.count, "Finder tags must be copied to the mirror")
+        if length > 0 { XCTAssertEqual(Data(buffer.prefix(length)), tagValue) }
+    }
+
+    // AGENTS-INVARIANT: 24
     func testRefusesToWriteThroughASymlinkedFolderInsideTheMirror() throws {
         let library = try dir("library")
         let mirror = try dir("mirror")

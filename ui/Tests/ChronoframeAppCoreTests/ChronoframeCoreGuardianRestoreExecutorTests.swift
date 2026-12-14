@@ -965,4 +965,39 @@ final class ChronoframeCoreGuardianRestoreExecutorTests: XCTestCase {
             Data("good-bytes".utf8)
         )
     }
+
+    // AGENTS-INVARIANT: 25
+    func testPrimaryEditedWhileReplacementIsStagedIsPutBackAndRefused() throws {
+        let relative = "2024/04/30/a.jpg"
+        let fixture = try corruptRestoreFixture(relative: relative)
+        let primary = fixture.library.appendingPathComponent(relative)
+
+        // Another app saves a new version of the file while the replacement is being
+        // copied from the mirror, after the pre-staging check passed.
+        var executor = GuardianRestoreExecutor()
+        executor.afterStagingBeforeIntent = { _ in
+            try Data("edited-by-user".utf8).write(to: primary)
+        }
+
+        let result = try executor.execute(
+            plan: fixture.plan,
+            selectedPaths: [relative],
+            libraryRoot: fixture.library,
+            mirrorRoot: fixture.mirror,
+            stateDirectory: fixture.state
+        )
+
+        XCTAssertEqual(result.restored, [])
+        XCTAssertEqual(result.blockedAtCommit, [
+            GuardianRestoreCommitBlock(relativePath: relative, reason: .primaryChangedSincePlanning),
+        ])
+        // The user's edit is back in place, not displaced into quarantine.
+        XCTAssertEqual(try Data(contentsOf: primary), Data("edited-by-user".utf8))
+        let quarantine = fixture.library.appendingPathComponent(GuardianRestoreExecutor.quarantineDirectoryName)
+        XCTAssertNil(locateFile(named: "a.jpg", under: quarantine))
+        XCTAssertEqual(try restoreTempNames(in: primary.deletingLastPathComponent()), [])
+        // Nothing is left for recovery to undo.
+        XCTAssertEqual(try GuardianRestoreExecutor().recoverPendingRestores(in: fixture.state, libraryRoot: fixture.library), [])
+        XCTAssertEqual(try Data(contentsOf: primary), Data("edited-by-user".utf8))
+    }
 }

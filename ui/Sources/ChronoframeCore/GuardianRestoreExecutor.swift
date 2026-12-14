@@ -388,6 +388,27 @@ public struct GuardianRestoreExecutor: Sendable {
                 try? FileManager.default.removeItem(at: temporaryURL)
                 throw error
             }
+
+            // Another app may have changed the primary while the replacement was being
+            // staged. Check what was actually moved aside: if it is not the corrupt
+            // file that was reviewed, put it back and refuse (INV-25).
+            let quarantinedIdentity = try? hashRegularFileNoFollow(at: destination)
+            if quarantinedIdentity == nil || quarantinedIdentity != action.expectedCurrentPrimaryIdentity {
+                try? FileManager.default.removeItem(at: temporaryURL)
+                do {
+                    try Self.atomicRenameNoOverwrite(from: destination.path, to: primaryURL.path)
+                } catch {
+                    throw GuardianRestoreExecutorError.rollbackFailed(
+                        relativePath: action.relativePath,
+                        quarantinePath: destination.path
+                    )
+                }
+                try? appendJournal(
+                    JournalEntry(relativePath: action.relativePath, state: .rolledBack, quarantinePath: destination.path),
+                    to: journalURL
+                )
+                return .blocked(.primaryChangedSincePlanning)
+            }
         }
 
         // Atomically install the already-verified replacement without overwriting.

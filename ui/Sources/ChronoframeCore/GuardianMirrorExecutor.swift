@@ -320,14 +320,34 @@ public struct GuardianMirrorExecutor: Sendable {
                 }
             }
         }
-        // Keep the primary's permission bits and dates, as the former
-        // FileManager.copyItem did, so the mirror is a faithful second copy.
+        // Keep the primary's metadata, as the former FileManager.copyItem did, so the
+        // mirror is a faithful second copy: extended attributes (Finder tags) and
+        // ACL, permission bits, and access, modification and creation dates. Dates
+        // can be the only record of when a photo was taken.
         var sourceStat = stat()
         guard fstat(sourceDescriptor, &sourceStat) == 0 else { throw posixError() }
+        guard fcopyfile(sourceDescriptor, out, nil, copyfile_flags_t(COPYFILE_ACL | COPYFILE_XATTR)) == 0 else {
+            throw posixError()
+        }
         guard fchmod(out, sourceStat.st_mode & 0o7777) == 0 else { throw posixError() }
         var times = [sourceStat.st_atimespec, sourceStat.st_mtimespec]
         guard futimens(out, &times) == 0 else { throw posixError() }
+        // Set last: an earlier modification date would otherwise pull it forward.
+        try setCreationDate(sourceStat.st_birthtimespec, on: out)
         try ReceiptDurability.flushFileDescriptor(out, for: destinationURL)
+    }
+
+    private static func setCreationDate(_ date: timespec, on descriptor: Int32) throws {
+        var attributes = attrlist()
+        attributes.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
+        attributes.commonattr = attrgroup_t(ATTR_CMN_CRTIME)
+        var value = date
+        let result = withUnsafeMutablePointer(to: &attributes) { attributesPointer in
+            withUnsafeMutablePointer(to: &value) { valuePointer in
+                fsetattrlist(descriptor, attributesPointer, valuePointer, MemoryLayout<timespec>.size, 0)
+            }
+        }
+        guard result == 0 else { throw posixError() }
     }
 
     private static func hasSymlinkComponent(inRelativePath relativePath: String, under root: URL) -> Bool {
