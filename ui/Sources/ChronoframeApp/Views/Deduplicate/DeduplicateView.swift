@@ -139,11 +139,12 @@ struct DeduplicateView: View {
             appState: appState,
             meter: .dedupe,
             insets: EdgeInsets(
-                top: 0,
+                top: 6,
                 leading: DesignTokens.Layout.sectionSpacing,
                 bottom: 8,
                 trailing: DesignTokens.Layout.sectionSpacing
-            )
+            ),
+            fillsWidth: true
         )
     }
 
