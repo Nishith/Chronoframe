@@ -198,7 +198,7 @@ public enum DeduplicatePairDetector {
     /// deletion fanout is gated on *every* owner being deleted (Keep-wins).
     public static func detectSidecars(for mediaPaths: [String]) -> [String: [String]] {
         var result: [String: [String]] = [:]
-        var directoryListings: [String: [String: [String]]] = [:]
+        var directoryListings: [String: DirectoryListing] = [:]
         for path in mediaPaths {
             let url = URL(fileURLWithPath: path)
             let directory = url.deletingLastPathComponent()
@@ -206,42 +206,44 @@ public enum DeduplicatePairDetector {
             let fullName = url.lastPathComponent
             var found: [String] = []
             for ext in [".xmp", ".aae"].filter(sidecarExtensions.contains) {
-                if ext == ".aae" {
-                    var candidateNames = [stem + ext, fullName + ext]
-                    // iOS edit form: IMG_<digits>.<ext> owns IMG_E<digits>.aae.
-                    let digits = String(stem.dropFirst(4))
-                    if stem.count > 4, stem.prefix(4).uppercased() == "IMG_",
-                       digits.allSatisfy({ $0.isASCII && $0.isNumber }) {
-                        candidateNames.append("IMG_E" + digits + ext)
-                    }
-                    for resolved in onDiskSidecarPaths(
+                let candidateNames = candidateSidecarNames(forFileName: fullName, stem: stem, extension: ext)
+                if ext == ".xmp" {
+                    // On real directories, resolve against the directory's entries so
+                    // `.xmp` uses its exact on-disk spelling (INV-14: mixed-case owners
+                    // like Photo.jpg and photo.dng on case-insensitive APFS share one
+                    // canonical sidecar path). Fall back to direct probing only when
+                    // the directory is synthetic/unreadable (e.g. unit-test stubs).
+                    if let resolved = onDiskSidecarPathsIfListed(
                         named: candidateNames,
                         in: directory,
                         listings: &directoryListings
-                    ) where !found.contains(resolved) {
-                        found.append(resolved)
+                    ) {
+                        for entry in resolved where !found.contains(entry) {
+                            found.append(entry)
+                        }
+                    } else {
+                        for name in candidateNames {
+                            let candidatePath = directory.appendingPathComponent(name).path
+                            if !found.contains(candidatePath), sidecarFileExists(candidatePath) {
+                                found.append(candidatePath)
+                            }
+                        }
                     }
                     continue
                 }
-                // Replaced-extension form: photo.xmp
-                let replaced = directory.appendingPathComponent(stem + ext).path
-                if sidecarFileExists(replaced) {
-                    found.append(replaced)
-                }
-                // Appended form: photo.jpg.xmp
-                let appended = directory.appendingPathComponent(fullName + ext).path
-                if appended != replaced, sidecarFileExists(appended) {
-                    found.append(appended)
+                for resolved in onDiskSidecarPaths(
+                    named: candidateNames,
+                    in: directory,
+                    listings: &directoryListings
+                ) where !found.contains(resolved) {
+                    found.append(resolved)
                 }
             }
             // A Takeout `.json` Organize copied beside this photo: the appended
             // form only (`photo.jpg.json`, `photo.jpg.supplemental-metadata.json`),
             // never `photo.json`. Resolved against the directory's entries.
             for resolved in onDiskSidecarPaths(
-                named: [
-                    fullName + TakeoutSidecarResolver.jsonExtension,
-                    fullName + TakeoutSidecarResolver.supplementalSuffix + TakeoutSidecarResolver.jsonExtension,
-                ],
+                named: takeoutJSONCandidateNames(forFileName: fullName),
                 in: directory,
                 listings: &directoryListings
             ) where !found.contains(resolved) {
@@ -254,28 +256,108 @@ public enum DeduplicatePairDetector {
         return result
     }
 
+    /// Canonical NFC, lowercased key for grouping sidecar ownership across
+    /// case-insensitive volumes (APFS default) and mixed-case inputs (INV-14).
+    static func canonicalSidecarKey(for path: String) -> String {
+        URL(fileURLWithPath: path)
+            .standardizedFileURL
+            .path
+            .precomposedStringWithCanonicalMapping
+            .lowercased()
+    }
+
+    /// Returns true if `photoURL` in the same directory could own `sidecarFileName`
+    /// under any supported sidecar convention (`.xmp`, `.aae`, `IMG_E<digits>.aae`,
+    /// or Takeout `.json` / `.supplemental-metadata.json`), matched case-insensitively
+    /// on NFC-normalized filenames.
+    static func photoOwnsSidecar(photoURL: URL, sidecarFileName: String) -> Bool {
+        let target = sidecarFileName.precomposedStringWithCanonicalMapping.lowercased()
+        let fullName = photoURL.lastPathComponent
+        let stem = photoURL.deletingPathExtension().lastPathComponent
+        var candidates: [String] = []
+        for ext in [".xmp", ".aae"].filter(sidecarExtensions.contains) {
+            candidates.append(contentsOf: candidateSidecarNames(forFileName: fullName, stem: stem, extension: ext))
+        }
+        candidates.append(contentsOf: takeoutJSONCandidateNames(forFileName: fullName))
+        return candidates.contains { $0.precomposedStringWithCanonicalMapping.lowercased() == target }
+    }
+
+    private static func candidateSidecarNames(
+        forFileName fullName: String,
+        stem: String,
+        extension ext: String
+    ) -> [String] {
+        var candidateNames = [stem + ext]
+        let appended = fullName + ext
+        if appended != candidateNames[0] {
+            candidateNames.append(appended)
+        }
+        if ext == ".aae" {
+            // iOS edit form: IMG_<digits>.<ext> owns IMG_E<digits>.aae.
+            let digits = String(stem.dropFirst(4))
+            if stem.count > 4, stem.prefix(4).uppercased() == "IMG_",
+               digits.allSatisfy({ $0.isASCII && $0.isNumber }) {
+                candidateNames.append("IMG_E" + digits + ext)
+            }
+        }
+        return candidateNames
+    }
+
+    private static func takeoutJSONCandidateNames(forFileName fullName: String) -> [String] {
+        [
+            fullName + TakeoutSidecarResolver.jsonExtension,
+            fullName + TakeoutSidecarResolver.supplementalSuffix + TakeoutSidecarResolver.jsonExtension,
+        ]
+    }
+
+    private enum DirectoryListing {
+        case listed([String: [String]])
+        case unreadable
+    }
+
     /// Resolves each candidate name against the directory's real entries
-    /// (case-insensitive), so the returned paths use the on-disk spelling and
-    /// work on case-sensitive volumes. Each directory is listed at most once
-    /// per `detectSidecars` call. Existence is still confirmed through
-    /// `sidecarFileExists`.
+    /// (case-insensitive, NFC-normalized), so the returned paths use the on-disk
+    /// spelling and work on both case-insensitive APFS and case-sensitive volumes.
+    /// Each directory is listed at most once per `detectSidecars` call. Existence
+    /// is still confirmed through `sidecarFileExists`.
     private static func onDiskSidecarPaths(
         named candidateNames: [String],
         in directory: URL,
-        listings: inout [String: [String: [String]]]
+        listings: inout [String: DirectoryListing]
     ) -> [String] {
+        onDiskSidecarPathsIfListed(named: candidateNames, in: directory, listings: &listings) ?? []
+    }
+
+    private static func onDiskSidecarPathsIfListed(
+        named candidateNames: [String],
+        in directory: URL,
+        listings: inout [String: DirectoryListing]
+    ) -> [String]? {
         let directoryPath = directory.path
-        if listings[directoryPath] == nil {
+        let listing: DirectoryListing
+        if let cached = listings[directoryPath] {
+            listing = cached
+        } else if let entries = try? FileManager.default.contentsOfDirectory(atPath: directoryPath) {
             var entriesByLowercasedName: [String: [String]] = [:]
-            let entries = ((try? FileManager.default.contentsOfDirectory(atPath: directoryPath)) ?? []).sorted()
-            for entry in entries {
-                entriesByLowercasedName[entry.lowercased(), default: []].append(entry)
+            for entry in entries.sorted() {
+                let key = entry.precomposedStringWithCanonicalMapping.lowercased()
+                entriesByLowercasedName[key, default: []].append(entry)
             }
-            listings[directoryPath] = entriesByLowercasedName
+            listing = .listed(entriesByLowercasedName)
+            listings[directoryPath] = listing
+        } else {
+            listing = .unreadable
+            listings[directoryPath] = listing
+        }
+        guard case let .listed(entriesByLowercasedName) = listing else {
+            return nil
         }
         var resolved: [String] = []
-        for lowercasedName in Set(candidateNames.map { $0.lowercased() }).sorted() {
-            for entry in listings[directoryPath]?[lowercasedName] ?? [] {
+        var seenKeys: Set<String> = []
+        for candidate in candidateNames {
+            let key = candidate.precomposedStringWithCanonicalMapping.lowercased()
+            guard seenKeys.insert(key).inserted else { continue }
+            for entry in entriesByLowercasedName[key] ?? [] {
                 let entryPath = directory.appendingPathComponent(entry).path
                 if sidecarFileExists(entryPath) {
                     resolved.append(entryPath)

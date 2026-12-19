@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 // MARK: - Guardian library probe (Phase 1)
@@ -42,17 +43,35 @@ public struct GuardianLibraryProbe: Sendable {
         var isSet: Bool { lock.lock(); defer { lock.unlock() }; return flagged }
     }
 
+    /// Device + inode identity of a file on disk (`st_dev`, `st_ino`). Keying
+    /// hard-link deduplication on both prevents a nested mount point with a
+    /// colliding inode from reusing another filesystem's digest (CF-43, INV-23).
+    struct FileNodeKey: Hashable, Sendable {
+        var device: Int64
+        var inode: UInt64
+    }
+
     private let hasher: FileIdentityHasher
+    private let fileNodeKeyProvider: @Sendable (URL) -> FileNodeKey?
 
     public init(hasher: FileIdentityHasher = FileIdentityHasher()) {
         self.hasher = hasher
+        self.fileNodeKeyProvider = Self.defaultFileNodeKey(of:)
     }
 
-    /// A probed file plus the inode used to de-duplicate hard links. `inode` is nil
-    /// when the file could not be stat'd.
+    init(
+        hasher: FileIdentityHasher = FileIdentityHasher(),
+        fileNodeKeyProvider: @escaping @Sendable (URL) -> FileNodeKey?
+    ) {
+        self.hasher = hasher
+        self.fileNodeKeyProvider = fileNodeKeyProvider
+    }
+
+    /// A probed file plus the `(st_dev, st_ino)` key used to de-duplicate hard
+    /// links. `nodeKey` is nil when the file could not be stat'd.
     private struct Probed {
         var observation: GuardianFileObservation
-        var inode: UInt64?
+        var nodeKey: FileNodeKey?
     }
 
     public func probe(
@@ -60,23 +79,71 @@ public struct GuardianLibraryProbe: Sendable {
         isCancelled: @Sendable () -> Bool = { false }
     ) throws -> Result {
         var observations: [GuardianFileObservation] = []
-        var firstByInode: [UInt64: GuardianFileObservation] = [:]
+        var firstByNodeKey: [FileNodeKey: GuardianFileObservation] = [:]
         let partial = PartialFlag()
 
         try MediaDiscovery.enumerateMediaFiles(
             at: libraryRoot,
             isCancelled: isCancelled,
-            onDirectoryIssue: { _ in partial.mark() }
+            onDirectoryIssue: { _ in partial.mark() },
+            onExcluded: { excluded in
+                switch excluded.reason {
+                case .cloudDataless:
+                    let url = URL(fileURLWithPath: excluded.path)
+                    let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+                    let fileType = attributes?[.type] as? FileAttributeType
+                    if fileType == .typeRegular {
+                        guard MediaLibraryRules.isSupportedMediaFile(path: excluded.path) else { return }
+                        guard let key = GuardianPathNormalization.relativeKey(of: url, underRoot: libraryRoot) else {
+                            partial.mark()
+                            return
+                        }
+                        let size = (attributes?[.size] as? NSNumber)?.int64Value ?? 0
+                        let mtime = (attributes?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+                        observations.append(
+                            GuardianFileObservation(
+                                relativePath: key,
+                                size: size,
+                                modificationTime: mtime,
+                                digest: nil,
+                                outcome: .dataless
+                            )
+                        )
+                    } else {
+                        // An evicted directory (or an entry whose type could not be read) may hide
+                        // tracked files beneath it; mark the scan partial so none read as missing.
+                        partial.mark()
+                    }
+                case .attributesUnreadable:
+                    partial.mark()
+                    let url = URL(fileURLWithPath: excluded.path)
+                    if MediaLibraryRules.isSupportedMediaFile(path: excluded.path),
+                       let key = GuardianPathNormalization.relativeKey(of: url, underRoot: libraryRoot) {
+                        observations.append(
+                            GuardianFileObservation(
+                                relativePath: key,
+                                size: 0,
+                                modificationTime: 0,
+                                digest: nil,
+                                outcome: .unreadable
+                            )
+                        )
+                    }
+                case .hidden, .symlinkOrPackage, .skipRule, .unsupportedType, .outsideRoot:
+                    break
+                }
+            }
         ) { path in
             let url = URL(fileURLWithPath: path)
             guard let key = GuardianPathNormalization.relativeKey(of: url, underRoot: libraryRoot) else {
                 return
             }
-            // A further name for an inode already read is not hashed again; it takes
-            // the first name's reading (same bytes, same size and modification time).
-            // The dictionary is mutated here rather than passed as inout across the
-            // closure boundary.
-            if let inode = Self.inode(of: url), let first = firstByInode[inode] {
+            // A further name for an inode already read on the same device is not
+            // hashed again; it takes the first name's reading (same bytes, same
+            // size and modification time). The dictionary is mutated here rather
+            // than passed as inout across the closure boundary.
+            let nodeKey = fileNodeKeyProvider(url)
+            if let nodeKey, let first = firstByNodeKey[nodeKey] {
                 observations.append(
                     GuardianFileObservation(
                         relativePath: key,
@@ -88,9 +155,9 @@ public struct GuardianLibraryProbe: Sendable {
                 )
                 return
             }
-            let probed = observe(url: url, relativeKey: key)
-            if let inode = probed.inode {
-                firstByInode[inode] = probed.observation
+            let probed = observe(url: url, relativeKey: key, nodeKey: nodeKey)
+            if let probedKey = probed.nodeKey {
+                firstByNodeKey[probedKey] = probed.observation
             }
             observations.append(probed.observation)
         }
@@ -98,12 +165,13 @@ public struct GuardianLibraryProbe: Sendable {
         return Result(observations: observations, partialScan: partial.isSet)
     }
 
-    private static func inode(of url: URL) -> UInt64? {
-        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
-        return (attributes?[.systemFileNumber] as? NSNumber)?.uint64Value
+    private static func defaultFileNodeKey(of url: URL) -> FileNodeKey? {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else { return nil }
+        return FileNodeKey(device: Int64(info.st_dev), inode: UInt64(info.st_ino))
     }
 
-    private func observe(url: URL, relativeKey: String) -> Probed {
+    private func observe(url: URL, relativeKey: String, nodeKey: FileNodeKey?) -> Probed {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path) else {
             return Probed(
                 observation: GuardianFileObservation(
@@ -113,11 +181,10 @@ public struct GuardianLibraryProbe: Sendable {
                     digest: nil,
                     outcome: .unreadable
                 ),
-                inode: nil
+                nodeKey: nil
             )
         }
 
-        let inode = (attributes[.systemFileNumber] as? NSNumber)?.uint64Value
         let size = (attributes[.size] as? NSNumber)?.int64Value ?? 0
         let mtime = (attributes[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
 
@@ -130,7 +197,7 @@ public struct GuardianLibraryProbe: Sendable {
                     digest: digest,
                     outcome: outcome
                 ),
-                inode: inode
+                nodeKey: nodeKey
             )
         }
 

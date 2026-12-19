@@ -14,6 +14,7 @@ final class SetupCoordinator {
     private let bookmarkPathResolver: BookmarkPathResolver
     private let navigate: @MainActor (AppRoute) -> Void
     private let setTransientErrorMessage: @MainActor (String?) -> Void
+    private let isRunActive: @MainActor () -> Bool
     /// The staging directory this coordinator built for the current folder
     /// list, so it can be removed when the list is rebuilt or shrinks.
     private var stagingDirectory: URL?
@@ -35,7 +36,8 @@ final class SetupCoordinator {
         droppedItemStager: DroppedItemStager,
         bookmarkPathResolver: BookmarkPathResolver,
         navigate: @escaping @MainActor (AppRoute) -> Void,
-        setTransientErrorMessage: @escaping @MainActor (String?) -> Void
+        setTransientErrorMessage: @escaping @MainActor (String?) -> Void,
+        isRunActive: @escaping @MainActor () -> Bool = { false }
     ) {
         self.preferencesStore = preferencesStore
         self.setupStore = setupStore
@@ -46,15 +48,23 @@ final class SetupCoordinator {
         self.bookmarkPathResolver = bookmarkPathResolver
         self.navigate = navigate
         self.setTransientErrorMessage = setTransientErrorMessage
+        self.isRunActive = isRunActive
+    }
+
+    private func canMutateSetupDuringSession() -> Bool {
+        !isRunActive()
     }
 
     func bootstrap(restoreBookmarks: Bool = true) {
         droppedItemStager.cleanupAllStagingDirectories()
         if restoreBookmarks {
-            bookmarkPathResolver.restoreManualPaths(into: setupStore)
-            restoreSourceItems()
+            bookmarkPathResolver.restoreManualPaths(into: setupStore, mounting: .never)
+            restoreSourceItems(mounting: .never)
         }
         refreshProfiles()
+        if restoreBookmarks, let activeProfile = setupStore.activeProfile {
+            bookmarkPathResolver.restoreProfilePaths(named: activeProfile.name, into: setupStore, mounting: .never)
+        }
         reloadHistory(destinationRoot: setupStore.destinationPath)
     }
 
@@ -68,6 +78,7 @@ final class SetupCoordinator {
     }
 
     func chooseSourceFolder() async {
+        guard canMutateSetupDuringSession() else { return }
         let startingPath = droppedItemStager.isStagingPath(setupStore.sourcePath) ? nil : setupStore.sourcePath
         let chosen = folderAccessService.chooseFolders(
             startingAt: startingPath,
@@ -84,6 +95,7 @@ final class SetupCoordinator {
     /// chosen folder goes through the same validation and bookmark path as every other source and becomes
     /// the one source folder. True only when that folder is now the source.
     func chooseSourceFolder(openingAt directory: URL?) async -> Bool {
+        guard canMutateSetupDuringSession() else { return false }
         let prompt = "Choose This Folder"
         let chosen: URL?
         if let directory {
@@ -110,11 +122,12 @@ final class SetupCoordinator {
     /// leaves profile mode, but only once the list was applied, so a failed add
     /// doesn't leave the store half-switched.
     private func addSourceItemsReportingApplied(_ urls: [URL]) async -> Bool {
-        guard !urls.isEmpty else { return false }
+        guard !urls.isEmpty, canMutateSetupDuringSession() else { return false }
         return await serializedListEdit { await self.addSourceItemsNow(urls) }
     }
 
     private func addSourceItemsNow(_ urls: [URL]) async -> Bool {
+        guard canMutateSetupDuringSession() else { return false }
 
         // Hold security-scoped access across validation, the staging manifest
         // and bookmark creation, then release on return. (Open-panel URLs are
@@ -170,7 +183,9 @@ final class SetupCoordinator {
     }
 
     func removeSourceItem(_ url: URL) async {
+        guard canMutateSetupDuringSession() else { return }
         await serializedListEdit {
+            guard self.canMutateSetupDuringSession() else { return }
             let before = self.currentSourceItemList()
             var list = before
             list.remove(url)
@@ -239,11 +254,40 @@ final class SetupCoordinator {
         }
     }
 
+    /// Symmetric to `adoptProfileDestination`: choosing a manual destination
+    /// while a profile is active leaves profile mode while preserving the
+    /// profile's source folder and bookmark as the manual source.
+    private func adoptProfileSource() async {
+        let name = setupStore.selectedProfileName
+        let path = setupStore.sourcePath
+        guard setupStore.usingProfile, !name.isEmpty else { return }
+        guard !path.isEmpty, !droppedItemStager.isStagingPath(path) else {
+            return
+        }
+        preferencesStore.lastManualSourcePath = path
+        let manualKey = bookmarkPathResolver.bookmarkKey(for: .source, profileName: nil)
+        let profileKey = bookmarkPathResolver.bookmarkKey(for: .source, profileName: name)
+        if preferencesStore.bookmark(for: manualKey)?.path != path {
+            if let bookmark = preferencesStore.bookmark(for: profileKey), bookmark.path == path {
+                preferencesStore.storeBookmark(FolderBookmark(key: manualKey, path: bookmark.path, data: bookmark.data))
+            } else {
+                preferencesStore.removeBookmark(for: manualKey)
+            }
+        }
+        await bookmarkPathResolver.persistSourceItemBookmarks(for: [])
+        preferencesStore.manualSourceItemPaths = [path]
+        let sourceURL = URL(fileURLWithPath: path)
+        setupStore.sourceURL = sourceURL
+        setupStore.setSourceItems([sourceURL])
+    }
+
     func selectSourceFolder(_ url: URL) async {
+        guard canMutateSetupDuringSession() else { return }
         await serializedListEdit { await self.selectSourceFolderNow(url) }
     }
 
     private func selectSourceFolderNow(_ url: URL) async {
+        guard canMutateSetupDuringSession() else { return }
         // Hold security-scoped access across the off-main validation and
         // bookmark creation below, then release on return. (Open-panel URLs are
         // already granted via Powerbox, so this is a harmless no-op for them.)
@@ -263,10 +307,17 @@ final class SetupCoordinator {
             return
         }
 
+        let leavingProfile = setupStore.usingProfile
+        if leavingProfile {
+            adoptProfileDestination()
+        }
         // An explicit replacement: it also ends the saved list's unreachable entries.
         unreachableSavedItems = []
-        await applySourceItems(list)
-        if !setupStore.usingProfile {
+        let applied = await applySourceItems(list)
+        if applied {
+            if leavingProfile {
+                setupStore.clearProfileSelection()
+            }
             preferencesStore.lastSelectedProfileName = ""
         }
     }
@@ -397,8 +448,8 @@ final class SetupCoordinator {
     /// session (an unmounted drive, a deleted file) are skipped but stay in the
     /// saved list; resolving never deletes a bookmark. The list that was last
     /// chosen wins over the older single folder, even when it holds one item.
-    private func restoreSourceItems() {
-        let saved = resolveSavedSourceItems()
+    private func restoreSourceItems(mounting: BookmarkMounting = .allowed) {
+        let saved = resolveSavedSourceItems(mounting: mounting)
         unreachableSavedItems = saved.filter { $0.url == nil }.map(\.bookmark)
         guard !saved.isEmpty else { return }
 
@@ -450,7 +501,7 @@ final class SetupCoordinator {
     /// Resolves the saved folder list in index order without removing anything:
     /// a bookmark that does not resolve is reported, not deleted (an
     /// inaccessible folder is not a missing one).
-    private func resolveSavedSourceItems() -> [SavedSourceItem] {
+    private func resolveSavedSourceItems(mounting: BookmarkMounting) -> [SavedSourceItem] {
         let prefix = Self.sourceItemKeyPrefix
         let keys = preferencesStore.bookmarkKeys(withPrefix: prefix)
             .compactMap { key -> (index: Int, key: String)? in
@@ -460,7 +511,7 @@ final class SetupCoordinator {
             .map(\.key)
         return keys.compactMap { key in
             guard let bookmark = preferencesStore.bookmark(for: key) else { return nil }
-            guard let resolved = folderAccessService.resolveBookmark(bookmark) else {
+            guard let resolved = folderAccessService.resolveBookmark(bookmark, mounting: mounting) else {
                 return SavedSourceItem(bookmark: bookmark, url: nil)
             }
             if let refreshed = resolved.refreshedBookmark {
@@ -491,7 +542,7 @@ final class SetupCoordinator {
     }
 
     func applyDrop(urls: [URL]) async {
-        guard !urls.isEmpty else { return }
+        guard !urls.isEmpty, canMutateSetupDuringSession() else { return }
 
         // Adding leaves profile mode only once the drop has been applied, so a
         // failed drop doesn't leave the store half-switched, and the window
@@ -502,6 +553,7 @@ final class SetupCoordinator {
     }
 
     func chooseDestinationFolder() async {
+        guard canMutateSetupDuringSession() else { return }
         guard let url = folderAccessService.chooseFolder(
             startingAt: setupStore.destinationPath,
             prompt: "Choose Destination Folder"
@@ -513,6 +565,7 @@ final class SetupCoordinator {
     }
 
     func selectDestinationFolder(_ url: URL) async {
+        guard canMutateSetupDuringSession() else { return }
         let didAccess = url.startAccessingSecurityScopedResource()
         defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
 
@@ -529,17 +582,21 @@ final class SetupCoordinator {
             return
         }
 
+        let leavingProfile = setupStore.usingProfile
+        if leavingProfile {
+            await adoptProfileSource()
+            setupStore.clearProfileSelection()
+        }
         setupStore.destinationPath = url.path
         preferencesStore.lastManualDestinationPath = url.path
+        preferencesStore.lastSelectedProfileName = ""
         await bookmarkPathResolver.persistBookmark(for: url, role: .destination, profileName: nil)
         // Scope is still held here, so the destination scan can read it.
         await historyStore.refresh(destinationRoot: url.path)
-        if !setupStore.usingProfile {
-            preferencesStore.lastSelectedProfileName = ""
-        }
     }
 
     func useProfile(named name: String) {
+        guard canMutateSetupDuringSession() else { return }
         setupStore.selectProfile(named: name)
         preferencesStore.lastSelectedProfileName = setupStore.selectedProfileName
 
@@ -552,6 +609,7 @@ final class SetupCoordinator {
     }
 
     func clearSelectedProfile() {
+        guard canMutateSetupDuringSession() else { return }
         setupStore.clearProfileSelection()
         preferencesStore.lastSelectedProfileName = ""
         bookmarkPathResolver.restoreManualPaths(into: setupStore)
@@ -575,6 +633,7 @@ final class SetupCoordinator {
     }
 
     func saveCurrentPathsAsProfile() {
+        guard canMutateSetupDuringSession() else { return }
         let name = setupStore.newProfileName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else {
             setTransientErrorMessage(String(localized: "Enter a profile name before saving.", bundle: .module))
@@ -631,6 +690,7 @@ final class SetupCoordinator {
     }
 
     func deleteProfile(named name: String) {
+        guard canMutateSetupDuringSession() else { return }
         do {
             try profilesRepository.deleteProfile(named: name)
             bookmarkPathResolver.removeBookmark(for: .source, profileName: name)

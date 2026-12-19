@@ -119,13 +119,14 @@ public enum MediaDiscovery {
         at rootURL: URL,
         isCancelled: @Sendable () -> Bool = { false },
         onDirectoryIssue: (@Sendable (DirectoryIssue) -> Void)? = nil,
+        onExcluded: ((RunExcludedItem) -> Void)? = nil,
         _ body: (String) throws -> Void
     ) throws {
         try enumerateMediaFiles(
             at: rootURL,
             isCancelled: isCancelled,
             onDirectoryIssue: onDirectoryIssue,
-            onExcluded: nil,
+            onExcluded: onExcluded,
             visitCompanionPath: nil,
             body
         )
@@ -413,6 +414,32 @@ public enum MediaDiscovery {
         visitTakeoutCandidatePath: ((String) throws -> Void)? = nil
     ) throws {
         var seen = Set<String>()
+        var seenFiles = Set<String>()
+        var seenCompanions = Set<String>()
+        var seenTakeoutCandidates = Set<String>()
+
+        func canonicalKey(for path: String) -> String {
+            URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
+        }
+
+        func dedupedVisitFile(_ path: String) throws {
+            if seenFiles.insert(canonicalKey(for: path)).inserted {
+                try visitFilePath(path)
+            }
+        }
+        func dedupedVisitCompanion(_ path: String) throws {
+            guard let visitCompanionPath else { return }
+            if seenCompanions.insert(canonicalKey(for: path)).inserted {
+                try visitCompanionPath(path)
+            }
+        }
+        func dedupedVisitTakeout(_ path: String) throws {
+            guard let visitTakeoutCandidatePath else { return }
+            if seenTakeoutCandidates.insert(canonicalKey(for: path)).inserted {
+                try visitTakeoutCandidatePath(path)
+            }
+        }
+
         for item in manifest.items {
             try throwIfCancelled(isCancelled)
             let url = URL(fileURLWithPath: item.path).standardizedFileURL
@@ -446,15 +473,23 @@ public enum MediaDiscovery {
             }
 
             if item.isDirectory {
-                try walk(directoryURL: url, isCancelled: isCancelled, onDirectoryIssue: onDirectoryIssue, onExcluded: onExcluded, visitFilePath: visitFilePath, visitCompanionPath: visitCompanionPath, visitTakeoutCandidatePath: visitTakeoutCandidatePath)
+                try walk(
+                    directoryURL: url,
+                    isCancelled: isCancelled,
+                    onDirectoryIssue: onDirectoryIssue,
+                    onExcluded: onExcluded,
+                    visitFilePath: dedupedVisitFile,
+                    visitCompanionPath: visitCompanionPath != nil ? dedupedVisitCompanion : nil,
+                    visitTakeoutCandidatePath: visitTakeoutCandidatePath != nil ? dedupedVisitTakeout : nil
+                )
             } else if !url.lastPathComponent.hasPrefix("."),
                       MediaLibraryRules.isSupportedMediaFile(path: url.path) {
                 if isICloudDataless(url) {
                     onExcluded?(RunExcludedItem(path: url.path, reason: .cloudDataless))
                     continue
                 }
-                try visitFilePath(url.path)
-            } else if let visitCompanionPath,
+                try dedupedVisitFile(url.path)
+            } else if visitCompanionPath != nil,
                       !url.lastPathComponent.hasPrefix("."),
                       !MediaLibraryRules.shouldSkipDiscoveredFile(named: url.lastPathComponent),
                       MediaLibraryRules.isCompanionFile(path: url.path) {
@@ -462,8 +497,8 @@ public enum MediaDiscovery {
                     onExcluded?(RunExcludedItem(path: url.path, reason: .cloudDataless))
                     continue
                 }
-                try visitCompanionPath(url.path)
-            } else if let visitTakeoutCandidatePath,
+                try dedupedVisitCompanion(url.path)
+            } else if visitTakeoutCandidatePath != nil,
                       !url.lastPathComponent.hasPrefix("."),
                       !MediaLibraryRules.shouldSkipDiscoveredFile(named: url.lastPathComponent),
                       MediaLibraryRules.isTakeoutSidecarCandidate(path: url.path) {
@@ -471,7 +506,7 @@ public enum MediaDiscovery {
                     onExcluded?(RunExcludedItem(path: url.path, reason: .cloudDataless))
                     continue
                 }
-                try visitTakeoutCandidatePath(url.path)
+                try dedupedVisitTakeout(url.path)
             } else if url.lastPathComponent.hasPrefix(".") {
                 onExcluded?(RunExcludedItem(path: url.path, reason: .hidden))
             } else if MediaLibraryRules.shouldSkipDiscoveredFile(named: url.lastPathComponent) {

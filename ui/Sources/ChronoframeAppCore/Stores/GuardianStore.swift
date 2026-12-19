@@ -91,6 +91,14 @@ public final class GuardianStore: ObservableObject {
     private let schedulePersistence: any GuardianSchedulePersisting
     private let notifier: (any GuardianNotifying)?
     private var activeToken: GuardianCancellationToken?
+    /// True while a trust acceptance or deletion acknowledgement is being written. A
+    /// scan started in that window could load the manifest before the write lands and
+    /// upsert the stale classification over it, so scans are refused meanwhile (INV-23).
+    private var isUpdatingTrust = false
+    /// Monotonic generation bumped on every library switch/reset so an in-flight
+    /// scan, mirror, restore, or trust decision from a previous library can never
+    /// apply its late result to the newly active library (INV-23/24/25).
+    private var generation: UInt64 = 0
 
     public init(
         engine: any GuardianEngine,
@@ -107,30 +115,87 @@ public final class GuardianStore: ObservableObject {
     // MARK: - Configuration
 
     /// Point the store at a library. Loads its persisted schedule state. When the
-    /// library actually changes, every piece of the previous library's review state
-    /// (report, summary, and — critically — any restore plan and selections) is
-    /// discarded, so a plan reviewed against one library can never be carried over
-    /// and applied to another.
+    /// library actually changes, cancels any in-flight scan, bumps `generation`, and
+    /// discards every piece of the previous library's review state (report, summary,
+    /// and — critically — any restore plan and selections) so a plan reviewed against
+    /// one library can never be carried over and applied to another.
     public func configure(libraryIdentity: GuardianLibraryIdentity, libraryURL: URL) {
-        if self.libraryIdentity != libraryIdentity {
-            report = nil
-            lastScanSummary = nil
-            restorePlan = nil
-            selectedTrustPaths = []
-            selectedRestorePaths = []
-            lastMirrorResult = nil
-            lastRestoreResult = nil
+        let identityChanged = self.libraryIdentity != libraryIdentity
+        let rootChanged: Bool = {
+            guard let existingURL = self.libraryURL else { return false }
+            return !Self.sameRoot(existingURL, libraryURL)
+        }()
+        if identityChanged || rootChanged {
+            cancelAndClearLibraryState()
         }
         self.libraryIdentity = libraryIdentity
         self.libraryURL = libraryURL
         self.scheduleState = schedulePersistence.load(for: libraryIdentity)
     }
 
+    /// Synchronize the store with the active Organize destination path. When the
+    /// destination changes away from the currently loaded library (or becomes empty),
+    /// cancels any in-flight scan and discards stale report/plan state immediately so
+    /// Library A's report can never be acted on against Library B (INV-23/24/25).
+    public func syncLibraryRoot(_ url: URL?) {
+        guard let url else {
+            if libraryIdentity != nil || libraryURL != nil || report != nil || restorePlan != nil || isScanning {
+                cancelAndClearLibraryState()
+                libraryIdentity = nil
+                libraryURL = nil
+                scheduleState = GuardianScheduleState()
+            }
+            return
+        }
+        let configuredMismatch = libraryURL.map { !Self.sameRoot($0, url) } ?? false
+        let reportMismatch = report.map {
+            !Self.sameRoot(URL(fileURLWithPath: $0.libraryRoot, isDirectory: true), url)
+        } ?? false
+        let planMismatch = restorePlan.map {
+            !Self.sameRoot(URL(fileURLWithPath: $0.libraryRoot, isDirectory: true), url)
+        } ?? false
+        if configuredMismatch || reportMismatch || planMismatch {
+            cancelAndClearLibraryState()
+            libraryIdentity = nil
+            libraryURL = nil
+            scheduleState = GuardianScheduleState()
+        }
+    }
+
+    private func cancelAndClearLibraryState() {
+        generation &+= 1
+        activeToken?.cancel()
+        activeToken = nil
+        isScanning = false
+        report = nil
+        lastScanSummary = nil
+        restorePlan = nil
+        selectedTrustPaths = []
+        selectedRestorePaths = []
+        lastMirrorResult = nil
+        lastRestoreResult = nil
+        statusMessage = nil
+    }
+
+    /// Compares two roots by their spelled-out paths only. This runs on the main
+    /// actor, so it must never touch the disk: resolving symlinks on an offline
+    /// network share would freeze the UI. A symlink alias therefore counts as a
+    /// different root, which only ever clears review state or refuses an action.
+    nonisolated static func sameRoot(_ lhs: URL, _ rhs: URL) -> Bool {
+        lexicalPath(lhs) == lexicalPath(rhs)
+    }
+
+    private nonisolated static func lexicalPath(_ url: URL) -> String {
+        var path = url.standardized.path
+        while path.count > 1, path.hasSuffix("/") { path.removeLast() }
+        return path
+    }
+
     // MARK: - Scan
 
     /// Run a manual integrity scan of the configured library.
     public func scan() async {
-        guard let libraryIdentity, let libraryURL, !isScanning else { return }
+        guard let libraryIdentity, let libraryURL, !isScanning, !isUpdatingTrust else { return }
         await runScan(libraryIdentity: libraryIdentity, libraryURL: libraryURL)
     }
 
@@ -140,13 +205,16 @@ public final class GuardianStore: ObservableObject {
     }
 
     private func runScan(libraryIdentity: GuardianLibraryIdentity, libraryURL: URL) async {
+        let scanGeneration = generation
         isScanning = true
         statusMessage = nil
         let token = GuardianCancellationToken()
         activeToken = token
         defer {
-            isScanning = false
-            activeToken = nil
+            if generation == scanGeneration {
+                isScanning = false
+                activeToken = nil
+            }
         }
 
         do {
@@ -155,6 +223,7 @@ public final class GuardianStore: ObservableObject {
                 libraryIdentity: libraryIdentity,
                 isCancelled: { token.isCancelled() }
             )
+            guard generation == scanGeneration, !token.isCancelled() else { return }
             report = outcome.report
             restorePlan = nil
             selectedTrustPaths = []
@@ -171,6 +240,7 @@ public final class GuardianStore: ObservableObject {
                 )
             }
         } catch {
+            guard generation == scanGeneration, !token.isCancelled() else { return }
             statusMessage = CoreL10n.text("Chronoframe couldn't complete the integrity scan. Your files were not changed.")
         }
     }
@@ -186,28 +256,43 @@ public final class GuardianStore: ObservableObject {
     }
 
     /// Promote the selected paths to `trusted`, recording their current bytes as the
-    /// new known-good baseline.
+    /// new known-good baseline. Refused while a scan or restore is in flight so a
+    /// completing scan cannot race with or overwrite the accepted trust rows (INV-23).
     public func acceptSelectedTrust() async {
-        guard let libraryIdentity, let report, !selectedTrustPaths.isEmpty else { return }
+        guard !isScanning, !isRestoring, !isUpdatingTrust,
+              let libraryIdentity, let report, !selectedTrustPaths.isEmpty else { return }
+        let actionGeneration = generation
         let paths = selectedTrustPaths
+        isUpdatingTrust = true
         do {
             try await engine.acceptTrust(relativePaths: paths, report: report, libraryIdentity: libraryIdentity)
+            isUpdatingTrust = false
+            guard generation == actionGeneration else { return }
             selectedTrustPaths = []
             await scan()
         } catch {
+            isUpdatingTrust = false
+            guard generation == actionGeneration else { return }
             statusMessage = CoreL10n.text("Chronoframe couldn't update the trusted baseline. Your files were not changed.")
         }
     }
 
     /// Mark the selected missing paths as intentionally deleted (`retired`).
     public func acknowledgeSelectedDeletions() async {
-        guard let libraryIdentity, let report, !selectedTrustPaths.isEmpty else { return }
+        guard !isScanning, !isRestoring, !isUpdatingTrust,
+              let libraryIdentity, let report, !selectedTrustPaths.isEmpty else { return }
+        let actionGeneration = generation
         let paths = selectedTrustPaths
+        isUpdatingTrust = true
         do {
             try await engine.acknowledgeDeletions(relativePaths: paths, report: report, libraryIdentity: libraryIdentity)
+            isUpdatingTrust = false
+            guard generation == actionGeneration else { return }
             selectedTrustPaths = []
             await scan()
         } catch {
+            isUpdatingTrust = false
+            guard generation == actionGeneration else { return }
             statusMessage = CoreL10n.text("Chronoframe couldn't update the trusted baseline. Your files were not changed.")
         }
     }
@@ -217,15 +302,22 @@ public final class GuardianStore: ObservableObject {
     /// Run a verified mirror using the pinned context. Copies only from currently-
     /// verified primaries; never writes the library.
     public func runMirror(context: GuardianMirrorContext) async {
-        guard let report, !isMirroring else { return }
+        guard let report, !isMirroring, !isScanning, !isRestoring else { return }
+        guard Self.sameRoot(URL(fileURLWithPath: report.libraryRoot, isDirectory: true), context.libraryURL) else {
+            cancelAndClearLibraryState()
+            return
+        }
+        let actionGeneration = generation
         isMirroring = true
         statusMessage = nil
         defer { isMirroring = false }
         do {
             let plan = try await engine.planMirror(context: context, libraryReport: report)
             let result = try await engine.runMirror(context: context, plan: plan)
+            guard generation == actionGeneration else { return }
             lastMirrorResult = result
         } catch {
+            guard generation == actionGeneration else { return }
             statusMessage = Self.message(for: error)
         }
     }
@@ -235,12 +327,19 @@ public final class GuardianStore: ObservableObject {
     /// Build a restore plan for review. Populates `restorePlan`; the user then picks
     /// which restorable paths to heal before `runRestore`.
     public func prepareRestore(libraryURL: URL, mirrorURL: URL) async {
-        guard let report else { return }
+        guard let report, !isScanning, !isRestoring else { return }
+        guard Self.sameRoot(URL(fileURLWithPath: report.libraryRoot, isDirectory: true), libraryURL) else {
+            cancelAndClearLibraryState()
+            return
+        }
+        let actionGeneration = generation
         do {
             let plan = try await engine.planRestore(libraryURL: libraryURL, mirrorURL: mirrorURL, libraryReport: report)
+            guard generation == actionGeneration else { return }
             restorePlan = plan
             selectedRestorePaths = Set(plan.restorable.map(\.relativePath))
         } catch {
+            guard generation == actionGeneration else { return }
             statusMessage = Self.message(for: error)
         }
     }
@@ -262,17 +361,26 @@ public final class GuardianStore: ObservableObject {
 
     /// Heal the selected paths from the mirror using the pinned context.
     public func runRestore(context: GuardianRestoreContext) async {
-        guard !isRestoring, !context.selectedPaths.isEmpty else { return }
+        guard !isRestoring, !isScanning, !context.selectedPaths.isEmpty else { return }
+        let actionGeneration = generation
         isRestoring = true
         statusMessage = nil
         defer { isRestoring = false }
         do {
             let result = try await engine.runRestore(context: context)
+            guard generation == actionGeneration else { return }
             lastRestoreResult = result
             restorePlan = nil
             selectedRestorePaths = []
             await scan()
         } catch {
+            guard generation == actionGeneration else {
+                // The restore still ran against the library it was started on, and a
+                // failure there (a file left in quarantine) must not go unreported.
+                // Name that library, since another one is now showing.
+                statusMessage = Self.restoreMessage(for: error, inLibraryNamed: context.libraryURL.lastPathComponent)
+                return
+            }
             statusMessage = Self.message(for: error)
         }
     }
@@ -290,7 +398,8 @@ public final class GuardianStore: ObservableObject {
         // The plan records the roots it was built for; if they no longer match the
         // roots we are about to act on, refuse rather than restore into the wrong
         // library.
-        guard restorePlan.libraryRoot == libraryURL.path, restorePlan.mirrorRoot == mirrorURL.path else {
+        guard Self.sameRoot(URL(fileURLWithPath: restorePlan.libraryRoot, isDirectory: true), libraryURL),
+              Self.sameRoot(URL(fileURLWithPath: restorePlan.mirrorRoot, isDirectory: true), mirrorURL) else {
             return nil
         }
         return GuardianRestoreContext(
@@ -316,7 +425,7 @@ public final class GuardianStore: ObservableObject {
         autoScrubEnabled: Bool,
         now: Date = Date()
     ) async -> Bool {
-        guard let libraryIdentity, let libraryURL, !isScanning else { return false }
+        guard let libraryIdentity, let libraryURL, !isScanning, !isUpdatingTrust else { return false }
         let decision = scheduler.scrubDecision(
             state: scheduleState,
             interval: interval,
@@ -325,6 +434,7 @@ public final class GuardianStore: ObservableObject {
         )
         guard decision == .run else { return false }
 
+        let scanGeneration = generation
         isScanning = true
         statusMessage = nil
         let token = GuardianCancellationToken()
@@ -336,6 +446,13 @@ public final class GuardianStore: ObservableObject {
                 libraryIdentity: libraryIdentity,
                 isCancelled: { token.isCancelled() }
             )
+            guard generation == scanGeneration, !token.isCancelled() else {
+                if generation == scanGeneration {
+                    isScanning = false
+                    activeToken = nil
+                }
+                return false
+            }
             report = outcome.report
             lastScanSummary = Self.summarize(outcome.report)
             succeeded = !outcome.report.partialScan
@@ -346,10 +463,20 @@ public final class GuardianStore: ObservableObject {
                 )
             }
         } catch {
+            guard generation == scanGeneration, !token.isCancelled() else {
+                if generation == scanGeneration {
+                    isScanning = false
+                    activeToken = nil
+                }
+                return false
+            }
             statusMessage = CoreL10n.text("Chronoframe couldn't complete the scheduled integrity scan. Your files were not changed.")
         }
-        isScanning = false
-        activeToken = nil
+        if generation == scanGeneration {
+            isScanning = false
+            activeToken = nil
+        }
+        guard generation == scanGeneration else { return false }
 
         scheduleState = scheduler.advance(
             state: scheduleState,
@@ -379,6 +506,26 @@ public final class GuardianStore: ObservableObject {
         if let engineError = error as? GuardianEngineError, let description = engineError.errorDescription {
             return description
         }
+        if case let GuardianRestoreExecutorError.rollbackFailed(relativePath, _) = error {
+            let template = CoreL10n.text(String.LocalizationValue(
+                "Chronoframe couldn't restore “%@” or put the original back in its place. The original is kept safe in this library's hidden Guardian quarantine folder, and Chronoframe will try to put it back the next time it restores this library."
+            ))
+            return String(format: template, relativePath)
+        }
         return CoreL10n.text("Chronoframe couldn't complete the Guardian operation. Your files were not changed.")
+    }
+
+    /// A restore failure reported after the user moved to another library.
+    private static func restoreMessage(for error: Error, inLibraryNamed libraryName: String) -> String {
+        if case let GuardianRestoreExecutorError.rollbackFailed(relativePath, _) = error {
+            let template = CoreL10n.text(String.LocalizationValue(
+                "Chronoframe couldn't restore “%@” in “%@” or put the original back in its place. The original is kept safe in that library's hidden Guardian quarantine folder, and Chronoframe will try to put it back the next time it restores that library."
+            ))
+            return String(format: template, relativePath, libraryName)
+        }
+        let template = CoreL10n.text(String.LocalizationValue(
+            "Chronoframe couldn't complete the restore in “%@”. Your files were not changed."
+        ))
+        return String(format: template, libraryName)
     }
 }

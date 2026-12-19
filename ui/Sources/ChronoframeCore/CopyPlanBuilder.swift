@@ -166,7 +166,6 @@ public enum CopyPlanBuilder {
         for dateBucket in newFilesByDate.keys.sorted() {
             let groupedFiles = newFilesByDate[dateBucket] ?? []
             let existingMaxSequence = primarySequences[dateBucket] ?? 0
-            let startSequence = existingMaxSequence + 1
             // Sized by distinct numbers: RAW+JPEG partners share one (INV-37).
             let numberCount = allocator.distinctNumberCount(
                 dateBucket: dateBucket,
@@ -174,6 +173,7 @@ public enum CopyPlanBuilder {
             ) { visit in
                 for item in groupedFiles { visit(item.0.sourcePath) }
             }
+            let startSequence = nextSequenceStart(after: existingMaxSequence, newItemCount: numberCount)
             let dayWidth = plannedSequenceWidth(
                 existingMaxSequence: existingMaxSequence,
                 newItemCount: numberCount,
@@ -232,8 +232,8 @@ public enum CopyPlanBuilder {
         for dateBucket in duplicatesByDate.keys.sorted() {
             let groupedFiles = duplicatesByDate[dateBucket] ?? []
             let existingMaxSequence = duplicateSequences[dateBucket] ?? 0
-            let startSequence = existingMaxSequence + 1
-            let endSequence = startSequence + groupedFiles.count - 1
+            let startSequence = nextSequenceStart(after: existingMaxSequence, newItemCount: groupedFiles.count)
+            let endSequence = groupedFiles.isEmpty ? existingMaxSequence : startSequence + groupedFiles.count - 1
             let dayWidth = plannedSequenceWidth(
                 existingMaxSequence: existingMaxSequence,
                 newItemCount: groupedFiles.count,
@@ -382,6 +382,16 @@ public enum CopyPlanBuilder {
         return true
     }
 
+    static func nextSequenceStart(
+        after existingMaxSequence: Int,
+        newItemCount: Int
+    ) -> Int {
+        guard existingMaxSequence >= 0 else { return 1 }
+        let count = max(1, newItemCount)
+        let (_, overflow) = existingMaxSequence.addingReportingOverflow(count)
+        return overflow ? 1 : existingMaxSequence + 1
+    }
+
     static func plannedSequenceWidth(
         existingMaxSequence: Int,
         newItemCount: Int,
@@ -390,7 +400,13 @@ public enum CopyPlanBuilder {
         guard newItemCount > 0 else {
             return existingSequenceWidth(existingMaxSequence, defaultWidth: defaultWidth)
         }
-        let endSequence = existingMaxSequence + newItemCount
+        let endSequence: Int
+        if existingMaxSequence < 0 {
+            endSequence = newItemCount
+        } else {
+            let (sum, overflow) = existingMaxSequence.addingReportingOverflow(newItemCount)
+            endSequence = overflow ? newItemCount : sum
+        }
         return max(defaultWidth, digitCount(endSequence))
     }
 

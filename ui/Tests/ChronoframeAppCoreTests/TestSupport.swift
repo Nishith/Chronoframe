@@ -15,6 +15,7 @@ enum TestFailure: Error, LocalizedError {
 func testScanSnapshot(
     for clusters: [DuplicateCluster],
     sidecarOwners: [String: Set<String>] = [:],
+    livePhotoPartnerOwners: [String: Set<String>] = [:],
     additionalIdentities: [String: FileIdentity] = [:]
 ) -> DeduplicateScanSnapshot {
     func filesystemSize(_ path: String, fallback: Int64) -> Int64 {
@@ -37,7 +38,11 @@ func testScanSnapshot(
         (path, FileIdentity(size: size, digest: Data(path.utf8).base64EncodedString()))
     })
     identities.merge(additionalIdentities) { _, explicit in explicit }
-    return DeduplicateScanSnapshot(identitiesByPath: identities, sidecarOwners: sidecarOwners)
+    return DeduplicateScanSnapshot(
+        identitiesByPath: identities,
+        sidecarOwners: sidecarOwners,
+        livePhotoPartnerOwners: livePhotoPartnerOwners
+    )
 }
 
 func testFileIdentity(at url: URL) -> FileIdentity {

@@ -280,11 +280,21 @@ public struct GuardianVerifyReceiptReader: Sendable {
     public init() {}
 
     public func loadCompletedOrganizeReceipts(libraryRoot: URL) -> Result {
+        // Confirm the library root itself exists as a directory before treating
+        // a missing `.organize_logs` as "no Organize receipts" (INV-33).
+        var rootStat = stat()
+        guard stat(libraryRoot.path, &rootStat) == 0,
+              (rootStat.st_mode & S_IFMT) == S_IFDIR else {
+            return Result(receipts: [], skippedCount: 1)
+        }
+
         let logsURL = libraryRoot.appendingPathComponent(".organize_logs", isDirectory: true)
 
         var logsStat = stat()
         guard lstat(logsURL.path, &logsStat) == 0 else {
-            return Result(receipts: [], skippedCount: 0)
+            // Only ENOENT means `.organize_logs` genuinely does not exist; any
+            // other failure (EACCES, EPERM, EIO, etc.) must fail closed (INV-33).
+            return Result(receipts: [], skippedCount: errno == ENOENT ? 0 : 1)
         }
         // A link standing in for the logs folder is not followed.
         guard (logsStat.st_mode & S_IFMT) == S_IFDIR else {

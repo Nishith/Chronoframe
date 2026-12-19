@@ -207,8 +207,8 @@ public struct DryRunPlanner: Sendable {
             )
             sourceDiscovery = (hinted.media, hinted.companions, [])
         }
-        let sourcePaths = sourceDiscovery.media
-        let companionSourcePaths = sourceDiscovery.companions
+        let sourcePaths = Self.deduplicatedPaths(sourceDiscovery.media)
+        let companionSourcePaths = Self.deduplicatedPaths(sourceDiscovery.companions)
         try Self.requireEveryHintedFile(in: sourcePaths, hints: sourceDateHints)
         let discoveredSourceCount = sourcePaths.count
         onEvent?(.phaseCompleted(phase: .discovery, result: RunPhaseResult(found: discoveredSourceCount)))
@@ -441,7 +441,10 @@ public struct DryRunPlanner: Sendable {
                 try planningSpool.enumeratePrimaryRecords(for: dateBucket) { visit($0.sourcePath) }
             }
             let existingMaxSequence = primarySequences[dateBucket] ?? 0
-            let startSequence = existingMaxSequence + 1
+            let startSequence = CopyPlanBuilder.nextSequenceStart(
+                after: existingMaxSequence,
+                newItemCount: groupedFileTotal
+            )
             let dayWidth = CopyPlanBuilder.plannedSequenceWidth(
                 existingMaxSequence: existingMaxSequence,
                 newItemCount: groupedFileTotal,
@@ -505,7 +508,10 @@ public struct DryRunPlanner: Sendable {
             try Self.throwIfCancelled(isCancelled)
             let groupedFileCount = planningSpool.duplicateCount(for: dateBucket)
             let existingMaxSequence = duplicateSequences[dateBucket] ?? 0
-            let startSequence = existingMaxSequence + 1
+            let startSequence = CopyPlanBuilder.nextSequenceStart(
+                after: existingMaxSequence,
+                newItemCount: groupedFileCount
+            )
             let dayWidth = CopyPlanBuilder.plannedSequenceWidth(
                 existingMaxSequence: existingMaxSequence,
                 newItemCount: groupedFileCount,
@@ -556,13 +562,16 @@ public struct DryRunPlanner: Sendable {
             warningMessages.append(contentsOf: planningErrors)
         }
 
-        transfers = Self.relinkEditedVariants(transfers, reviewItemsBySourcePath: reviewItemsBySourcePath)
-
-        for transfer in transfers {
-            guard var item = reviewItemsBySourcePath[transfer.sourcePath] else { continue }
-            item.plannedDestinationPath = transfer.destinationPath
-            reviewItemsBySourcePath[transfer.sourcePath] = item
-        }
+        transfers = Self.relinkEditedVariants(
+            transfers,
+            reviewItemsBySourcePath: reviewItemsBySourcePath,
+            namingRules: namingRules
+        )
+        Self.reconcileRelinkedOwnerTransfers(
+            transfers,
+            counts: &counts,
+            reviewItemsBySourcePath: &reviewItemsBySourcePath
+        )
 
         if eventSuggestionMode == .suggest {
             try Self.throwIfCancelled(isCancelled)
@@ -681,8 +690,8 @@ public struct DryRunPlanner: Sendable {
             )
             sourceDiscovery = (hinted.media, hinted.companions, [])
         }
-        let sourcePaths = sourceDiscovery.media
-        let companionSourcePaths = sourceDiscovery.companions
+        let sourcePaths = Self.deduplicatedPaths(sourceDiscovery.media)
+        let companionSourcePaths = Self.deduplicatedPaths(sourceDiscovery.companions)
         try Self.requireEveryHintedFile(in: sourcePaths, hints: sourceDateHints)
         let discoveredSourceCount = sourcePaths.count
         onEvent?(.phaseCompleted(phase: .discovery, result: RunPhaseResult(found: discoveredSourceCount)))
@@ -915,7 +924,10 @@ public struct DryRunPlanner: Sendable {
                 try planningSpool.enumeratePrimaryRecords(for: dateBucket) { visit($0.sourcePath) }
             }
             let existingMaxSequence = primarySequences[dateBucket] ?? 0
-            let startSequence = existingMaxSequence + 1
+            let startSequence = CopyPlanBuilder.nextSequenceStart(
+                after: existingMaxSequence,
+                newItemCount: groupedFileTotal
+            )
             let dayWidth = CopyPlanBuilder.plannedSequenceWidth(
                 existingMaxSequence: existingMaxSequence,
                 newItemCount: groupedFileTotal,
@@ -979,7 +991,10 @@ public struct DryRunPlanner: Sendable {
             try Self.throwIfCancelled(isCancelled)
             let groupedFileCount = planningSpool.duplicateCount(for: dateBucket)
             let existingMaxSequence = duplicateSequences[dateBucket] ?? 0
-            let startSequence = existingMaxSequence + 1
+            let startSequence = CopyPlanBuilder.nextSequenceStart(
+                after: existingMaxSequence,
+                newItemCount: groupedFileCount
+            )
             let dayWidth = CopyPlanBuilder.plannedSequenceWidth(
                 existingMaxSequence: existingMaxSequence,
                 newItemCount: groupedFileCount,
@@ -1030,13 +1045,16 @@ public struct DryRunPlanner: Sendable {
             warningMessages.append(contentsOf: planningErrors)
         }
 
-        transfers = Self.relinkEditedVariants(transfers, reviewItemsBySourcePath: reviewItemsBySourcePath)
-
-        for transfer in transfers {
-            guard var item = reviewItemsBySourcePath[transfer.sourcePath] else { continue }
-            item.plannedDestinationPath = transfer.destinationPath
-            reviewItemsBySourcePath[transfer.sourcePath] = item
-        }
+        transfers = Self.relinkEditedVariants(
+            transfers,
+            reviewItemsBySourcePath: reviewItemsBySourcePath,
+            namingRules: namingRules
+        )
+        Self.reconcileRelinkedOwnerTransfers(
+            transfers,
+            counts: &counts,
+            reviewItemsBySourcePath: &reviewItemsBySourcePath
+        )
 
         if eventSuggestionMode == .suggest {
             try Self.throwIfCancelled(isCancelled)
@@ -1128,20 +1146,58 @@ public struct DryRunPlanner: Sendable {
     /// so Deduplicate still recognises them after Organize renames files.
     private static func relinkEditedVariants(
         _ transfers: [PlannedTransfer],
-        reviewItemsBySourcePath: [String: PreviewReviewItem]
+        reviewItemsBySourcePath: [String: PreviewReviewItem],
+        namingRules: PlannerNamingRules
     ) -> [PlannedTransfer] {
         var existing: [String: String] = [:]
+        var existingBuckets: [String: String] = [:]
         for (source, item) in reviewItemsBySourcePath where item.status == .alreadyInDestination {
             if let destination = item.plannedDestinationPath {
                 existing[source] = destination
+                existingBuckets[source] = DateClassification.bucket(
+                    for: item.resolvedDate,
+                    timeZoneOffsetSeconds: item.bucketTimeZoneOffsetSeconds,
+                    namingRules: namingRules
+                )
             }
         }
         return EditedVariantDestinations.relink(
             transfers,
             existingDestinationsBySource: existing,
+            existingDateBucketsBySource: existingBuckets,
+            namingRules: namingRules,
             // lstat-based, so a dangling symlink at the name still counts as taken.
             fileExists: { (try? FileManager.default.attributesOfItem(atPath: $0)) != nil }
         )
+    }
+
+    private static func reconcileRelinkedOwnerTransfers(
+        _ transfers: [PlannedTransfer],
+        counts: inout CopyPlanCounts,
+        reviewItemsBySourcePath: inout [String: PreviewReviewItem]
+    ) {
+        var newCount = 0
+        var duplicateCount = 0
+        for transfer in transfers {
+            if transfer.isDuplicate {
+                duplicateCount += 1
+            } else {
+                newCount += 1
+            }
+            guard var item = reviewItemsBySourcePath[transfer.sourcePath] else { continue }
+            item.plannedDestinationPath = transfer.destinationPath
+            let expectedStatus: PreviewReviewStatus = transfer.isDuplicate ? .duplicate : .ready
+            if item.status != expectedStatus {
+                item.status = expectedStatus
+                item.issues.removeAll { $0 == .duplicate }
+                if transfer.isDuplicate {
+                    item.issues.append(.duplicate)
+                }
+            }
+            reviewItemsBySourcePath[transfer.sourcePath] = item
+        }
+        counts.newCount = newCount
+        counts.duplicateCount = duplicateCount
     }
 
     private static func planCompanions(
@@ -1163,6 +1219,15 @@ public struct DryRunPlanner: Sendable {
             // lstat-based, so a dangling symlink at the name still counts as taken.
             fileExists: { (try? FileManager.default.attributesOfItem(atPath: $0)) != nil }
         )
+    }
+
+    private static func deduplicatedPaths(_ paths: [String]) -> [String] {
+        var seen: Set<String> = []
+        seen.reserveCapacity(paths.count)
+        return paths.filter { path in
+            let key = URL(fileURLWithPath: path).standardizedFileURL.path
+            return seen.insert(key).inserted
+        }
     }
 
     private static func reviewOverrideKey(identity: FileIdentity, sourcePath: String) -> String {
@@ -1224,7 +1289,10 @@ public struct DryRunPlanner: Sendable {
         isCancelled: @escaping @Sendable () -> Bool,
         onEvent: (@Sendable (RunEvent) -> Void)? = nil
     ) throws -> DestinationIndexBuildResult {
-        var snapshotBuilder = DestinationIndexSnapshotBuilder(namingRules: namingRules)
+        var snapshotBuilder = DestinationIndexSnapshotBuilder(
+            destinationRoot: destinationRoot,
+            namingRules: namingRules
+        )
         var indexedFileCount = 0
 
         guard FileManager.default.fileExists(atPath: destinationRoot.path) else {
@@ -1346,7 +1414,10 @@ public struct DryRunPlanner: Sendable {
         isCancelled: @escaping @Sendable () -> Bool,
         onEvent: (@Sendable (RunEvent) -> Void)? = nil
     ) async throws -> DestinationIndexBuildResult {
-        var snapshotBuilder = DestinationIndexSnapshotBuilder(namingRules: namingRules)
+        var snapshotBuilder = DestinationIndexSnapshotBuilder(
+            destinationRoot: destinationRoot,
+            namingRules: namingRules
+        )
         var indexedFileCount = 0
 
         let destinationPaths = try MediaDiscovery.discoverMediaFiles(
@@ -1425,46 +1496,49 @@ public struct DryRunPlanner: Sendable {
 
         let results = OrderedFileProcessingResults(count: paths.count)
 
-        try await withThrowingTaskGroup(of: Void.self) { group in
-            var activeTasks = 0
-            for (index, path) in paths.enumerated() {
-                try Self.throwIfCancelled(isCancelled)
-                if checkpoint?.hasError == true {
-                    break
+        do {
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                var activeTasks = 0
+                for (index, path) in paths.enumerated() {
+                    try Self.throwIfCancelled(isCancelled)
+                    try checkpoint?.throwIfNeeded()
+
+                    if activeTasks >= maxWorkers {
+                        _ = try await group.next()
+                        activeTasks -= 1
+                    }
+
+                    activeTasks += 1
+                    let fileHasher = self.fileHasher
+                    let checkpoint = checkpoint
+                    let database = database
+                    let onEvent = onEvent
+
+                    group.addTask {
+                        let cachedRecord = try? database.loadCacheRecord(namespace: namespace, path: path)
+                        let result = fileHasher.processFile(at: path, cachedRecord: cachedRecord)
+                        checkpoint?.append(path: path, result: result)
+                        try checkpoint?.throwIfNeeded()
+                        let completed = results.store(result, at: index)
+                        if completed % Self.planningProgressStride == 0 || completed == total {
+                            onEvent?(.phaseProgress(phase: phase, completed: completed,
+                                                    total: total, copiedCount: nil,
+                                                    bytesCopied: nil, bytesTotal: nil,
+                                                    currentFilePath: nil))
+                        }
+                    }
                 }
 
-                if activeTasks >= maxWorkers {
+                while activeTasks > 0 {
                     _ = try await group.next()
                     activeTasks -= 1
                 }
-
-                activeTasks += 1
-                let fileHasher = self.fileHasher
-                let checkpoint = checkpoint
-                let database = database
-                let onEvent = onEvent
-
-                group.addTask {
-                    let cachedRecord = try? database.loadCacheRecord(namespace: namespace, path: path)
-                    let result = fileHasher.processFile(at: path, cachedRecord: cachedRecord)
-                    checkpoint?.append(path: path, result: result)
-                    if checkpoint?.hasError == true {
-                        throw CancellationError()
-                    }
-                    let completed = results.store(result, at: index)
-                    if completed % Self.planningProgressStride == 0 || completed == total {
-                        onEvent?(.phaseProgress(phase: phase, completed: completed,
-                                                total: total, copiedCount: nil,
-                                                bytesCopied: nil, bytesTotal: nil,
-                                                currentFilePath: nil))
-                    }
-                }
             }
-
-            while activeTasks > 0 {
-                _ = try await group.next()
-                activeTasks -= 1
+        } catch {
+            if !isCancelled() {
+                try checkpoint?.throwIfNeeded()
             }
+            throw error
         }
 
         try Self.throwIfCancelled(isCancelled)
@@ -1565,22 +1639,37 @@ private final class FileCacheCheckpointWriter: @unchecked Sendable {
 }
 
 private struct DestinationIndexSnapshotBuilder {
+    private let destinationRoot: URL
     private let namingRules: PlannerNamingRules
     // Compile-time constant pattern — try! ensures a typo crashes loudly at
     // startup rather than silently disabling sequence-number tracking.
     private let filenamePattern = try! NSRegularExpression(pattern: #"^(\d{4}-\d{2}-\d{2}|Unknown)_(\d+)"#)
 
     private(set) var pathsByIdentity: [FileIdentity: String] = [:]
+    private var duplicateIdentities: Set<FileIdentity> = []
     private(set) var primaryByDate: [String: Int] = [:]
     private(set) var duplicatesByDate: [String: Int] = [:]
 
-    init(namingRules: PlannerNamingRules) {
+    init(destinationRoot: URL, namingRules: PlannerNamingRules) {
+        self.destinationRoot = destinationRoot
         self.namingRules = namingRules
     }
 
     mutating func consume(path: String, identity: FileIdentity?) {
+        let isDuplicate = DestinationIndexSnapshot.isDuplicateDestinationPath(
+            path,
+            destinationRoot: destinationRoot,
+            namingRules: namingRules
+        )
         if let identity {
-            pathsByIdentity[identity] = path
+            if pathsByIdentity[identity] == nil || (!isDuplicate && duplicateIdentities.contains(identity)) {
+                pathsByIdentity[identity] = path
+                if isDuplicate {
+                    duplicateIdentities.insert(identity)
+                } else {
+                    duplicateIdentities.remove(identity)
+                }
+            }
         }
 
         let filename = URL(fileURLWithPath: path).lastPathComponent
@@ -1592,7 +1681,8 @@ private struct DestinationIndexSnapshotBuilder {
         guard
             let prefixRange = Range(match.range(at: 1), in: filename),
             let sequenceRange = Range(match.range(at: 2), in: filename),
-            let sequence = Int(filename[sequenceRange])
+            let sequence = Int(filename[sequenceRange]),
+            sequence <= DestinationIndexSnapshot.maxTrackableSequence
         else {
             return
         }
@@ -1600,7 +1690,6 @@ private struct DestinationIndexSnapshotBuilder {
         let dateBucket = String(filename[prefixRange]) == "Unknown"
             ? namingRules.unknownDateDirectoryName
             : String(filename[prefixRange])
-        let isDuplicate = URL(fileURLWithPath: path).pathComponents.contains(namingRules.duplicateDirectoryName)
 
         if isDuplicate {
             duplicatesByDate[dateBucket] = max(duplicatesByDate[dateBucket] ?? 0, sequence)

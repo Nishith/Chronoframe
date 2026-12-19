@@ -798,16 +798,19 @@ final class PhotosImportResumeTests: XCTestCase {
     @MainActor
     func testRefreshLeavesPreparedStagingAlonePendingItsRun() async throws {
         let staging = makeTempParent()
+        let destDir = makeTempParent()
+        try FileManager.default.createDirectory(at: destDir, withIntermediateDirectories: true)
+        let dest = PhotosImportStore.DestinationCapture(path: destDir.path, bookmarkKeys: ["k"])
         let store = makeStore(ids: ["a"], exporter: ScriptedExporter(), staging: staging)
-        let prepared = await store.prepareImport(destination: destinationA)
+        let prepared = await store.prepareImport(destination: dest)
         let context = try XCTUnwrap(prepared)
 
-        store.refreshResumableImport(destination: destinationA)
+        store.refreshResumableImport(destination: dest)
 
         XCTAssertTrue(exists(context.stagingDirectoryURL.path), "A ready import awaiting its run is not consumed staging")
         store.cleanupStaging(for: context)
         XCTAssertFalse(exists(context.stagingDirectoryURL.path))
-        store.refreshResumableImport(destination: destinationA)
+        store.refreshResumableImport(destination: dest)
         XCTAssertNil(store.resumable)
     }
 
@@ -817,11 +820,14 @@ final class PhotosImportResumeTests: XCTestCase {
     @MainActor
     func testNewPrepareKeepsPriorPreparedStagingUntilItsRunReleasesIt() async throws {
         let staging = makeTempParent()
+        let destDir = makeTempParent()
+        try FileManager.default.createDirectory(at: destDir, withIntermediateDirectories: true)
+        let dest = PhotosImportStore.DestinationCapture(path: destDir.path, bookmarkKeys: ["k"])
         let store = makeStore(ids: ["a"], exporter: ScriptedExporter(), staging: staging)
-        let firstRaw = await store.prepareImport(destination: destinationA)
+        let firstRaw = await store.prepareImport(destination: dest)
         let first = try XCTUnwrap(firstRaw)
 
-        let secondRaw = await store.prepareImport(destination: destinationA)
+        let secondRaw = await store.prepareImport(destination: dest)
         let second = try XCTUnwrap(secondRaw)
 
         XCTAssertTrue(exists(first.stagingDirectoryURL.path), "A run may still be reading the earlier prepared staging")
@@ -1566,6 +1572,73 @@ final class PhotosImportResumeTests: XCTestCase {
         )
         XCTAssertTrue(exists(other.path))
         XCTAssertEqual(try XCTUnwrap(store.resumable).stagingDirectoryURL.lastPathComponent, "other", "The card now shows what is really there")
+    }
+
+    // CF-33: cleanupStaging(for:) must retain staged originals when the destination's
+    // CopyJobs reference check is .undetermined (e.g. drive disconnected or scope closed),
+    // and only delete when confirmed .unreferenced.
+    // AGENTS-INVARIANT: 22
+    @MainActor
+    func testCleanupStagingRetainsDirectoryWhenReferenceIsUndetermined() throws {
+        let staging = makeTempParent()
+        let dir = staging.appendingPathComponent("staged-run", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let stagedPhoto = dir.appendingPathComponent("IMG_0001.JPG")
+        try Data("photo".utf8).write(to: stagedPhoto)
+
+        struct FixedChecker: PhotosStagingReferenceChecking {
+            let result: PhotosStagingReference
+            func reference(toStagingDirectory: URL, destinationPath: String) -> PhotosStagingReference {
+                result
+            }
+        }
+
+        let context = PhotosImportContext(
+            importID: UUID(),
+            stagingDirectoryURL: dir,
+            destinationPath: "/Volumes/DisconnectedDrive/Library",
+            destinationBookmarkKeys: ["manual.destination"],
+            assetIDs: ["a"]
+        )
+
+        let undeterminedStore = PhotosImportStore(
+            access: ResumeStubAccess(status: .authorized),
+            catalog: FakePhotosCatalog(albums: [], assetsByAlbum: [:]),
+            exporter: ScriptedExporter(),
+            stagingParentURL: staging,
+            stagingReferenceChecker: FixedChecker(result: .undetermined)
+        )
+        undeterminedStore.cleanupStaging(for: context)
+        XCTAssertTrue(
+            exists(dir.path),
+            "Staging directory must be retained when destination reference status is .undetermined"
+        )
+
+        let referencedStore = PhotosImportStore(
+            access: ResumeStubAccess(status: .authorized),
+            catalog: FakePhotosCatalog(albums: [], assetsByAlbum: [:]),
+            exporter: ScriptedExporter(),
+            stagingParentURL: staging,
+            stagingReferenceChecker: FixedChecker(result: .referenced)
+        )
+        referencedStore.cleanupStaging(for: context)
+        XCTAssertTrue(
+            exists(dir.path),
+            "Staging directory must be retained when destination reference status is .referenced"
+        )
+
+        let unreferencedStore = PhotosImportStore(
+            access: ResumeStubAccess(status: .authorized),
+            catalog: FakePhotosCatalog(albums: [], assetsByAlbum: [:]),
+            exporter: ScriptedExporter(),
+            stagingParentURL: staging,
+            stagingReferenceChecker: FixedChecker(result: .unreferenced)
+        )
+        unreferencedStore.cleanupStaging(for: context)
+        XCTAssertFalse(
+            exists(dir.path),
+            "Staging directory should be deleted once confirmed .unreferenced"
+        )
     }
 }
 

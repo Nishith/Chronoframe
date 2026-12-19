@@ -171,28 +171,45 @@ public struct OrganizeFolderIntent: AppIntent {
             try await Task.sleep(nanoseconds: 100_000_000) // 100ms
         }
         
-        switch session.status {
+        let message = try Self.resolveOutcome(
+            status: session.status,
+            copiedCount: session.metrics.copiedCount,
+            lastRefusal: session.lastRefusal,
+            summary: session.summary,
+            lastErrorMessage: session.lastErrorMessage
+        )
+        return .result(value: message)
+    }
+
+    /// Maps the final `RunSessionStore` state into an App Intent result or
+    /// error. Checked before switching on `status` because `handleRefusal`
+    /// returns the store to `.idle` with `lastRefusal != nil` (CF-35).
+    static func resolveOutcome(
+        status: RunStatus,
+        copiedCount: Int,
+        lastRefusal: TrialAuthorizationRefusal?,
+        summary: RunSummary?,
+        lastErrorMessage: String?
+    ) throws -> String {
+        if let refusal = lastRefusal {
+            throw NSError(
+                domain: "com.chronoframe.AppIntents",
+                code: 1004,
+                userInfo: [
+                    NSLocalizedDescriptionKey: OrganizeIntentPurchaseMessage.message(for: refusal)
+                ]
+            )
+        }
+
+        switch status {
         case .finished:
-            return .result(value: Self.finishedMessage(copiedCount: session.metrics.copiedCount))
+            return Self.finishedMessage(copiedCount: copiedCount)
         case .nothingToCopy:
-            return .result(value: "No files to copy. Everything is already organized.")
+            return "No files to copy. Everything is already organized."
         case .failed:
-            // Checked before the generic failure branch. A refused run reaches
-            // `.failed` like any other unstarted run, but it is not a failure —
-            // nothing broke, nothing was copied, and the fix is a purchase
-            // rather than a retry. Its own code so a Shortcut can branch on it.
-            if let refusal = session.lastRefusal {
-                throw NSError(
-                    domain: "com.chronoframe.AppIntents",
-                    code: 1004,
-                    userInfo: [
-                        NSLocalizedDescriptionKey: OrganizeIntentPurchaseMessage.message(for: refusal)
-                    ]
-                )
-            }
             let errorMsg = OrganizeIntentFailureMessage.message(
-                summary: session.summary,
-                lastErrorMessage: session.lastErrorMessage
+                summary: summary,
+                lastErrorMessage: lastErrorMessage
             )
             throw NSError(
                 domain: "com.chronoframe.AppIntents",
@@ -206,7 +223,7 @@ public struct OrganizeFolderIntent: AppIntent {
                 userInfo: [NSLocalizedDescriptionKey: "Transfer was cancelled."]
             )
         default:
-            return .result(value: "Organize run ended with status: \(session.status)")
+            return "Organize run ended with status: \(status)"
         }
     }
 }

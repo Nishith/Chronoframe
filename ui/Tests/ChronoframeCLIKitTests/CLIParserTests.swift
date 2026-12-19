@@ -165,4 +165,30 @@ final class CLIParserTests: XCTestCase {
         ])
         XCTAssertEqual(options.sourcePath, "/tmp/café")
     }
+
+    // AGENTS-INVARIANT: 8
+    func testRevertRejectsEmptyOrWhitespaceDestFlag() {
+        for badDest in ["", "   "] {
+            XCTAssertThrowsError(
+                try CLIParser.parse(["--revert", "/tmp/audit_receipt.json", "--dest", badDest]),
+                "Empty --dest '\(badDest)' must not pass validation and resolve to CWD"
+            ) { error in
+                guard case .usage = error as? CLIError else {
+                    XCTFail("Expected CLIError.usage, got \(error)")
+                    return
+                }
+            }
+        }
+        for badReceipt in ["", "   "] {
+            XCTAssertThrowsError(
+                try CLIParser.parse(["--revert", badReceipt, "--dest", "/tmp/dest"]),
+                "Empty --revert '\(badReceipt)' must be rejected"
+            ) { error in
+                guard case .usage = error as? CLIError else {
+                    XCTFail("Expected CLIError.usage, got \(error)")
+                    return
+                }
+            }
+        }
+    }
 }

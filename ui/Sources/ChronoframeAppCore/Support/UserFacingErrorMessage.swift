@@ -42,6 +42,12 @@ public enum UserFacingErrorMessage {
             return message
         }
 
+        // A cancellation nobody asked for has no useful details for a person;
+        // its localizedDescription is raw Swift ("Swift.CancellationError").
+        if error is CancellationError {
+            return context.fallbackMessage
+        }
+
         if error is DecodingError {
             return String(localized: "Chronoframe could not read one of its saved files because the file format looked different than expected. Run a new preview or transfer to create a fresh file.", bundle: Bundle.module)
         }

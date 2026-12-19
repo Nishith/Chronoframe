@@ -85,28 +85,29 @@ final class BookmarkPathResolver {
         preferencesStore.removeBookmark(for: bookmarkKey(for: role, profileName: profileName))
     }
 
-    func restoreManualPaths(into setupStore: SetupStore) {
+    /// `mounting: .never` on launch, so an unmounted share cannot stall it (CF-25).
+    func restoreManualPaths(into setupStore: SetupStore, mounting: BookmarkMounting = .allowed) {
         setupStore.sourcePath = preferencesStore.lastManualSourcePath
         setupStore.destinationPath = preferencesStore.lastManualDestinationPath
         setupStore.sourceURL = preferencesStore.lastManualSourcePath.isEmpty ? nil : URL(fileURLWithPath: preferencesStore.lastManualSourcePath)
 
-        if let sourceURL = resolveBookmarkedURL(for: .source, profileName: nil) {
+        if let sourceURL = resolveBookmarkedURL(for: .source, profileName: nil, mounting: mounting) {
             setupStore.sourcePath = sourceURL.path
             setupStore.sourceURL = sourceURL
             preferencesStore.lastManualSourcePath = sourceURL.path
         }
 
-        if let destinationPath = resolveBookmarkedPath(for: .destination, profileName: nil) {
+        if let destinationPath = resolveBookmarkedPath(for: .destination, profileName: nil, mounting: mounting) {
             setupStore.destinationPath = destinationPath
             preferencesStore.lastManualDestinationPath = destinationPath
         }
 
-        retainScopedAccess(forProfileName: nil)
+        retainScopedAccess(forProfileName: nil, mounting: mounting)
     }
 
-    func restoreProfilePaths(named profileName: String, into setupStore: SetupStore) {
+    func restoreProfilePaths(named profileName: String, into setupStore: SetupStore, mounting: BookmarkMounting = .allowed) {
         setupStore.sourceURL = nil
-        if let sourceURL = resolveBookmarkedURL(for: .source, profileName: profileName) {
+        if let sourceURL = resolveBookmarkedURL(for: .source, profileName: profileName, mounting: mounting) {
             setupStore.sourcePath = sourceURL.path
             setupStore.sourceURL = sourceURL
         } else {
@@ -116,14 +117,14 @@ final class BookmarkPathResolver {
             }
         }
 
-        if let destinationPath = resolveBookmarkedPath(for: .destination, profileName: profileName) {
+        if let destinationPath = resolveBookmarkedPath(for: .destination, profileName: profileName, mounting: mounting) {
             setupStore.destinationPath = destinationPath
         }
 
-        retainScopedAccess(forProfileName: profileName)
+        retainScopedAccess(forProfileName: profileName, mounting: mounting)
     }
 
-    private func retainScopedAccess(forProfileName profileName: String?) {
+    private func retainScopedAccess(forProfileName profileName: String?, mounting: BookmarkMounting = .allowed) {
         let keys = [
             bookmarkKey(for: .source, profileName: profileName),
             bookmarkKey(for: .destination, profileName: profileName),
@@ -146,16 +147,26 @@ final class BookmarkPathResolver {
             bookmarks += manualKeys.compactMap { preferencesStore.bookmark(for: $0) }
         }
 
-        restoredPathAccess = bookmarks.isEmpty ? nil : folderAccessService.scopedAccess(for: bookmarks)
+        restoredPathAccess = bookmarks.isEmpty ? nil : folderAccessService.scopedAccess(for: bookmarks, mounting: mounting)
     }
 
-    func resolveBookmarkedURL(for role: FolderRole, profileName: String?) -> URL? {
+    /// Bookmarks pointing under `/Volumes/` may fail to resolve simply because
+    /// the external drive or network share is currently unmounted (especially
+    /// with `.withoutMounting`). Preserve those so reconnecting restores access,
+    /// while still pruning dead bookmarks on the boot volume.
+    static func shouldPreserveUnresolvedBookmark(_ bookmark: FolderBookmark) -> Bool {
+        URL(fileURLWithPath: bookmark.path).standardizedFileURL.path.hasPrefix("/Volumes/")
+    }
+
+    func resolveBookmarkedURL(for role: FolderRole, profileName: String?, mounting: BookmarkMounting = .allowed) -> URL? {
         let key = bookmarkKey(for: role, profileName: profileName)
         guard let bookmark = preferencesStore.bookmark(for: key) else {
             return nil
         }
-        guard let resolvedBookmark = folderAccessService.resolveBookmark(bookmark) else {
-            preferencesStore.removeBookmark(for: key)
+        guard let resolvedBookmark = folderAccessService.resolveBookmark(bookmark, mounting: mounting) else {
+            if !Self.shouldPreserveUnresolvedBookmark(bookmark) {
+                preferencesStore.removeBookmark(for: key)
+            }
             return nil
         }
 
@@ -166,18 +177,20 @@ final class BookmarkPathResolver {
         return resolvedBookmark.url
     }
 
-    func resolveBookmarkedPath(for role: FolderRole, profileName: String?) -> String? {
+    func resolveBookmarkedPath(for role: FolderRole, profileName: String?, mounting: BookmarkMounting = .allowed) -> String? {
         let key = bookmarkKey(for: role, profileName: profileName)
         guard let bookmark = preferencesStore.bookmark(for: key) else {
             return nil
         }
         // Phase 1 finding #5: when the cached bookmark no longer
-        // resolves (volume gone, app re-installed, sandbox metadata
-        // wiped), drop it from preferences instead of leaving it to
-        // re-fail every launch. Mirrors the AppState dedupe-destination
-        // bootstrap behavior.
-        guard let resolvedBookmark = folderAccessService.resolveBookmark(bookmark) else {
-            preferencesStore.removeBookmark(for: key)
+        // resolves (app re-installed, sandbox metadata wiped, local folder
+        // deleted), drop it from preferences instead of leaving it to
+        // re-fail every launch. Preserve /Volumes/ bookmarks so an ejected
+        // drive or unmounted share is not permanently forgotten.
+        guard let resolvedBookmark = folderAccessService.resolveBookmark(bookmark, mounting: mounting) else {
+            if !Self.shouldPreserveUnresolvedBookmark(bookmark) {
+                preferencesStore.removeBookmark(for: key)
+            }
             return nil
         }
 

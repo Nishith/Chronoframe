@@ -1012,6 +1012,7 @@ struct ReceiptDetailSheet: View {
     /// endless "Loading…" spinner. Tracking load completion separately lets a
     /// genuinely empty receipt render its own empty state.
     @State private var hasLoaded = false
+    @State private var showingRevertConfirmation = false
 
     enum VerificationStatus: String, Sendable {
         case pending = "Pending"
@@ -1153,8 +1154,7 @@ struct ReceiptDetailSheet: View {
                     Spacer()
 
                     Button("Undo…") {
-                        dismiss()
-                        appState.revertHistoryEntry(entry)
+                        showingRevertConfirmation = true
                     }
                     .buttonStyle(.borderedProminent)
                 }
@@ -1164,6 +1164,22 @@ struct ReceiptDetailSheet: View {
         .padding(DesignTokens.Layout.contentPadding)
         .frame(width: 600)
         .darkroom()
+        .confirmationDialog(
+            Self.confirmationDetails(for: entry).title,
+            isPresented: $showingRevertConfirmation
+        ) {
+            let details = Self.confirmationDetails(for: entry)
+            Button(details.actionLabel, role: details.actionRole) {
+                showingRevertConfirmation = false
+                dismiss()
+                appState.revertHistoryEntry(entry)
+            }
+            Button("Cancel", role: .cancel) {
+                showingRevertConfirmation = false
+            }
+        } message: {
+            Text(Self.confirmationDetails(for: entry).message)
+        }
         .task {
             receiptSecurityScope = appState.historyArtifactSecurityScope(destinationRoot: receiptDestinationRoot)
             await loadReceipt()
@@ -1172,6 +1188,17 @@ struct ReceiptDetailSheet: View {
             receiptSecurityScope?.close()
             receiptSecurityScope = nil
         }
+    }
+
+    static func confirmationDetails(
+        for entry: RunHistoryEntry
+    ) -> (title: String, actionLabel: String, actionRole: ButtonRole?, message: String) {
+        (
+            title: RunHistoryView.confirmationTitle(for: entry),
+            actionLabel: RunHistoryView.confirmationActionLabel(for: entry),
+            actionRole: RunHistoryView.confirmationActionRole(for: entry),
+            message: RunHistoryView.confirmationMessage(for: entry)
+        )
     }
 
     private func isVideo(_ path: String) -> Bool {

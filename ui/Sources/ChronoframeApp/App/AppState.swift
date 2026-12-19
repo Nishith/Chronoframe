@@ -91,6 +91,15 @@ final class AppState: ObservableObject {
     /// Re-reads the protected-folder list when the app comes back to the front, so a folder
     /// renamed in Finder is noticed before the next removal.
     private var activationObserver: NSObjectProtocol?
+    /// Resets any non-committing Deduplicate review and stale Guardian report when the shared Organize destination changes (INV-23/24/25/35).
+    private var setupDestinationObserver: AnyCancellable?
+    private var historyDestinationObserver: AnyCancellable?
+    private var lastObservedSetupDestinationPath: String = ""
+    /// Invalidates a finished preview when Settings or Setup inputs change (CF-30).
+    private var previewInvalidationObservers: Set<AnyCancellable> = []
+    /// Prevents overlapping `startPreview()` invocations across the async
+    /// `previewReviewStore.resetAfterPendingWrites()` suspension (INV-19).
+    private var isStartingPreview = false
     /// Verify's scheduled-check triggers: the app becoming active and an hourly tick.
     var verifyActiveObserver: NSObjectProtocol?
     var verifyTickTask: Task<Void, Never>?
@@ -112,6 +121,10 @@ final class AppState: ObservableObject {
         },
         setTransientErrorMessage: { [weak self] message in
             self?.transientErrorMessage = message
+        },
+        isRunActive: { [weak self] in
+            guard let self else { return false }
+            return self.runSessionStore.isRunning || self.runSessionStore.isCancelling
         }
     )
     private lazy var runCoordinator = RunCoordinator(
@@ -137,7 +150,10 @@ final class AppState: ObservableObject {
             self?.photosImportSecurityScope(for: context)
         },
         cleanupPhotosStaging: { [weak self] context in
-            self?.photosImportStore.cleanupStaging(for: context)
+            guard let self else { return }
+            let scope = self.photosImportSecurityScope(for: context)
+            defer { scope?.close() }
+            self.photosImportStore.cleanupStaging(for: context)
         },
         reportTransientError: { [weak self] message in
             self?.transientErrorMessage = message
@@ -249,9 +265,11 @@ final class AppState: ObservableObject {
             folderAccessService: folderAccessService,
             finderService: finderService,
             profilesRepository: profilesRepository,
-            restoreBookmarksDuringBootstrap: false
+            restoreBookmarksDuringBootstrap: Self.productionRestoresBookmarksDuringBootstrap
         )
     }
+
+    static let productionRestoresBookmarksDuringBootstrap = true
 
     init(
         route: AppRoute = .organize(.setup),
@@ -266,6 +284,7 @@ final class AppState: ObservableObject {
         watchedSourcesStore: WatchedSourcesStore? = nil,
         photosImportStore: PhotosImportStore? = nil,
         mediaLookupStore: MediaLookupStore? = nil,
+        guardianStore: GuardianStore? = nil,
         deduplicateFolderRulesStore: any DeduplicateFolderRulesStoring = DeduplicateFolderRulesFileStore(),
         folderAccessService: any FolderAccessServicing,
         finderService: any FinderServicing,
@@ -306,7 +325,7 @@ final class AppState: ObservableObject {
         self.photosImportStore = photosImportStore ?? AppState.makePhotosImportStore()
         let mediaLookupStore = mediaLookupStore ?? AppState.makeMediaLookupStore()
         self.mediaLookupStore = mediaLookupStore
-        self.guardianStore = GuardianStore(engine: SwiftGuardianEngine(), notifier: GuardianUserNotifier())
+        self.guardianStore = guardianStore ?? GuardianStore(engine: SwiftGuardianEngine(), notifier: GuardianUserNotifier())
         self.verifyStore = GuardianVerifyStore(engine: SwiftGuardianVerifyEngine(), notifier: GuardianUserNotifier())
         self.nasWorkspaceStore = NASWorkspaceStore(
             engine: SwiftNASAssessmentEngine(),
@@ -332,11 +351,13 @@ final class AppState: ObservableObject {
         self.previewReviewStore.setDestinationScopeProvider { [weak self] destinationRoot in
             self?.destinationSecurityScope(destinationRoot: destinationRoot)
         }
+        // History and the lookup index load on their own (at launch, on a
+        // destination change), so they never mount a share (CF-25).
         self.historyStore.setDestinationScopeProvider { [weak self] destinationRoot in
-            self?.destinationSecurityScope(destinationRoot: destinationRoot)
+            self?.destinationSecurityScope(destinationRoot: destinationRoot, mounting: .never)
         }
         mediaLookupStore.setDestinationScopeProvider { [weak self] destinationRoot in
-            self?.destinationSecurityScope(destinationRoot: destinationRoot)
+            self?.destinationSecurityScope(destinationRoot: destinationRoot, mounting: .never)
         }
         // History keeps its destination scope open while this runs, so the
         // lookup index reads the same receipts and records History just listed.
@@ -372,14 +393,64 @@ final class AppState: ObservableObject {
             queue: nil
         ) { [weak self] _ in
             MainActor.assumeIsolated {
-                self?.refreshDeduplicateFolderRulesIfChanged()
+                // Passive re-read: never mount a share for it (CF-25). An
+                // unreadable list pauses removal until a scan or commit reads it.
+                self?.refreshDeduplicateFolderRulesIfChanged(mounting: .never)
             }
         }
+        // INV-35: when Deduplicate shares the Organize destination, switching
+        // Setup's destination must reset any non-committing review for the old
+        // folder so the new folder's rules can never strip protection from it.
+        lastObservedSetupDestinationPath = setupStore.destinationPath
+        setupDestinationObserver = setupStore.$destinationPath
+            .dropFirst()
+            .sink { [weak self] newDestination in
+                guard let self else { return }
+                let previous = self.lastObservedSetupDestinationPath
+                self.lastObservedSetupDestinationPath = newDestination
+                let effective = newDestination.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ? self.historyStore.destinationRoot
+                    : newDestination
+                // INV-23/24/25: switching Organize destination without re-scanning in
+                // Guardian must immediately clear Library A's report and restore plan.
+                self.guardianStore.syncLibraryRoot(
+                    effective.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? nil
+                        : URL(fileURLWithPath: effective, isDirectory: true)
+                )
+                guard !self.hasDedicatedDeduplicateDestinationPath else { return }
+                if !previous.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                   let scanRoot = self.deduplicateSessionStore.activeScanDestinationPath,
+                   DeduplicateSessionStore.sameFolderPath(scanRoot, previous)
+                {
+                    self.deduplicateSessionStore.resetIfDestinationChanged(to: effective)
+                }
+                // `deduplicateDestinationPath` still reads the old value here (willSet), so name
+                // the root: the held review's folder when there is one, else the new folder.
+                self.loadDeduplicateFolderRules(
+                    alwaysApply: true,
+                    rootOverride: self.deduplicateSessionStore.activeScanDestinationPath ?? effective,
+                    mounting: .never
+                )
+            }
+        historyDestinationObserver = historyStore.$destinationRoot
+            .dropFirst()
+            .sink { [weak self] newHistoryRoot in
+                guard let self else { return }
+                guard self.setupStore.destinationPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                self.guardianStore.syncLibraryRoot(
+                    newHistoryRoot.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? nil
+                        : URL(fileURLWithPath: newHistoryRoot, isDirectory: true)
+                )
+            }
+
+        observePreviewInvalidation()
 
         if performInitialBootstrap {
             setupCoordinator.bootstrap(restoreBookmarks: restoreBookmarksDuringBootstrap)
             restoreDeduplicateDestinationBookmark()
-            restoreVerifyFolder()
+            restoreVerifyFolder(mounting: .never)
             recoverInterruptedMutationsAfterBootstrap()
             self.photosImportStore.refreshResumableImport(destination: currentDestinationCapture())
         }
@@ -392,7 +463,7 @@ final class AppState: ObservableObject {
             deduplicateDestinationPath,
         ].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty })
         for path in paths {
-            let scope = destinationSecurityScope(destinationRoot: path)
+            let scope = destinationSecurityScope(destinationRoot: path, mounting: .never)
             let root = URL(fileURLWithPath: path, isDirectory: true)
             do {
                 let lease = try DestinationOperationLock.acquire(
@@ -401,6 +472,16 @@ final class AppState: ObservableObject {
                     operation: "recovery"
                 )
                 _ = DestinationRecovery.recoverAndReconcile(destinationRoot: root)
+                if GuardianCapability.isEnabled,
+                   let guardianUUID = UserDefaults.standard.string(forKey: "guardian.libraryUUID." + path) {
+                    let stateDirectory = GuardianPaths.stateDirectory(
+                        for: GuardianLibraryIdentity(libraryUUID: guardianUUID)
+                    )
+                    _ = try GuardianRestoreExecutor().recoverPendingRestoresLocked(
+                        in: stateDirectory,
+                        libraryRoot: root
+                    )
+                }
                 lease.release()
             } catch is DestinationBusyError {
                 // A live process owns the destination. Its journal remains
@@ -409,6 +490,39 @@ final class AppState: ObservableObject {
                 transientErrorMessage = UserFacingErrorMessage.message(for: error, context: .history)
             }
             scope?.close()
+        }
+        // With no Setup destination, Guardian protects the History root, which the
+        // pass above does not visit (INV-25).
+        if GuardianCapability.isEnabled,
+           let path = Self.guardianOnlyRecoveryPath(guardianLibraryPath: guardianLibraryPath, alreadyRecovered: paths) {
+            recoverInterruptedGuardianRestores(atPath: path)
+        }
+    }
+
+    /// The Guardian library that needs its own launch-time restore recovery, or nil
+    /// when there is none or the destination recovery pass already covers it.
+    nonisolated static func guardianOnlyRecoveryPath(guardianLibraryPath: String, alreadyRecovered: Set<String>) -> String? {
+        let path = guardianLibraryPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !path.isEmpty, !alreadyRecovered.contains(path) else { return nil }
+        return path
+    }
+
+    /// Guardian restore recovery only: puts back originals an interrupted restore
+    /// left in quarantine. Organize recovery is not run here.
+    private func recoverInterruptedGuardianRestores(atPath path: String) {
+        guard let guardianUUID = UserDefaults.standard.string(forKey: "guardian.libraryUUID." + path) else { return }
+        let scope = destinationSecurityScope(destinationRoot: path, mounting: .never)
+        defer { scope?.close() }
+        let stateDirectory = GuardianPaths.stateDirectory(for: GuardianLibraryIdentity(libraryUUID: guardianUUID))
+        do {
+            _ = try GuardianRestoreExecutor().recoverPendingRestores(
+                in: stateDirectory,
+                libraryRoot: URL(fileURLWithPath: path, isDirectory: true)
+            )
+        } catch is DestinationBusyError {
+            // Another process holds the library; the next restore recovers it.
+        } catch {
+            transientErrorMessage = UserFacingErrorMessage.message(for: error, context: .history)
         }
     }
 
@@ -520,6 +634,7 @@ final class AppState: ObservableObject {
     }
 
     func chooseSourceFolder() async {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         runCoordinator.invalidateWatchedImportContext()
         await setupCoordinator.chooseSourceFolder()
     }
@@ -527,26 +642,31 @@ final class AppState: ObservableObject {
     /// Opens the picker at `directory` (nil: the default start) and, when a folder is chosen, makes it the one source folder. True when chosen.
     @discardableResult
     func chooseSourceFolder(openingAt directory: URL?) async -> Bool {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return false }
         runCoordinator.invalidateWatchedImportContext()
         return await setupCoordinator.chooseSourceFolder(openingAt: directory)
     }
 
     func addSourceItems(_ urls: [URL]) async {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         runCoordinator.invalidateWatchedImportContext()
         await setupCoordinator.addSourceItems(urls)
     }
 
     func removeSourceItem(_ url: URL) async {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         runCoordinator.invalidateWatchedImportContext()
         await setupCoordinator.removeSourceItem(url)
     }
 
     func selectSourceFolder(_ url: URL) async {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         runCoordinator.invalidateWatchedImportContext()
         await setupCoordinator.selectSourceFolder(url)
     }
 
     func selectDestinationFolder(_ url: URL) async {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         runCoordinator.invalidateWatchedImportContext()
         await setupCoordinator.selectDestinationFolder(url)
     }
@@ -556,21 +676,25 @@ final class AppState: ObservableObject {
     /// a symlink directory so the existing pipeline can walk them. Falls
     /// back to `transientErrorMessage` on failure.
     func applyDrop(urls: [URL]) async {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         runCoordinator.invalidateWatchedImportContext()
         await setupCoordinator.applyDrop(urls: urls)
     }
 
     func chooseDestinationFolder() async {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         runCoordinator.invalidateWatchedImportContext()
         await setupCoordinator.chooseDestinationFolder()
     }
 
     func useProfile(named name: String) {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         runCoordinator.invalidateWatchedImportContext()
         setupCoordinator.useProfile(named: name)
     }
 
     func clearSelectedProfile() {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         runCoordinator.invalidateWatchedImportContext()
         setupCoordinator.clearSelectedProfile()
     }
@@ -592,6 +716,7 @@ final class AppState: ObservableObject {
     }
 
     func startPreview() async {
+        guard !isStartingPreview, !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         // Finding #7: organize and deduplicate mutate the same destination, so
         // they must never run concurrently. Reject an organize run while a
         // deduplicate scan/commit is in flight.
@@ -599,20 +724,73 @@ final class AppState: ObservableObject {
             transientErrorMessage = String(localized: "Finish the duplicate cleanup before organizing.", bundle: .module)
             return
         }
+        isStartingPreview = true
+        defer { isStartingPreview = false }
         await previewReviewStore.resetAfterPendingWrites()
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         await runCoordinator.startPreview()
     }
 
     func startTransfer() async {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         guard !deduplicateSessionStore.isWorking else {
             transientErrorMessage = String(localized: "Finish the duplicate cleanup before organizing.", bundle: .module)
             return
         }
-        if previewReviewStore.isStale {
+        if previewReviewStore.isStale || previewReviewStore.hasPendingWrites {
             transientErrorMessage = String(localized: "Rebuild the preview before copying so Chronoframe copies exactly the corrected plan.", bundle: .module)
             return
         }
         await runCoordinator.startTransfer()
+    }
+
+    /// Watches Settings and Setup changes so a finished preview never stays
+    /// fresh under modified inputs (CF-30):
+    /// - Settings layout or Smart Events changes mark the preview stale (keeping
+    ///   it visible with Rebuild Preview promoted and Start Copying disabled).
+    /// - Setup source, destination, source-list, or profile changes reset the
+    ///   finished preview back to `.idle`.
+    private func observePreviewInvalidation() {
+        let markStaleIfPreviewReady: @MainActor () -> Void = { [weak self] in
+            guard let self, self.runSessionStore.status == .dryRunFinished else { return }
+            self.previewReviewStore.markStale()
+        }
+        preferencesStore.$folderStructure
+            .removeDuplicates()
+            .dropFirst()
+            .sink { _ in markStaleIfPreviewReady() }
+            .store(in: &previewInvalidationObservers)
+        preferencesStore.$smartEventSuggestionsEnabled
+            .removeDuplicates()
+            .dropFirst()
+            .sink { _ in markStaleIfPreviewReady() }
+            .store(in: &previewInvalidationObservers)
+
+        let resetPreviewIfReady: @MainActor () -> Void = { [weak self] in
+            guard let self, self.runSessionStore.status == .dryRunFinished else { return }
+            self.runSessionStore.invalidateFinishedPreview()
+            self.previewReviewStore.reset()
+        }
+        setupStore.$sourcePath
+            .removeDuplicates()
+            .dropFirst()
+            .sink { _ in resetPreviewIfReady() }
+            .store(in: &previewInvalidationObservers)
+        setupStore.$destinationPath
+            .removeDuplicates()
+            .dropFirst()
+            .sink { _ in resetPreviewIfReady() }
+            .store(in: &previewInvalidationObservers)
+        setupStore.$sourceItems
+            .removeDuplicates()
+            .dropFirst()
+            .sink { _ in resetPreviewIfReady() }
+            .store(in: &previewInvalidationObservers)
+        setupStore.$selectedProfileName
+            .removeDuplicates()
+            .dropFirst()
+            .sink { _ in resetPreviewIfReady() }
+            .store(in: &previewInvalidationObservers)
     }
 
     func confirmRunPrompt() {
@@ -728,7 +906,7 @@ final class AppState: ObservableObject {
         requestedUnlockRefusal = nil
         // A refused commit paused the review, and the dialog lives on the
         // review footer. Does nothing when the review is already on screen.
-        deduplicateSessionStore.resumePausedReview()
+        resumePausedDeduplicateReview()
         deduplicateSessionStore.wantsFreeBatchConfirmation = true
     }
 
@@ -876,6 +1054,14 @@ final class AppState: ObservableObject {
         return historyStore.destinationRoot
     }
 
+    /// The folder whose protected-folder list is in force: the folder of the scan or review the
+    /// session holds, else the current Deduplicate folder. Reading, showing, editing and applying
+    /// the list all use this one folder, so another folder's list never reaches a review (INV-35).
+    var deduplicateFolderRulesRootPath: String {
+        (deduplicateSessionStore.activeScanDestinationPath ?? deduplicateDestinationPath)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     var hasDedicatedDeduplicateDestinationPath: Bool {
         !preferencesStore.lastDeduplicateDestinationPath.isEmpty
     }
@@ -918,6 +1104,7 @@ final class AppState: ObservableObject {
             let bookmark = try folderAccessService.makeBookmark(for: url, key: Self.deduplicateDestinationBookmarkKey)
             preferencesStore.storeBookmark(bookmark)
             preferencesStore.lastDeduplicateDestinationPath = url.path
+            deduplicateSessionStore.resetIfDestinationChanged(to: url.path)
             refreshDeduplicateFolderRules()
         } catch {
             transientErrorMessage = UserFacingErrorMessage.message(for: error, context: .setup)
@@ -930,6 +1117,7 @@ final class AppState: ObservableObject {
     func clearDeduplicateDestinationFolder() {
         preferencesStore.removeBookmark(for: Self.deduplicateDestinationBookmarkKey)
         preferencesStore.lastDeduplicateDestinationPath = ""
+        deduplicateSessionStore.resetIfDestinationChanged(to: deduplicateDestinationPath)
         refreshDeduplicateFolderRules()
     }
 
@@ -1002,6 +1190,9 @@ final class AppState: ObservableObject {
             transientErrorMessage = UserFacingErrorMessage.message(for: refusal, context: .setup)
             return
         }
+        // A scan or paused review still held for another folder would make the list read below
+        // count as "another folder's" and be ignored (INV-35); the new scan replaces it anyway.
+        deduplicateSessionStore.resetIfDestinationChanged(to: destination)
         // The list is read again here, so the scan carries the protection as it is now.
         refreshDeduplicateFolderRules()
         let configuration = preferencesStore.makeDeduplicateConfiguration(
@@ -1010,6 +1201,7 @@ final class AppState: ObservableObject {
         )
         deduplicateSessionStore.startScan(
             configuration: configuration,
+            folderRules: deduplicateFolderRules,
             securityScope: deduplicateSecurityScope(destination: destination)
         )
     }
@@ -1019,16 +1211,32 @@ final class AppState: ObservableObject {
             transientErrorMessage = String(localized: "Finish the current organize run before deleting duplicates.", bundle: .module)
             return
         }
-        let destination = deduplicateDestinationPath
+        // Always resolve protection and security scope against the folder that
+        // was actually scanned for this review (INV-35).
+        let destination = (deduplicateSessionStore.activeScanDestinationPath ?? deduplicateDestinationPath)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !destination.isEmpty else { return }
         // Read the list again before anything is trashed. A prepared plan survives when the list
         // did not change; a change discards it (the store does that) and the plan is rebuilt.
-        refreshDeduplicateFolderRulesIfChanged()
+        let resolvedRules: ResolvedDeduplicateFolderRules
+        if destination == deduplicateDestinationPath.trimmingCharacters(in: .whitespacesAndNewlines) {
+            refreshDeduplicateFolderRulesIfChanged()
+            resolvedRules = deduplicateFolderRules
+        } else {
+            let resolved = resolveDeduplicateFolderRules(forRoot: destination)
+            let currentProblems = deduplicateSessionStore.protectionBlock?.problems ?? []
+            if resolved.protectedFolders != deduplicateSessionStore.currentAppliedProtectedFolders
+                || resolved.problems != currentProblems
+            {
+                deduplicateSessionStore.applyFolderRules(resolved, forRoot: destination)
+            }
+            resolvedRules = resolved
+        }
         // A missing, unchecked or unreadable list pauses removal until the person fixes it.
         guard deduplicateSessionStore.protectionBlock == nil else { return }
         let configuration = preferencesStore.makeDeduplicateConfiguration(
             destinationPath: destination,
-            folderRules: deduplicateFolderRules
+            folderRules: resolvedRules
         )
         // Commit only clusters the user has reviewed/approved. The full-plan
         // path would also trash scan-time preselects in unreviewed
@@ -1053,6 +1261,14 @@ final class AppState: ObservableObject {
         deduplicateSessionStore.reset()
     }
 
+    func resumePausedDeduplicateReview() {
+        guard deduplicateSessionStore.hasPausedReview else { return }
+        let destination = (deduplicateSessionStore.activeScanDestinationPath ?? deduplicateDestinationPath)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let scope = destination.isEmpty ? nil : deduplicateSecurityScope(destination: destination)
+        deduplicateSessionStore.resumePausedReview(securityScope: scope)
+    }
+
     // MARK: - Protected folders (C-08)
 
     /// Reads the list for the current Deduplicate folder, publishes it and hands it to the session
@@ -1064,31 +1280,41 @@ final class AppState: ObservableObject {
     /// For moments when nothing the person did changed the list (the app coming to the front, the
     /// start of a commit): the store is only told when what was read differs from what it was given,
     /// so a plan frozen for the confirmation dialog is not thrown away for nothing.
-    private func refreshDeduplicateFolderRulesIfChanged() {
-        loadDeduplicateFolderRules(alwaysApply: false)
+    private func refreshDeduplicateFolderRulesIfChanged(mounting: BookmarkMounting = .allowed) {
+        loadDeduplicateFolderRules(alwaysApply: false, mounting: mounting)
     }
 
-    private func loadDeduplicateFolderRules(alwaysApply: Bool) {
-        let root = deduplicateDestinationPath.trimmingCharacters(in: .whitespacesAndNewlines)
-        let resolved: ResolvedDeduplicateFolderRules
-        if root.isEmpty {
-            resolved = ResolvedDeduplicateFolderRules(protectedFolders: [], preferredFolders: [], problems: [])
-        } else {
-            // The resolver checks each protected folder on disk. In the sandbox that check fails
-            // without the folder's bookmark scope and would read as "unavailable", pausing removal.
-            let scope = deduplicateSecurityScope(destination: root)
-            defer { scope?.close() }
-            resolved = DeduplicateFolderRulesResolver.resolve(
-                deduplicateFolderRulesStore.load(folderPath: root),
-                root: root
-            )
+    private func resolveDeduplicateFolderRules(
+        forRoot root: String,
+        mounting: BookmarkMounting = .allowed
+    ) -> ResolvedDeduplicateFolderRules {
+        let trimmed = root.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            return ResolvedDeduplicateFolderRules(protectedFolders: [], preferredFolders: [], problems: [])
         }
+        // The resolver checks each protected folder on disk. In the sandbox that check fails
+        // without the folder's bookmark scope and would read as "unavailable", pausing removal.
+        let scope = deduplicateSecurityScope(destination: trimmed, mounting: mounting)
+        defer { scope?.close() }
+        return DeduplicateFolderRulesResolver.resolve(
+            deduplicateFolderRulesStore.load(folderPath: trimmed),
+            root: trimmed
+        )
+    }
+
+    private func loadDeduplicateFolderRules(
+        alwaysApply: Bool,
+        rootOverride: String? = nil,
+        mounting: BookmarkMounting = .allowed
+    ) {
+        let root = (rootOverride ?? deduplicateFolderRulesRootPath).trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolved = resolveDeduplicateFolderRules(forRoot: root, mounting: mounting)
         let changed = resolved != deduplicateFolderRules
         if changed {
             deduplicateFolderRules = resolved
         }
         if alwaysApply || changed {
-            deduplicateSessionStore.applyFolderRules(resolved)
+            deduplicateSessionStore.applyFolderRules(resolved, forRoot: root)
         }
     }
 
@@ -1107,7 +1333,7 @@ final class AppState: ObservableObject {
     /// review updates at once and nothing is rescanned. A refusal says why in plain words and leaves
     /// the list as it was.
     func addProtectedFolder(_ url: URL) {
-        let root = deduplicateDestinationPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        let root = deduplicateFolderRulesRootPath
         guard !root.isEmpty else { return }
         // The folder checks below and the list's identity key both read the filesystem. By the time
         // of a review the scan's scope is closed, so without this the sandbox answers "not a folder".
@@ -1150,7 +1376,7 @@ final class AppState: ObservableObject {
     /// cannot loosen protection by accident.
     func removeProtectedFolder(relativePath: String) {
         guard deduplicateSessionStore.status == .idle else { return }
-        let root = deduplicateDestinationPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        let root = deduplicateFolderRulesRootPath
         guard !root.isEmpty else { return }
         let scope = deduplicateSecurityScope(destination: root)
         defer { scope?.close() }
@@ -1174,7 +1400,7 @@ final class AppState: ObservableObject {
     /// behind a confirmation, and only on the idle screen.
     func resetProtectedFolders() {
         guard deduplicateSessionStore.status == .idle else { return }
-        let root = deduplicateDestinationPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        let root = deduplicateFolderRulesRootPath
         guard !root.isEmpty else { return }
         let scope = deduplicateSecurityScope(destination: root)
         defer { scope?.close() }
@@ -1191,7 +1417,13 @@ final class AppState: ObservableObject {
             // Never set a Deduplicate folder; nothing to restore.
             return
         }
-        let resolvedBookmark = folderAccessService.resolveBookmark(bookmark)
+        // Launch-time restore: never mount (CF-25). An unmounted drive or share
+        // is not a missing folder, so keep a /Volumes/ bookmark that does not
+        // resolve, the same rule BookmarkPathResolver applies.
+        let resolvedBookmark = folderAccessService.resolveBookmark(bookmark, mounting: .never)
+        if resolvedBookmark == nil, BookmarkPathResolver.shouldPreserveUnresolvedBookmark(bookmark) {
+            return
+        }
         // FolderAccessService.resolveBookmark returns a fallback URL
         // built from the stored path when the bookmark data is no
         // longer valid. That URL may point at a folder that no longer
@@ -1200,6 +1432,14 @@ final class AppState: ObservableObject {
         // readable, writable directory before keeping it.
         let isLive: Bool = {
             guard let url = resolvedBookmark?.url else { return false }
+            let scope = folderAccessService.scopedAccess(for: [bookmark], mounting: .never)
+            let didAccess = url.startAccessingSecurityScopedResource()
+            defer {
+                if didAccess {
+                    url.stopAccessingSecurityScopedResource()
+                }
+                scope.close()
+            }
             do {
                 try folderAccessService.validateFolder(url, role: .destination)
                 return true
@@ -1238,6 +1478,8 @@ final class AppState: ObservableObject {
         let destination = setupStore.destinationPath.isEmpty
             ? historyStore.destinationRoot
             : setupStore.destinationPath
+        let scope = destinationSecurityScope(destinationRoot: destination)
+        defer { scope?.close() }
         await libraryHealthStore.refresh(
             sourceRoot: setupStore.sourcePath,
             destinationRoot: destination,
@@ -1248,6 +1490,7 @@ final class AppState: ObservableObject {
     func performLibraryHealthAction(_ action: LibraryHealthAction) {
         switch action {
         case .runPreview, .refreshDestinationIndex, .reviewUnknownDates:
+            guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
             navigate(to: .organize(.run))
             Task { await startPreview() }
         case .runDeduplicate:
@@ -1255,6 +1498,7 @@ final class AppState: ObservableObject {
         case .openHistory:
             navigate(to: .organize(.history))
         case .reorganizeDestination:
+            guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
             reorganizeDestination(targetStructure: preferencesStore.folderStructure)
         }
     }
@@ -1369,6 +1613,18 @@ final class AppState: ObservableObject {
         revertHistoryEntry(entry)
     }
 
+    /// The destination folder targeted by "Reorganize Destination Now".
+    /// Prefers the Organize destination (`setupStore.destinationPath`) over
+    /// `historyStore.destinationRoot` (which can point at a dedicated
+    /// Deduplicate folder after opening Run History from Deduplicate).
+    var reorganizeTargetDestinationPath: String {
+        let setupDestination = setupStore.destinationPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !setupDestination.isEmpty {
+            return setupDestination
+        }
+        return historyStore.destinationRoot.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// Reorganize the current destination so its folder layout matches the
     /// preferred `FolderStructure`. Streams progress through the Run workspace.
     func reorganizeDestination(targetStructure: FolderStructure) {
@@ -1377,9 +1633,7 @@ final class AppState: ObservableObject {
             return
         }
 
-        let destination = historyStore.destinationRoot.isEmpty
-            ? setupStore.destinationPath
-            : historyStore.destinationRoot
+        let destination = reorganizeTargetDestinationPath
         guard !destination.isEmpty else {
             transientErrorMessage = String(localized: "Choose a destination folder before reorganizing.", bundle: .module)
             return
@@ -1457,11 +1711,20 @@ final class AppState: ObservableObject {
             .appendingPathComponent("index.db")
     }
 
-    private func deduplicateSecurityScope(destination: String) -> SecurityScopedFolderAccess? {
+    private func deduplicateSecurityScope(
+        destination: String,
+        mounting: BookmarkMounting = .allowed
+    ) -> SecurityScopedFolderAccess? {
         if hasDedicatedDeduplicateDestinationPath {
-            return scopedAccess(forKeys: [Self.deduplicateDestinationBookmarkKey])
+            let dedicated = URL(fileURLWithPath: preferencesStore.lastDeduplicateDestinationPath)
+                .standardizedFileURL.path.precomposedStringWithCanonicalMapping.lowercased()
+            let requested = URL(fileURLWithPath: destination)
+                .standardizedFileURL.path.precomposedStringWithCanonicalMapping.lowercased()
+            if dedicated == requested {
+                return scopedAccess(forKeys: [Self.deduplicateDestinationBookmarkKey], mounting: mounting)
+            }
         }
-        return destinationSecurityScope(destinationRoot: destination)
+        return destinationSecurityScope(destinationRoot: destination, mounting: mounting)
     }
 
     /// Receipt inspection happens after the history scan's scope has closed.
@@ -1470,7 +1733,12 @@ final class AppState: ObservableObject {
         destinationSecurityScope(destinationRoot: destinationRoot ?? historyStore.destinationRoot)
     }
 
-    private func destinationSecurityScope(destinationRoot: String) -> SecurityScopedFolderAccess? {
+    /// `mounting: .never` for launch and passive loads; user-started work may
+    /// mount the destination's drive or share (CF-25).
+    private func destinationSecurityScope(
+        destinationRoot: String,
+        mounting: BookmarkMounting = .allowed
+    ) -> SecurityScopedFolderAccess? {
         guard !destinationRoot.isEmpty else { return nil }
         let archiveKey = PreferencesStore.historyDestinationBookmarkKey(for: destinationRoot)
         let keys = [archiveKey] + activeDestinationBookmarkKeys()
@@ -1484,13 +1752,13 @@ final class AppState: ObservableObject {
         // substitute access to an unrelated current Setup folder.
         let bookmarks = matchingKeys.compactMap { key -> FolderBookmark? in
             guard let bookmark = preferencesStore.bookmark(for: key),
-                  let resolved = folderAccessService.resolveBookmark(bookmark) else { return nil }
+                  let resolved = folderAccessService.resolveBookmark(bookmark, mounting: mounting) else { return nil }
             let current = resolved.refreshedBookmark ?? bookmark
             preferencesStore.storeBookmark(current)
             preferencesStore.storeHistoryDestinationBookmark(current, destinationRoot: destinationRoot)
             return current
         }
-        return bookmarks.isEmpty ? nil : folderAccessService.scopedAccess(for: bookmarks)
+        return bookmarks.isEmpty ? nil : folderAccessService.scopedAccess(for: bookmarks, mounting: mounting)
     }
 
     func reconnectHistoryFolder() async {
@@ -1547,18 +1815,20 @@ final class AppState: ObservableObject {
         return keys
     }
 
-    func scopedAccess(forKeys keys: [String]) -> SecurityScopedFolderAccess? {
+    func scopedAccess(forKeys keys: [String], mounting: BookmarkMounting = .allowed) -> SecurityScopedFolderAccess? {
         let bookmarks = keys.compactMap { preferencesStore.bookmark(for: $0) }
         guard !bookmarks.isEmpty else { return nil }
         for bookmark in bookmarks where bookmark.key.hasSuffix(".destination") {
             preferencesStore.storeHistoryDestinationBookmark(bookmark, destinationRoot: bookmark.path)
         }
-        return folderAccessService.scopedAccess(for: bookmarks)
+        return folderAccessService.scopedAccess(for: bookmarks, mounting: mounting)
     }
 
     /// Repopulates the Setup view with a previously-used source path and switches to it.
     /// Clears any active profile selection so the manual source path takes effect.
     func useHistoricalSource(_ record: TransferredSourceRecord) async {
+        // CF-31: Setup stays as the run started it until the run ends.
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         runCoordinator.invalidateWatchedImportContext()
         await historyCoordinator.useHistoricalSource(record)
     }
@@ -1664,13 +1934,20 @@ final class AppState: ObservableObject {
         scope?.close()
     }
 
+    private func syncGuardianStoreWithActiveLibrary() {
+        let path = guardianLibraryPath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guardianStore.syncLibraryRoot(path.isEmpty ? nil : URL(fileURLWithPath: path, isDirectory: true))
+    }
+
     func acceptGuardianTrust() async {
+        syncGuardianStoreWithActiveLibrary()
         let scope = destinationSecurityScope(destinationRoot: guardianLibraryPath)
         await guardianStore.acceptSelectedTrust()
         scope?.close()
     }
 
     func acknowledgeGuardianDeletions() async {
+        syncGuardianStoreWithActiveLibrary()
         let scope = destinationSecurityScope(destinationRoot: guardianLibraryPath)
         await guardianStore.acknowledgeSelectedDeletions()
         scope?.close()
@@ -1717,6 +1994,7 @@ final class AppState: ObservableObject {
     }
 
     func runGuardianMirror() async {
+        syncGuardianStoreWithActiveLibrary()
         let libraryPath = guardianLibraryPath
         let mirrorPath = guardianMirrorPath
         guard !libraryPath.isEmpty, !mirrorPath.isEmpty else { return }
@@ -1741,6 +2019,7 @@ final class AppState: ObservableObject {
     }
 
     func prepareGuardianRestore() async {
+        syncGuardianStoreWithActiveLibrary()
         let libraryPath = guardianLibraryPath
         let mirrorPath = guardianMirrorPath
         guard !libraryPath.isEmpty, !mirrorPath.isEmpty else { return }
@@ -1755,6 +2034,7 @@ final class AppState: ObservableObject {
     }
 
     func runGuardianRestore() async {
+        syncGuardianStoreWithActiveLibrary()
         let libraryPath = guardianLibraryPath
         let mirrorPath = guardianMirrorPath
         guard !libraryPath.isEmpty, !mirrorPath.isEmpty else { return }

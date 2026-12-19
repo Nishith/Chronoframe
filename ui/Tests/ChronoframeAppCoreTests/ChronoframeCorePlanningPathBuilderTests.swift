@@ -25,6 +25,13 @@ final class ChronoframeCorePlanningPathBuilderTests: XCTestCase {
         XCTAssertEqual(PlanningPathBuilder.formatSequence(0, minimumWidth: 3), "000")
     }
 
+    func testFormatSequenceHandlesValuesAboveInt32MaxWithoutTruncation() {
+        XCTAssertEqual(PlanningPathBuilder.formatSequence(Int(Int32.max) + 1, minimumWidth: 3), "2147483648")
+        XCTAssertEqual(PlanningPathBuilder.formatSequence(Int(Int32.max) + 1, minimumWidth: 12), "002147483648")
+        XCTAssertEqual(PlanningPathBuilder.formatSequence(20_240_501_123_456, minimumWidth: 3), "20240501123456")
+        XCTAssertEqual(PlanningPathBuilder.formatSequence(Int.max, minimumWidth: 3), String(Int.max))
+    }
+
     // MARK: - maxSequence
 
     func testMaxSequenceMatchesWidthBoundary() {
@@ -230,6 +237,73 @@ final class ChronoframeCorePlanningPathBuilderTests: XCTestCase {
         XCTAssertEqual(
             PlanningPathBuilder.eventSubpath(sourcePath: "/source/IMG.jpg", sourceRoot: "/source/"),
             ""
+        )
+    }
+
+    func testSanitizedEventNameRejectsDotTraversalComponents() {
+        XCTAssertNil(PlanningPathBuilder.sanitizedEventName("."))
+        XCTAssertNil(PlanningPathBuilder.sanitizedEventName(".."))
+        XCTAssertNil(PlanningPathBuilder.sanitizedEventName(" .. "))
+        XCTAssertNil(PlanningPathBuilder.sanitizedEventName("/.."))
+        XCTAssertNil(PlanningPathBuilder.sanitizedEventName("/./"))
+        XCTAssertNil(PlanningPathBuilder.sanitizedEventName(":.:"))
+        XCTAssertNil(PlanningPathBuilder.sanitizedEventName("\n..\t"))
+        XCTAssertNil(PlanningPathBuilder.sanitizedEventName("\0.."))
+        // Positive cases: valid names containing dots must still be accepted.
+        XCTAssertEqual(PlanningPathBuilder.sanitizedEventName("Summer Trip"), "Summer Trip")
+        XCTAssertEqual(PlanningPathBuilder.sanitizedEventName("v1.2 Release"), "v1.2 Release")
+        XCTAssertEqual(PlanningPathBuilder.sanitizedEventName("Dr. Smith"), "Dr. Smith")
+        XCTAssertEqual(PlanningPathBuilder.sanitizedEventName("..."), "...")
+        XCTAssertEqual(PlanningPathBuilder.sanitizedEventName("../.."), "..-..")
+    }
+
+    func testBuildDestinationPathYYYYMonEventDoesNotEscapeOnDotEventOverride() {
+        let datedPath = PlanningPathBuilder.buildDestinationPath(
+            for: "/source/IMG.jpg",
+            destinationRoot: "/dest",
+            dateBucket: "2024-02-14",
+            sequence: 3,
+            duplicateDirectoryName: nil,
+            namingRules: rules,
+            folderStructure: .yyyyMonEvent,
+            sourceRoot: "/source",
+            eventNameOverride: ".."
+        )
+        XCTAssertEqual(
+            URL(fileURLWithPath: datedPath).standardizedFileURL.path,
+            "/dest/2024/Feb/2024-02-14_003.jpg"
+        )
+
+        let unknownPath = PlanningPathBuilder.buildDestinationPath(
+            for: "/source/orphan.heic",
+            destinationRoot: "/dest",
+            dateBucket: rules.unknownDateDirectoryName,
+            sequence: 4,
+            duplicateDirectoryName: nil,
+            namingRules: rules,
+            folderStructure: .yyyyMonEvent,
+            sourceRoot: "/source",
+            eventNameOverride: ".."
+        )
+        XCTAssertEqual(
+            URL(fileURLWithPath: unknownPath).standardizedFileURL.path,
+            "/dest/Unknown_Date/Unknown_004.heic"
+        )
+
+        let singleDotPath = PlanningPathBuilder.buildDestinationPath(
+            for: "/source/IMG.jpg",
+            destinationRoot: "/dest",
+            dateBucket: "2024-02-14",
+            sequence: 3,
+            duplicateDirectoryName: nil,
+            namingRules: rules,
+            folderStructure: .yyyyMonEvent,
+            sourceRoot: "/source",
+            eventNameOverride: "."
+        )
+        XCTAssertEqual(
+            URL(fileURLWithPath: singleDotPath).standardizedFileURL.path,
+            "/dest/2024/Feb/2024-02-14_003.jpg"
         )
     }
 }
