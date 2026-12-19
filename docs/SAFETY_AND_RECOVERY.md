@@ -467,9 +467,10 @@ file is named for the identity of that folder (not its path), so if you rename
 that folder or remount its drive under another name, it keeps its protected
 folders. A folder you delete and create again, or copy or move to another
 drive, starts with none. On a volume that reports no volume ID (some network
-shares), the file is named for the folder's path instead, so renaming the
-folder there also starts it with none. The Protected Folders card shows the
-empty list in each case. A protected folder inside it that is renamed or missing pauses
+shares), the file is named for the folder's path instead, so any change to that
+path also starts it with none: renaming or moving the folder or one above it, or
+mounting the share under another name. The Protected Folders card shows the
+empty list in each case, and nothing pauses removal, so check the card first. A protected folder inside it that is renamed or missing pauses
 removal (see above). It is stored on this Mac,
 outside your photo folder, and Chronoframe never writes anything into a protected
 folder or into the folder you deduplicate for this feature. It holds no photo
