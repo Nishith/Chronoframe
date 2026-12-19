@@ -1,15 +1,18 @@
 # How Chronoframe keeps a record of every file it touches
 
 <!--
-DRAFT for Chronoframe 2.1 (B14). Not for publication until the owner approves.
-- Sentences tagged [depends on #N] describe a pull request that is open, not on
-  main. Remove the tag when the PR merges; cut or rewrite the sentence if it
-  doesn't.
-- Invariant ids settled for 2.1: Verify INV-33, protected folders INV-35, Fix
-  Camera Clock INV-36, RAW+JPEG shared sequence INV-37, Takeout dates INV-38
-  (there is no INV-34). Each is added to `AGENTS.md` when its branch merges.
-- Appendix A (claim-to-invariant table) is for review. Delete it before
-  publishing.
+STATUS: final draft for 2.1, not published. Final scope settled 2026-12-19.
+- Every safety claim below traces to a numbered invariant in `AGENTS.md`
+  (## Safety Invariants) and a test tagged `// AGENTS-INVARIANT: N`. The
+  appendix at the end lists claim, invariant and one test. Delete the appendix
+  before publishing.
+- Owner to fill before publishing: the repository or Safety page link at the
+  end ([OWNER: ...]). Check that the invariant text in `AGENTS.md` still
+  matches the sentences here (INV-02 and INV-08 were reworded for this post in
+  #325).
+- Not in 2.1 and deliberately absent: Shortcuts actions, Finder Quick Actions,
+  Photos "already archived" view, keeper preference, Guardian mirror and
+  restore, NAS Library workspace.
 -->
 
 Chronoframe is a Mac app that copies a folder of photos and videos into a dated
@@ -43,19 +46,23 @@ Each file is copied in five steps:
    and a BLAKE2b-512 digest of its bytes.
 2. The bytes are written to a uniquely named temporary file next to the final
    location.
-3. The temporary file is flushed with `F_FULLFSYNC`.
+3. The temporary file is flushed with `F_FULLFSYNC`. On a local disk there is
+   no fallback: if that flush fails, the copy fails.
 4. The temporary file is read back and hashed again. If the digest doesn't
    match the identity recorded for the source, the bad copy is removed and the
    file is reported as failed.
 5. The verified file is renamed into place with `renamex_np` and
-   `RENAME_EXCL`, which fails rather than replace an existing name.
+   `RENAME_EXCL`, which fails rather than replace an existing name. The folder
+   it landed in is then flushed too, on a best-effort basis: that last result
+   is ignored.
 
 Verification is on by default. On a local disk you can turn it off as an
 explicit speed-for-integrity trade; on a network or unrecognized volume you
 can't, and a run with verification off is refused before anything is written.
-On those volumes a failed full flush falls back only to `fsync`, whose failure
-fails the copy; a volume that can't do a no-replace rename stops the run; and a
-destination volume that changes mid-run stops it before the next copy.
+On those volumes only a share that reports `F_FULLFSYNC` as unsupported falls
+back to `fsync`, and a failed `fsync` fails the copy; a volume that can't do a
+no-replace rename stops the run; and a destination volume that changes mid-run
+stops it before the next copy.
 
 Some local file systems (exFAT, for one) don't support `RENAME_EXCL`. There
 Chronoframe first claims the final name with an exclusive, empty placeholder,
@@ -72,9 +79,9 @@ total.
 Every operation that changes files in a destination (Organize, Deduplicate,
 Reorganize, and the undo of each) takes an exclusive, non-blocking `flock` on a
 lock file in the destination's `.organize_logs` folder, and holds it through any prompts,
-the work itself, writing the receipt and recovery. A second Chronoframe window,
-the command-line tool or a Shortcuts action aimed at the same destination is
-refused straight away; it is not queued.
+the work itself, writing the receipt and recovery. A second Chronoframe window
+or the command-line tool aimed at the same destination is refused straight
+away; it is not queued.
 
 This lock is reliable on one Mac. File locks are not reliable over SMB, so for
 network destinations the app also holds a per-share lease on this Mac. Two Macs
@@ -115,9 +122,10 @@ is marked Copied only when the receipt lists it. A file the copy queue records
 as done but the receipt does not list is shown as Not confirmed, not Copied.
 
 The first line of the completion screen says whether every file found is
-accounted for, as copied, already in the archive, or unreadable. **Find a
-Photo** in History searches these records by file name and tells you where a
-file went, which copy put it there and whether it is still there.
+accounted for, as copied, already in the archive, or unreadable. **See Every
+File…** lists each one. **Find a Photo** in History searches these records by
+file name and tells you where a file went, which copy put it there and whether
+it is still there.
 
 "Still there" has three answers, not two: present, missing, or unavailable. A
 file on a drive that isn't connected, or in a folder macOS won't let
@@ -141,7 +149,8 @@ History, reads the receipt and decides about each file on its own:
   later is safe.
 
 Undo only ever removes copies. The originals in your source folder were never
-changed, so there is nothing to put back there.
+changed, so there is nothing to put back there. Undo is never held back by the
+free allowance.
 
 Deduplicate's undo works the same way in reverse. Deduplicate only ever moves
 files to the macOS Trash; there is no hard delete in the app's commit path. For
@@ -155,9 +164,10 @@ reported.
 Duplicates are matched by content (BLAKE2b), not by file name. Visual
 similarity alone is never enough to mark a file for deletion: look-alike matches
 that rest on a coarse fingerprint (dHash) alone, and other weaker matches,
-start with nothing selected and are for you to review. Only near-identical
-photos taken within seconds of each other can start with the extra copies
-preselected, and nothing moves until you confirm the plan the screen shows.
+start with nothing selected and are for you to review. Only exact matches and
+near-identical photos taken within a few seconds of each other can start with
+the extra copies preselected, and nothing moves until you confirm the plan the
+screen shows.
 
 The scan produces a fixed snapshot with the expected content identity of
 every file that could be moved. One planner builds the plan from that snapshot,
@@ -170,80 +180,115 @@ the Trash only after every photo that owns it has been moved.
 
 If either half of a RAW+JPEG or Live Photo pair is kept, both halves are kept.
 A group is never emptied: if every file in a group is marked Delete, the group
-is skipped. An edited version exported from Apple Photos
-(`IMG_0001-edited.jpg` beside `IMG_0001.jpg`) is never chosen for the Trash
-unless you mark that file yourself.
+is skipped.
 
-In 2.1 you can also mark folders as protected. A file inside a protected folder
-is never in a Deduplicate plan, whatever you mark it, and neither is a pair
-partner or sidecar of one. [depends on #320] If the list of protected folders
-can't be read, or a protected folder can't be found or checked, Deduplicate
-stops all removals until you fix or remove it. [depends on #320]
+**Edited versions are kept.** An edited version exported from Apple Photos
+(`IMG_0001-edited.jpg` beside `IMG_0001.jpg`) is never chosen for the Trash
+unless you mark that file yourself, and deleting its original does not delete
+it. Organize also files it beside its original in the organized library, so
+Deduplicate can still recognize the pair later.
+
+**Protected folders** are new in 2.1. Choose **Protect This Folder** and a file
+inside it is never in a Deduplicate plan, whatever you mark it, and neither is
+a pair partner or sidecar of one. The commit independently refuses any plan
+that names a protected path. If the list of protected folders can't be read, or
+a protected folder can't be found or checked, Deduplicate stops all removals
+until you fix or remove it. If a protected copy is in a group of exact
+duplicates, it is the one kept; protection never selects anything in a
+near-duplicate group.
+
+**Reviews survive a relaunch.** A review you haven't finished is saved per
+folder and restored on the next scan, but only for files whose content is
+unchanged. A saved choice for a file that changed is dropped and reported.
+Restoring a review never builds a plan or approves a commit: you still confirm
+the plan on screen.
 
 ## Verify: checking an archive later
 
 A verified copy proves the bytes were right on the day they were written. It
-says nothing about next year. **Verify**, new in 2.1, answers a later question:
-has anything in this archive changed or gone missing since Chronoframe last
-recorded it? [depends on #316]
+says nothing about next year. **Verify**, new in 2.1 and free for everyone,
+answers a later question: has anything in this archive changed or gone missing
+since Chronoframe last recorded it?
 
 Verify re-reads every photo and video and hashes it again. It does not take a
 shortcut when the size and modification date look unchanged, because silent
 corruption can leave both as they were. It compares each digest with a trusted
 record kept in Application Support, outside the archive, keyed by the folder's
-identity. [depends on #316]
+identity.
 
-It reads only. Verify writes nothing in the folder it checks, and has no
-mirror or restore. [depends on #316] Its records (the digest database, a small
-change log and the schedule) live in Application Support. A CSV you export is
-refused if you choose a location inside the checked folder. [depends on #316]
+It reads only. Verify writes nothing in the folder it checks. Its records (the
+digest database, a small change log and the schedule) live in Application
+Support. A CSV you export (**Export List…**) is refused if you choose a
+location inside the checked folder.
 
 Trust never moves forward by itself. A file becomes trusted in only two ways:
 its current bytes match a completed Chronoframe copy receipt, or you choose
-**Start Tracking This Folder as It Is Today**. [depends on #316] That action
-runs only after a scan that read every folder, and it records each untracked
-photo and video as it is now. It can't tell you whether a file was already
-damaged before tracking started; it can only notice later changes. [depends on #316]
+**Start Tracking This Folder as It Is Today**. That action runs only after a
+scan that read every folder, and it records each untracked photo and video as
+it is now. It can't tell you whether a file was already damaged before
+tracking started; it can only notice later changes. A file whose bytes already
+differ from its receipt is recorded from the receipt and listed as changed,
+never accepted as it is today.
 
 When a trusted file changes, Verify reports it and keeps the old digest. It
 does not decide that the new bytes are fine. If you changed the file on
 purpose, **Mark as Expected…** records the new bytes after you confirm.
 Otherwise the report tells you to restore the file from your own backup.
-[depends on #316] Files that couldn't be read, iCloud files that aren't
-downloaded, and files that changed while being hashed are reported as such and
-never as corrupt or missing. A scan that could not read everything changes no
-trust and reports no file missing. [depends on #316]
+Files that couldn't be read, iCloud files that aren't downloaded, and files
+that changed while being hashed are reported as such and never as corrupt or
+missing. A scan that could not read everything changes no trust and reports no
+file missing.
 
 The report lists each changed or missing file with its path, when it was last
-verified and when the change was found, and exports as CSV. Checks can run on
-a schedule while Chronoframe is open, with a notification only when something
-changed. Scheduled checks are off by default. [depends on #316] Verify checks
-photos and videos only; sidecar files such as `.xmp` are not checked.
-[depends on #316]
+verified and when the change was found. Checks can run on a schedule while
+Chronoframe is open, with a notification only when something changed.
+Scheduled checks are off by default. Verify checks photos and videos only;
+sidecar files such as `.xmp` are not checked.
 
 ## Other 2.1 changes built on the same rules
 
 - **Fix Camera Clock** corrects the dates of many photos at once when a
-  camera's clock was wrong. It writes only Chronoframe's own date corrections
-  in the destination's database, never a photo or its metadata. A batch is
-  saved all or nothing, and undo restores only the rows that still hold the
-  date that batch wrote. [depends on #317]
+  camera's clock was wrong: **Shift Time** by a set amount, or **Set Date** to
+  one day. The sheet shows each photo's old date, new date and folder before
+  you apply. It writes only Chronoframe's own date corrections in the
+  destination's database, never a photo or its metadata, and the dates and
+  folders it previews are the ones the planner then uses. A batch is saved all
+  or nothing, and undo restores only the rows that still hold the date that
+  batch wrote. After a batch the preview is stale, and no copy starts until it
+  is rebuilt.
 - **Google Takeout dates.** When a photo in a Takeout export has a matching
-  `.json` file, the preview offers that file's date as an alternative. It is
-  never applied unless you choose it for that photo. [depends on #318] The
-  `.json` is read without following links, only if it is a regular file of at
-  most 1 MiB, and is used only when it matches exactly one photo. [depends on #318]
-  A matched `.json` is always copied beside its photo like any other
-  sidecar, whether or not you choose its date: verified, recorded in the
-  receipt and removed by undo only if its content is unchanged. Its date is
-  applied only if you choose it. [depends on #318]
+  `.json` file, the preview offers that file's date as an alternative when it
+  is more than a day from the photo's own date, or the photo has none. It is
+  never applied unless you choose it for that photo, and planning with or
+  without the `.json` files gives the same destination paths for every photo
+  you haven't chosen. The `.json` is read without following links, only if it
+  is a regular file of at most 1 MiB, and is used only when it matches exactly
+  one photo; anything ambiguous or unmatched is left out, never guessed. A
+  matched `.json` is copied beside its photo like any other sidecar, whether
+  or not you choose its date: verified, recorded in the receipt and removed by
+  undo only if its content is unchanged.
+- **Edit files travel with their photo.** `.xmp` and `.aae` files are copied
+  beside the photo they belong to, listed in the receipt, and removed by undo
+  only if unchanged.
+- **RAW and JPEG keep one name.** When a RAW file and its JPEG or HEIC partner
+  (same folder, same base name) are both new copies filed on the same day,
+  Organize gives them one shared sequence number. Two files with the same
+  extension never share a number, so no two destinations differ only by case.
+  Partners filed on different days are numbered on their own.
+- **Photos import can be stopped and resumed.** Importing from Apple Photos
+  only reads your library: it copies each selected photo's original into a
+  Chronoframe staging folder, then runs the normal verified copy. A stopped
+  import keeps the photos it already staged and offers Resume. Chronoframe
+  never changes, moves or deletes anything in your Photos library.
+- **A release-wide audit.** Ahead of 2.1 the code went through an audit and 60
+  issues were fixed.
 
 ## What Chronoframe doesn't do
 
 - It is not a backup. Organize makes a second copy, but on whatever drive you
   pick. Keep an independent backup of anything you can't replace.
 - Verify finds changes; it does not repair them. Restoring is up to you, from
-  your own backup. [depends on #316]
+  your own backup.
 - The destination lock covers one Mac. Two Macs writing to the same network
   share are not coordinated.
 - On a local disk you can turn copy verification off. It is on by default, and
@@ -264,83 +309,108 @@ the intended public reference.]
 
 ---
 
-## Appendix A — Claim-to-invariant table (delete before publishing)
+## Appendix: claim to evidence (delete before publishing)
 
-"Tagged" means the invariant has at least one test carrying
-`// AGENTS-INVARIANT: N`. Rows marked *branch* are on an open PR's branch, not
-`main`. Rows marked *doc only* are true per code and docs but are not stated in
-an invariant's text; see Appendix B.
+Each row is a claim in the post, the invariant that states it (wording in
+`AGENTS.md`, `## Safety Invariants`), and one test carrying
+`// AGENTS-INVARIANT: N` that covers it. Test names are under `ui/Tests/`.
+A dagger (†) marks a claim whose evidence is partial; see the notes below the
+table.
 
-| # | Section | Claim | Invariant | Status |
-|---|---|---|---|---|
-| 1 | Two rules | Organize never deletes, moves, renames or modifies a source file | INV-01 | main |
-| 2 | Two rules | A failed or stopped run says originals were left untouched | INV-10 | main |
-| 3 | Two rules | Overlapping source/destination refused at every entry point | INV-21 | main |
-| 4 | Two rules | Traversal doesn't follow links/aliases; skips packages, bundles, photo libraries | INV-15 | main |
-| 5 | Two rules | Nothing in the destination is overwritten; collisions get a distinct name | INV-04 | main |
-| 6 | Verified copy | Identity = size + BLAKE2b-512 digest | INV-05 (BLAKE2b); `FileIdentity`, `BLAKE2bHasher.digestByteCount = 64` | main |
-| 7 | Verified copy | Temp file, flush, atomic rename | INV-02 | main |
-| 8 | Verified copy | Flush uses `F_FULLFSYNC` | INV-02 (text being tightened in a separate PR to name `F_FULLFSYNC`); INV-28 for remote | main (see B-1) |
-| 9 | Verified copy | Re-hash before install; bad copy removed | INV-07 | main |
-| 10 | Verified copy | `renamex_np`/`RENAME_EXCL` no-replace install | INV-04; INV-28 (remote) | main |
-| 11 | Verified copy | Verification on by default; local opt-out | INV-03, INV-07 | main |
-| 12 | Verified copy | Remote: verification can't be off; fsync fallback fails copy; no-replace required; volume change stops run | INV-28 | main |
-| 13 | Verified copy | exFAT placeholder fallback; never overwrites; check/rename gap | INV-04; `TransferExecutor.renameClaimingDestination`; SAFETY_AND_RECOVERY "Network Destinations" | main, gap is *doc only* |
-| 14 | Verified copy | Stops after 5 consecutive or 20 total failures | INV-11 | main |
-| 15 | One change at a time | Non-blocking exclusive lock on operations that change files in the destination and their undo, held through prompts, execution, receipt, recovery; second op refused. Fix Camera Clock writes only review overrides and takes no lock | INV-19 | main |
-| 16 | One change at a time | Per-share lease; CLI refuses network destinations | INV-28 | main |
-| 17 | One change at a time | Two Macs on one share not coordinated (limit) | SAFETY_AND_RECOVERY "One Destination-Changing Operation" | limit, *doc only* |
-| 18 | Receipt | Organize receipt lists source, destination, content identity | INV-08 (revert relies on it); `RevertReceiptTransfer` | main |
-| 19 | Receipt | Statuses; PENDING before mutation for Dedupe/Reorganize; Organize spool | INV-09 | main |
-| 20 | Receipt | Next launch takes the lock and reconciles pending work | INV-19 (lease through recovery), INV-09 | main |
-| 21 | Receipt | Dedupe receipt dir preflighted; unwritable = zero files touched | INV-13 | main |
-| 22 | Receipt | Record files never written through a link; temp `O_CREAT\|O_EXCL\|O_NOFOLLOW` + rename; log/lock/spools/db refused if link | INV-26 | main |
-| 23 | Copy Summary | Copied only when the receipt lists it; Not confirmed otherwise | INV-30 | main (#315) |
-| 24 | Copy Summary | Present / missing / unavailable; unreachable never reported missing | INV-30 | main (#315) |
-| 25 | Undo | Removes a copy only if its current hash matches the receipt | INV-08 | main |
-| 26 | Undo | Hash via open fd, path re-checked before removal; out-of-destination entry refused | INV-08 (text being extended in a separate PR to cover containment; tagged test `testRevertPostHashBoundaryRecheckRefusesSymlinkSwappedPath`) | main (see B-2) |
-| 27 | Undo | Unreachable file skipped, counted, not removed; "Undo not finished" | INV-30 | main |
-| 28 | Undo | Undo This Copy is the same revert as History | INV-08 (tagged test `testUndoLastCopyRevertsThatReceiptOnly`) | main |
-| 29 | Undo | Dedupe moves to Trash only; no hard delete in commit path | INV-12 | main |
-| 30 | Undo | Dedupe undo restores only if Trash item still hashes to receipt identity, for receipts written by 1.2 and later | INV-20 | main; schema 6 introduced in #162 (2026-06-21, before the 1.2 version bump); legacy receipts (schema ≤5) restore unconditionally |
-| 31 | Deduplicate | Content-based matching, BLAKE2b | INV-05 | main |
-| 32 | Deduplicate | dHash-only and other weak look-alike matches never preselect deletion; near-identical matches (close Vision distance and capture time) can, until you confirm | INV-06 (dHash-only / review-only); `ClusterConfidenceScorer.baseScore`, `DeduplicationPlanner.isAutomaticCommitEligible`, `DedupeDecisions.effectiveDecision` | main |
-| 33 | Deduplicate | Immutable snapshot; one plan for confirmation and executor; missing identity excluded | INV-17 | main |
-| 34 | Deduplicate | Quarantine, `O_NOFOLLOW` check; RAW+JPEG and Live Photo units roll back together | INV-18 | main |
-| 35 | Deduplicate | Keep-wins for pairs and sidecars; a sidecar is trashed only after every owner was (not part of unit rollback) | INV-14; `DeduplicateExecutor` sidecar ordering | main |
-| 36 | Deduplicate | A group is never emptied | INV-32 | main |
-| 37 | Deduplicate | Edited Photos versions never auto-selected | INV-31 | main |
-| 38 | Deduplicate | Protected folder contents and their units never in a plan | INV-35 | *branch* #320 |
-| 39 | Deduplicate | Protection fails closed | INV-35 | *branch* #320 |
-| 40 | Verify | Re-hashes every file; no size/mtime shortcut | INV-23 | engine on main (Guardian flag off); user-facing via #316 |
-| 41 | Verify | Trusted record kept in Application Support, outside the archive | INV-23, INV-33 | *branch* #316 |
-| 42 | Verify | Writes nothing in the checked folder; no mirror or restore; CSV inside folder refused | INV-33; `check_verify_never_reaches_mirror_or_restore.sh` | *branch* #316 |
-| 43 | Verify | Trust only from matching receipt or explicit Start Tracking; only after complete scan | INV-23, INV-33 | *branch* #316 |
-| 44 | Verify | Changed trusted file keeps old digest until Mark as Expected | INV-23, INV-33 | *branch* #316 |
-| 45 | Verify | Ambiguous readings and partial scans change no trust and report nothing missing | INV-23 | engine on main; user-facing via #316 |
-| 46 | Verify | Report fields, CSV, schedule off by default, notify only on change; sidecars not checked | #316 SAFETY_AND_RECOVERY "Verify" (feature behavior, not safety) | *branch* #316 |
-| 47 | Other 2.1 | Fix Camera Clock writes only overrides; all or nothing; undo restores only rows still holding the batch's date | INV-36 | *branch* #317 |
-| 48 | Other 2.1 | Takeout date offered, never applied without choosing | INV-38 | *branch* #318 |
-| 49 | Other 2.1 | Takeout `.json` read no-follow, regular file, ≤1 MiB, exactly one match | INV-38 | *branch* #318 |
-| 50 | Other 2.1 | A matched Takeout `.json` is always copied as companion (date applied only if chosen): verified, receipted, hash-checked undo | INV-38; also INV-04, INV-08 | *branch* #318 |
-| 51 | Doesn't do | Not a backup | SAFETY_AND_RECOVERY "The Short Version" | limit, *doc only* |
-| 52 | How tested | Every invariant has a tagged test; CI script | `script/check_agents_invariants_have_tests.sh` | main |
-| 53 | How tested | 95% meaningful coverage on deterministic domain logic | `script/swift_meaningful_coverage.sh` (CLAUDE.md) | main |
+| # | Claim | Invariant | Test |
+|---|---|---|---|
+| 1 | Organize never deletes, moves, renames or modifies a source file | INV-01 | `CompanionTransferTests.testSourceFilesAreUntouched` |
+| 2 | A failed or stopped run says originals were left untouched | INV-10 | `RunWorkspaceModelTests.testFailureAndStopCopySayOriginalsNotChanged` |
+| 3 | Overlapping source and destination refused at every entry point, including resume | INV-21 | `SwiftOrganizerEngineIntegrationTests.testStartAndResumeRejectOverlapEvenWhenPreflightWasSkipped` |
+| 4 | Traversal does not follow links or aliases; skips packages, bundles, photo libraries † | INV-15 | `ChronoframeCoreFolderSizeEstimatorTests.testSkipsSymlinksWithoutFollowing` |
+| 5 | Nothing in the destination is overwritten; collisions get a distinct name | INV-04 | `ChronoframeCoreTransferExecutorBehaviorTests.testCopyAppliesCollisionSuffixWhenDestinationExists` |
+| 6 | Identity is a BLAKE2b digest; duplicates matched by content | INV-05 | `DeduplicateScannerTests.testScannerE2EExactDuplicate` |
+| 7 | Local disk: failed `F_FULLFSYNC` of the file fails the copy, no `fsync` fallback | INV-02 | `ChronoframeCoreNASRemoteCopyPolicyTests.testLocalFullFsyncFailureStillThrows` |
+| 8 | Network share reporting `F_FULLFSYNC` unsupported falls back to `fsync`; a failed `fsync` fails the copy | INV-02, INV-28 | `ChronoframeCoreNASRemoteCopyPolicyTests.testRemoteFsyncFailureFailsCopyAndLeavesNoFinalFile` |
+| 9 | Folder flushed after the rename, best effort, result ignored † | INV-02 | no dedicated test; stated in the INV-02 text |
+| 10 | Copy is re-hashed; a bad copy is removed | INV-07 | `ChronoframeCoreTransferExecutorBehaviorTests.testVerifyCopiesRemovesFileWhenHashMismatchAndMarksJobFailed` |
+| 11 | Exclusive-rename fallback never overwrites (exFAT placeholder) | INV-04 | `ChronoframeCoreTransferExecutorBehaviorTests.testExclusiveRenameFallbackNeverOverwritesAnExistingDestination` |
+| 12 | Network volume: verification can't be off, run refused before any write | INV-03, INV-28 | `OrganizerEnginePrepareNetworkGateTests.testTransferPrepareOnNetworkFolderWithVerificationOffIsRefusedBeforeAnythingIsWritten` |
+| 13 | Destination volume change stops the run before the next copy | INV-28 | `ChronoframeCoreNASRemoteCopyPolicyTests.testRemoteVolumeChangeAbortsBeforeNextJob` |
+| 14 | Five failures in a row stop a run; twenty in total † | INV-11 | `ChronoframeCoreTransferExecutorBehaviorTests.testRunAbortsAfterConsecutiveFailureThreshold` |
+| 15 | One exclusive, non-blocking lock; a second operation is refused at once | INV-19 | `DestinationOperationLockTests.testSecondLeaseFailsImmediatelyWithOwnerDiagnostic` |
+| 16 | Command-line tool refuses network destinations | INV-28 | `NASRemoteDestinationRefusalTests.testTransferToRemoteDestinationIsRefusedBeforeAnyWrite` |
+| 17 | Pending work reconciled on the next launch | INV-09 | `MutationRecoveryCoordinatorTests.testRecoverConsolidatesPendingOrganizeReceiptSoItIsRevertable` |
+| 18 | Deduplicate stops before moving anything if the receipt folder can't be written | INV-13 | `DeduplicateTests.testCommitAbortsBeforeMutationWhenReceiptDirectoryIsUnwritable` |
+| 19 | Record files never written through a link; temporary file plus rename | INV-26 | `ReceiptDurabilityTests.testLinkAtReceiptNameIsReplacedNotWrittenThrough` |
+| 20 | Copy Summary: Copied only when the receipt lists it; Not confirmed otherwise | INV-30 | `ChronoframeCoreRunOutcomeRecordTests.testCopiedJobWithoutReceiptIsUnresolved` |
+| 21 | Unreachable drive reads Unavailable, never Missing | INV-30 | `MediaLookupViewTests.testUnavailableIsNeverShownAsMissing` |
+| 22 | Undo removes a copy only if its hash still matches the receipt; an edited file is kept † | INV-08 | `CompanionTransferTests.testRevertRemovesCompanionWithOwnerAndChecksHash` |
+| 23 | Undo re-checks the path after hashing; swapped file left alone | INV-08 | `ChronoframeCoreRevertExecutorTests.testRevertPostHashBoundaryRecheckRefusesSymlinkSwappedPath` |
+| 24 | Entry resolving outside the destination is refused | INV-08 | `ChronoframeCoreRevertExecutorTests.testRevertRefusesSymlinkEscapedPathInsideDestinationBoundary` |
+| 25 | Unreachable file counted "could not be checked", not removed | INV-30 | `ChronoframeCoreRevertExecutorTests.testInaccessibleDestinationIsCountedUnavailableAndNotDeleted` |
+| 26 | Undo This Copy reverts only that receipt | INV-08 | `AppStateTests.testUndoLastCopyRevertsThatReceiptOnly` |
+| 27 | Edit files and Takeout `.json` removed by undo only if unchanged | INV-08 | `CompanionTransferTests.testRevertLeavesModifiedCompanion` |
+| 28 | Deduplicate moves to the Trash only, no hard delete | INV-12 | `ChronoframeCoreDeduplicateReviewRestorerTests.testRestoreNeverSetsHardDelete` |
+| 29 | Deduplicate undo restores a Trash item only if it still hashes to the receipt | INV-20 | `DeduplicateTests.testRevertRefusesToRestoreTamperedTrashItem` |
+| 30 | Weaker matches start with nothing selected | INV-06 | `DeduplicationPlannerPropertyTests.testPropertyNonHighConfidenceClustersHaveZeroAutomaticDeletes` † |
+| 31 | One snapshot, one plan for confirmation and executor | INV-17 | `DeduplicateSessionStoreTests.testPreparedDialogPlanIsExactEngineCommitPlan` |
+| 32 | Quarantine, `O_NOFOLLOW` check; pairs roll back together | INV-18 | `DeduplicateExecutorQuarantineTests.testPairMemberContentChangeRestoresWholeMutationUnit` |
+| 33 | Keeping one half of a pair keeps both; sidecars follow their photos | INV-14 | `DeduplicationPlannerPartnerFanoutTests.testPartnerThatIsItselfADuplicateStillGoes` |
+| 34 | A group is never emptied | INV-32 | `DeduplicationPlannerGroupRailTests.testPairFanoutNeverEmptiesAGroupTheRailSkipped` |
+| 35 | Edited Apple Photos version never chosen unless you mark it; deleting the original keeps it | INV-31 | `DeduplicateTests.testDeletingOriginalDoesNotFanOutToEditedVariant` |
+| 36 | Organize files an edited version beside its original | INV-31 | `EditedVariantDestinationsTests.testOrganizeKeepsEditedVariantBesideItsOriginal` |
+| 37 | Protected-folder files and their units never in a plan | INV-35 | `DeduplicationPlannerProtectionTests.testExactGroupWithAProtectedCopyRemovesOnlyTheUnprotectedCopies` |
+| 38 | Commit refuses a plan naming a protected path | INV-35 | `DeduplicateEngineProtectionTests.testCommitRefusesAPlanNamingAProtectedPathBeforeReservingAnything` |
+| 39 | Unreadable list or missing protected folder blocks all removals | INV-35 | `DeduplicateSessionStoreProtectionTests.testUnreadableListEmptiesEveryPlanAndRefusesCommit` and `testMissingProtectedFolderEmptiesEveryPlanAndRefusesCommit` |
+| 40 | Saved review applies only where content is unchanged; never approves a commit | INV-29 | `ChronoframeCoreDeduplicateReviewRestorerTests.testRestoresDecisionOnlyWhenIdentityMatches` and `DeduplicateReviewPersistenceTests.testRestoredApprovalStillRequiresPrepareAndCommit` |
+| 41 | Verify re-hashes with no size/date shortcut † | INV-23 | `ChronoframeCoreGuardianScanTests.testClassifierFlagsSilentCorruptionWhenSizeAndMtimeUnchanged` |
+| 42 | Verify writes nothing in the checked folder | INV-33 | `SwiftGuardianVerifyEngineTests.testVerifyNeverWritesTheLibrary` |
+| 43 | CSV inside the checked folder refused | INV-33 | `GuardianVerifyStoreTests.testExportRefusesLocationInsideLibrary` |
+| 44 | Trust starts only from a matching receipt or Start Tracking, after a complete scan | INV-33 | `SwiftGuardianVerifyEngineTests.testStartTrackingRefusesPartialScan` |
+| 45 | A file that differs from its receipt is never accepted as it is today | INV-33 | `SwiftGuardianVerifyEngineTests.testStartTrackingNeverTrustsAFileThatNoLongerMatchesItsReceipt` |
+| 46 | A changed file keeps its old digest until you mark it expected | INV-33 | `SwiftGuardianVerifyEngineTests.testStartTrackingNeverReblessesAChangedFile` |
+| 47 | Unreadable, iCloud-only and partial scans change no trust and report nothing missing | INV-23 | `ChronoframeCoreGuardianScanTests.testProbeRecordsCloudDatalessFilesAndMarksEvictedDirectoryPartial` |
+| 48 | Fix Camera Clock writes only review overrides, never a photo | INV-36 | `ChronoframeCoreBatchClockParityTests.testApplyingABatchLeavesSourceFilesByteAndTimeIdentical` |
+| 49 | A batch is all or nothing | INV-36 | `ChronoframeCoreReviewOverrideBatchTests.testApplyIsAllOrNothingWhenAnEntryFails` |
+| 50 | Undo restores only rows still holding the batch's date | INV-36 | `ChronoframeCoreReviewOverrideBatchTests.testUndoKeepsRowsWhoseDateWasChangedSinceTheBatch` |
+| 51 | No copy starts after a batch until the preview is rebuilt | INV-36 | `AppStateTests.testStartTransferIsRefusedAfterABatchUntilThePreviewIsRebuilt` |
+| 52 | Takeout date only offered until chosen; destinations identical without it | INV-38 | `TakeoutPlannerDatesTests.testPlanningWithAndWithoutSidecarsGivesIdenticalDestinations` |
+| 53 | Takeout `.json` read without links, regular file, at most 1 MiB | INV-38 | `ChronoframeCoreTakeoutSidecarReaderTests.testReaderRefusesSymlinkAndOversizedFile` |
+| 54 | Ambiguous or unmatched `.json` never guessed | INV-38 | `ChronoframeCoreTakeoutSidecarResolverTests.testAmbiguousSidecarIsNeverGuessedOrCopied` |
+| 55 | Matched `.json` copied verified and receipted; undo only if unchanged | INV-38 | `TakeoutCompanionTransferTests.testSidecarCopyIsByteIdenticalVerifiedAndReceipted`, `testUndoLeavesAnAlteredSidecarInPlace` |
+| 56 | RAW and JPEG partners share one sequence number | INV-37 | `ChronoframeCorePairedSequenceTests.testRawAndJpegPartnersShareOneSequenceInEitherOrder` |
+| 57 | Same-extension files never share a number; different days numbered separately | INV-37 | `ChronoframeCorePairedSequenceTests.testTwoPartnersWithTheSameExtensionNeverShareAName`, `testPartnersOnDifferentDaysAreNumberedPerDay` |
+| 58 | Photos import only reads the library; stop keeps staged photos | INV-22 | `PhotosImportResumeTests.testStopKeepsCompletedAssetsAndMarksStopped` |
+| 59 | Every invariant has a tagged test; CI script | n/a | `script/check_agents_invariants_have_tests.sh` |
 
-## Appendix B — Gaps for the owner (delete before publishing)
+Not invariant claims (sourced elsewhere, check before publishing):
 
-- **B-1, local `F_FULLFSYNC`.** Resolved 2026-12-10: keep the sentence. The
-  owner is tightening INV-02's text in a separate PR. Check that PR merged
-  before publishing.
-- **B-2, undo path containment.** Resolved 2026-12-10: keep the sentence. INV-08's
-  text is being extended in the same separate PR. Check that PR merged before
-  publishing.
-- **B-3, invariant numbering.** Final ids: Verify 33 (#316), protected folders
-  35 (#320), Fix Camera Clock 36 (#317), RAW+JPEG shared sequence 37, Takeout
-  dates 38 (#318); there is no 34. Re-check rows 38–50 against `AGENTS.md`
-  after merge.
-- **B-4, Verify and the free allowance.** Resolved 2026-12-10: Verify is free
-  for everyone. The press page says so; the post doesn't mention price.
-- **B-5, 2.1 scope.** B11 and B12 moved to 2.2 (2026-12-10); neither file
-  mentions them. The post's "Shortcuts action" in the lock section refers to
-  the App Intents already on main (INV-19, INV-21), not B12.
+- Verify is free for everyone: owner decision 2026-12-10
+  (`docs/plan/release-2.1/PROGRESS.md`); no entitlement gate in the Verify
+  code. Undo is never gated: `docs/release-2.0-direct-free-access.md`.
+- "60 issues fixed" in the release-wide audit: count from the tracker issue
+  (#334 to #340); not an invariant.
+- 95% coverage on deterministic domain code: `script/swift_meaningful_coverage.sh`
+  (the figure is a gate threshold, not a measured number for 2.1).
+- Scheduled checks off by default and notify-only-on-change: Verify behavior,
+  `VerifyAppStateTests.testScheduledTickDoesNothingWhenPreferenceOff` (untagged).
+- Takeout offered "when more than a day from the photo's own date, or the photo
+  has none": `TakeoutDateReview.applying` (code, no tagged test for the
+  threshold).
+
+Notes on partial evidence (†):
+
+- Row 4: the tagged INV-15 tests cover links; the package, app bundle and photo
+  library skip is covered by the untagged
+  `ChronoframeCoreMediaDiscoveryTests.testWalkEntriesSkipsSymbolicLinksAndPackages`
+  and the INV-15 text.
+- Row 9: the INV-02 text states the best-effort folder flush; no test pins it.
+  Cut the sentence if you want only test-backed claims.
+- Row 14: the tagged INV-11 test covers five in a row; the twenty-total
+  threshold is in the INV-11 text and covered only by untagged tests with
+  non-default thresholds.
+- Row 22: the tagged INV-08 test covers the hash check for companion files; the
+  direct organize-copy case is the untagged
+  `ChronoframeCoreRevertExecutorTests.testRevertPreservesFilesWithMismatchedHash`
+  plus the INV-08 text.
+- Row 30: "within a few seconds" comes from `ClusterConfidenceScorer.baseScore`
+  (vision distance under 0.10 and under 5 seconds apart); the tagged tests
+  prove the "nothing preselected" half.
+- Row 41: the classifier test is untagged; INV-23 states the claim and its
+  tagged tests cover trust handling, not the size/date shortcut.
