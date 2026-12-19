@@ -157,6 +157,7 @@ struct WatchedSourcesView: View {
                 Text("Watched Folders", bundle: .module)
                     .scaledFont(.cardTitle)
                     .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
+                    .accessibilityIdentifier(AccessibilityIdentifiers.watchedSourcesTitle)
                 Text("Chronoframe tells you when new photos or videos arrive.", bundle: .module)
                     .scaledFont(.label)
                     .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)

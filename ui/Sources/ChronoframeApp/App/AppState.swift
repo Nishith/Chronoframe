@@ -2266,8 +2266,7 @@ final class MenuBarStatusManager: NSObject {
     }
 
     @objc private func openAppAction() {
-        let mainWindow = NSApp.windows.first { $0.title == "Chronoframe" } ?? NSApp.windows.first
-        mainWindow?.makeKeyAndOrderFront(nil)
+        MainWindowLocator.mainWindow(in: NSApp.windows)?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 

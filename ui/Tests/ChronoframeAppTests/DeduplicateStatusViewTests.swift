@@ -635,6 +635,7 @@ final class DeduplicateStatusViewTests: XCTestCase {
     }
 }
 
+@MainActor
 final class DeduplicateNavigationTitleTests: XCTestCase {
     /// chronoframe-planning#71: on the macOS 26 SDK an empty title reads as the app's name.
     func testReviewKeepsItsTitleWhereAnEmptyTitleFallsBackToTheAppName() {

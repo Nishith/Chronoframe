@@ -752,7 +752,9 @@ final class ChronoframeUITests: XCTestCase {
             (.setupReady, "Choose Folders"),
             (.setupMultiFolder, "Choose Folders"),
             (.healthDashboard, "Health"),
-            (.watchedSources, "Organize"),
+            (.watchedSources, "Watched Folders"),
+            (.deduplicateReviewWide, "Deduplicate"),
+            (.deduplicateReviewCompact, "Deduplicate"),
             (.historyPopulated, "History")
         ]
         for (scenario, title) in expectations {
@@ -811,6 +813,23 @@ final class ChronoframeUITests: XCTestCase {
             scenario: .setupReady,
             baselineEntries: []
         ), "The hero card's \"Choose Folders\" title must not be bypassed by the toolbar-title exception now that it carries its own accessibility identifier")
+    }
+
+    // Same for the Watched Folders heading, which repeats the window's title.
+    func testWatchedFoldersHeadingIsNotBypassedAsToolbarTitleFalsePositive() {
+        XCTAssertFalse(Self.isAllowedAccessibilityAuditIssue(
+            A11yAuditFingerprint(
+                auditType: "contrast",
+                role: "staticText",
+                identifier: "watchedSourcesTitle",
+                label: "",
+                value: "Watched Folders",
+                compactDescription: "Contrast failed",
+                detailedDescription: "Contrast failed for Watched Folders"
+            ),
+            scenario: .watchedSources,
+            baselineEntries: []
+        ))
     }
 
     func testUnlabeledSwiftUILayoutWrapperFindingsAreBypassedNarrowly() {
@@ -1779,7 +1798,10 @@ final class ChronoframeUITests: XCTestCase {
         .setupReady: "choose folders",
         .setupMultiFolder: "choose folders",
         .healthDashboard: "health",
-        .watchedSources: "organize",
+        .watchedSources: "watched folders",
+        // Only on the macOS 26 SDK and later; older systems show no title during a review.
+        .deduplicateReviewWide: "deduplicate",
+        .deduplicateReviewCompact: "deduplicate",
         .historyPopulated: "history"
     ]
 
