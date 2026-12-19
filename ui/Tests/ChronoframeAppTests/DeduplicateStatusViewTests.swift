@@ -634,3 +634,17 @@ final class DeduplicateStatusViewTests: XCTestCase {
         XCTAssertTrue(MeridianMessage.verbatim("").isEmpty)
     }
 }
+
+final class DeduplicateNavigationTitleTests: XCTestCase {
+    /// chronoframe-planning#71: on the macOS 26 SDK an empty title reads as the app's name.
+    func testReviewKeepsItsTitleWhereAnEmptyTitleFallsBackToTheAppName() {
+        XCTAssertEqual(DeduplicateNavigationTitle.title(isShowingReview: true, emptyTitleFallsBackToAppName: true), "Deduplicate")
+        XCTAssertEqual(DeduplicateNavigationTitle.title(isShowingReview: false, emptyTitleFallsBackToAppName: true), "Deduplicate")
+    }
+
+    /// Older systems keep the #127 behaviour: no title while reviewing.
+    func testReviewDropsItsTitleOnTheCompatibleLayout() {
+        XCTAssertEqual(DeduplicateNavigationTitle.title(isShowingReview: true, emptyTitleFallsBackToAppName: false), "")
+        XCTAssertEqual(DeduplicateNavigationTitle.title(isShowingReview: false, emptyTitleFallsBackToAppName: false), "Deduplicate")
+    }
+}

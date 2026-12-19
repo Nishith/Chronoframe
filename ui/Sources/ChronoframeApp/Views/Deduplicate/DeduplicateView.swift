@@ -125,7 +125,10 @@ struct DeduplicateView: View {
     }
 
     private var navigationTitle: String {
-        isShowingReview ? "" : "Deduplicate"
+        DeduplicateNavigationTitle.title(
+            isShowingReview: isShowingReview,
+            emptyTitleFallsBackToAppName: DesignTokens.Sidebar.systemPlacesSidebarBelowToolbar
+        )
     }
 
     /// How much of the duplicate allowance is left (T16). The padding is inside
@@ -1432,8 +1435,15 @@ enum CommitFooterButtonDensity {
     }
 }
 
-private struct DeduplicateNavigationTitle: ViewModifier {
+struct DeduplicateNavigationTitle: ViewModifier {
     let title: String
+
+    /// The review drops its title (#127). With the macOS 26 SDK on macOS 26 or
+    /// later an absent title falls back to the app's name, so the review read
+    /// "Chronoframe" (chronoframe-planning#71); there it keeps "Deduplicate".
+    static func title(isShowingReview: Bool, emptyTitleFallsBackToAppName: Bool) -> String {
+        isShowingReview && !emptyTitleFallsBackToAppName ? "" : "Deduplicate"
+    }
 
     @ViewBuilder
     func body(content: Content) -> some View {
