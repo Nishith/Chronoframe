@@ -88,8 +88,21 @@ struct GuidedSetupView: View {
                     Button {
                         chooseSource(place)
                     } label: {
-                        placeLabel(place)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                        // A symbol and a chevron: on the macOS 26 SDK a plain
+                        // full-width bordered button is a flat grey capsule that
+                        // reads as disabled (chronoframe-planning#71).
+                        HStack(spacing: 10) {
+                            Image(systemName: GuidedSourcePlace.symbolName(for: place))
+                                .frame(width: 20)
+                                .accessibilityHidden(true)
+                            placeLabel(place)
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .accessibilityHidden(true)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.large)
@@ -325,5 +338,18 @@ struct GuidedSetupView: View {
         }.value
         guard !Task.isCancelled else { return }
         model.recordDestinationFreeBytes(free, for: path)
+    }
+}
+
+extension GuidedSourcePlace {
+    /// The SF Symbol shown before each place in guided setup.
+    static func symbolName(for place: GuidedSourcePlace) -> String {
+        switch place {
+        case .pictures: return "photo.on.rectangle"
+        case .desktop: return "menubar.dock.rectangle"
+        case .downloads: return "arrow.down.circle"
+        case .externalDrive: return "externaldrive"
+        case .other: return "folder"
+        }
     }
 }
