@@ -321,7 +321,7 @@ public struct GuardianMirrorExecutor: Sendable {
             }
         }
         // Keep the primary's metadata so the mirror is a faithful second copy.
-        try GuardianFileMetadata.copy(from: sourceDescriptor, to: out)
+        try GuardianFileMetadata.copy(from: sourceDescriptor, to: out, into: .mirror)
         try ReceiptDurability.flushFileDescriptor(out, for: destinationURL)
     }
 

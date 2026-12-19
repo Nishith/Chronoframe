@@ -1043,4 +1043,87 @@ final class ChronoframeCoreGuardianRestoreExecutorTests: XCTestCase {
         XCTAssertEqual(length, tagValue.count, "Finder tags must come back with the restored file")
         if length > 0 { XCTAssertEqual(Data(buffer.prefix(length)), tagValue) }
     }
+
+    private func restoreOne(_ relative: String, library: URL, mirror: URL, state: URL) throws -> GuardianRestoreExecutionResult {
+        let trusted = try FileIdentityHasher().hashIdentity(at: mirror.appendingPathComponent(relative))
+        return try GuardianRestoreExecutor().execute(
+            plan: plan(library: library, mirror: mirror, restorable: [
+                GuardianRestoreAction(relativePath: relative, trustedIdentity: trusted, reason: .primaryMissing),
+            ]),
+            selectedPaths: [relative],
+            libraryRoot: library,
+            mirrorRoot: mirror,
+            stateDirectory: state
+        )
+    }
+
+    // AGENTS-INVARIANT: 25
+    func testRestoreDropsTheMirrorCopysSpecialBitsGroupWriteAndACL() throws {
+        let library = try dir("library")
+        let mirror = try dir("mirror")
+        let state = try dir("state")
+        let relative = "2019/07/04/a.jpg"
+        let mirrorFile = mirror.appendingPathComponent(relative)
+        try write("good-bytes", to: mirrorFile)
+        XCTAssertEqual(chmod(mirrorFile.path, 0o4777), 0)
+        let addACL = Process()
+        addACL.executableURL = URL(fileURLWithPath: "/bin/chmod")
+        addACL.arguments = ["+a", "everyone allow write", mirrorFile.path]
+        try addACL.run()
+        addACL.waitUntilExit()
+        XCTAssertEqual(addACL.terminationStatus, 0)
+
+        let result = try restoreOne(relative, library: library, mirror: mirror, state: state)
+
+        XCTAssertEqual(result.restored, [relative])
+        let restored = library.appendingPathComponent(relative)
+        var st = stat()
+        XCTAssertEqual(lstat(restored.path, &st), 0)
+        XCTAssertEqual(st.st_mode & 0o7777, 0o755, "No setuid bit and no group or other write on a restored file")
+        let acl = acl_get_file(restored.path, ACL_TYPE_EXTENDED)
+        if let acl { acl_free(UnsafeMutableRawPointer(acl)) }
+        XCTAssertNil(acl, "The mirror's ACL must not be copied into the library")
+    }
+
+    // AGENTS-INVARIANT: 25
+    func testRestoreDoesNotGiveTheFileA1970CreationDateWhenTheMirrorHasNone() throws {
+        let library = try dir("library")
+        let mirror = try dir("mirror")
+        let state = try dir("state")
+        let relative = "2019/07/04/a.jpg"
+        let mirrorFile = mirror.appendingPathComponent(relative)
+        try write("good-bytes", to: mirrorFile)
+        try FileManager.default.setAttributes([.creationDate: Date(timeIntervalSince1970: 0)], ofItemAtPath: mirrorFile.path)
+        var mirrorStat = stat()
+        XCTAssertEqual(lstat(mirrorFile.path, &mirrorStat), 0)
+        XCTAssertEqual(mirrorStat.st_birthtimespec.tv_sec, 0, "Fixture: the mirror reports no creation date")
+
+        let result = try restoreOne(relative, library: library, mirror: mirror, state: state)
+
+        XCTAssertEqual(result.restored, [relative])
+        let attributes = try FileManager.default.attributesOfItem(atPath: library.appendingPathComponent(relative).path)
+        let created = try XCTUnwrap(attributes[.creationDate] as? Date)
+        XCTAssertGreaterThan(created.timeIntervalSince1970, 1_000_000_000)
+    }
+
+    func testRestoredModeKeepsOwnerAccessAndIgnoresVolumesWithoutPermissions() {
+        XCTAssertEqual(GuardianFileMetadata.restoredMode(sourceMode: 0o044, sourceKeepsPermissions: true), 0o644,
+                       "The restore must still be able to read back and rename its own copy")
+        XCTAssertEqual(GuardianFileMetadata.restoredMode(sourceMode: 0o100644, sourceKeepsPermissions: true), 0o644)
+        XCTAssertEqual(GuardianFileMetadata.restoredMode(sourceMode: 0o6777, sourceKeepsPermissions: true), 0o755)
+        XCTAssertNil(GuardianFileMetadata.restoredMode(sourceMode: 0o777, sourceKeepsPermissions: false),
+                     "exFAT or FAT reports 0o777 for everything; keep the default 0o600")
+        XCTAssertFalse(GuardianFileMetadata.fileSystemKeepsPermissions("exfat"))
+        XCTAssertFalse(GuardianFileMetadata.fileSystemKeepsPermissions("msdos"))
+        XCTAssertTrue(GuardianFileMetadata.fileSystemKeepsPermissions("apfs"))
+    }
+
+    func testRestoreToleratesMetadataTheLibraryVolumeCannotStoreButMirrorDoesNot() {
+        for code in [ENOTSUP, EOPNOTSUPP, EPERM, EACCES, EINVAL] {
+            XCTAssertTrue(GuardianFileMetadata.tolerates(code, into: .library), "errno \(code)")
+            XCTAssertFalse(GuardianFileMetadata.tolerates(code, into: .mirror), "errno \(code)")
+        }
+        XCTAssertFalse(GuardianFileMetadata.tolerates(EIO, into: .library))
+        XCTAssertFalse(GuardianFileMetadata.tolerates(ENOSPC, into: .library))
+    }
 }
