@@ -65,7 +65,35 @@ enum DesignTokens {
         static let minWidth: CGFloat = 220
         static let idealWidth: CGFloat = 248
         static let maxWidth: CGFloat = 304
-        static let titlebarClearance: CGFloat = 96
+        /// Space above the first sidebar section.
+        ///
+        /// Before the macOS 26 SDK the sidebar ran full height behind the
+        /// titlebar, so it paid the toolbar's height by hand. Built with the
+        /// macOS 26 SDK or later and running on macOS 26 or later, the system
+        /// already places the sidebar below the toolbar; the full clearance on
+        /// top of that left an empty band above the first section
+        /// (chronoframe-planning#71). The Design release replaces this
+        /// hand-built sidebar (chronoframe-planning#3).
+        static var titlebarClearance: CGFloat {
+            titlebarClearance(sidebarSitsBelowToolbar: systemPlacesSidebarBelowToolbar)
+        }
+
+        static let fullHeightTitlebarClearance: CGFloat = 96
+        static let belowToolbarClearance: CGFloat = 16
+
+        static func titlebarClearance(sidebarSitsBelowToolbar: Bool) -> CGFloat {
+            sidebarSitsBelowToolbar ? belowToolbarClearance : fullHeightTitlebarClearance
+        }
+
+        /// The SDK decides the layout and the running OS decides whether the new
+        /// one applies: an older SDK build runs in the compatible layout even on
+        /// macOS 26, and a new SDK build on macOS 14 or 15 keeps the old one.
+        static var systemPlacesSidebarBelowToolbar: Bool {
+            #if compiler(>=6.2)
+            if #available(macOS 26, *) { return true }
+            #endif
+            return false
+        }
     }
 
     enum DeduplicateLayout {

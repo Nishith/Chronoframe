@@ -145,7 +145,14 @@ final class AccessibilityTests: XCTestCase {
 
         XCTAssertGreaterThan(DesignTokens.Sidebar.minWidth, 0)
         XCTAssertGreaterThan(DesignTokens.Sidebar.maxWidth, DesignTokens.Sidebar.idealWidth)
-        XCTAssertGreaterThanOrEqual(DesignTokens.Sidebar.titlebarClearance, 80)
+        XCTAssertGreaterThanOrEqual(DesignTokens.Sidebar.titlebarClearance(sidebarSitsBelowToolbar: false), 80)
+        XCTAssertLessThanOrEqual(DesignTokens.Sidebar.titlebarClearance(sidebarSitsBelowToolbar: true), 24)
+        XCTAssertEqual(
+            DesignTokens.Sidebar.titlebarClearance,
+            DesignTokens.Sidebar.titlebarClearance(
+                sidebarSitsBelowToolbar: DesignTokens.Sidebar.systemPlacesSidebarBelowToolbar
+            )
+        )
     }
 
     // MARK: - Accessibility labels
