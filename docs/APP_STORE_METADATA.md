@@ -78,36 +78,38 @@ Version 2.0's text is kept in `marketing/release-2.0/metadata/whats_new.txt`.
 
 The NAS Library line ships only if the NAS flag is turned on after the hardware checks (H1 to H8, H-NASP-3); otherwise delete it in both languages.
 
-> Chronoframe 2.1 checks your archive, fixes wrong camera dates and keeps the folders you care about safe.
+> Chronoframe 2.1 checks your archive, files photos under the right date when a camera's clock was wrong, and keeps the folders you care about safe.
 >
 > • Verify: check a folder of photos and videos for files that changed or went missing since you last looked. Nothing in the folder is changed. Free for everyone.
-> • Fix Camera Clock: if a camera's clock was wrong, shift every photo from it by the same amount, or give them one date, before anything is copied.
+> • Fix Camera Clock: if a camera's clock was wrong, shift the date Chronoframe files its photos under, all by the same amount or to one day, before anything is copied. The photo files themselves are never changed.
 > • Google Takeout: the capture date from a Takeout's .json file is offered when it is more than a day from the photo's own date, or when the photo has no date, and the .json is copied beside its photo.
 > • Protected Folders in Deduplicate: files in a folder you protect are never moved to the Trash.
-> • NAS Library: check that the photos on your NAS have an identical copy on this Mac. It only reads, and changes nothing on the NAS.
+> • NAS Library: find identical copies among the photos on your NAS. It only reads, and changes nothing on the NAS.
 > • Find a Photo in History shows where any file went, and See Every File… lists every file a copy found and what happened to it.
 > • Chronoframe now speaks German and follows your Mac's language setting.
 > • A short guided setup on first launch, and a preview that shows the free limit and how your library will be arranged before anything is copied.
 > • Try it free: copy one month of new photos, or remove whole groups of duplicates, within the free allowance. The allowance and the one-time unlock are unchanged.
-> • Edit files (.xmp and .aae) are copied with their photo, and Undo This Copy on the completion screen shows that every file found is accounted for.
+> • Edit files (.xmp and .aae) are copied with their photo.
+> • Undo This Copy on the completion screen, with a count showing that every file found is accounted for.
 > • Fixes: a RAW file and its JPEG keep one name when copied, conflicting capture dates are flagged in the preview, saved duplicate reviews survive a relaunch, and a Photos import can be stopped and resumed.
 >
 > No subscription. Your source files and Photos library remain untouched.
 
 ### Was ist neu (Deutsch, Version 2.1)
 
-> Chronoframe 2.1 prüft dein Archiv, korrigiert falsche Kameradaten und schützt die Ordner, die dir wichtig sind.
+> Chronoframe 2.1 prüft dein Archiv, ordnet Fotos trotz falsch gestellter Kamerauhr dem richtigen Datum zu und schützt die Ordner, die dir wichtig sind.
 >
 > • Überprüfen: Prüfe einen Ordner mit Fotos und Videos auf Dateien, die sich seit der letzten Prüfung verändert haben oder fehlen. Im Ordner wird nichts verändert. Für alle kostenlos.
-> • Kamerauhr korrigieren: Lief die Uhr einer Kamera falsch, verschiebe alle ihre Fotos um denselben Betrag oder gib ihnen ein gemeinsames Datum, bevor etwas kopiert wird.
+> • Kamerauhr korrigieren: Lief die Uhr einer Kamera falsch, verschiebe das Datum, unter dem Chronoframe ihre Fotos einordnet, für alle um denselben Betrag oder lege einen gemeinsamen Tag fest, bevor etwas kopiert wird. Die Fotodateien selbst werden nie verändert.
 > • Google Takeout: Das Aufnahmedatum aus der .json-Datei eines Takeouts wird vorgeschlagen, wenn es mehr als einen Tag vom Datum des Fotos abweicht oder das Foto kein Datum hat, und die .json-Datei wird neben ihr Foto kopiert.
 > • Geschützte Ordner unter „Duplikate entfernen“: Dateien in einem geschützten Ordner werden nie in den Papierkorb gelegt.
-> • NAS-Mediathek: Prüfe, ob die Fotos auf deinem NAS eine identische Kopie auf diesem Mac haben. Es wird nur gelesen, auf dem NAS wird nichts verändert.
+> • NAS-Mediathek: Finde identische Kopien unter den Fotos auf deinem NAS. Es wird nur gelesen, auf dem NAS wird nichts verändert.
 > • „Foto finden“ im Verlauf zeigt, wohin eine Datei kopiert wurde, und „Alle Dateien ansehen…“ listet jede gefundene Datei und was mit ihr geschah.
 > • Chronoframe gibt es jetzt auf Deutsch und folgt der Sprache deines Macs.
 > • Eine kurze geführte Einrichtung beim ersten Start und eine Vorschau, die das kostenlose Limit und die Struktur deiner Mediathek zeigt, bevor etwas kopiert wird.
 > • Kostenlos ausprobieren: Kopiere einen Monat neuer Fotos oder entferne ganze Duplikatgruppen im Rahmen des kostenlosen Kontingents. Kontingent und einmalige Freischaltung bleiben unverändert.
-> • Bearbeitungsdateien (.xmp und .aae) werden zusammen mit ihrem Foto kopiert, und „Diesen Kopiervorgang rückgängig machen…“ auf dem Abschlussbildschirm zeigt, dass alle gefundenen Dateien berücksichtigt sind.
+> • Bearbeitungsdateien (.xmp und .aae) werden zusammen mit ihrem Foto kopiert.
+> • „Diesen Kopiervorgang rückgängig machen…“ auf dem Abschlussbildschirm, mit einer Zählung, die zeigt, dass alle gefundenen Dateien erfasst sind.
 > • Korrekturen: Eine RAW-Datei und ihr JPEG behalten beim Kopieren einen gemeinsamen Namen, widersprüchliche Aufnahmedaten werden in der Vorschau markiert, gespeicherte Duplikatprüfungen bleiben nach einem Neustart erhalten, und ein Fotos-Import lässt sich anhalten und fortsetzen.
 >
 > Kein Abo. Deine Originaldateien und deine Fotos-Mediathek bleiben unverändert.
