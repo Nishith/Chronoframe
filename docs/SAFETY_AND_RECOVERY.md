@@ -19,6 +19,10 @@ records, and what happens after an interruption.
   hard-delete path.
 - Organize, Deduplicate, Reorganize, and Revert serialize access to a destination
   so two Chronoframe processes cannot mutate the same library at once.
+- Folders you mark as protected are never a Deduplicate removal target, and
+  Deduplicate stops removing anything when it can't confirm that list.
+- Verify only reads the folder it checks. It reports changed or missing photos
+  and videos and never repairs, replaces or re-accepts one for you.
 - Durable receipts and mutation state let Chronoframe reconcile interrupted work
   on the next launch. Ambiguous cases fail closed and remain visible in History.
 
@@ -226,6 +230,20 @@ None of these removes or overwrites a file.
   indexed.
 - **Large searches.** Find a Photo checks the first 200 rows of a search
   when it runs; later rows are checked as you scroll to them.
+
+## RAW And JPEG Partners Share A Number
+
+Organize numbers files per day. A RAW file and its JPEG or HEIC partner (same
+source folder and same file name apart from the extension, the pair Deduplicate
+uses for INV-14) get one shared number when both are new copies filed on the same
+day, so they keep one base name in the organized library (INV-37).
+
+This changes names only. Each file is still copied to its own temporary file,
+verified, and installed without replacing anything, and each file has its own
+line in the receipt, so Undo checks and removes each one on its own. Two files
+with the same extension never share a number, so no two destinations differ only
+by upper and lower case. Duplicates, partners filed on different days and files
+already in the library are numbered as before and are never renamed.
 
 ## Fixing A Wrong Camera Clock
 
@@ -464,12 +482,31 @@ a count, not file paths.
 `Application Support/Chronoframe/dedupe_folder_rules/<key>.json`. It holds the
 protected folders as paths relative to the folder you are deduplicating. The
 file is named for the identity of that folder (not its path), so if you rename
-that folder or remount its drive under another name, it keeps its protected
-folders; a folder you delete and create again starts with none. A protected folder inside it that is renamed or missing pauses
-removal (see above). It is stored on this Mac,
+that folder, move it elsewhere on the same drive or remount its drive under
+another name, it keeps its protected folders. A protected folder inside it that
+is renamed or missing pauses removal (see above). When the folder you are
+deduplicating can't be examined at all (its drive is not connected, or macOS
+denies access) and saved lists exist, Chronoframe treats the list as unreadable,
+so removal stays paused until the folder is reachable. It is stored on this Mac,
 outside your photo folder, and Chronoframe never writes anything into a protected
 folder or into the folder you deduplicate for this feature. It holds no photo
 data. Deleting the file removes the protection.
+
+**Known limits (accepted for 2.1, December 2026).** The list follows the
+folder's identity, and identity can't be read in every case. Two gaps remain, and
+in both the folder starts with an empty list and Chronoframe does not pause
+removal, because it has no way to know it is the folder you listed:
+
+- A folder you delete and create again, or copy or move to another drive, is a
+  new folder: it has a new file number, and on another drive a new volume ID.
+- A drive with no volume ID (some network shares) has no identity to read. The
+  list is then filed under the folder's path, so renaming or moving the folder,
+  or reconnecting the share under another name, starts with an empty list.
+
+The **Protected Folders** card shows the list as it is, and nothing moves to the
+Trash until you confirm the files it names, but a file in a folder you
+protected under the old identity can then be offered for removal. Check the list
+before you scan when either case may apply.
 
 **The free removal allowance.** In the Mac App Store build, protection does not
 change the allowance. It adds no limit and counts nothing itself. The free batch
@@ -748,7 +785,7 @@ recorded in it, nothing else. The file is opened read-only, links are never
 followed, and only a regular file of at most 1 MiB is read. The source folder
 is not changed.
 
-The date is a suggestion. It appears in **Preview & Copy** under **Conflicting
+The date is a suggestion (INV-38). It appears in **Preview & Copy** under **Conflicting
 dates** or **Unknown date**, and it never selects a folder or a file name on its
 own. Nothing changes until you press **Use Google Takeout Date** on that photo,
 which saves an ordinary date choice that you can undo.
