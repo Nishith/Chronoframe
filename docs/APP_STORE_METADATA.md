@@ -110,7 +110,7 @@ The NAS Library line ships only if the NAS flag is turned on after the hardware 
 > • Kostenlos ausprobieren: Kopiere einen Monat neuer Fotos oder entferne ganze Duplikatgruppen im Rahmen des kostenlosen Kontingents. Kontingent und einmalige Freischaltung bleiben unverändert.
 > • Bearbeitungsdateien (.xmp und .aae) werden zusammen mit ihrem Foto kopiert.
 > • „Diesen Kopiervorgang rückgängig machen…“ auf dem Abschlussbildschirm, mit einer Zählung, die zeigt, dass alle gefundenen Dateien erfasst sind.
-> • Korrekturen: Eine RAW-Datei und ihr JPEG behalten beim Kopieren einen gemeinsamen Namen, widersprüchliche Aufnahmedaten werden in der Vorschau markiert, gespeicherte Duplikatprüfungen bleiben nach einem Neustart erhalten, und ein Import aus Fotos lässt sich anhalten und fortsetzen.
+> • Korrekturen: Eine RAW-Datei und ihr JPEG behalten beim Kopieren einen gemeinsamen Namen, widersprüchliche Aufnahmedaten werden in der Vorschau markiert, gespeicherte Duplikatprüfungen bleiben nach einem Neustart erhalten, und ein Fotos-Import lässt sich anhalten und fortsetzen.
 >
 > Kein Abo. Deine Originaldateien und deine Fotos-Mediathek bleiben unverändert.
 
