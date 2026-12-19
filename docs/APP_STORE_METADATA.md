@@ -2,7 +2,7 @@
 
 Copy-paste-ready source for Chronoframe's current Mac App Store listing. Character limits are noted so nothing gets truncated in App Store Connect. Re-verify version, pricing, screenshots, and hosted URLs for every submission.
 
-**Status (2026-11-21).** These are the direct-free values submitted with 2.0 (511) on 2026-10-21; version 2.0 has been public since 2026-10-22 and the public US listing shows Free with Unlock $14.99. Release state and open tasks: [V2_LAUNCH_CHECKLIST.md](V2_LAUNCH_CHECKLIST.md). The local source for these values is `marketing/release-2.0/metadata/fields.json` and its adjacent text files.
+**Status (2026-11-21).** These are the direct-free values submitted with 2.0 (511) on 2026-10-21; version 2.0 has been public since 2026-10-22 and the public US listing shows Free with Unlock $14.99. Release state and open tasks: [V2_LAUNCH_CHECKLIST.md](V2_LAUNCH_CHECKLIST.md). `marketing/release-2.0/metadata/fields.json` and its adjacent text files are the record of that 2.0 submission; they still use the 2.0 labels (Watched Sources, Run History, revert), so do not paste from them for 2.1. This document carries the 2.1 text.
 
 ## Identity
 
@@ -110,7 +110,7 @@ The NAS Library line ships only if the NAS flag is turned on after the hardware 
 > • Kostenlos ausprobieren: Kopiere einen Monat neuer Fotos oder entferne ganze Duplikatgruppen im Rahmen des kostenlosen Kontingents. Kontingent und einmalige Freischaltung bleiben unverändert.
 > • Bearbeitungsdateien (.xmp und .aae) werden zusammen mit ihrem Foto kopiert.
 > • „Diesen Kopiervorgang rückgängig machen…“ auf dem Abschlussbildschirm, mit einer Zählung, die zeigt, dass alle gefundenen Dateien erfasst sind.
-> • Korrekturen: Eine RAW-Datei und ihr JPEG behalten beim Kopieren einen gemeinsamen Namen, widersprüchliche Aufnahmedaten werden in der Vorschau markiert, gespeicherte Duplikatprüfungen bleiben nach einem Neustart erhalten, und ein Fotos-Import lässt sich anhalten und fortsetzen.
+> • Korrekturen: Eine RAW-Datei und ihr JPEG behalten beim Kopieren einen gemeinsamen Namen, widersprüchliche Aufnahmedaten werden in der Vorschau markiert, gespeicherte Duplikatprüfungen bleiben nach einem Neustart erhalten, und ein Import aus Fotos lässt sich anhalten und fortsetzen.
 >
 > Kein Abo. Deine Originaldateien und deine Fotos-Mediathek bleiben unverändert.
 
