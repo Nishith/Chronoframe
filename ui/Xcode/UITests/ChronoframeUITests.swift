@@ -946,8 +946,11 @@ final class ChronoframeUITests: XCTestCase {
             // still moving. Bring it on screen and let it settle before clicking.
             XCTAssertTrue(Self.scrollIntoView(detailsTriangle, in: app), "Details disclosure should be scrollable into view")
             XCTAssertTrue(Self.waitUntilFrameSettles(detailsTriangle), "Details disclosure should stop moving")
-            detailsTriangle.click()
-            XCTAssertTrue(Self.button(identifier: "openDestinationButton", in: app).waitForExistence(timeout: 5))
+            let openDestination = Self.button(identifier: "openDestinationButton", in: app)
+            XCTAssertTrue(
+                Self.expandDisclosure(detailsTriangle, revealing: openDestination),
+                "Details disclosure should open and show the destination button"
+            )
             XCTAssertTrue(app.buttons["openDestinationButton"].exists)
             XCTAssertTrue(app.descendants(matching: .any)["runWorkspaceTabs"].exists)
             XCTAssertTrue(app.staticTexts["Reports and Logs"].exists)
@@ -2207,6 +2210,31 @@ final class ChronoframeUITests: XCTestCase {
 
     /// True once the element's frame is the same across three samples 0.2s apart.
     @MainActor
+    /// Clicks a disclosure triangle until `content` appears, at most twice.
+    ///
+    /// On a slow runner the click that follows a burst of synthesized scrolls
+    /// can land while the scroll view is still decelerating, and AppKit spends
+    /// that click stopping the scroll instead of delivering it (CI traces on
+    /// 2026-12-07 to 12-14 show the click step with no toggle, after the same
+    /// six scrolls a passing run makes). A second click is sent only while the
+    /// triangle still reads as closed, so a slow first expansion is never
+    /// toggled shut again.
+    private static func expandDisclosure(
+        _ triangle: XCUIElement,
+        revealing content: XCUIElement,
+        timeout: TimeInterval = 5
+    ) -> Bool {
+        func isOpen() -> Bool { (triangle.value as? NSNumber)?.intValue == 1 }
+        if isOpen(), content.waitForExistence(timeout: timeout) { return true }
+        triangle.click()
+        if content.waitForExistence(timeout: 2) { return true }
+        if !isOpen() {
+            _ = waitUntilFrameSettles(triangle, timeout: 2)
+            triangle.click()
+        }
+        return content.waitForExistence(timeout: timeout)
+    }
+
     private static func waitUntilFrameSettles(_ element: XCUIElement, timeout: TimeInterval = 5) -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
         var last = element.frame
