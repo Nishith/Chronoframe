@@ -332,7 +332,7 @@ table.
 | 11 | Exclusive-rename fallback never overwrites (exFAT placeholder) | INV-04 | `ChronoframeCoreTransferExecutorBehaviorTests.testExclusiveRenameFallbackNeverOverwritesAnExistingDestination` |
 | 12 | Network volume: verification can't be off, run refused before any write | INV-03, INV-28 | `OrganizerEnginePrepareNetworkGateTests.testTransferPrepareOnNetworkFolderWithVerificationOffIsRefusedBeforeAnythingIsWritten` |
 | 13 | Destination volume change stops the run before the next copy | INV-28 | `ChronoframeCoreNASRemoteCopyPolicyTests.testRemoteVolumeChangeAbortsBeforeNextJob` |
-| 14 | Five failures in a row stop a run; twenty in total † | INV-11 | `ChronoframeCoreTransferExecutorBehaviorTests.testRunAbortsAfterConsecutiveFailureThreshold` |
+| 14 | Five failures in a row stop a run; twenty in total | INV-11 | `ChronoframeCoreTransferExecutorBehaviorTests.testFiveRealFailuresInARowStopTheRunAndLeaveTheRestPending`, `testTwentyRealFailuresInTotalStopTheRunEvenWithSuccessesBetween` |
 | 15 | One exclusive, non-blocking lock; a second operation is refused at once | INV-19 | `DestinationOperationLockTests.testSecondLeaseFailsImmediatelyWithOwnerDiagnostic` |
 | 16 | Command-line tool refuses network destinations | INV-28 | `NASRemoteDestinationRefusalTests.testTransferToRemoteDestinationIsRefusedBeforeAnyWrite` |
 | 17 | Pending work reconciled on the next launch | INV-09 | `MutationRecoveryCoordinatorTests.testRecoverConsolidatesPendingOrganizeReceiptSoItIsRevertable` |
@@ -346,12 +346,12 @@ table.
 | 25 | Unreachable file counted "could not be checked", not removed | INV-30 | `ChronoframeCoreRevertExecutorTests.testInaccessibleDestinationIsCountedUnavailableAndNotDeleted` |
 | 26 | Undo This Copy reverts only that receipt | INV-08 | `AppStateTests.testUndoLastCopyRevertsThatReceiptOnly` |
 | 27 | Edit files and Takeout `.json` removed by undo only if unchanged | INV-08 | `CompanionTransferTests.testRevertLeavesModifiedCompanion` |
-| 28 | Deduplicate moves to the Trash only, no hard delete | INV-12 | `ChronoframeCoreDeduplicateReviewRestorerTests.testRestoreNeverSetsHardDelete` |
+| 28 | Deduplicate moves to the Trash only, no hard delete | INV-12 | `DeduplicateExecutorRealFileManagerTests.testRealTrashAdapterMovesFileToMacOSTrashAndWritesReceipt` |
 | 29 | Deduplicate undo restores a Trash item only if it still hashes to the receipt | INV-20 | `DeduplicateTests.testRevertRefusesToRestoreTamperedTrashItem` |
 | 30 | Weaker matches start with nothing selected | INV-06 | `DeduplicationPlannerPropertyTests.testPropertyNonHighConfidenceClustersHaveZeroAutomaticDeletes` † |
 | 31 | One snapshot, one plan for confirmation and executor | INV-17 | `DeduplicateSessionStoreTests.testPreparedDialogPlanIsExactEngineCommitPlan` |
 | 32 | Quarantine, `O_NOFOLLOW` check; pairs roll back together | INV-18 | `DeduplicateExecutorQuarantineTests.testPairMemberContentChangeRestoresWholeMutationUnit` |
-| 33 | Keeping one half of a pair keeps both; sidecars follow their photos | INV-14 | `DeduplicationPlannerPartnerFanoutTests.testPartnerThatIsItselfADuplicateStillGoes` |
+| 33 | Keeping one half of a pair keeps both; sidecars follow their photos | INV-14 | `DeduplicationPlannerPropertyTests.testPropertyPairKeepWinsAcrossAllDecisionSources` |
 | 34 | A group is never emptied | INV-32 | `DeduplicationPlannerGroupRailTests.testPairFanoutNeverEmptiesAGroupTheRailSkipped` |
 | 35 | Edited Apple Photos version never chosen unless you mark it; deleting the original keeps it | INV-31 | `DeduplicateTests.testDeletingOriginalDoesNotFanOutToEditedVariant` |
 | 36 | Organize files an edited version beside its original | INV-31 | `EditedVariantDestinationsTests.testOrganizeKeepsEditedVariantBesideItsOriginal` |
@@ -402,9 +402,6 @@ Notes on partial evidence (†):
   and the INV-15 text.
 - Row 9: the INV-02 text states the best-effort folder flush; no test pins it.
   Cut the sentence if you want only test-backed claims.
-- Row 14: the tagged INV-11 test covers five in a row; the twenty-total
-  threshold is in the INV-11 text and covered only by untagged tests with
-  non-default thresholds.
 - Row 22: the tagged INV-08 test covers the hash check for companion files; the
   direct organize-copy case is the untagged
   `ChronoframeCoreRevertExecutorTests.testRevertPreservesFilesWithMismatchedHash`

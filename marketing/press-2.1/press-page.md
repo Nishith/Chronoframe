@@ -162,7 +162,7 @@ invariant and test for each. All invariants named below are on `main`.
 | Takeout date never applied without choosing | INV-38 | `TakeoutPlannerDatesTests.testPlanningWithAndWithoutSidecarsGivesIdenticalDestinations` |
 | Protected folder never Trashed by Deduplicate | INV-35 | `DeduplicationPlannerProtectionTests.testExactGroupWithAProtectedCopyRemovesOnlyTheUnprotectedCopies` |
 | Edited version never chosen on its own | INV-31 | `DeduplicateTests.testDeletingOriginalDoesNotFanOutToEditedVariant` |
-| Kept pair never split | INV-14 | `DeduplicationPlannerPartnerFanoutTests.testPartnerThatIsItselfADuplicateStillGoes` |
+| Kept pair never split | INV-14 | `DeduplicationPlannerPropertyTests.testPropertyPairKeepWinsAcrossAllDecisionSources` |
 | RAW and JPEG keep one name | INV-37 | `ChronoframeCorePairedSequenceTests.testRawAndJpegPartnersShareOneSequenceInEitherOrder` |
 | Saved duplicate review returns only for unchanged files | INV-29 | `ChronoframeCoreDeduplicateReviewRestorerTests.testRestoresDecisionOnlyWhenIdentityMatches` |
 | Photos import only reads; stop and resume | INV-22 | `PhotosImportResumeTests.testStopKeepsCompletedAssetsAndMarksStopped` |
