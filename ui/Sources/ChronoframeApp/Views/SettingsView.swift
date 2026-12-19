@@ -147,7 +147,8 @@ private struct LayoutSettingsTab: View {
             if targetPath.isEmpty {
                 base
             } else {
-                Text("\(base)\n\n\(targetPath)")
+                // A file path is not translatable text; keep it out of the string catalog.
+                base + Text(verbatim: "\n\n" + targetPath)
             }
         }
     }
