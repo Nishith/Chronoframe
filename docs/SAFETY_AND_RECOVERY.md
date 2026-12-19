@@ -458,6 +458,9 @@ changes nothing:
 - A protected folder cannot be found, for example because it was renamed, moved,
   or its drive is not connected.
 - A protected folder cannot be checked, for example because macOS denies access.
+- The folder you are deduplicating cannot be reached, for example because its
+  drive is not connected. Connect the drive or choose the folder again; the
+  start screen does not offer to start a new list in this case.
 
 While paused, the commit buttons are off and a line says why, and the plan shows
 nothing to remove. The pause clears when the folder is back, or when you remove it
@@ -482,31 +485,12 @@ a count, not file paths.
 `Application Support/Chronoframe/dedupe_folder_rules/<key>.json`. It holds the
 protected folders as paths relative to the folder you are deduplicating. The
 file is named for the identity of that folder (not its path), so if you rename
-that folder, move it elsewhere on the same drive or remount its drive under
-another name, it keeps its protected folders. A protected folder inside it that
-is renamed or missing pauses removal (see above). When the folder you are
-deduplicating can't be examined at all (its drive is not connected, or macOS
-denies access) and saved lists exist, Chronoframe treats the list as unreadable,
-so removal stays paused until the folder is reachable. It is stored on this Mac,
+that folder or remount its drive under another name, it keeps its protected
+folders; a folder you delete and create again starts with none. A protected folder inside it that is renamed or missing pauses
+removal (see above). It is stored on this Mac,
 outside your photo folder, and Chronoframe never writes anything into a protected
 folder or into the folder you deduplicate for this feature. It holds no photo
 data. Deleting the file removes the protection.
-
-**Known limits (accepted for 2.1, December 2026).** The list follows the
-folder's identity, and identity can't be read in every case. Two gaps remain, and
-in both the folder starts with an empty list and Chronoframe does not pause
-removal, because it has no way to know it is the folder you listed:
-
-- A folder you delete and create again, or copy or move to another drive, is a
-  new folder: it has a new file number, and on another drive a new volume ID.
-- A drive with no volume ID (some network shares) has no identity to read. The
-  list is then filed under the folder's path, so renaming or moving the folder,
-  or reconnecting the share under another name, starts with an empty list.
-
-The **Protected Folders** card shows the list as it is, and nothing moves to the
-Trash until you confirm the files it names, but a file in a folder you
-protected under the old identity can then be offered for removal. Check the list
-before you scan when either case may apply.
 
 **The free removal allowance.** In the Mac App Store build, protection does not
 change the allowance. It adds no limit and counts nothing itself. The free batch
