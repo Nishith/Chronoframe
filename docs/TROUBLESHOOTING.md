@@ -191,14 +191,16 @@ If the app or Mac stopped unexpectedly, reconnect the destination drive before r
 
 ### Deduplicate says removal is paused because of a protected folder
 
-**Problem:** The **Move to Trash** buttons are off, and a line under **Protected Folders** says removal is paused, or that Chronoframe couldn't read your list of protected folders.
+**Problem:** While you review groups, the **Move to Trash** buttons are off, and a line above them says removal is paused, or that Chronoframe couldn't read your list or reach the folder. **Protected Folders** on the Deduplicate start screen shows the cause.
 
 **Solution:**
+- Leave the review and go back to the Deduplicate start screen. The list can be changed only there, when no scan or review is open.
 - This is on purpose, and nothing was changed. If Chronoframe can't be sure a protected folder is still where you left it, it pauses removal for every file, not only the files in that folder.
 - A row marked **Can't find this folder** means the folder was renamed, moved or deleted, or its drive isn't connected. Reconnect the drive or put the folder back, or choose **Remove** next to it.
 - A row marked **Can't check this folder** means Chronoframe couldn't look at it, for example because macOS denied access. Fix the access, or remove the entry.
+- If it says **We can't reach this folder**, the folder you are cleaning up is out of reach, usually because its drive isn't connected. Connect the drive or choose the folder again. Your list isn't damaged, so Chronoframe doesn't offer to start a new one.
 - If Chronoframe couldn't read the list at all, choose **Start a New List**. After you confirm, the old entries are dropped and those folders are no longer protected, so add them again.
-- Removal stays blocked until the folder is reachable or removed. Chronoframe checks the list again when you switch back to the app and when you start a removal.
+- Removal stays blocked until the folder is reachable or removed. Chronoframe checks the list again when a drive is connected, when you switch back to the app and when you start a removal.
 
 ### My protected folders list is empty
 
@@ -234,25 +236,44 @@ If the app or Mac stopped unexpectedly, reconnect the destination drive before r
 
 ## Verify Issues
 
-Verify only reads the folder it checks. None of these problems means a file was changed by Chronoframe, and nothing here asks you to delete anything.
+Verify only reads the folder it checks, so a check never changes a file, and nothing here asks you to delete anything. Other parts of Chronoframe can move or remove files you are tracking; see [Files are listed as missing after Reorganize, Deduplicate or Undo](#files-are-listed-as-missing-after-reorganize-deduplicate-or-undo).
 
 ### Verify says the folder hasn't been recorded yet
 
-**Problem:** The Verify screen says Chronoframe hasn't recorded this folder yet, and no check can run.
+**Problem:** After a check, the Verify screen says Chronoframe hasn't recorded this folder yet.
 
 **Solution:**
-- Verify can compare a file only with an earlier record of it. Choose **Start Tracking This Folder as It Is Today** and confirm.
+- Verify can compare a file only with an earlier record of it. Choose **Start Tracking This Folder as It Is Today** and confirm. The button appears once **Check Now** has finished and read the whole folder.
 - Tracking records each photo and video that has no record yet. It can't tell whether a file was already damaged before today.
 - Photos and videos that match a completed Chronoframe copy receipt are recorded from that receipt. One that no longer matches its receipt is recorded from the receipt too and listed as changed, because it changed after Chronoframe copied it.
 
 ### "Some folders couldn't be read, so this check is incomplete"
 
-**Problem:** A check or **Start Tracking** stopped with this message.
+**Problem:** A check finished with this message, or **Start Tracking** isn't offered.
 
 **Solution:**
-- Nothing was changed, no file was marked missing, and tracking did not start. Verify never records or reports from a scan that couldn't read everything.
+- Nothing in the folder was changed. Because part of it couldn't be read, Verify reports no file as missing and doesn't start tracking.
+- The files it could read were still checked. If one is listed as **Changed**, take it seriously: that result is real.
 - Check that the drive is connected and unlocked, and that macOS lets Chronoframe read the folder (**System Settings → Privacy & Security → Files and Folders**, or choose the folder again with **Choose Folder…**). Then run it again.
 - If Chronoframe can't open the folder at all, it says so and asks you to connect the drive. Verify keeps the folder you chose, so connect the drive and choose **Check Now** again.
+
+### Some files are "not tracked yet"
+
+**Problem:** The summary says some files aren't tracked yet.
+
+**Solution:**
+- Those files were added since you last started tracking, so Verify has no record of them. Until it does, it can't tell you if one of them changes or goes missing.
+- Run **Check Now**, then choose **Start Tracking This Folder as It Is Today** again. It records only the files that have no record. Files already tracked, changed or missing keep the record they have.
+
+### Files are listed as missing after Reorganize, Deduplicate or Undo
+
+**Problem:** You used Chronoframe to reorganize the folder, remove duplicates or undo a copy, and the next check lists files as **Missing**.
+
+**Solution:**
+- Verify keeps its own record and isn't told about these changes. A file that Reorganize moved is listed as missing at its old place and not tracked yet at its new one. A file that Deduplicate moved to the Trash, or that Undo removed, is listed as missing.
+- Don't restore these from your backup; you would get duplicates. Check in History that they are the files that run moved or removed.
+- Select them and choose **Mark as Expected…**, so Verify stops expecting them.
+- After Reorganize, also choose **Start Tracking This Folder as It Is Today**, so the files are tracked at their new places.
 
 ### A file is listed as changed, and I edited it on purpose
 
