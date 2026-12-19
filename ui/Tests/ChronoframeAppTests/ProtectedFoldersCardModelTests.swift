@@ -4,6 +4,7 @@ import ChronoframeAppCore
 #if canImport(ChronoframeCore)
 import ChronoframeCore
 #endif
+import AppKit
 import Foundation
 import XCTest
 @testable import ChronoframeApp
@@ -272,10 +273,15 @@ final class ProtectedFoldersCardModelTests: XCTestCase {
 
         rig.appState.resetProtectedFolders()
 
-        XCTAssertNil(rig.appState.transientErrorMessage, "Reset does nothing, so it must not report a failed save")
+        XCTAssertEqual(
+            rig.appState.transientErrorMessage,
+            ProtectedFoldersCopy.blockedRootUnreachable,
+            "Reset says why it did nothing, and does not report a failed save"
+        )
         XCTAssertEqual(rig.appState.deduplicateFolderRules.problems, [.rootUnreachable])
         XCTAssertNotNil(rig.appState.deduplicateSessionStore.protectionBlock)
 
+        rig.appState.transientErrorMessage = nil
         rig.appState.addProtectedFolder(rig.other)
 
         XCTAssertEqual(rig.appState.transientErrorMessage, ProtectedFoldersCopy.blockedRootUnreachable)
@@ -284,6 +290,41 @@ final class ProtectedFoldersCardModelTests: XCTestCase {
             return XCTFail("The reachable library's list must survive")
         }
         XCTAssertEqual(rules.protectedRelativePaths, ["Albums/Best Of"])
+    }
+
+    // AGENTS-INVARIANT: 35
+    func testConfirmingStartANewListAfterTheDriveWentAwaySaysSoAndUpdatesTheCard() throws {
+        let rig = try makeRig()
+        try rig.saveRules(["Albums/Best Of"])
+        let key = try XCTUnwrap(DeduplicateFolderRulesFileStore.folderIdentityKey(for: rig.root.path))
+        let file = rig.rulesDirectory.appendingPathComponent("id-\(key).json")
+        try Data("not a list".utf8).write(to: file)
+        rig.appState.refreshDeduplicateFolderRules()
+        XCTAssertTrue(rig.model(status: .idle).canStartNewList)
+
+        // The drive goes away while the confirmation is open.
+        try FileManager.default.moveItem(at: rig.root, to: rig.scratch.appendingPathComponent("Unplugged"))
+        rig.appState.resetProtectedFolders()
+
+        XCTAssertEqual(rig.appState.transientErrorMessage, ProtectedFoldersCopy.blockedRootUnreachable)
+        XCTAssertFalse(rig.model(status: .idle).showsStartNewList, "The card no longer offers what cannot work")
+        XCTAssertNotNil(rig.appState.deduplicateSessionStore.protectionBlock)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "Nothing is deleted for a folder out of reach")
+    }
+
+    func testMountingTheDriveUpdatesTheCardWithoutSwitchingApps() throws {
+        let rig = try makeRig()
+        try rig.saveRules(["Albums/Best Of"])
+        let away = rig.scratch.appendingPathComponent("Unplugged")
+        try FileManager.default.moveItem(at: rig.root, to: away)
+        rig.appState.refreshDeduplicateFolderRules()
+        XCTAssertTrue(rig.model(status: .idle).isRootUnreachable)
+
+        try FileManager.default.moveItem(at: away, to: rig.root)
+        NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.didMountNotification, object: nil)
+
+        XCTAssertNil(rig.appState.deduplicateSessionStore.protectionBlock)
+        XCTAssertEqual(rig.model(status: .idle).rows.map(\.relativePath), ["Albums/Best Of"])
     }
 
     func testPluggingTheFolderBackClearsTheBlock() throws {

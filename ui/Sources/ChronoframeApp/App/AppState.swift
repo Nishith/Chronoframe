@@ -91,6 +91,7 @@ final class AppState: ObservableObject {
     /// Re-reads the protected-folder list when the app comes back to the front, so a folder
     /// renamed in Finder is noticed before the next removal.
     private var activationObserver: NSObjectProtocol?
+    private var volumeMountObserver: NSObjectProtocol?
     /// Resets any non-committing Deduplicate review and stale Guardian report when the shared Organize destination changes (INV-23/24/25/35).
     private var setupDestinationObserver: AnyCancellable?
     private var historyDestinationObserver: AnyCancellable?
@@ -395,6 +396,17 @@ final class AppState: ObservableObject {
             MainActor.assumeIsolated {
                 // Passive re-read: never mount a share for it (CF-25). An
                 // unreadable list pauses removal until a scan or commit reads it.
+                self?.refreshDeduplicateFolderRulesIfChanged(mounting: .never)
+            }
+        }
+        // The card asks the person to plug the drive in, which does not bring the app to the
+        // front, so the list is read again when a volume appears.
+        volumeMountObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didMountNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
                 self?.refreshDeduplicateFolderRulesIfChanged(mounting: .never)
             }
         }
@@ -1410,7 +1422,19 @@ final class AppState: ObservableObject {
         guard !root.isEmpty else { return }
         let scope = deduplicateSecurityScope(destination: root)
         defer { scope?.close() }
-        guard case .unreadable = deduplicateFolderRulesStore.load(folderPath: root) else { return }
+        switch deduplicateFolderRulesStore.load(folderPath: root) {
+        case .unreadable:
+            break
+        case .rootUnreachable:
+            // The drive went away after the card was drawn.
+            refreshDeduplicateFolderRules()
+            transientErrorMessage = ProtectedFoldersCopy.blockedRootUnreachable
+            return
+        case .none, .loaded:
+            // Nothing is broken any more; show what is there now.
+            refreshDeduplicateFolderRules()
+            return
+        }
         deduplicateFolderRulesStore.remove(folderPath: root)
         refreshDeduplicateFolderRules()
         if deduplicateFolderRules.problems.contains(.unreadable) {
