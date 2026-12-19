@@ -1,6 +1,6 @@
 ---
 name: release-archive
-description: Prepare a Chronoframe Mac App Store release candidate: run the release gates, set the version, build the signed archive and package, and stage the upload for the owner. Use when asked to cut, archive, package, or prepare a release or TestFlight build.
+description: Prepare a Chronoframe Mac App Store release candidate (run the release gates, set the version, build the signed archive and package, and stage the upload for the owner). Use when asked to cut, archive, package, or prepare a release or TestFlight build.
 ---
 
 # Prepare a Mac App Store release candidate
@@ -20,7 +20,7 @@ The full checklist is `docs/APP_STORE_RELEASE.md`; this skill is the order of wo
    ./ui/archive-mas.sh --local
    ```
    Plus the localization check (skill `localization-check`) and the Xcode UI and accessibility tests from `AGENTS.md`.
-4. **Signed archive.** `./ui/archive-mas.sh` (needs the owner's signing identity in the keychain). It exports, validates with `ChronoframePackagingTool --app-store`, and prints the `.pkg` path and the `altool` upload command.
-5. **Check what you built.** Read the exported app's `Info.plist` for `CFBundleShortVersionString` and `CFBundleVersion`; Xcode settings alone do not prove them.
+4. **Signed archive.** `./ui/archive-mas.sh` (needs the owner's signing identity in the keychain). It exports the `.pkg`, unpacks it, validates the app inside with `ChronoframePackagingTool --app-store`, and prints that app's version, the `.pkg` path and the `altool` upload command. It fails if it finds no app to validate; a pass shows `Bundle validation: PASS`.
+5. **Check what you built.** Compare the version and build number the script printed (read from the `Info.plist` of the app inside the `.pkg`) with the agreed ones; Xcode settings alone do not prove them.
 6. **Hand off.** Give the owner the `.pkg` path, version and build number, the gate results, and the upload command. Do not run the upload. Xcode Organizer will not list this archive because of the custom archive path; use `altool` or Transporter.
 7. After upload, the TestFlight matrix and purchase rows in `docs/APP_STORE_RELEASE.md` are `owner-check`: prepare them, never tick them.

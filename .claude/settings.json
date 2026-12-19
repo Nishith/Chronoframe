@@ -1,11 +1,29 @@
 {
   "permissions": {
     "allow": [
-      "Edit",
-      "Write",
-      "Bash(script/swift_local.sh *)",
+      "Edit(/**)",
+      "Bash(script/swift_local.sh build)",
+      "Bash(script/swift_local.sh test *)",
+      "Bash(script/swift_local.sh suite)",
+      "Bash(script/swift_local.sh coverage)",
+      "Bash(script/swift_local.sh guards *)",
+      "Bash(script/swift_local.sh xcode)",
       "Bash(docs/plan/next-half/bin/cf_swift.sh *)",
-      "Bash(script/check_*.sh*)",
+      "Bash(script/check_agents_invariants_have_tests.sh *)",
+      "Bash(script/check_app_intents_never_purchase.sh *)",
+      "Bash(script/check_app_layer_changes_have_tests.sh *)",
+      "Bash(script/check_authorizer_has_no_default.sh *)",
+      "Bash(script/check_detail_views_set_navigation_title.sh *)",
+      "Bash(script/check_guardian_restore_verified.sh *)",
+      "Bash(script/check_mas_build_lane_exists.sh *)",
+      "Bash(script/check_no_await_in_xctassert.sh *)",
+      "Bash(script/check_no_raw_animations.sh *)",
+      "Bash(script/check_photos_import_readonly.sh *)",
+      "Bash(script/check_recovery_goes_through_helper.sh *)",
+      "Bash(script/check_storekit_config_matches_policy.sh *)",
+      "Bash(script/check_test_dirs_are_targets.sh *)",
+      "Bash(script/check_uitest_membership.sh *)",
+      "Bash(script/check_verify_never_reaches_mirror_or_restore.sh *)",
       "Bash(script/run_swift_test_suites.sh*)",
       "Bash(script/swift_meaningful_coverage.sh*)",
       "Bash(script/backlog_snapshot.sh*)",
@@ -13,13 +31,14 @@
       "Bash(python3 script/check_german_localization.py *)",
       "Bash(python3 script/check_site.py*)",
       "Bash(xcodebuild -project ui/Chronoframe.xcodeproj *)",
-      "Bash(git status*)",
-      "Bash(git diff*)",
-      "Bash(git log*)",
-      "Bash(git show*)",
+      "Bash(git status *)",
+      "Bash(git diff *)",
+      "Bash(git log *)",
+      "Bash(git show *)",
       "Bash(git rev-parse *)",
       "Bash(git branch --show-current)",
-      "Bash(git fetch origin*)",
+      "Bash(git fetch origin)",
+      "Bash(git fetch origin main)",
       "Bash(git add docs/*)",
       "Bash(git add ui/*)",
       "Bash(git add script/*)",
@@ -32,6 +51,7 @@
       "Bash(grep *)"
     ],
     "ask": [
+      "Bash(script/swift_local.sh cli *)",
       "Bash(git push*)"
     ],
     "deny": [
@@ -43,7 +63,11 @@
       "Bash(git restore*)",
       "Bash(git checkout -- *)",
       "Bash(git add -A*)",
-      "Bash(git add .)"
+      "Bash(git add .)",
+      "Bash(git difftool*)",
+      "Bash(git * --extcmd*)",
+      "Bash(git * --upload-pack*)",
+      "Bash(git * --output*)"
     ]
   }
 }
