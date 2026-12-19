@@ -757,6 +757,121 @@ final class ChronoframeCoreNASAssessmentScannerTests: XCTestCase {
         XCTAssertNil(allowed.error)
     }
 
+    // AGENTS-INVARIANT: 27
+    func testRefusesDifferingCaseStateInsideRoot() async throws {
+        let fixture = try makeFixture(duplicateNodes)
+        let store = try makeStore(fixture)
+        let before = try fixture.snapshot()
+        let configuredRootPath = fixture.rootURL.standardizedFileURL.path
+        let uppercasedRootComponent = fixture.rootURL.lastPathComponent.uppercased()
+        XCTAssertNotEqual(uppercasedRootComponent, fixture.rootURL.lastPathComponent)
+
+        let uppercasedRoot = fixture.rootURL
+            .deletingLastPathComponent()
+            .appendingPathComponent(uppercasedRootComponent, isDirectory: true)
+        let differingCaseInsideState = uppercasedRoot
+            .appendingPathComponent("NonExistentSubdir/.nas-state/assessment.sqlite")
+
+        let activity = ScannerFakeActivity()
+        let result = await run(fixture, store: store, activity: activity, stateURL: differingCaseInsideState)
+
+        XCTAssertTrue(result.events.isEmpty, "Differing-case state inside the root must be refused on APFS/SMB.")
+        XCTAssertEqual(
+            result.error as? NASAssessmentError,
+            .stateInsideLibrary(
+                statePath: differingCaseInsideState.standardizedFileURL.path,
+                rootPath: configuredRootPath
+            )
+        )
+        XCTAssertEqual(activity.beginCount, 0)
+        XCTAssertNil(try store.latestGeneration())
+        XCTAssertEqual(try fixture.snapshot(), before)
+
+        // Exact differing-case root itself must also be refused, while a differing-case sibling is allowed.
+        let rootResult = await run(fixture, store: store, stateURL: uppercasedRoot)
+        XCTAssertEqual(
+            rootResult.error as? NASAssessmentError,
+            .stateInsideLibrary(
+                statePath: uppercasedRoot.standardizedFileURL.path,
+                rootPath: configuredRootPath
+            )
+        )
+        let differingCaseSibling = fixture.rootURL
+            .deletingLastPathComponent()
+            .appendingPathComponent(uppercasedRootComponent + "-state/assessment.sqlite")
+        let siblingResult = await run(fixture, store: store, stateURL: differingCaseSibling)
+        XCTAssertNil(siblingResult.error)
+
+        // Flip the case: root configured with uppercase spelling on APFS/SMB while stateURL
+        // spells the root in lowercase (with a nonexistent child directory).
+        let flippedState = fixture.rootURL.appendingPathComponent("NonExistentSubdir/.nas-state/assessment.sqlite")
+        let scanner = NASAssessmentScanner(store: store, activity: ScannerFakeActivity())
+        var flippedEvents = 0
+        var flippedError: Error?
+        do {
+            for try await _ in scanner.run(
+                NASAssessmentConfiguration(rootURL: uppercasedRoot, stateURL: flippedState),
+                isCancelled: { false }
+            ) {
+                flippedEvents += 1
+            }
+        } catch {
+            flippedError = error
+        }
+        XCTAssertEqual(flippedEvents, 0, "Flipped differing-case root/state must be refused.")
+        XCTAssertEqual(
+            flippedError as? NASAssessmentError,
+            .stateInsideLibrary(
+                statePath: flippedState.standardizedFileURL.path,
+                rootPath: uppercasedRoot.standardizedFileURL.path
+            )
+        )
+
+        // Unicode NFC vs NFD spelling mismatch must also be refused (INV-27).
+        let nfcRoot = fixture.containerURL.appendingPathComponent("Caf\u{00E9}", isDirectory: true)
+        try FileManager.default.createDirectory(at: nfcRoot, withIntermediateDirectories: true)
+        let nfdState = fixture.containerURL
+            .appendingPathComponent("Cafe\u{0301}", isDirectory: true)
+            .appendingPathComponent("NonExistent/.nas-state/assessment.sqlite")
+        var nfdError: Error?
+        do {
+            for try await _ in scanner.run(
+                NASAssessmentConfiguration(rootURL: nfcRoot, stateURL: nfdState),
+                isCancelled: { false }
+            ) {}
+        } catch {
+            nfdError = error
+        }
+        XCTAssertEqual(
+            nfdError as? NASAssessmentError,
+            .stateInsideLibrary(
+                statePath: nfdState.standardizedFileURL.path,
+                rootPath: nfcRoot.standardizedFileURL.path
+            )
+        )
+
+        // Symlinked state ancestor reaching into a differing-case spelling of the root must be refused.
+        let aliasDir = fixture.containerURL.appendingPathComponent("alias-to-root")
+        try FileManager.default.createSymbolicLink(atPath: aliasDir.path, withDestinationPath: uppercasedRoot.path)
+        let symlinkedState = aliasDir.appendingPathComponent("nested/assessment.sqlite")
+        var symlinkError: Error?
+        do {
+            for try await _ in scanner.run(
+                NASAssessmentConfiguration(rootURL: fixture.rootURL, stateURL: symlinkedState),
+                isCancelled: { false }
+            ) {}
+        } catch {
+            symlinkError = error
+        }
+        XCTAssertEqual(
+            symlinkError as? NASAssessmentError,
+            .stateInsideLibrary(
+                statePath: symlinkedState.standardizedFileURL.path,
+                rootPath: configuredRootPath
+            )
+        )
+    }
+
     func testRefusesSymlinkRoot() async throws {
         let fixture = try makeFixture(duplicateNodes)
         let store = try makeStore(fixture)

@@ -53,36 +53,94 @@ public struct DestinationIndexSnapshot: Equatable, Sendable {
 
     public static func fromCacheRecords(
         _ records: [FileCacheRecord],
-        namingRules: PlannerNamingRules = .chronoframeDefault
+        namingRules: PlannerNamingRules = .chronoframeDefault,
+        destinationRoot: URL? = nil
     ) -> DestinationIndexSnapshot {
-        fromRawCacheRecords(records.map(RawFileCacheRecord.init(cacheRecord:)), namingRules: namingRules)
+        fromRawCacheRecords(
+            records.map(RawFileCacheRecord.init(cacheRecord:)),
+            namingRules: namingRules,
+            destinationRoot: destinationRoot
+        )
     }
 
     public static func fromRawCacheRecords(
         _ records: [RawFileCacheRecord],
-        namingRules: PlannerNamingRules = .chronoframeDefault
+        namingRules: PlannerNamingRules = .chronoframeDefault,
+        destinationRoot: URL? = nil
     ) -> DestinationIndexSnapshot {
         fromIndexedPaths(
             records
                 .filter { $0.namespace == .destination }
                 .map { (path: $0.path, identity: $0.parsedIdentity) },
-            namingRules: namingRules
+            namingRules: namingRules,
+            destinationRoot: destinationRoot
         )
     }
 
+    static func isDuplicateDestinationPath(
+        _ path: String,
+        destinationRoot: URL?,
+        namingRules: PlannerNamingRules
+    ) -> Bool {
+        let fileURL = URL(fileURLWithPath: path).standardizedFileURL
+        if let destinationRoot {
+            let rootPath = destinationRoot.standardizedFileURL.path
+            let filePath = fileURL.path
+            let prefix = rootPath == "/" ? "/" : rootPath + "/"
+            let relativePath: String?
+            if filePath.hasPrefix(prefix) {
+                relativePath = String(filePath.dropFirst(prefix.count))
+            } else {
+                let resolvedRoot = destinationRoot.resolvingSymlinksInPath().standardizedFileURL.path
+                let resolvedFile = fileURL.resolvingSymlinksInPath().standardizedFileURL.path
+                let resolvedPrefix = resolvedRoot == "/" ? "/" : resolvedRoot + "/"
+                if resolvedFile.hasPrefix(resolvedPrefix) {
+                    relativePath = String(resolvedFile.dropFirst(resolvedPrefix.count))
+                } else {
+                    relativePath = nil
+                }
+            }
+            if let relativePath {
+                let relativeComponents = relativePath.split(separator: "/").map(String.init)
+                return relativeComponents.count >= 2 && relativeComponents.first == namingRules.duplicateDirectoryName
+            }
+        }
+        return fileURL.deletingLastPathComponent().pathComponents.contains(namingRules.duplicateDirectoryName)
+    }
+
+    /// Upper bound for tracked destination filename sequence numbers. Allows
+    /// 14–17-digit timestamp suffixes while leaving generous headroom below
+    /// `Int.max` so a pathological 19-digit filename never poisons or overflows
+    /// day sequence counters.
+    static let maxTrackableSequence = 999_999_999_999_999_999
+
     static func fromIndexedPaths(
         _ records: [(path: String, identity: FileIdentity?)],
-        namingRules: PlannerNamingRules = .chronoframeDefault
+        namingRules: PlannerNamingRules = .chronoframeDefault,
+        destinationRoot: URL? = nil
     ) -> DestinationIndexSnapshot {
         let filenamePattern = try? NSRegularExpression(pattern: #"^(\d{4}-\d{2}-\d{2}|Unknown)_(\d+)"#)
 
         var pathsByIdentity: [FileIdentity: String] = [:]
+        var duplicateIdentities: Set<FileIdentity> = []
         var primaryByDate: [String: Int] = [:]
         var duplicatesByDate: [String: Int] = [:]
 
         for record in records {
+            let isDuplicate = isDuplicateDestinationPath(
+                record.path,
+                destinationRoot: destinationRoot,
+                namingRules: namingRules
+            )
             if let identity = record.identity {
-                pathsByIdentity[identity] = record.path
+                if pathsByIdentity[identity] == nil || (!isDuplicate && duplicateIdentities.contains(identity)) {
+                    pathsByIdentity[identity] = record.path
+                    if isDuplicate {
+                        duplicateIdentities.insert(identity)
+                    } else {
+                        duplicateIdentities.remove(identity)
+                    }
+                }
             }
 
             guard let filenamePattern else { continue }
@@ -93,7 +151,8 @@ public struct DestinationIndexSnapshot: Equatable, Sendable {
             guard
                 let prefixRange = Range(match.range(at: 1), in: filename),
                 let sequenceRange = Range(match.range(at: 2), in: filename),
-                let sequence = Int(filename[sequenceRange])
+                let sequence = Int(filename[sequenceRange]),
+                sequence <= maxTrackableSequence
             else {
                 continue
             }
@@ -101,7 +160,6 @@ public struct DestinationIndexSnapshot: Equatable, Sendable {
             let dateBucket = String(filename[prefixRange]) == "Unknown"
                 ? namingRules.unknownDateDirectoryName
                 : String(filename[prefixRange])
-            let isDuplicate = URL(fileURLWithPath: record.path).pathComponents.contains(namingRules.duplicateDirectoryName)
 
             if isDuplicate {
                 duplicatesByDate[dateBucket] = max(duplicatesByDate[dateBucket] ?? 0, sequence)
@@ -312,7 +370,7 @@ public final class OrganizerDatabase: @unchecked Sendable {
     /// Bump this when adding a new entry to `Self.migrations`. Existing
     /// databases will run every migration whose key is `> oldVersion &&
     /// <= currentSchemaVersion` on next open.
-    public static let currentSchemaVersion: Int = 6
+    public static let currentSchemaVersion: Int = 7
 
     /// Migrations keyed by *target* version. v1 introduces the Meta table
     /// itself; the bare `CREATE TABLE IF NOT EXISTS` calls in
@@ -359,6 +417,10 @@ public final class OrganizerDatabase: @unchecked Sendable {
         },
         6: { database in
             do { try database.execute("ALTER TABLE ReviewOverrides ADD COLUMN date_conflict_accepted_source TEXT") }
+            catch let error as OrganizerDatabaseError where error.isDuplicateColumnName {}
+        },
+        7: { database in
+            do { try database.execute("ALTER TABLE ReviewOverrideBatchItems ADD COLUMN prior_conflict_accepted_source TEXT") }
             catch let error as OrganizerDatabaseError where error.isDuplicateColumnName {}
         },
     ]
@@ -945,6 +1007,23 @@ public final class OrganizerDatabase: @unchecked Sendable {
         return Int(sqlite3_column_int64(statement, 0))
     }
 
+    /// How many of `runID`'s jobs the executor has started to mutate (any
+    /// recorded `mutation_state`). Zero proves nothing was written under the
+    /// run, which is the only condition in which its reservation may be
+    /// released after execution began (CF-49).
+    public func mutationStartedJobCount(runID: UUID) throws -> Int {
+        let statement = try prepare(
+            "SELECT COUNT(*) FROM CopyJobs WHERE run_id = ? AND mutation_state IS NOT NULL"
+        )
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_text(statement, 1, runID.uuidString, -1, Self.sqliteTransient)
+
+        guard sqlite3_step(statement) == SQLITE_ROW else {
+            throw OrganizerDatabaseError.stepFailed(lastErrorMessage())
+        }
+        return Int(sqlite3_column_int64(statement, 0))
+    }
+
     public func queuedJobCount(status: CopyJobStatus? = nil, runID: UUID? = nil) throws -> Int {
         var clauses: [String] = []
         if status != nil { clauses.append("status = ?") }
@@ -1139,6 +1218,20 @@ public final class OrganizerDatabase: @unchecked Sendable {
         try execute("DELETE FROM CopyJobs WHERE status = '\(CopyJobStatus.pending.rawValue)'")
     }
 
+    /// Removes only pending jobs belonging to `runID`, leaving any other run's
+    /// queue intact (used when releasing an unexecuted trial reservation, CF-49).
+    public func clearPendingJobs(runID: UUID) throws {
+        let statement = try prepare(
+            "DELETE FROM CopyJobs WHERE status = ? AND run_id = ?"
+        )
+        defer { sqlite3_finalize(statement) }
+        sqlite3_bind_text(statement, 1, CopyJobStatus.pending.rawValue, -1, Self.sqliteTransient)
+        sqlite3_bind_text(statement, 2, runID.uuidString, -1, Self.sqliteTransient)
+        guard sqlite3_step(statement) == SQLITE_DONE else {
+            throw OrganizerDatabaseError.stepFailed(lastErrorMessage())
+        }
+    }
+
     /// Truncates the entire `CopyJobs` table.
     /// Call this before a "Start Fresh" transfer so that stale records left by
     /// a previous run (including entries from older backend implementations) do not
@@ -1243,7 +1336,8 @@ public final class OrganizerDatabase: @unchecked Sendable {
     ) throws -> DestinationIndexSnapshot {
         DestinationIndexSnapshot.fromRawCacheRecords(
             try loadRawCacheRecords(namespace: .destination),
-            namingRules: namingRules
+            namingRules: namingRules,
+            destinationRoot: url.deletingLastPathComponent()
         )
     }
 

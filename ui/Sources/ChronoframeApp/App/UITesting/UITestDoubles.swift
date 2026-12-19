@@ -191,6 +191,10 @@ final class MockFolderAccessService: FolderAccessServicing {
     /// Used to verify that bootstrap clears the stale path when the
     /// stored bookmark no longer resolves.
     var bookmarkResolutionFailures: Set<String> = []
+    /// Every bookmark key resolved or scoped through a `mounting:` call, with
+    /// the policy asked for. Lets tests check that launch and background
+    /// restores never mount while user-started actions may (CF-25).
+    var mountingRequests: [(key: String, mounting: BookmarkMounting)] = []
 
     func chooseFolder(startingAt path: String?, prompt: String) -> URL? {
         chooseFolderCalls.append((startingAt: path, prompt: prompt))
@@ -220,7 +224,18 @@ final class MockFolderAccessService: FolderAccessServicing {
         return FolderBookmark(key: key, path: url.path, data: Data(url.path.utf8))
     }
 
+    /// Snapshot of `openScopedAccessKeys` recorded on each `resolveBookmark` call.
+    var openScopesAtResolve: [[[String]]] = []
+
+    /// The single-argument calls are the user-started form (`.allowed`), as in
+    /// `FolderAccessService`, so every resolution and scope is recorded once.
     func resolveBookmark(_ bookmark: FolderBookmark) -> ResolvedFolderBookmark? {
+        resolveBookmark(bookmark, mounting: .allowed)
+    }
+
+    func resolveBookmark(_ bookmark: FolderBookmark, mounting: BookmarkMounting) -> ResolvedFolderBookmark? {
+        mountingRequests.append((key: bookmark.key, mounting: mounting))
+        openScopesAtResolve.append(openScopedAccessKeys)
         if bookmarkResolutionFailures.contains(bookmark.key) {
             return nil
         }
@@ -236,6 +251,11 @@ final class MockFolderAccessService: FolderAccessServicing {
     nonisolated(unsafe) var openScopedAccessKeys: [[String]] = []
 
     func scopedAccess(for bookmarks: [FolderBookmark]) -> SecurityScopedFolderAccess {
+        scopedAccess(for: bookmarks, mounting: .allowed)
+    }
+
+    func scopedAccess(for bookmarks: [FolderBookmark], mounting: BookmarkMounting) -> SecurityScopedFolderAccess {
+        mountingRequests.append(contentsOf: bookmarks.map { (key: $0.key, mounting: mounting) })
         let keys = bookmarks.map(\.key)
         scopedAccessRequests.append(keys)
         openScopedAccessKeys.append(keys)
@@ -251,12 +271,21 @@ final class MockFolderAccessService: FolderAccessServicing {
     var scopeStartFailures: Set<String> = []
 
     func verifiedScopedAccess(for bookmarks: [FolderBookmark]) -> ScopedAccessOutcome {
+        verifiedScopedAccess(for: bookmarks, mounting: .allowed)
+    }
+
+    func verifiedScopedAccess(for bookmarks: [FolderBookmark], mounting: BookmarkMounting) -> ScopedAccessOutcome {
+        mountingRequests.append(contentsOf: bookmarks.map { (key: $0.key, mounting: mounting) })
         scopedAccessRequests.append(bookmarks.map(\.key))
         let startedKeys = Set(bookmarks.map(\.key)).subtracting(scopeStartFailures)
         return ScopedAccessOutcome(access: SecurityScopedFolderAccess(), startedKeys: startedKeys)
     }
 
+    /// Snapshot of `openScopedAccessKeys` recorded on each `validateFolder` call.
+    nonisolated(unsafe) var openScopesAtValidation: [[[String]]] = []
+
     nonisolated func validateFolder(_ url: URL, role: FolderRole) throws {
+        openScopesAtValidation.append(openScopedAccessKeys)
         if let error = validationFailures[url.path] {
             throw error
         }

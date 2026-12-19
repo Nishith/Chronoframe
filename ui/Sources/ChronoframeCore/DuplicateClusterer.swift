@@ -15,17 +15,24 @@ public enum DuplicateClusterer {
         candidates: [PhotoCandidate],
         configuration: DeduplicateConfiguration,
         burstWindowSeconds: Int = 10,
+        folderPriority: [String: Int] = [:],
         featurePrintDistance: FeaturePrintDistance? = nil,
         featurePrintDataProvider: FeaturePrintDataProvider? = nil
     ) -> [DuplicateCluster] {
-        // Pair members are committed alongside their primary, so we cluster
-        // only on primaries (those with no partner OR who are listed first
-        // in their pair). We attach the secondary back when emitting.
+        // Pair members are committed alongside their primary, so when BOTH
+        // halves are present in `candidates` (e.g. RAW+JPEG), we cluster only
+        // on the lexicographically first half and attach its partner back when
+        // emitting. When a partner is NOT in `candidates` (e.g. Live Photo
+        // `.MOV` files, which are excluded from photo clustering), the sole
+        // present half MUST still participate regardless of path ordering
+        // (CF-19: `IMG_1.heic > IMG_1.MOV` in ASCII).
+        let candidatesByPath = Dictionary(uniqueKeysWithValues: candidates.map { ($0.path, $0) })
         let primaries = candidates.filter { candidate in
-            guard let partner = candidate.pairedPath else { return true }
+            guard let partner = candidate.pairedPath, candidatesByPath[partner] != nil else {
+                return true
+            }
             return candidate.path < partner
         }
-        let candidatesByPath = Dictionary(uniqueKeysWithValues: candidates.map { ($0.path, $0) })
 
         let sorted = primaries.sorted { lhs, rhs in
             (lhs.captureDate ?? .distantPast) < (rhs.captureDate ?? .distantPast)
@@ -137,7 +144,7 @@ public enum DuplicateClusterer {
                 }
             }
             let kind = clusterKind(for: members, burstWindowSeconds: burstWindowSeconds)
-            let suggested = suggestKeeperIDs(for: members)
+            let suggested = suggestKeeperIDs(for: members, folderPriority: folderPriority)
             let bytes = bytesIfPruned(members: members, keeperIDs: Set(suggested))
             var cluster = DuplicateCluster(
                 kind: kind,
@@ -233,6 +240,11 @@ public enum DuplicateClusterer {
         // is kept, so the lone copy is the one removed and a partner is
         // never trashed for lack of a keeper that owns one.
         if (lhs.pairedPath != nil) != (rhs.pairedPath != nil) { return lhs.pairedPath != nil }
+        // Configured source-folder priority (lower number wins) breaks ties
+        // before alphabetical path order, matching video keeper selection (CF-42).
+        let lhsPriority = lhs.folderRoot.flatMap { folderPriority[$0] } ?? Int.max
+        let rhsPriority = rhs.folderRoot.flatMap { folderPriority[$0] } ?? Int.max
+        if lhsPriority != rhsPriority { return lhsPriority < rhsPriority }
         return lhs.path < rhs.path
     }
 

@@ -133,9 +133,14 @@ public enum FilenameDateParser {
 }
 
 public enum DateClassification {
+    private static let utcCalendar: Calendar = {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        return calendar
+    }()
+
     public static func isUnknown(_ date: Date) -> Bool {
-        let year = Calendar(identifier: .gregorian).component(.year, from: date)
-        return year < 1900
+        utcCalendar.component(.year, from: date) < 1900
     }
 
     public static func bucket(
@@ -143,7 +148,7 @@ public enum DateClassification {
         timeZoneOffsetSeconds: Int? = nil,
         namingRules: PlannerNamingRules = .chronoframeDefault
     ) -> String {
-        guard let date, !isUnknown(date) else {
+        guard let date else {
             return namingRules.unknownDateDirectoryName
         }
         // Offset-less dates keep the historical UTC-day formatter byte-for-byte.
@@ -151,6 +156,9 @@ public enum DateClassification {
         // timezone, so a `02:00 +05:00` shot files under its local day.
         guard let timeZoneOffsetSeconds,
               let timeZone = TimeZone(secondsFromGMT: timeZoneOffsetSeconds) else {
+            guard !isUnknown(date) else {
+                return namingRules.unknownDateDirectoryName
+            }
             return dayFormatter.string(from: date)
         }
         var calendar = Calendar(identifier: .gregorian)
@@ -159,7 +167,10 @@ public enum DateClassification {
         guard let year = components.year,
               let month = components.month,
               let day = components.day else {
-            return dayFormatter.string(from: date)
+            return isUnknown(date) ? namingRules.unknownDateDirectoryName : dayFormatter.string(from: date)
+        }
+        guard year >= 1900 else {
+            return namingRules.unknownDateDirectoryName
         }
         return String(format: "%04d-%02d-%02d", year, month, day)
     }

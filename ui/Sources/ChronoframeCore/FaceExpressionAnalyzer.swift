@@ -1,5 +1,6 @@
 import CoreGraphics
 import CoreImage
+import ImageIO
 import Vision
 
 /// Analyzes face landmarks to detect eyes-open state, smile confidence,
@@ -35,6 +36,7 @@ public enum FaceExpressionAnalyzer {
     /// Returns `nil` if no faces have usable landmarks.
     public static func analyze(
         cgImage: CGImage,
+        orientation: CGImagePropertyOrientation = .up,
         faceObservations: [VNFaceObservation]
     ) -> Result? {
         let measurements = faceObservations.compactMap { face -> LandmarkMeasurement? in
@@ -46,10 +48,14 @@ public enum FaceExpressionAnalyzer {
                 outerLips: landmarks.outerLips?.normalizedPoints
             )
         }
-        return analyze(cgImage: cgImage, measurements: measurements)
+        return analyze(cgImage: cgImage, orientation: orientation, measurements: measurements)
     }
 
-    static func analyze(cgImage: CGImage, measurements: [LandmarkMeasurement]) -> Result? {
+    static func analyze(
+        cgImage: CGImage,
+        orientation: CGImagePropertyOrientation = .up,
+        measurements: [LandmarkMeasurement]
+    ) -> Result? {
         guard !measurements.isEmpty else { return nil }
         var totalEyesOpen = 0.0
         var totalSmile = 0.0
@@ -70,6 +76,7 @@ public enum FaceExpressionAnalyzer {
 
             let faceSharpness = regionSharpness(
                 cgImage: cgImage,
+                orientation: orientation,
                 normalizedRect: measurement.boundingBox
             )
             totalSubjectSharpness += faceSharpness
@@ -139,14 +146,68 @@ public enum FaceExpressionAnalyzer {
 
     // MARK: - Region sharpness (Laplacian)
 
-    static func regionSharpness(cgImage: CGImage, normalizedRect: CGRect) -> Double {
+    /// Maps a Vision normalized bounding box (bottom-left origin, in EXIF-oriented
+    /// display space) into the raw `CGImage`'s top-left pixel space so rotated
+    /// portraits crop the actual face pixels rather than background (CF-42).
+    static func rawPixelRect(
+        fromVisionNormalizedRect normalizedRect: CGRect,
+        rawWidth: CGFloat,
+        rawHeight: CGFloat,
+        orientation: CGImagePropertyOrientation
+    ) -> CGRect {
+        // Displayed top-left normalized coordinates: x_d in [0, 1], y_d in [0, 1].
+        let xd0 = normalizedRect.minX
+        let xd1 = normalizedRect.maxX
+        let yd0 = 1.0 - normalizedRect.maxY
+        let yd1 = 1.0 - normalizedRect.minY
+
+        func toRaw(_ xd: CGFloat, _ yd: CGFloat) -> CGPoint {
+            switch orientation {
+            case .up:
+                return CGPoint(x: xd, y: yd)
+            case .upMirrored:
+                return CGPoint(x: 1.0 - xd, y: yd)
+            case .down:
+                return CGPoint(x: 1.0 - xd, y: 1.0 - yd)
+            case .downMirrored:
+                return CGPoint(x: xd, y: 1.0 - yd)
+            case .leftMirrored:
+                return CGPoint(x: yd, y: xd)
+            case .right:
+                return CGPoint(x: yd, y: 1.0 - xd)
+            case .rightMirrored:
+                return CGPoint(x: 1.0 - yd, y: 1.0 - xd)
+            case .left:
+                return CGPoint(x: 1.0 - yd, y: xd)
+            }
+        }
+
+        let p0 = toRaw(xd0, yd0)
+        let p1 = toRaw(xd1, yd1)
+        let minU = min(p0.x, p1.x)
+        let maxU = max(p0.x, p1.x)
+        let minV = min(p0.y, p1.y)
+        let maxV = max(p0.y, p1.y)
+        return CGRect(
+            x: minU * rawWidth,
+            y: minV * rawHeight,
+            width: (maxU - minU) * rawWidth,
+            height: (maxV - minV) * rawHeight
+        )
+    }
+
+    static func regionSharpness(
+        cgImage: CGImage,
+        orientation: CGImagePropertyOrientation = .up,
+        normalizedRect: CGRect
+    ) -> Double {
         let imgW = CGFloat(cgImage.width)
         let imgH = CGFloat(cgImage.height)
-        let pixelRect = CGRect(
-            x: normalizedRect.origin.x * imgW,
-            y: (1.0 - normalizedRect.origin.y - normalizedRect.height) * imgH,
-            width: normalizedRect.width * imgW,
-            height: normalizedRect.height * imgH
+        let pixelRect = rawPixelRect(
+            fromVisionNormalizedRect: normalizedRect,
+            rawWidth: imgW,
+            rawHeight: imgH,
+            orientation: orientation
         )
         .insetBy(dx: -10, dy: -10)
         .intersection(CGRect(x: 0, y: 0, width: imgW, height: imgH))

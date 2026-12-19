@@ -1302,6 +1302,36 @@ final class RunSessionStoreTests: XCTestCase {
             store.prompt?.message,
             "Chronoframe needs attention before it can continue. Review the message below, then try again. Details: Need confirmation"
         )
+
+        // The stream then ends without `.complete`: the run fails with the
+        // prompt's own message, and the prompt stays up for the person.
+        let failed = await waitForCondition { store.status == .failed }
+        XCTAssertTrue(failed)
+        XCTAssertEqual(store.prompt?.kind, .blockingError)
+        XCTAssertEqual(store.summary?.failureMessage, store.prompt?.message)
+    }
+
+    @MainActor
+    func testStreamEndingUnexpectedlyWithoutCompleteFailsAndClosesScope() async {
+        let configuration = RunConfiguration(mode: .preview, sourcePath: "/tmp/source", destinationPath: tempDestinationURL.path)
+        let preflight = RunPreflight(
+            configuration: configuration,
+            resolvedSourcePath: configuration.sourcePath,
+            resolvedDestinationPath: configuration.destinationPath
+        )
+        let scopeTracker = SecurityScopeCloseTracker()
+        let engine = MockOrganizerEngine(
+            preflightResult: .success(preflight),
+            startMode: .events([.startup])
+        )
+        let store = RunSessionStore(engine: engine, logStore: logStore, historyStore: historyStore)
+
+        await store.requestRun(mode: .preview, configuration: configuration, securityScope: scopeTracker.makeScope())
+        let settled = await waitForCondition { store.status == .failed }
+
+        XCTAssertTrue(settled, "Expected unexpected stream end without .complete to fail instead of hanging in .running (status=\(store.status))")
+        XCTAssertEqual(store.summary?.status, .failed)
+        XCTAssertEqual(scopeTracker.closeCount, 1)
     }
 
     @MainActor

@@ -59,6 +59,47 @@ final class ChronoframeCoreMediaDateTests: XCTestCase {
         XCTAssertEqual(DateClassification.bucket(for: makeDate("2023-06-15")), "2023-06-15")
     }
 
+    func testDateClassificationIsUnknownUsesUTCRegardlessOfHostTimeZone() {
+        let original = NSTimeZone.default
+        defer { NSTimeZone.default = original }
+
+        let jan1_1900_utc = makeDateTimeUTC("1900-01-01T00:00:00Z")
+        let dec31_1899_utc = makeDateTimeUTC("1899-12-31T23:59:59Z")
+
+        for offsetHours in [-8, 0, 9] {
+            NSTimeZone.default = TimeZone(secondsFromGMT: offsetHours * 3600)!
+            XCTAssertFalse(
+                DateClassification.isUnknown(jan1_1900_utc),
+                "1900-01-01T00:00:00Z must not be unknown in UTC\(offsetHours >= 0 ? "+\(offsetHours)" : "\(offsetHours)")"
+            )
+            XCTAssertEqual(
+                DateClassification.bucket(for: jan1_1900_utc),
+                "1900-01-01",
+                "1900-01-01T00:00:00Z must bucket to 1900-01-01 in UTC\(offsetHours >= 0 ? "+\(offsetHours)" : "\(offsetHours)")"
+            )
+            XCTAssertTrue(
+                DateClassification.isUnknown(dec31_1899_utc),
+                "1899-12-31T23:59:59Z must be unknown in UTC\(offsetHours >= 0 ? "+\(offsetHours)" : "\(offsetHours)")"
+            )
+            XCTAssertEqual(
+                DateClassification.bucket(for: dec31_1899_utc),
+                "Unknown_Date",
+                "1899-12-31T23:59:59Z must bucket to Unknown_Date in UTC\(offsetHours >= 0 ? "+\(offsetHours)" : "\(offsetHours)")"
+            )
+        }
+
+        // Positive & negative cases with explicit EXIF timezone offsets across the 1900 boundary.
+        NSTimeZone.default = TimeZone(secondsFromGMT: -12 * 3600)!
+        // 1899-12-31T20:00:00Z is 1900-01-01 01:00:00 +05:00 (valid local year 1900).
+        let localJan1_1900 = makeDateTimeUTC("1899-12-31T20:00:00Z")
+        XCTAssertEqual(DateClassification.bucket(for: localJan1_1900, timeZoneOffsetSeconds: 5 * 3600), "1900-01-01")
+        // 1900-01-01T02:00:00Z is 1899-12-31 21:00:00 -05:00 (local year 1899 -> Unknown_Date).
+        let localDec31_1899 = makeDateTimeUTC("1900-01-01T02:00:00Z")
+        XCTAssertEqual(DateClassification.bucket(for: localDec31_1899, timeZoneOffsetSeconds: -5 * 3600), "Unknown_Date")
+        // Filename date 1900-01-01 stays 1900-01-01 even in UTC-12.
+        XCTAssertEqual(DateClassification.bucket(for: FilenameDateParser.parse(from: "/p/IMG_19000101_000000.jpg")), "1900-01-01")
+    }
+
     // MARK: - Date-bucketing boundaries (missing-test coverage)
 
     /// Filename dates land in the right day folder across year/month/leap-day

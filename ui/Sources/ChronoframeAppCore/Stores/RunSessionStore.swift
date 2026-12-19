@@ -203,6 +203,16 @@ public final class RunSessionStore: ObservableObject {
         status == .running || status == .preflighting
     }
 
+    /// Resets a finished preview back to `.idle` when the user changes source,
+    /// destination, or profile in Setup so a stale plan for different folders
+    /// cannot remain shown or be copied (CF-30).
+    public func invalidateFinishedPreview() {
+        guard status == .dryRunFinished else { return }
+        resetSessionState(mode: nil)
+        status = .idle
+        currentTaskTitle = CoreL10n.text("Idle")
+    }
+
     public var logLines: [String] {
         logStore.lines
     }
@@ -457,34 +467,7 @@ public final class RunSessionStore: ObservableObject {
         streamTask = Task { @MainActor [weak self] in
             guard let self else { return }
             guard self.shouldStartStream(epoch: epoch) else { return }
-            let observer = ReorganizeExecutionObserver(
-                onTaskStart: { total in
-                    Task { @MainActor [weak self] in
-                        guard let self, self.currentRunEpoch == epoch else { return }
-                        self.consume(.phaseStarted(phase: .reorganize, total: total))
-                    }
-                },
-                onTaskProgress: { completed, total in
-                    Task { @MainActor [weak self] in
-                        guard let self, self.currentRunEpoch == epoch else { return }
-                        self.consume(.phaseProgress(
-                            phase: .reorganize,
-                            completed: completed,
-                            total: total,
-                            copiedCount: nil,
-                            bytesCopied: nil,
-                            bytesTotal: nil,
-                            currentFilePath: nil
-                        ))
-                    }
-                },
-                onIssue: { issue in
-                    Task { @MainActor [weak self] in
-                        guard let self, self.currentRunEpoch == epoch else { return }
-                        self.consume(.issue(issue))
-                    }
-                }
-            )
+            let observer = self.makeReorganizeRevertObserver(epoch: epoch)
             // Suspend the main actor during heavy file hashing and moves so the
             // UI stays responsive. The @MainActor Task resumes here after the
             // DispatchQueue work completes.
@@ -501,6 +484,12 @@ public final class RunSessionStore: ObservableObject {
                 }
             }
             guard self.currentRunEpoch == epoch else { return }
+            // CF-48: Advance the epoch BEFORE consuming completion/failure so
+            // any late unstructured `Task { @MainActor }` callbacks queued by
+            // `observer` are dropped instead of overwriting finished UI state,
+            // while `consume(.complete)` still captures the post-advance epoch
+            // for its History refresh / security-scope cleanup.
+            self.currentRunEpoch &+= 1
             switch outcome {
             case let .success(result):
                 let stoppedEarly = cancellation.isCancelled
@@ -529,6 +518,37 @@ public final class RunSessionStore: ObservableObject {
                 self.handleFailure(error: error)
             }
         }
+    }
+
+    func makeReorganizeRevertObserver(epoch: UInt64) -> ReorganizeExecutionObserver {
+        ReorganizeExecutionObserver(
+            onTaskStart: { [weak self] total in
+                Task { @MainActor [weak self] in
+                    guard let self, self.currentRunEpoch == epoch, self.status == .running else { return }
+                    self.consume(.phaseStarted(phase: .reorganize, total: total))
+                }
+            },
+            onTaskProgress: { [weak self] completed, total in
+                Task { @MainActor [weak self] in
+                    guard let self, self.currentRunEpoch == epoch, self.status == .running else { return }
+                    self.consume(.phaseProgress(
+                        phase: .reorganize,
+                        completed: completed,
+                        total: total,
+                        copiedCount: nil,
+                        bytesCopied: nil,
+                        bytesTotal: nil,
+                        currentFilePath: nil
+                    ))
+                }
+            },
+            onIssue: { [weak self] issue in
+                Task { @MainActor [weak self] in
+                    guard let self, self.currentRunEpoch == epoch, self.status == .running else { return }
+                    self.consume(.issue(issue))
+                }
+            }
+        )
     }
 
     public func confirmPrompt() {
@@ -617,7 +637,7 @@ public final class RunSessionStore: ObservableObject {
         closeSecurityScope()
     }
 
-    private func resetSessionState(mode: RunMode) {
+    private func resetSessionState(mode: RunMode?) {
         isCancelling = false
         directOperationCancellation?.cancel()
         directOperationCancellation = nil
@@ -981,14 +1001,29 @@ public final class RunSessionStore: ObservableObject {
     /// Planning can stop before there is an execution result or receipt. Only
     /// synthesize its cancellation once the engine has actually ended; a copy
     /// run supplies an authoritative `.complete` before finishing the stream.
+    /// If the stream ends without `.complete` while nobody cancelled, fail
+    /// closed rather than hanging in `.running` with an open security scope.
     private func finishCancelledStreamIfNeeded() {
-        guard isCancelling, status == .running else { return }
-        consume(.complete(RunSummary(
-            status: .cancelled,
-            title: CoreL10n.text("Cancelled"),
-            metrics: metrics,
-            artifacts: artifacts
-        )))
+        guard status == .running else { return }
+        if isCancelling {
+            consume(.complete(RunSummary(
+                status: .cancelled,
+                title: CoreL10n.text("Cancelled"),
+                metrics: metrics,
+                artifacts: artifacts
+            )))
+        } else {
+            // A blocking prompt the engine raised before ending is the real
+            // reason the run stopped: fail with its message and keep it up.
+            let blockingPrompt = prompt?.kind == .blockingError ? prompt : nil
+            handleFailure(
+                message: blockingPrompt?.message
+                    ?? CoreL10n.text("The operation stopped unexpectedly before finishing. Your source files were untouched.")
+            )
+            if let blockingPrompt {
+                prompt = blockingPrompt
+            }
+        }
     }
 
     /// A click can arrive before the consumer task calls engine.start(), so

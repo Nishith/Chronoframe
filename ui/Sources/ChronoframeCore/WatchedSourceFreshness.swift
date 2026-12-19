@@ -157,6 +157,39 @@ public enum WatchedSourceFreshness {
         return entries.filter { $0.value.mtimeNanoseconds <= cutoffNs }
     }
 
+    /// Time remaining until the earliest unsettled, unacknowledged entry
+    /// crosses `settlingWindow`, or `nil` when nothing is waiting to settle.
+    /// Entries with far-future mtimes (> 1s ahead of `now`) are ignored so a
+    /// clock-skewed file never causes a tight retry loop (CF-32).
+    public static func nextSettlingDelay(
+        entries: [String: WatchedFileStamp],
+        acknowledged: [String: WatchedFileStamp],
+        now: Date,
+        settlingWindow: TimeInterval = WatchedSourceFreshness.defaultSettlingWindow
+    ) -> TimeInterval? {
+        let nowNs = Int64(now.timeIntervalSince1970 * 1_000_000_000)
+        let windowNs = Int64(settlingWindow * 1_000_000_000)
+        let cutoffNs = nowNs - windowNs
+        let maxClockSkewNs: Int64 = 1_000_000_000
+        var earliestSettleNs: Int64?
+
+        for (path, stamp) in entries {
+            guard stamp.mtimeNanoseconds > cutoffNs else { continue }
+            guard stamp.mtimeNanoseconds <= nowNs + maxClockSkewNs else { continue }
+            guard acknowledged[path] != stamp else { continue }
+            let settleAtNs = min(stamp.mtimeNanoseconds, nowNs) + windowNs
+            if let existing = earliestSettleNs {
+                earliestSettleNs = min(existing, settleAtNs)
+            } else {
+                earliestSettleNs = settleAtNs
+            }
+        }
+
+        guard let earliestSettleNs else { return nil }
+        let remainingNs = max(0, earliestSettleNs - nowNs)
+        return TimeInterval(remainingNs) / 1_000_000_000
+    }
+
     /// Convenience: the pending estimate a complete scan produces, after
     /// the settling-window holdout.
     public static func pendingEstimate(

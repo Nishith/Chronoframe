@@ -37,13 +37,51 @@ enum QuickReviewScope {
     static func acceptTheRestTitle(remaining: Int) -> String {
         String(localized: "Accept the Rest (\(remaining.formatted()))", bundle: .module)
     }
+
+    struct ComparisonPair: Identifiable, Equatable, Sendable {
+        let leftPath: String
+        let rightPath: String
+
+        var id: String { "\(leftPath)\0\(rightPath)" }
+    }
+
+    /// Clamps Skip/Accept advancement so pressing Left Arrow on the completion
+    /// screen never increments past `totalCount` (CF-46).
+    static func nextIndexAfterAdvance(currentIndex: Int, totalCount: Int) -> Int {
+        guard totalCount > 0 else { return 0 }
+        let clamped = max(0, min(currentIndex, totalCount))
+        return min(clamped + 1, totalCount)
+    }
+
+    /// Bounded progress in `[0, 1]` so `ProgressView` never receives `> 1.0` (CF-46).
+    static func progress(currentIndex: Int, totalCount: Int) -> Double {
+        guard totalCount > 0 else { return 1.0 }
+        return min(1.0, max(0.0, Double(currentIndex) / Double(totalCount)))
+    }
+
+    /// Resolves the keeper + compare image pair for the comparison sheet, or `nil`
+    /// on the completion screen or for clusters with fewer than two distinct members
+    /// so Space/Compare never presents an empty unclosable sheet (CF-46).
+    static func comparisonPair(
+        for cluster: DuplicateCluster?,
+        isSuggestedKeeper: (PhotoCandidate, DuplicateCluster) -> Bool
+    ) -> ComparisonPair? {
+        guard let cluster, cluster.members.count >= 2 else { return nil }
+        let keeper = cluster.members.first { isSuggestedKeeper($0, cluster) }
+            ?? cluster.members.first
+        guard let keeper,
+              let other = cluster.members.first(where: { $0.id != keeper.id }) else {
+            return nil
+        }
+        return ComparisonPair(leftPath: keeper.path, rightPath: other.path)
+    }
 }
 
 struct RapidTriageView: View {
     @ObservedObject var sessionStore: DeduplicateSessionStore
     @ObservedObject var thumbnailLoader: DedupeThumbnailLoader
     @State private var currentIndex: Int = 0
-    @State private var showingComparison = false
+    @State private var comparisonPair: QuickReviewScope.ComparisonPair?
     @State private var dragOffset: CGSize = .zero
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -72,8 +110,13 @@ struct RapidTriageView: View {
     }
 
     private var progress: Double {
-        guard !clustersToReview.isEmpty else { return 1.0 }
-        return Double(currentIndex) / Double(clustersToReview.count)
+        QuickReviewScope.progress(currentIndex: currentIndex, totalCount: clustersToReview.count)
+    }
+
+    private var currentComparisonPair: QuickReviewScope.ComparisonPair? {
+        QuickReviewScope.comparisonPair(for: currentCluster) { member, cluster in
+            sessionStore.isSuggestedKeeper(member, in: cluster)
+        }
     }
 
     private var reclaimableBytes: Int64 {
@@ -189,7 +232,7 @@ struct RapidTriageView: View {
             skipCurrent()
         }
         .accessibilityAction(named: "Compare") {
-            showingComparison = true
+            openComparison()
         }
     }
 
@@ -276,20 +319,18 @@ struct RapidTriageView: View {
             } label: {
                 Label("Skip", systemImage: "arrow.right")
             }
+            .disabled(currentCluster == nil)
             .keyboardShortcut(.leftArrow, modifiers: [])
 
             Button {
-                showingComparison = true
+                openComparison()
             } label: {
                 Label("Compare", systemImage: "rectangle.on.rectangle")
             }
+            .disabled(currentComparisonPair == nil)
             .keyboardShortcut(.space, modifiers: [])
-            .sheet(isPresented: $showingComparison) {
-                if let cluster = currentCluster,
-                   let keeper = cluster.members.first(where: { cluster.suggestedKeeperIDs.prefix(1).contains($0.id) }),
-                   let other = cluster.members.first(where: { !cluster.suggestedKeeperIDs.prefix(1).contains($0.id) }) {
-                    ComparisonOverlayView(leftPath: keeper.path, rightPath: other.path)
-                }
+            .sheet(item: $comparisonPair) { pair in
+                ComparisonOverlayView(leftPath: pair.leftPath, rightPath: pair.rightPath)
             }
 
             Button {
@@ -298,6 +339,7 @@ struct RapidTriageView: View {
                 Label("Accept", systemImage: "checkmark.circle")
             }
             .buttonStyle(.borderedProminent)
+            .disabled(currentCluster == nil)
             .keyboardShortcut(.return, modifiers: [])
 
             if currentCluster != nil, let remaining = acceptTheRestCount {
@@ -314,6 +356,7 @@ struct RapidTriageView: View {
             Button(action: acceptCurrent) {
                 EmptyView()
             }
+            .disabled(currentCluster == nil)
             .keyboardShortcut(.rightArrow, modifiers: [])
             .opacity(0)
             .frame(width: 0, height: 0)
@@ -374,14 +417,24 @@ struct RapidTriageView: View {
         currentIndex = clustersToReview.count
     }
 
+    private func openComparison() {
+        guard let pair = currentComparisonPair else { return }
+        comparisonPair = pair
+    }
+
     private func skipCurrent() {
+        guard currentCluster != nil else { return }
         advance()
     }
 
     private func advance() {
+        guard currentIndex < clustersToReview.count else { return }
         Motion.withMotion(.easeInOut(duration: 0.2), reduceMotion: reduceMotion) {
             dragOffset = .zero
-            currentIndex += 1
+            currentIndex = QuickReviewScope.nextIndexAfterAdvance(
+                currentIndex: currentIndex,
+                totalCount: clustersToReview.count
+            )
         }
     }
 

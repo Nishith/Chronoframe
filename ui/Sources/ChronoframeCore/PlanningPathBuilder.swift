@@ -83,8 +83,12 @@ enum PlanningPathBuilder {
     }
 
     static func formatSequence(_ sequence: Int, minimumWidth: Int) -> String {
-        let width = max(minimumWidth, String(sequence).count)
-        return String(format: "%0\(width)d", sequence)
+        let raw = String(sequence)
+        guard minimumWidth > raw.count else { return raw }
+        if raw.hasPrefix("-") {
+            return "-" + String(repeating: "0", count: minimumWidth - raw.count) + raw.dropFirst()
+        }
+        return String(repeating: "0", count: minimumWidth - raw.count) + raw
     }
 
     static func maxSequence(for width: Int) -> Int {
@@ -120,7 +124,11 @@ enum PlanningPathBuilder {
         if parentURL.path == rootURL.path {
             return ""
         }
-        return parentURL.lastPathComponent
+        let parentName = parentURL.lastPathComponent
+        guard parentName != ".", parentName != "..", parentName != "/" else {
+            return ""
+        }
+        return parentName
     }
 
     static func sanitizedEventName(_ rawValue: String?) -> String? {
@@ -136,7 +144,10 @@ enum PlanningPathBuilder {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .joined(separator: "-")
-        return sanitized.isEmpty ? nil : sanitized
+        guard !sanitized.isEmpty, sanitized != ".", sanitized != ".." else {
+            return nil
+        }
+        return sanitized
     }
 
     private static let monthAbbreviations = [
