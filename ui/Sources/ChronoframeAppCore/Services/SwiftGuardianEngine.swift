@@ -25,8 +25,20 @@ public struct SwiftGuardianEngine: GuardianEngine {
     private let mirrorExecutor: GuardianMirrorExecutor
     private let restorePlanner: GuardianRestorePlanner
     private let restoreExecutor: GuardianRestoreExecutor
+    private let stateDirectoryProvider: @Sendable (GuardianLibraryIdentity) -> URL
 
-    public init() {
+    #if DEBUG
+    /// Test-only seam invoked after probing the library and before reloading the
+    /// manifest for classification/upserts, allowing deterministic tests of
+    /// concurrent `acceptTrust` vs `scan` (INV-23).
+    public var onAfterProbeBeforeManifestRead: (@Sendable () async throws -> Void)?
+    #endif
+
+    public init(
+        stateDirectoryProvider: @escaping @Sendable (GuardianLibraryIdentity) -> URL = {
+            GuardianPaths.stateDirectory(for: $0)
+        }
+    ) {
         self.probe = GuardianLibraryProbe()
         self.classifier = GuardianIntegrityClassifier()
         self.updater = GuardianManifestUpdater()
@@ -34,6 +46,7 @@ public struct SwiftGuardianEngine: GuardianEngine {
         self.mirrorExecutor = GuardianMirrorExecutor()
         self.restorePlanner = GuardianRestorePlanner()
         self.restoreExecutor = GuardianRestoreExecutor()
+        self.stateDirectoryProvider = stateDirectoryProvider
     }
 
     public func scan(
@@ -41,21 +54,33 @@ public struct SwiftGuardianEngine: GuardianEngine {
         libraryIdentity: GuardianLibraryIdentity,
         isCancelled: @escaping @Sendable () -> Bool
     ) async throws -> GuardianScanOutcome {
-        try GuardianPaths.ensureStateDirectory(for: libraryIdentity)
+        try ensureStateDirectory(for: libraryIdentity)
+        let probed = try probe.probe(libraryRoot: libraryURL, isCancelled: isCancelled)
+
+        #if DEBUG
+        if let onAfterProbeBeforeManifestRead {
+            try await onAfterProbeBeforeManifestRead()
+        }
+        #endif
+
+        // Load the manifest AFTER the probe completes so any explicit trust acceptance
+        // or deletion acknowledgement persisted while the disk probe was running is
+        // never overwritten by a stale pre-probe snapshot (INV-23).
         let store = try openStore(for: libraryIdentity)
         defer { store.close() }
 
         let manifest = try store.loadKeyed()
-        let probed = try probe.probe(libraryRoot: libraryURL, isCancelled: isCancelled)
         let report = classifier.classify(
             libraryRoot: libraryURL.path,
             manifest: manifest,
             observations: probed.observations,
             partialScan: probed.partialScan
         )
-        let upserts = updater.scanUpserts(report: report, manifest: manifest)
-        if !upserts.isEmpty {
-            try store.upsert(upserts)
+        if !isCancelled() {
+            let upserts = updater.scanUpserts(report: report, manifest: manifest)
+            if !upserts.isEmpty {
+                try store.upsert(upserts)
+            }
         }
         return GuardianScanOutcome(report: report, libraryIdentity: libraryIdentity)
     }
@@ -65,7 +90,7 @@ public struct SwiftGuardianEngine: GuardianEngine {
         report: GuardianIntegrityReport,
         libraryIdentity: GuardianLibraryIdentity
     ) async throws {
-        try GuardianPaths.ensureStateDirectory(for: libraryIdentity)
+        try ensureStateDirectory(for: libraryIdentity)
         let store = try openStore(for: libraryIdentity)
         defer { store.close() }
 
@@ -81,7 +106,7 @@ public struct SwiftGuardianEngine: GuardianEngine {
         report: GuardianIntegrityReport,
         libraryIdentity: GuardianLibraryIdentity
     ) async throws {
-        try GuardianPaths.ensureStateDirectory(for: libraryIdentity)
+        try ensureStateDirectory(for: libraryIdentity)
         let store = try openStore(for: libraryIdentity)
         defer { store.close() }
 
@@ -109,12 +134,12 @@ public struct SwiftGuardianEngine: GuardianEngine {
         context: GuardianMirrorContext,
         plan: GuardianMirrorPlan
     ) async throws -> GuardianMirrorExecutionResult {
-        try GuardianPaths.ensureStateDirectory(for: context.libraryIdentity)
+        let stateDirectory = try ensureStateDirectory(for: context.libraryIdentity)
         return try mirrorExecutor.execute(
             plan: plan,
             libraryRoot: context.libraryURL,
             mirrorRoot: context.mirrorURL,
-            stateDirectory: GuardianPaths.stateDirectory(for: context.libraryIdentity)
+            stateDirectory: stateDirectory
         )
     }
 
@@ -133,17 +158,34 @@ public struct SwiftGuardianEngine: GuardianEngine {
     }
 
     public func runRestore(context: GuardianRestoreContext) async throws -> GuardianRestoreExecutionResult {
-        try GuardianPaths.ensureStateDirectory(for: context.libraryIdentity)
+        let stateDirectory = try ensureStateDirectory(for: context.libraryIdentity)
         return try restoreExecutor.execute(
             plan: context.plan,
             selectedPaths: context.selectedPaths,
             libraryRoot: context.libraryURL,
             mirrorRoot: context.mirrorURL,
-            stateDirectory: GuardianPaths.stateDirectory(for: context.libraryIdentity)
+            stateDirectory: stateDirectory
         )
     }
 
+    @discardableResult
+    public func recoverInterruptedRestores(
+        libraryURL: URL,
+        libraryIdentity: GuardianLibraryIdentity
+    ) async throws -> [String] {
+        let stateDirectory = stateDirectoryProvider(libraryIdentity)
+        return try restoreExecutor.recoverPendingRestores(in: stateDirectory, libraryRoot: libraryURL)
+    }
+
+    @discardableResult
+    private func ensureStateDirectory(for identity: GuardianLibraryIdentity) throws -> URL {
+        let directory = stateDirectoryProvider(identity)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }
+
     private func openStore(for identity: GuardianLibraryIdentity) throws -> GuardianManifestStore {
-        try GuardianManifestStore(url: GuardianPaths.manifestURL(for: identity), libraryIdentity: identity)
+        let manifestURL = stateDirectoryProvider(identity).appendingPathComponent("manifest.db")
+        return try GuardianManifestStore(url: manifestURL, libraryIdentity: identity)
     }
 }

@@ -559,4 +559,341 @@ final class MutationRecoveryCoordinatorTests: XCTestCase {
             .needsVolume(volumeName: "Archive Drive", volumeIdentifier: nil)
         )
     }
+
+    // AGENTS-INVARIANT: 9
+    // AGENTS-INVARIANT: 30
+    func testRecoverConsolidatesPendingOrganizeReceiptSoItIsRevertable() throws {
+        let destination = try makeDestination()
+        let logs = destination.appendingPathComponent(".organize_logs", isDirectory: true)
+        let copied = destination.appendingPathComponent("2026-05-18_001.jpg")
+        try Data("copied-bytes".utf8).write(to: copied)
+        let identity = try FileIdentityHasher().hashIdentity(at: copied)
+
+        let runID = UUID().uuidString
+        let stem = "audit_receipt_20260518_120000_\(runID)"
+        let receiptURL = logs.appendingPathComponent("\(stem).json")
+        let spoolURL = logs.appendingPathComponent("\(stem).transfers.tmp")
+
+        let pendingHeader: [String: Any] = [
+            "schemaVersion": 3,
+            "runID": runID,
+            "operation": "organize",
+            "status": "PENDING",
+            "timestamp": "2026-05-18T12:00:00Z",
+            "startedAt": "2026-05-18T12:00:00Z",
+            "transferSpool": spoolURL.lastPathComponent,
+            "transfers": [],
+        ]
+        try JSONSerialization.data(withJSONObject: pendingHeader, options: [.prettyPrinted])
+            .write(to: receiptURL, options: [.atomic])
+        let spoolEntry = try JSONSerialization.data(
+            withJSONObject: ["dest": copied.path, "hash": identity.rawValue, "source": "/src/a.jpg"],
+            options: [.sortedKeys]
+        )
+        try (Data("    ".utf8) + spoolEntry).write(to: spoolURL, options: [.atomic])
+
+        let report = MutationRecoveryCoordinator().recover(destinationRoot: destination)
+
+        XCTAssertEqual(report.recoveredItemCount, 1)
+        XCTAssertEqual(report.pendingItemCount, 0)
+        XCTAssertNil(report.recoveryState)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: spoolURL.path))
+        let loaded = try RevertExecutor().loadReceipt(at: receiptURL)
+        XCTAssertEqual(loaded.status, "ABORTED")
+        XCTAssertEqual(loaded.transfers.count, 1)
+        XCTAssertEqual(loaded.transfers.first?.dest, copied.path)
+    }
+
+    // AGENTS-INVARIANT: 9
+    // AGENTS-INVARIANT: 30
+    func testRecoverSurfacesUnreadableLogsDirectoryAndStillRecoversTransferJobs() throws {
+        let destination = try makeDestination()
+        let logs = destination.appendingPathComponent(".organize_logs", isDirectory: true)
+        let copied = destination.appendingPathComponent("matching.jpg")
+        try Data("matching".utf8).write(to: copied)
+        let identity = try FileIdentityHasher().hashIdentity(at: copied)
+
+        let database = try OrganizerDatabase(
+            url: destination.appendingPathComponent(".organize_cache.db")
+        )
+        try database.enqueueQueuedJobs([
+            QueuedCopyJob(
+                sourcePath: "/source/matching.jpg",
+                destinationPath: copied.path,
+                hash: identity.rawValue,
+                status: .pending,
+                runID: UUID(),
+                intendedDestinationPath: copied.path,
+                actualDestinationPath: copied.path,
+                mutationState: .finalized
+            ),
+        ])
+        database.close()
+
+        // Make .organize_logs unreadable (lstat succeeds, contentsOfDirectory fails with EACCES).
+        XCTAssertEqual(chmod(logs.path, 0), 0)
+        addTeardownBlock { _ = chmod(logs.path, S_IRWXU) }
+        try XCTSkipIf(
+            (try? FileManager.default.contentsOfDirectory(atPath: logs.path)) != nil,
+            "Directory remained readable (running with elevated privileges)."
+        )
+
+        let report = MutationRecoveryCoordinator().recover(destinationRoot: destination)
+
+        XCTAssertEqual(report.recoveredItemCount, 1, "Transfer jobs must still be recovered when .organize_logs cannot be listed")
+        XCTAssertGreaterThanOrEqual(report.pendingItemCount, 1, "Unreadable .organize_logs must not be reported as a clean pass")
+        XCTAssertEqual(report.recoveryState, .manualActionRequired)
+
+        let verifyDB = try OrganizerDatabase(
+            url: destination.appendingPathComponent(".organize_cache.db")
+        )
+        defer { verifyDB.close() }
+        let jobs = try verifyDB.loadQueuedJobs(orderByInsertion: true)
+        XCTAssertEqual(jobs.first?.status, .copied)
+    }
+
+    // AGENTS-INVARIANT: 9
+    // AGENTS-INVARIANT: 20
+    func testDedupeRecoveryKeepsSpoolAndReportsPendingWhenReceiptWriteFails() throws {
+        let destination = try makeDestination()
+        let original = destination.appendingPathComponent("trashed.jpg")
+        let trash = destination.appendingPathComponent("trashed-in-trash.jpg")
+        try Data("trashed-bytes".utf8).write(to: trash)
+        let identity = try FileIdentityHasher().hashIdentity(at: trash)
+        let receiptURL = try writePendingReceipt(
+            destination: destination,
+            originalPath: original.path,
+            size: identity.size
+        )
+        let spoolURL = DeduplicateExecutor.spoolURL(for: receiptURL)
+        try writeJournal(DeduplicateSpoolRecord(
+            state: .trashed,
+            originalPath: original.path,
+            expectedIdentity: identity,
+            actualTrashURL: trash.absoluteString
+        ), receiptURL: receiptURL)
+
+        let savedFull = ReceiptDurability.fullFsyncProvider
+        let savedPolicy = ReceiptDurability.remotePolicyProvider
+        addTeardownBlock {
+            ReceiptDurability.fullFsyncProvider = savedFull
+            ReceiptDurability.remotePolicyProvider = savedPolicy
+        }
+        ReceiptDurability.remotePolicyProvider = { _ in .local }
+        ReceiptDurability.fullFsyncProvider = { _ in
+            errno = EIO
+            return -1
+        }
+
+        let report = MutationRecoveryCoordinator().recover(destinationRoot: destination)
+
+        XCTAssertTrue(
+            FileManager.default.fileExists(atPath: spoolURL.path),
+            "Spool journal must NOT be deleted when durablyWrite fails (INV-09/20)"
+        )
+        XCTAssertGreaterThanOrEqual(report.pendingItemCount, 1)
+        XCTAssertNotNil(report.recoveryState)
+        let receipt = try JSONDecoder.dedupe.decode(
+            DeduplicateAuditReceipt.self,
+            from: Data(contentsOf: receiptURL)
+        )
+        XCTAssertEqual(receipt.status, "PENDING")
+    }
+
+    // AGENTS-INVARIANT: 9
+    func testReorganizeRecoveryReportsPendingWhenReceiptWriteFails() throws {
+        let destination = try makeDestination()
+        let source = destination.appendingPathComponent("source.jpg")
+        try Data("source".utf8).write(to: source)
+        let absentDest = destination.appendingPathComponent("2024/source.jpg")
+        let receiptURL = try writePendingReorganizeReceipt(destination: destination, items: [
+            ReorganizeAuditReceipt.Item(
+                sourcePath: source.path,
+                destinationPath: absentDest.path,
+                hash: "6_source",
+                completed: false
+            ),
+        ])
+
+        let savedFull = ReceiptDurability.fullFsyncProvider
+        let savedPolicy = ReceiptDurability.remotePolicyProvider
+        addTeardownBlock {
+            ReceiptDurability.fullFsyncProvider = savedFull
+            ReceiptDurability.remotePolicyProvider = savedPolicy
+        }
+        ReceiptDurability.remotePolicyProvider = { _ in .local }
+        ReceiptDurability.fullFsyncProvider = { _ in
+            errno = EIO
+            return -1
+        }
+
+        let report = MutationRecoveryCoordinator().recover(destinationRoot: destination)
+
+        XCTAssertGreaterThanOrEqual(report.pendingItemCount, 1)
+        XCTAssertNotNil(report.recoveryState)
+        let receipt = try JSONDecoder().decode(ReorganizeAuditReceipt.self, from: Data(contentsOf: receiptURL))
+        XCTAssertEqual(receipt.status, "PENDING")
+    }
+
+    // AGENTS-INVARIANT: 9
+    // AGENTS-INVARIANT: 26
+    // AGENTS-INVARIANT: 30
+    func testRecoverRefusesSymlinkOrganizeSpoolAndReportsPending() throws {
+        let destination = try makeDestination()
+        let logs = destination.appendingPathComponent(".organize_logs", isDirectory: true)
+        let runID = UUID().uuidString
+        let stem = "audit_receipt_20260518_120000_\(runID)"
+        let receiptURL = logs.appendingPathComponent("\(stem).json")
+        let spoolURL = logs.appendingPathComponent("\(stem).transfers.tmp")
+
+        let pendingHeader: [String: Any] = [
+            "schemaVersion": 3,
+            "runID": runID,
+            "operation": "organize",
+            "status": "PENDING",
+            "transfers": [],
+        ]
+        try JSONSerialization.data(withJSONObject: pendingHeader, options: [.prettyPrinted])
+            .write(to: receiptURL, options: [.atomic])
+        // Plant a dangling symlink at the spool path (INV-26).
+        try FileManager.default.createSymbolicLink(
+            at: spoolURL,
+            withDestinationURL: destination.appendingPathComponent("missing-target.tmp")
+        )
+
+        let report = MutationRecoveryCoordinator().recover(destinationRoot: destination)
+
+        XCTAssertEqual(report.recoveredItemCount, 0)
+        XCTAssertGreaterThanOrEqual(report.pendingItemCount, 1)
+        XCTAssertEqual(report.recoveryState, .manualActionRequired)
+        let raw = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: receiptURL)) as? [String: Any])
+        XCTAssertEqual(raw["status"] as? String, "PENDING")
+    }
+
+    // AGENTS-INVARIANT: 9
+    func testRecoverLeavesOrganizeReceiptPendingWhenSpoolCannotBeRead() throws {
+        let destination = try makeDestination()
+        let logs = destination.appendingPathComponent(".organize_logs", isDirectory: true)
+        let runID = UUID().uuidString
+        let stem = "audit_receipt_20260518_120000_\(runID)"
+        let receiptURL = logs.appendingPathComponent("\(stem).json")
+        let spoolURL = logs.appendingPathComponent("\(stem).transfers.tmp")
+
+        let pendingHeader: [String: Any] = [
+            "schemaVersion": 3,
+            "runID": runID,
+            "operation": "organize",
+            "status": "PENDING",
+            "transfers": [],
+        ]
+        try JSONSerialization.data(withJSONObject: pendingHeader, options: [.prettyPrinted])
+            .write(to: receiptURL, options: [.atomic])
+        let spoolEntry = #"    {"source":"/source/a.jpg","dest":"\#(destination.path)/a.jpg","hash":"abc","status":"COPIED"}"#
+        try Data(spoolEntry.utf8).write(to: spoolURL)
+        // A transient read failure (EACCES here; EIO/ETIMEDOUT on a flaky NAS) is not an
+        // empty journal. Recovery must not finalize the receipt without the spool's transfers.
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: spoolURL.path)
+        addTeardownBlock {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: spoolURL.path)
+        }
+
+        let report = MutationRecoveryCoordinator().recover(destinationRoot: destination)
+
+        XCTAssertEqual(report.recoveredItemCount, 0)
+        XCTAssertGreaterThanOrEqual(report.pendingItemCount, 1)
+        let raw = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: receiptURL)) as? [String: Any])
+        XCTAssertEqual(raw["status"] as? String, "PENDING", "An unreadable spool must not finalize the receipt as ABORTED")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: spoolURL.path), "The spool must be retained for a later recovery")
+
+        // Positive: once the spool is readable again, the next recovery finalizes it with its transfer.
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: spoolURL.path)
+        _ = MutationRecoveryCoordinator().recover(destinationRoot: destination)
+        let recovered = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: receiptURL)) as? [String: Any])
+        XCTAssertEqual(recovered["status"] as? String, "ABORTED")
+        XCTAssertEqual((recovered["transfers"] as? [[String: Any]])?.count, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: spoolURL.path))
+    }
+
+    // AGENTS-INVARIANT: 9
+    // AGENTS-INVARIANT: 30
+    func testRecoverHandlesMissingOrganizeLogsDirectoryAndRecoversTransferJobs() throws {
+        let destination = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("MutationRecoveryNoLogs-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: destination) }
+
+        let copied = destination.appendingPathComponent("matching.jpg")
+        try Data("matching".utf8).write(to: copied)
+        let identity = try FileIdentityHasher().hashIdentity(at: copied)
+
+        let database = try OrganizerDatabase(url: destination.appendingPathComponent(".organize_cache.db"))
+        try database.enqueueQueuedJobs([
+            QueuedCopyJob(
+                sourcePath: "/source/matching.jpg",
+                destinationPath: copied.path,
+                hash: identity.rawValue,
+                status: .pending,
+                runID: UUID(),
+                intendedDestinationPath: copied.path,
+                actualDestinationPath: copied.path,
+                mutationState: .finalized
+            ),
+        ])
+        database.close()
+
+        let report = MutationRecoveryCoordinator().recover(destinationRoot: destination)
+
+        XCTAssertEqual(report.recoveredItemCount, 1)
+        XCTAssertEqual(report.pendingItemCount, 0)
+        XCTAssertNil(report.recoveryState)
+    }
+
+    // AGENTS-INVARIANT: 9
+    // AGENTS-INVARIANT: 20
+    func testDedupeRecoveryTreatsRestoredSpoolRecordAsUntouchedEvenWhenPredictedTrashInaccessible() throws {
+        let destination = try makeDestination()
+        let original = destination.appendingPathComponent("IMG.CR2")
+        try Data("raw-bytes".utf8).write(to: original)
+        let identity = try FileIdentityHasher().hashIdentity(at: original)
+        let predicted = URL(fileURLWithPath: "/Users/test/.Trash/IMG.CR2")
+        let receiptURL = try writePendingReceipt(
+            destination: destination,
+            originalPath: original.path,
+            size: identity.size
+        )
+        let spoolURL = DeduplicateExecutor.spoolURL(for: receiptURL)
+        let trashed = DeduplicateSpoolRecord(
+            state: .trashed,
+            originalPath: original.path,
+            expectedIdentity: identity,
+            predictedTrashURL: predicted.absoluteString,
+            actualTrashURL: predicted.absoluteString
+        )
+        let restored = DeduplicateSpoolRecord(
+            state: .restored,
+            originalPath: original.path,
+            expectedIdentity: identity,
+            predictedTrashURL: predicted.absoluteString,
+            actualTrashURL: nil
+        )
+        var bytes = try JSONEncoder.dedupeSpool.encode(trashed)
+        bytes.append(Data("\n".utf8))
+        bytes.append(try JSONEncoder.dedupeSpool.encode(restored))
+        bytes.append(Data("\n".utf8))
+        try bytes.write(to: spoolURL)
+
+        let presence = PresenceStub()
+        presence.overrides[predicted.path] = .inaccessible
+
+        let report = MutationRecoveryCoordinator(presenceChecker: presence)
+            .recover(destinationRoot: destination)
+
+        XCTAssertEqual(report.recoveredItemCount, 1)
+        XCTAssertEqual(report.pendingItemCount, 0)
+        XCTAssertNil(report.recoveryState)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: spoolURL.path))
+        let receipt = try JSONDecoder.dedupe.decode(DeduplicateAuditReceipt.self, from: Data(contentsOf: receiptURL))
+        XCTAssertEqual(receipt.status, "ABORTED")
+        XCTAssertTrue(receipt.items.isEmpty)
+    }
 }

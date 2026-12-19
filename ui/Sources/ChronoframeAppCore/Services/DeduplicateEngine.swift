@@ -71,6 +71,11 @@ public final class NativeDeduplicateEngine: DeduplicateEngine {
     /// production.
     var activeLease: DestinationOperationLease?
     var activeLeaseDestination: String?
+    /// Lease owned by an in-flight `executor.commit` or `executor.revert` stream.
+    /// `cancelCurrentScan()` must not release `activeLease` while this matches,
+    /// so the destination stays locked until the executor finishes and writes its
+    /// `ABORTED` receipt (INV-19).
+    private var activeMutationLease: DestinationOperationLease?
     /// Surfaces a one-time warning when the dedupe destination is on a network
     /// volume. Internal so tests can inject a stub advisory + scratch defaults.
     var networkAdvisory = NetworkDestinationAdvisory()
@@ -131,9 +136,17 @@ public final class NativeDeduplicateEngine: DeduplicateEngine {
     public func cancelCurrentScan() {
         scanner.cancel()
         executor.cancel()
-        activeLease?.release()
-        activeLease = nil
-        activeLeaseDestination = nil
+        // INV-19: Keep the destination lock held while an active commit or
+        // revert executor is still winding down and writing its ABORTED
+        // receipt. The stream's `defer` block releases the lease once the
+        // executor finishes. During scan, review, or the pre-mutation
+        // authorization gate (`activeMutationLease == nil`), releasing here
+        // remains immediate so another operation can take over cleanly.
+        if activeMutationLease == nil || activeLease !== activeMutationLease {
+            activeLease?.release()
+            activeLease = nil
+            activeLeaseDestination = nil
+        }
     }
 
     public func commit(
@@ -210,12 +223,15 @@ public final class NativeDeduplicateEngine: DeduplicateEngine {
         AsyncThrowingStream { continuation in
             Task { @MainActor [weak self] in
                 defer {
-                    // Release OUR lease, and clear the engine's slot only if it
-                    // still holds ours. While the gate was suspended another
+                    // Release OUR lease, and clear the engine's slots only if
+                    // they still hold ours. While the gate was suspended another
                     // operation may have replaced it; clearing the slot then
                     // would strip the lock bookkeeping from an operation that is
                     // still running. `release()` is idempotent, so releasing a
                     // lease `cancelCurrentScan()` already released is a no-op.
+                    if self?.activeMutationLease === lease {
+                        self?.activeMutationLease = nil
+                    }
                     if self?.activeLease === lease {
                         self?.activeLease = nil
                         self?.activeLeaseDestination = nil
@@ -254,6 +270,11 @@ public final class NativeDeduplicateEngine: DeduplicateEngine {
                     continuation.finish()
                     return
                 }
+
+                // Mark mutation active before starting `executor.commit` so a
+                // subsequent `cancelCurrentScan()` stops the executor without
+                // releasing `lease` mid-Trash/mid-receipt-write (INV-19).
+                self.activeMutationLease = lease
 
                 do {
                     let stream = self.executor.commit(
@@ -337,11 +358,13 @@ public final class NativeDeduplicateEngine: DeduplicateEngine {
     public func revert(receiptURL: URL, destinationRoot: String) throws -> AsyncThrowingStream<DeduplicateCommitEvent, Error> {
         let destinationURL = URL(fileURLWithPath: destinationRoot, isDirectory: true)
         activeLease?.release()
-        activeLease = try DestinationOperationLock.acquire(
+        let lease = try DestinationOperationLock.acquire(
             destinationRoot: destinationURL,
             surface: "app",
             operation: "deduplicate revert"
         )
+        activeLease = lease
+        activeMutationLease = lease
         activeLeaseDestination = destinationURL.standardizedFileURL.path
         _ = DestinationRecovery.recoverAndReconcile(
             destinationRoot: destinationURL,
@@ -351,7 +374,7 @@ public final class NativeDeduplicateEngine: DeduplicateEngine {
             receiptURL: receiptURL,
             destinationBoundary: destinationURL
         )
-        return refundingRevertStream(stream)
+        return refundingRevertStream(stream, lease: lease)
     }
 
     // MARK: - Refunding a revert (free-trial step 4, T12)
@@ -363,7 +386,8 @@ public final class NativeDeduplicateEngine: DeduplicateEngine {
     /// refuse, retry, or reorder anything, and a missing run ID or a ledger
     /// failure changes nothing about what the revert does.
     private func refundingRevertStream(
-        _ stream: AsyncThrowingStream<DeduplicateCommitEvent, Error>
+        _ stream: AsyncThrowingStream<DeduplicateCommitEvent, Error>,
+        lease: DestinationOperationLease
     ) -> AsyncThrowingStream<DeduplicateCommitEvent, Error> {
         AsyncThrowingStream { continuation in
             // Captured strongly so an engine that goes away mid-revert still
@@ -371,9 +395,14 @@ public final class NativeDeduplicateEngine: DeduplicateEngine {
             let refunder = self.refunder
             Task { @MainActor [weak self] in
                 defer {
-                    self?.activeLease?.release()
-                    self?.activeLease = nil
-                    self?.activeLeaseDestination = nil
+                    if self?.activeMutationLease === lease {
+                        self?.activeMutationLease = nil
+                    }
+                    if self?.activeLease === lease {
+                        self?.activeLease = nil
+                        self?.activeLeaseDestination = nil
+                    }
+                    lease.release()
                 }
                 // Only the items this pass actually moved back. A Trash item
                 // whose bytes no longer match the receipt is left in place by

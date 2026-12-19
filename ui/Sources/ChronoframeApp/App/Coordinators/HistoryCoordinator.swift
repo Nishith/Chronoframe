@@ -105,6 +105,8 @@ final class HistoryCoordinator {
     }
 
     func useHistoricalSource(_ record: TransferredSourceRecord) async {
+        // CF-31: Setup stays as the run started it until the run ends.
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         await replaceSourceList { [self] in applyHistoricalSource(record) }
         navigate(.organize(.setup))
     }

@@ -469,13 +469,15 @@ public final class PhotosImportStore: ObservableObject {
     public func cleanupStaging(for context: PhotosImportContext) {
         preparedStagingPaths.remove(context.stagingDirectoryURL.standardizedFileURL.path)
         // A copy that stopped, failed or hit the free limit leaves pending
-        // jobs that still read from this folder; launch cleanup removes it
-        // once nothing does.
+        // jobs that still read from this folder; if the destination cannot be
+        // checked right now (.undetermined, e.g. drive disconnected or scope
+        // closed), retain the staging folder until launch cleanup confirms it
+        // is unreferenced (CF-33).
         let reference = stagingReferenceChecker.reference(
             toStagingDirectory: context.stagingDirectoryURL,
             destinationPath: context.destinationPath
         )
-        if reference != .referenced {
+        if reference == .unreferenced {
             try? FileManager.default.removeItem(at: context.stagingDirectoryURL)
         }
         includeEditedVersions = false

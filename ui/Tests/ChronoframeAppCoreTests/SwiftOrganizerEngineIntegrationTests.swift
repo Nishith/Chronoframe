@@ -2045,6 +2045,173 @@ extension SwiftOrganizerEngineIntegrationTests {
         XCTAssertTrue(destinationText.contains("inside a folder you chose to organize"))
         XCTAssertTrue(destinationText.contains("No files were changed."))
     }
+
+    // AGENTS-INVARIANT: 9
+    @MainActor
+    func testFreshTransferDoesNotExecuteLeftoverPendingJobsFromPriorRun() async throws {
+        let staleSourceDir = temporaryDirectoryURL.appendingPathComponent("stale-source", isDirectory: true)
+        let freshSourceDir = temporaryDirectoryURL.appendingPathComponent("fresh-source", isDirectory: true)
+        let destinationURL = temporaryDirectoryURL.appendingPathComponent("dest", isDirectory: true)
+        try FileManager.default.createDirectory(at: staleSourceDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: freshSourceDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: destinationURL, withIntermediateDirectories: true)
+
+        let staleFile = staleSourceDir.appendingPathComponent("stale.jpg")
+        let freshFile = freshSourceDir.appendingPathComponent("fresh.jpg")
+        try Data("stale-photo-bytes".utf8).write(to: staleFile)
+        try Data("fresh-photo-bytes".utf8).write(to: freshFile)
+        let staleIdentity = try FileIdentityHasher().hashIdentity(at: staleFile)
+        let staleDest = destinationURL.appendingPathComponent("2020/01/2020-01-01_001.jpg")
+
+        // Seed a leftover PENDING CopyJob from a previous runID.
+        let database = try OrganizerDatabase(
+            url: destinationURL.appendingPathComponent(".organize_cache.db")
+        )
+        try database.enqueueQueuedJobs([
+            QueuedCopyJob(
+                sourcePath: staleFile.path,
+                destinationPath: staleDest.path,
+                hash: staleIdentity.rawValue,
+                status: .pending,
+                runID: UUID()
+            ),
+        ])
+        database.close()
+
+        let engine = makeEngine()
+        let stream = try engine.start(
+            RunConfiguration(
+                mode: .transfer,
+                sourcePath: freshSourceDir.path,
+                destinationPath: destinationURL.path,
+                verifyCopies: true
+            )
+        )
+        var summary: RunSummary?
+        for try await event in stream {
+            if case let .complete(completed) = event {
+                summary = completed
+            }
+        }
+
+        XCTAssertEqual(summary?.metrics.copiedCount, 1, "Fresh transfer must copy only its own planned files, not leftover pending jobs")
+        XCTAssertFalse(
+            FileManager.default.fileExists(atPath: staleDest.path),
+            "Leftover PENDING CopyJob from a prior run must never be executed by a fresh transfer"
+        )
+    }
+
+    // CF-49: If executeQueuedJobs throws after authorizeTransfer reserved work
+    // (with zero files copied), releaseMeteredWork must release the reservation
+    // and clear that run's unexecuted pending rows so allowance is never leaked.
+    @MainActor
+    func testThrowingExecuteQueuedJobsReleasesTrialReservationWhenNothingCopied() async throws {
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SwiftOrganizerEngineCF49-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        let sourceURL = tempRoot.appendingPathComponent("cf49-src", isDirectory: true)
+        let destinationURL = tempRoot.appendingPathComponent("cf49-dest", isDirectory: true)
+        try FileManager.default.createDirectory(at: sourceURL, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: destinationURL, withIntermediateDirectories: true)
+        try Data("photo-a".utf8).write(to: sourceURL.appendingPathComponent("IMG_0001.JPG"))
+        try Data("photo-b".utf8).write(to: sourceURL.appendingPathComponent("IMG_0002.JPG"))
+
+        let logsURL = destinationURL.appendingPathComponent(".organize_logs", isDirectory: true)
+
+        let authorizer = SlowAuthorizer()
+        authorizer.whileAuthorizing = {
+            // Replace `.organize_logs` with a regular file right before enqueue/execute so
+            // `TransferExecutor.executeQueuedJobs` throws before copying any file.
+            try? FileManager.default.removeItem(at: logsURL)
+            try? Data("blocker".utf8).write(to: logsURL)
+        }
+        defer { try? FileManager.default.removeItem(at: logsURL) }
+
+        let engine = SwiftOrganizerEngine(
+            authorizer: authorizer,
+            profilesRepository: TestProfilesRepository(
+                profiles: [],
+                profilesFileURL: tempRoot.appendingPathComponent("profiles.yaml")
+            )
+        )
+        let stream = try engine.start(
+            RunConfiguration(
+                mode: .transfer,
+                sourcePath: sourceURL.path,
+                destinationPath: destinationURL.path,
+                verifyCopies: true
+            )
+        )
+
+        var threwError = false
+        do {
+            for try await _ in stream {}
+        } catch {
+            threwError = true
+        }
+
+        XCTAssertTrue(threwError, "executeQueuedJobs must throw when .organize_logs is a symlink")
+        XCTAssertEqual(
+            authorizer.releasedRunIDs.count,
+            1,
+            "Reservation must be released when executeQueuedJobs throws before copying any files"
+        )
+        XCTAssertTrue(authorizer.finalizedRunIDs.isEmpty)
+
+        let dbURL = destinationURL.appendingPathComponent(".organize_cache.db")
+        let database = try OrganizerDatabase(url: dbURL, readOnly: true)
+        defer { database.close() }
+        XCTAssertEqual(
+            try database.pendingJobCount(),
+            0,
+            "Unexecuted pending rows for a released run must be cleared to prevent free resume"
+        )
+    }
+
+    // CF-49 negative: a successful transfer must finalize (not release) its reservation.
+    @MainActor
+    func testSuccessfulTransferFinalizesRatherThanReleasesTrialReservation() async throws {
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SwiftOrganizerEngineCF49Success-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempRoot) }
+
+        let sourceURL = tempRoot.appendingPathComponent("src", isDirectory: true)
+        let destinationURL = tempRoot.appendingPathComponent("dest", isDirectory: true)
+        try FileManager.default.createDirectory(at: sourceURL, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: destinationURL, withIntermediateDirectories: true)
+        try Data("photo-ok".utf8).write(to: sourceURL.appendingPathComponent("IMG_0001.JPG"))
+
+        let authorizer = SlowAuthorizer()
+        let engine = SwiftOrganizerEngine(
+            authorizer: authorizer,
+            profilesRepository: TestProfilesRepository(
+                profiles: [],
+                profilesFileURL: tempRoot.appendingPathComponent("profiles.yaml")
+            )
+        )
+        let stream = try engine.start(
+            RunConfiguration(
+                mode: .transfer,
+                sourcePath: sourceURL.path,
+                destinationPath: destinationURL.path,
+                verifyCopies: true
+            )
+        )
+        var summary: RunSummary?
+        for try await event in stream {
+            if case let .complete(completed) = event {
+                summary = completed
+            }
+        }
+
+        XCTAssertEqual(summary?.status, .finished)
+        XCTAssertEqual(summary?.metrics.copiedCount, 1)
+        XCTAssertEqual(authorizer.finalizedRunIDs.count, 1, "Successful transfer must finalize reservation")
+        XCTAssertTrue(authorizer.releasedRunIDs.isEmpty, "Successful transfer must never release reservation")
+    }
 }
 
 /// Permits everything, but runs `whileAuthorizing` inside the gate's suspension

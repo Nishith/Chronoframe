@@ -286,6 +286,7 @@ struct SetupSourceStepSection: View {
                             accessibilityIdentifier: "chooseSourceButton",
                             action: chooseSource
                         )
+                            .disabled(model.context.isRunInProgress)
                             .accessibilityIdentifier(AccessibilityIdentifiers.chooseSourceButton)
                             .accessibilityHint("Opens a folder picker. You can pick more than one folder.")
                     }
@@ -293,6 +294,7 @@ struct SetupSourceStepSection: View {
             }
         }
         .onDrop(of: [UTType.fileURL], isTargeted: $isTargeted) { providers in
+            guard !model.context.isRunInProgress else { return false }
             let fileProviders = providers.filter { $0.hasItemConformingToTypeIdentifier("public.file-url") }
             guard !fileProviders.isEmpty else { return false }
             Task {

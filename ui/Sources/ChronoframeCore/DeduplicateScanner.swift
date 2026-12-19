@@ -101,6 +101,10 @@ public final class DeduplicateScanner: @unchecked Sendable {
                         movieMetadataLoader: livePhotoMetadataLoader
                     )
                     let pairs = pairDetection.pairs
+                    var livePhotoPartnerOwners: [String: Set<String>] = [:]
+                    for (path, pair) in pairs where pair.kind == .livePhoto && path == pair.primaryPath {
+                        livePhotoPartnerOwners[pair.secondaryPath, default: []].insert(pair.primaryPath)
+                    }
                     for path in pairDetection.unsupportedMoviePaths.sorted() {
                         continuation.yield(.issue(DeduplicateIssue(
                             severity: .info,
@@ -409,6 +413,7 @@ public final class DeduplicateScanner: @unchecked Sendable {
                     let near = DuplicateClusterer.cluster(
                         candidates: candidates,
                         configuration: configuration,
+                        folderPriority: folderPriority,
                         featurePrintDataProvider: { path in
                             preloadedPrints[path]
                                 ?? preloadedPrints[URL(fileURLWithPath: path).standardizedFileURL.path]
@@ -535,7 +540,8 @@ public final class DeduplicateScanner: @unchecked Sendable {
 
                     let scanSnapshot = DeduplicateScanSnapshot(
                         identitiesByPath: identityByPath.filter { mutationTargets.contains($0.key) },
-                        sidecarOwners: sidecarOwners
+                        sidecarOwners: sidecarOwners,
+                        livePhotoPartnerOwners: livePhotoPartnerOwners
                     )
 
                     for cluster in emittedClusters {
@@ -1203,7 +1209,21 @@ struct DefaultDedupeImageAnalyzer: DedupeImageAnalyzing {
             else {
                 return nil
             }
-            return FaceExpressionAnalyzer.analyze(cgImage: cgImage, faceObservations: faces)
+            let orientation: CGImagePropertyOrientation = {
+                guard
+                    let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                    let raw = properties[kCGImagePropertyOrientation] as? UInt32,
+                    let parsed = CGImagePropertyOrientation(rawValue: raw)
+                else {
+                    return .up
+                }
+                return parsed
+            }()
+            return FaceExpressionAnalyzer.analyze(
+                cgImage: cgImage,
+                orientation: orientation,
+                faceObservations: faces
+            )
         }
 
         return DedupeVisionAnalysis(

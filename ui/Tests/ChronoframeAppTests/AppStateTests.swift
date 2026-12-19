@@ -427,9 +427,9 @@ final class AppStateTests: XCTestCase {
     @MainActor
     func testBootstrapClearsDeduplicateDestinationWhenBookmarkResolutionFails() {
         let harness = AppStateHarness()
-        harness.preferencesStore.lastDeduplicateDestinationPath = "/Volumes/Gone"
+        harness.preferencesStore.lastDeduplicateDestinationPath = "/Users/someone/Gone"
         harness.preferencesStore.storeBookmark(
-            FolderBookmark(key: "deduplicate.destination", path: "/Volumes/Gone", data: Data([0x09]))
+            FolderBookmark(key: "deduplicate.destination", path: "/Users/someone/Gone", data: Data([0x09]))
         )
         harness.folderAccessService.bookmarkResolutionFailures.insert("deduplicate.destination")
 
@@ -438,6 +438,53 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(harness.preferencesStore.lastDeduplicateDestinationPath, "")
         XCTAssertNil(harness.preferencesStore.bookmark(for: "deduplicate.destination"))
         XCTAssertFalse(appState.hasDedicatedDeduplicateDestinationPath)
+    }
+
+    /// CF-25: launch restore never mounts, so a Deduplicate folder on an
+    /// unmounted drive or share does not resolve. That is not a missing
+    /// folder: the bookmark and path stay, so reconnecting restores them.
+    @MainActor
+    func testBootstrapKeepsUnmountedVolumeDeduplicateDestinationWithoutMounting() {
+        let harness = AppStateHarness()
+        harness.preferencesStore.lastDeduplicateDestinationPath = "/Volumes/NAS/Photos"
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "deduplicate.destination", path: "/Volumes/NAS/Photos", data: Data([0x0A]))
+        )
+        harness.folderAccessService.bookmarkResolutionFailures.insert("deduplicate.destination")
+
+        let appState = harness.makeAppState()
+
+        XCTAssertEqual(harness.preferencesStore.lastDeduplicateDestinationPath, "/Volumes/NAS/Photos")
+        XCTAssertNotNil(harness.preferencesStore.bookmark(for: "deduplicate.destination"))
+        XCTAssertTrue(appState.hasDedicatedDeduplicateDestinationPath)
+        let requests = harness.folderAccessService.mountingRequests.filter { $0.key == "deduplicate.destination" }
+        XCTAssertFalse(requests.isEmpty)
+        XCTAssertTrue(requests.allSatisfy { $0.mounting == .never })
+    }
+
+    /// CF-25: every bookmark launch restores (manual paths, session scope,
+    /// Verify folder) resolves without mounting.
+    @MainActor
+    func testBootstrapRestoresBookmarksWithoutMounting() {
+        let harness = AppStateHarness()
+        harness.preferencesStore.lastManualSourcePath = "/Volumes/Card"
+        harness.preferencesStore.lastManualDestinationPath = "/Volumes/NAS/Archive"
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "manual.source", path: "/Volumes/Card", data: Data([0x01]))
+        )
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "manual.destination", path: "/Volumes/NAS/Archive", data: Data([0x02]))
+        )
+
+        _ = harness.makeAppState()
+
+        let requests = harness.folderAccessService.mountingRequests
+        XCTAssertTrue(requests.contains { $0.key == "manual.source" })
+        XCTAssertTrue(requests.contains { $0.key == "manual.destination" })
+        XCTAssertTrue(
+            requests.allSatisfy { $0.mounting == .never },
+            "Launch must not mount a share: \(requests.filter { $0.mounting != .never }.map(\.key))"
+        )
     }
 
     /// Production-realistic version of the above: `FolderAccessService`
@@ -471,6 +518,31 @@ final class AppStateTests: XCTestCase {
         )
         XCTAssertNil(harness.preferencesStore.bookmark(for: "deduplicate.destination"))
         XCTAssertFalse(appState.hasDedicatedDeduplicateDestinationPath)
+    }
+
+    @MainActor
+    func testBootstrapHoldsSecurityScopeWhileValidatingDeduplicateBookmark() {
+        let harness = AppStateHarness()
+        let dedicatedPath = "/Volumes/DedicatedDedupe"
+        harness.preferencesStore.lastDeduplicateDestinationPath = dedicatedPath
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "deduplicate.destination", path: dedicatedPath, data: Data([0x22]))
+        )
+
+        let appState = harness.makeAppState()
+
+        XCTAssertEqual(harness.preferencesStore.lastDeduplicateDestinationPath, dedicatedPath)
+        XCTAssertTrue(appState.hasDedicatedDeduplicateDestinationPath)
+        XCTAssertTrue(
+            harness.folderAccessService.openScopesAtValidation.contains { openScopes in
+                openScopes.contains(["deduplicate.destination"])
+            },
+            "Dedicated Deduplicate bookmark must be validated inside an active security scope (CF-26)"
+        )
+        XCTAssertFalse(
+            harness.folderAccessService.openScopedAccessKeys.contains(["deduplicate.destination"]),
+            "Temporary validation scope must close after bootstrap validation completes"
+        )
     }
 
     /// Review rec #4: explicit "Use Organize Destination" affordance
@@ -1392,13 +1464,16 @@ final class AppStateTests: XCTestCase {
         let appState = harness.makeAppState(watchedSourcesStore: store, performInitialBootstrap: false)
 
         await appState.reviewAndImportWatchedSource(id: source.id)
+        let firstFinished = await waitForCondition { !harness.runSessionStore.isRunning }
+        XCTAssertTrue(firstFinished)
         XCTAssertTrue(appState.hasActiveWatchedImport, "Setup for the test: an import is pending")
 
         await appState.addSourceItems([listed])
         XCTAssertFalse(appState.hasActiveWatchedImport, "Adding a folder drops the pending import")
 
-        _ = await waitForCondition { !harness.runSessionStore.isRunning }
         await appState.reviewAndImportWatchedSource(id: source.id)
+        let secondFinished = await waitForCondition { !harness.runSessionStore.isRunning }
+        XCTAssertTrue(secondFinished)
         XCTAssertTrue(appState.hasActiveWatchedImport, "Setup for the test: an import is pending again")
 
         await appState.removeSourceItem(listed)
@@ -2717,6 +2792,851 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(store.decisions.byPath[copyPath], .keep, "A Delete choice inside the new folder becomes Keep")
         XCTAssertNil(store.protectionBlock)
         XCTAssertEqual(rig.appState.deduplicateFolderRules.protectedFolders, [rig.absolutePath("Albums/Best Of")])
+    }
+
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testSwitchingOrganizeDestinationDoesNotClearProtectedFoldersOnLiveReview() async throws {
+        let rig = try protectedFoldersRig()
+        // Shared destination mode: Deduplicate follows Setup's Organize destination.
+        rig.harness.preferencesStore.lastDeduplicateDestinationPath = ""
+        rig.harness.setupStore.destinationPath = rig.root.path
+
+        let group = protectedFolderGroup(rig)
+        rig.harness.deduplicateEngine.clustersToEmit = [group]
+        try rig.saveRules(["Albums/Best Of"])
+        rig.appState.startDeduplicateScan()
+        let ready = await waitForCondition { rig.harness.deduplicateSessionStore.status == .readyToReview }
+        XCTAssertTrue(ready)
+        let store = rig.harness.deduplicateSessionStore
+        let protectedPath = rig.absolutePath("Albums/Best Of/copy.jpg")
+        XCTAssertTrue(store.isProtected(path: protectedPath))
+        store.acceptSuggestionsForCluster(group)
+
+        // Switch Organize destination to a second folder with no protected folders.
+        let second = rig.scratch.appendingPathComponent("Second", isDirectory: true)
+        try FileManager.default.createDirectory(at: second, withIntermediateDirectories: true)
+        rig.harness.folderAccessService.nextChosenFolder = second
+        await rig.appState.chooseDestinationFolder()
+
+        // Returning to Deduplicate or reactivating the app refreshes rules.
+        rig.appState.refreshDeduplicateFolderRules()
+
+        // Either the old FolderA review was reset when destination switched, or its
+        // protection stayed intact — it must NEVER keep FolderA's review with cleared protection.
+        if store.status == .readyToReview {
+            XCTAssertTrue(
+                store.isProtected(path: protectedPath),
+                "Switching Organize destination must never strip protection from an active Deduplicate review"
+            )
+        } else {
+            XCTAssertEqual(store.status, .idle, "Switching Deduplicate's effective destination should reset a non-committing review")
+        }
+
+        // Attempting to commit must never target the protected file.
+        rig.appState.commitDeduplicateDecisions()
+        let committedPaths = rig.harness.deduplicateEngine.lastCommitPlan?.items.map(\.path) ?? []
+        XCTAssertFalse(
+            committedPaths.contains(protectedPath),
+            "A protected file from FolderA must never reach commit after switching Organize destination"
+        )
+    }
+
+    /// With no Deduplicate or Organize folder, Deduplicate uses the History folder. A paused review
+    /// of it keeps that folder as the session's scan root, and choosing an Organize folder then does
+    /// not reset it. Scanning the new folder must still carry the new folder's broken list.
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testNewFoldersUnreadableListBlocksRemovalAfterAPausedReviewOfAnotherFolder() async throws {
+        let rig = try protectedFoldersRig()
+        let store = rig.harness.deduplicateSessionStore
+        rig.harness.preferencesStore.lastDeduplicateDestinationPath = ""
+        rig.harness.setupStore.destinationPath = ""
+        rig.harness.historyStore.setDestinationRoot(rig.root.path)
+        XCTAssertEqual(rig.appState.deduplicateDestinationPath, rig.root.path)
+        let group = protectedFolderGroup(rig)
+        rig.harness.deduplicateEngine.clustersToEmit = [group]
+        rig.appState.startDeduplicateScan()
+        let firstReady = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(firstReady)
+        store.pauseReview()
+
+        let second = rig.scratch.appendingPathComponent("Second", isDirectory: true)
+        try FileManager.default.createDirectory(at: second, withIntermediateDirectories: true)
+        try rig.writeUnreadableRulesFile(for: second)
+        rig.harness.setupStore.destinationPath = second.path
+        XCTAssertEqual(rig.appState.deduplicateDestinationPath, second.path)
+
+        rig.appState.startDeduplicateScan()
+        let secondReady = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(secondReady)
+        XCTAssertEqual(store.protectionBlock?.problems, [.unreadable], "the new folder's unreadable list pauses removal")
+        XCTAssertEqual(rig.appState.deduplicateFolderRules.problems, [.unreadable])
+
+        store.acceptSuggestionsForCluster(group)
+        rig.appState.commitDeduplicateDecisions()
+        XCTAssertEqual(rig.harness.deduplicateEngine.commitCallCount, 0, "nothing is removed while the list cannot be read")
+    }
+
+    /// A review held for one folder while the Deduplicate folder points at another: a folder added
+    /// during the review goes on the reviewed folder's list and applies to the review at once, and
+    /// the card shows that folder's list.
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testAddingAFolderDuringAReviewOfAnotherFolderAppliesToThatReview() async throws {
+        let rig = try protectedFoldersRig()
+        let store = rig.harness.deduplicateSessionStore
+        rig.harness.preferencesStore.lastDeduplicateDestinationPath = ""
+        rig.harness.setupStore.destinationPath = ""
+        rig.harness.historyStore.setDestinationRoot(rig.root.path)
+        let group = protectedFolderGroup(rig)
+        rig.harness.deduplicateEngine.clustersToEmit = [group]
+        rig.appState.startDeduplicateScan()
+        let ready = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(ready)
+        let copyPath = rig.absolutePath("Albums/Best Of/copy.jpg")
+        store.setDecision(.delete, forPath: copyPath)
+
+        // The Organize folder changes; the review of the History folder is not reset.
+        let second = rig.scratch.appendingPathComponent("Second", isDirectory: true)
+        try FileManager.default.createDirectory(at: second.appendingPathComponent("Trips"), withIntermediateDirectories: true)
+        try rig.rulesStore.save(DeduplicateFolderRules(
+            folderPath: second.standardizedFileURL.path,
+            protectedRelativePaths: ["Trips"],
+            savedAt: Date(timeIntervalSince1970: 1_700_000_000)
+        ))
+        rig.harness.setupStore.destinationPath = second.path
+        XCTAssertEqual(store.status, .readyToReview)
+        XCTAssertEqual(rig.appState.deduplicateDestinationPath, second.path)
+        XCTAssertTrue(
+            rig.appState.deduplicateFolderRules.protectedFolders.isEmpty,
+            "the card shows the reviewed folder's list, not the new folder's"
+        )
+
+        rig.appState.addProtectedFolder(rig.bestOf)
+
+        XCTAssertTrue(store.isProtected(path: copyPath))
+        XCTAssertEqual(store.decisions.byPath[copyPath], .keep, "a Delete inside the new protected folder becomes Keep")
+        XCTAssertEqual(rig.appState.deduplicateFolderRules.protectedFolders, [rig.absolutePath("Albums/Best Of")])
+        XCTAssertEqual(rig.appState.deduplicateFolderRulesRootPath, rig.root.path)
+        XCTAssertFalse(
+            store.currentAppliedProtectedFolders.contains(second.appendingPathComponent("Trips").standardizedFileURL.path),
+            "the other folder's list never reaches the review"
+        )
+        XCTAssertEqual(
+            try XCTUnwrap(rig.harness.deduplicateEngine.lastScanConfiguration).destinationPath,
+            rig.root.path,
+            "the review is still the History folder's"
+        )
+    }
+
+    /// The reverse of the unreadable-list case: a paused review of a folder that protects
+    /// "Albums/Best Of" does not lend that protection, or a block, to a scan of a folder whose list
+    /// is empty, so the new folder's files can be removed.
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testNewFolderWithAnEmptyListDoesNotInheritTheOldFoldersProtection() async throws {
+        let rig = try protectedFoldersRig()
+        let store = rig.harness.deduplicateSessionStore
+        rig.harness.preferencesStore.lastDeduplicateDestinationPath = ""
+        rig.harness.setupStore.destinationPath = ""
+        rig.harness.historyStore.setDestinationRoot(rig.root.path)
+        try rig.saveRules(["Albums/Best Of", "Gone"])
+        let group = protectedFolderGroup(rig)
+        rig.harness.deduplicateEngine.clustersToEmit = [group]
+        rig.appState.startDeduplicateScan()
+        let firstReady = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(firstReady)
+        XCTAssertNotNil(store.protectionBlock, "the History folder's list names a missing folder")
+        store.pauseReview()
+
+        let second = rig.scratch.appendingPathComponent("Second", isDirectory: true)
+        try FileManager.default.createDirectory(at: second, withIntermediateDirectories: true)
+        rig.harness.setupStore.destinationPath = second.path
+
+        rig.appState.startDeduplicateScan()
+        let secondReady = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(secondReady)
+        XCTAssertNil(store.protectionBlock, "the old folder's missing-folder block does not carry over")
+        XCTAssertTrue(rig.appState.deduplicateFolderRules.protectedFolders.isEmpty)
+        XCTAssertEqual(rig.harness.deduplicateEngine.lastScanConfiguration?.destinationPath, second.path)
+        XCTAssertEqual(rig.harness.deduplicateEngine.lastScanConfiguration?.protectedFolders, [])
+        let copyPath = rig.absolutePath("Albums/Best Of/copy.jpg")
+        XCTAssertFalse(store.isProtected(path: copyPath))
+
+        store.acceptSuggestionsForCluster(group)
+        rig.appState.commitDeduplicateDecisions()
+        XCTAssertEqual(rig.harness.deduplicateEngine.commitCallCount, 1, "the new folder's removal is not paused")
+    }
+
+    /// The shared Organize folder changes from A to B while a commit in A runs, so A's session is
+    /// kept and B's list is set aside. "Scan Again" on B must still carry B's unreadable list, so
+    /// nothing is removed in B.
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testScanAgainAfterTheOrganizeFolderChangedDuringACommitCarriesTheNewFoldersBlock() async throws {
+        let rig = try protectedFoldersRig()
+        let store = rig.harness.deduplicateSessionStore
+        rig.harness.preferencesStore.lastDeduplicateDestinationPath = ""
+        rig.harness.setupStore.destinationPath = rig.root.path
+        let group = protectedFolderGroup(rig)
+        rig.harness.deduplicateEngine.clustersToEmit = [group]
+        rig.harness.deduplicateEngine.commitEvents = [
+            .started(totalToDelete: 1),
+            .complete(DeduplicateCommitSummary(
+                deletedCount: 1, failedCount: 0, bytesReclaimed: 100,
+                receiptPath: nil, hardDelete: false
+            )),
+        ]
+        rig.appState.startDeduplicateScan()
+        let ready = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(ready)
+        store.acceptSuggestionsForCluster(group)
+
+        let second = rig.scratch.appendingPathComponent("Second", isDirectory: true)
+        try FileManager.default.createDirectory(at: second, withIntermediateDirectories: true)
+        try rig.writeUnreadableRulesFile(for: second)
+        rig.appState.commitDeduplicateDecisions()
+        XCTAssertEqual(store.status, .committing)
+        rig.harness.setupStore.destinationPath = second.path
+        XCTAssertEqual(store.status, .committing, "a commit is never interrupted by a folder change")
+        let committed = await waitForCondition { store.status == .completed }
+        XCTAssertTrue(committed)
+        XCTAssertEqual(rig.harness.deduplicateEngine.commitCallCount, 1)
+
+        rig.appState.startDeduplicateScan()
+        let rescanned = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(rescanned)
+        XCTAssertEqual(rig.harness.deduplicateEngine.lastScanConfiguration?.destinationPath, second.path)
+        XCTAssertEqual(store.protectionBlock?.problems, [.unreadable], "B's unreadable list pauses removal in B")
+
+        store.acceptSuggestionsForCluster(group)
+        rig.appState.commitDeduplicateDecisions()
+        XCTAssertEqual(rig.harness.deduplicateEngine.commitCallCount, 1, "nothing in B is removed")
+    }
+
+    /// Sets up a paused review of the History folder (rig root, protecting "Albums/Best Of") while
+    /// the Organize folder, and so the Deduplicate folder, is "Second" with its own list ("Trips").
+    @MainActor
+    private func pausedReviewWhileAnotherFolderIsCurrent(_ rig: ProtectedFoldersRig) async throws -> URL {
+        rig.harness.preferencesStore.lastDeduplicateDestinationPath = ""
+        rig.harness.setupStore.destinationPath = ""
+        rig.harness.historyStore.setDestinationRoot(rig.root.path)
+        try rig.saveRules(["Albums/Best Of"])
+        rig.harness.deduplicateEngine.clustersToEmit = [protectedFolderGroup(rig)]
+        rig.appState.startDeduplicateScan()
+        let ready = await waitForCondition { rig.harness.deduplicateSessionStore.status == .readyToReview }
+        XCTAssertTrue(ready)
+        rig.harness.deduplicateSessionStore.pauseReview()
+
+        let second = rig.scratch.appendingPathComponent("Second", isDirectory: true)
+        try FileManager.default.createDirectory(at: second.appendingPathComponent("Trips"), withIntermediateDirectories: true)
+        try rig.rulesStore.save(DeduplicateFolderRules(
+            folderPath: second.standardizedFileURL.path,
+            protectedRelativePaths: ["Trips"],
+            savedAt: Date(timeIntervalSince1970: 1_700_000_000)
+        ))
+        rig.harness.setupStore.destinationPath = second.path
+        XCTAssertEqual(rig.appState.deduplicateDestinationPath, second.path)
+        XCTAssertEqual(rig.appState.deduplicateFolderRulesRootPath, rig.root.path)
+        return second
+    }
+
+    /// The card lists the reviewed folder's entries relative to that folder, and Remove edits that
+    /// folder's list: never the current Deduplicate folder's list.
+    @MainActor
+    func testCardAndRemoveFollowTheReviewedFolder() async throws {
+        let rig = try protectedFoldersRig()
+        let second = try await pausedReviewWhileAnotherFolderIsCurrent(rig)
+        XCTAssertEqual(rig.model().rows.map(\.relativePath), ["Albums/Best Of"])
+
+        // An entry only the other folder's list has: nothing on either list changes.
+        rig.appState.removeProtectedFolder(relativePath: "Trips")
+        guard case .loaded(let secondAfterNoop) = rig.rulesStore.load(folderPath: second.path) else {
+            return XCTFail("the other folder's list stays readable")
+        }
+        XCTAssertEqual(secondAfterNoop.protectedRelativePaths, ["Trips"], "the other folder's list is not edited")
+        XCTAssertTrue(rig.harness.deduplicateSessionStore.isProtected(path: rig.absolutePath("Albums/Best Of/copy.jpg")))
+
+        rig.appState.removeProtectedFolder(relativePath: "Albums/Best Of")
+        // Removing the last entry deletes the list; either way the entry is gone.
+        if case .loaded(let rootAfter) = rig.rulesStore.load(folderPath: rig.root.path) {
+            XCTAssertFalse(rootAfter.protectedRelativePaths.contains("Albums/Best Of"), "the reviewed folder's entry is removed")
+        }
+        XCTAssertTrue(rig.model().rows.isEmpty)
+        XCTAssertFalse(rig.harness.deduplicateSessionStore.isProtected(path: rig.absolutePath("Albums/Best Of/copy.jpg")))
+        guard case .loaded(let secondAfter) = rig.rulesStore.load(folderPath: second.path) else {
+            return XCTFail("the other folder's list stays readable")
+        }
+        XCTAssertEqual(secondAfter.protectedRelativePaths, ["Trips"])
+    }
+
+    /// Start a New List deletes the reviewed folder's unreadable list, and leaves a readable list of
+    /// the current Deduplicate folder alone. With the reviewed folder's list readable, it does nothing.
+    @MainActor
+    func testResetFollowsTheReviewedFolder() async throws {
+        let rig = try protectedFoldersRig()
+        let second = try await pausedReviewWhileAnotherFolderIsCurrent(rig)
+
+        rig.appState.resetProtectedFolders()
+        guard case .loaded = rig.rulesStore.load(folderPath: rig.root.path) else {
+            return XCTFail("a readable list of the reviewed folder is never reset")
+        }
+
+        try rig.writeUnreadableRulesFile()
+        rig.appState.resetProtectedFolders()
+        if case .unreadable = rig.rulesStore.load(folderPath: rig.root.path) {
+            XCTFail("the reviewed folder's unreadable list is removed")
+        }
+        guard case .loaded(let secondAfter) = rig.rulesStore.load(folderPath: second.path) else {
+            return XCTFail("the other folder's list is untouched")
+        }
+        XCTAssertEqual(secondAfter.protectedRelativePaths, ["Trips"])
+    }
+
+    // AGENTS-INVARIANT: 19
+    @MainActor
+    func testHealthCardPreviewActionDuringActiveTransferDoesNotTeardownTransfer() async throws {
+        let harness = AppStateHarness()
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("CF04-\(UUID().uuidString)", isDirectory: true)
+        let source = root.appendingPathComponent("Source", isDirectory: true)
+        let destination = root.appendingPathComponent("Dest", isDirectory: true)
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        harness.setupStore.sourcePath = source.path
+        harness.setupStore.destinationPath = destination.path
+
+        let transferConfig = RunConfiguration(
+            mode: .transfer,
+            sourcePath: source.path,
+            destinationPath: destination.path
+        )
+        let preflight = RunPreflight(
+            configuration: transferConfig,
+            resolvedSourcePath: source.path,
+            resolvedDestinationPath: destination.path
+        )
+        harness.engine.preflightResult = .success(preflight)
+        harness.engine.startMode = .pending
+
+        var scopeClosedCount = 0
+        let transferScope = SecurityScopedFolderAccess(onClose: { _ in
+            scopeClosedCount += 1
+        })
+        await harness.runSessionStore.requestRun(
+            mode: .transfer,
+            configuration: transferConfig,
+            securityScope: transferScope
+        )
+        harness.runSessionStore.confirmPrompt()
+        let started = await waitForCondition { harness.engine.pendingContinuation != nil }
+        XCTAssertTrue(started)
+
+        appState.performLibraryHealthAction(.runPreview)
+        await appState.startPreview()
+        try? await Task.sleep(nanoseconds: 50_000_000)
+
+        XCTAssertEqual(harness.engine.cancelCallCount, 0, "Health card / startPreview must not cancel active transfer")
+        XCTAssertEqual(harness.engine.startConfigurations.count, 1)
+        XCTAssertEqual(harness.runSessionStore.status, .running)
+        XCTAssertEqual(harness.runSessionStore.currentMode, .transfer)
+        XCTAssertEqual(scopeClosedCount, 0, "Active transfer security scope must remain open")
+    }
+
+    // CF-37: refreshLibraryHealth() must acquire destination security scope before scanning.
+    @MainActor
+    func testRefreshLibraryHealthAcquiresDestinationSecurityScope() async throws {
+        let harness = AppStateHarness()
+        let destination = FileManager.default.temporaryDirectory
+            .appendingPathComponent("HealthScope-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: destination) }
+
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        harness.setupStore.destinationPath = destination.path
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "manual.destination", path: destination.path, data: Data([0x02]))
+        )
+        harness.folderAccessService.scopedAccessRequests = []
+
+        await appState.refreshLibraryHealth()
+
+        XCTAssertFalse(
+            harness.folderAccessService.scopedAccessRequests.isEmpty,
+            "refreshLibraryHealth() must acquire destination security scope"
+        )
+        XCTAssertTrue(
+            harness.folderAccessService.openScopedAccessKeys.isEmpty,
+            "refreshLibraryHealth() must close its security scope when done"
+        )
+    }
+
+    // CF-25: Production AppState launch must restore bookmarks during bootstrap.
+    @MainActor
+    func testProductionAppStateRestoresBookmarksDuringBootstrap() {
+        XCTAssertTrue(AppState.productionRestoresBookmarksDuringBootstrap)
+    }
+
+    // CF-28: reorganizeDestination must prefer setupStore.destinationPath over
+    // historyStore.destinationRoot (which may hold a dedicated Deduplicate folder).
+    @MainActor
+    func testReorganizeDestinationPrefersOrganizeDestinationOverHistoryRoot() async throws {
+        let harness = AppStateHarness()
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ReorgTarget-\(UUID().uuidString)", isDirectory: true)
+        let organizeDest = root.appendingPathComponent("OrganizeDest", isDirectory: true)
+        let dedupeDest = root.appendingPathComponent("DedupeDest", isDirectory: true)
+        try FileManager.default.createDirectory(at: organizeDest, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: dedupeDest, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        harness.setupStore.destinationPath = organizeDest.path
+        harness.historyStore.setDestinationRoot(dedupeDest.path)
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "manual.destination", path: organizeDest.path, data: Data([0x01]))
+        )
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "deduplicate.destination", path: dedupeDest.path, data: Data([0x02]))
+        )
+        harness.folderAccessService.scopedAccessRequests = []
+
+        XCTAssertEqual(appState.reorganizeTargetDestinationPath, organizeDest.path)
+        appState.reorganizeDestination(targetStructure: .yyyyMM)
+
+        let requestedKeys = harness.folderAccessService.scopedAccessRequests.first ?? []
+        XCTAssertTrue(
+            requestedKeys.contains("manual.destination"),
+            "reorganizeDestination must target Organize destination, got \(requestedKeys)"
+        )
+        XCTAssertFalse(
+            requestedKeys.contains("deduplicate.destination"),
+            "reorganizeDestination must not target historyStore.destinationRoot when Organize destination is set"
+        )
+    }
+
+    // CF-31: Mutating Setup source folders during an active staged run must not
+    // delete the live staging directory or alter the running source configuration.
+    @MainActor
+    func testAddingOrDroppingFoldersDuringActiveStagedRunPreservesStagingDirectory() async throws {
+        let harness = AppStateHarness()
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("StagedRunGuard-\(UUID().uuidString)", isDirectory: true)
+        let folderA = root.appendingPathComponent("A", isDirectory: true)
+        let folderB = root.appendingPathComponent("B", isDirectory: true)
+        let folderC = root.appendingPathComponent("C", isDirectory: true)
+        let dest = root.appendingPathComponent("Dest", isDirectory: true)
+        for dir in [folderA, folderB, folderC, dest] {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        harness.setupStore.destinationPath = dest.path
+        await appState.addSourceItems([folderA, folderB])
+        let stagedPath = harness.setupStore.sourcePath
+        XCTAssertTrue(DroppedItemStager.isStagingPath(stagedPath))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: stagedPath))
+
+        let config = RunConfiguration(mode: .transfer, sourcePath: stagedPath, destinationPath: dest.path)
+        harness.engine.preflightResult = .success(
+            RunPreflight(configuration: config, resolvedSourcePath: stagedPath, resolvedDestinationPath: dest.path)
+        )
+        harness.engine.startMode = .pending
+        await harness.runSessionStore.requestRun(mode: .transfer, configuration: config)
+        harness.runSessionStore.confirmPrompt()
+        let running = await waitForCondition { harness.engine.pendingContinuation != nil }
+        XCTAssertTrue(running)
+
+        await appState.addSourceItems([folderC])
+        await appState.applyDrop(urls: [folderC])
+        await appState.selectSourceFolder(folderC)
+        await appState.removeSourceItem(folderA)
+
+        XCTAssertTrue(
+            FileManager.default.fileExists(atPath: stagedPath),
+            "Active staging directory must not be deleted while a run is in progress"
+        )
+        XCTAssertEqual(harness.setupStore.sourcePath, stagedPath)
+        XCTAssertEqual(harness.setupStore.sourceItems.count, 2)
+    }
+
+    // CF-31: History's "Use as source again" and saving or deleting a profile
+    // are Setup changes too, so they wait for an active run to end.
+    @MainActor
+    func testHistorySourceReuseAndProfileEditsWaitForActiveRun() async throws {
+        let harness = AppStateHarness()
+        harness.repository.profiles = [
+            Profile(name: "travel", sourcePath: "/tmp/cf31-profile-src", destinationPath: "/tmp/cf31-profile-dest")
+        ]
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        appState.refreshProfiles()
+        harness.setupStore.sourcePath = "/tmp/cf31-src"
+        harness.setupStore.destinationPath = "/tmp/cf31-dest"
+
+        let config = RunConfiguration(mode: .transfer, sourcePath: "/tmp/cf31-src", destinationPath: "/tmp/cf31-dest")
+        harness.engine.preflightResult = .success(
+            RunPreflight(configuration: config, resolvedSourcePath: "/tmp/cf31-src", resolvedDestinationPath: "/tmp/cf31-dest")
+        )
+        harness.engine.startMode = .pending
+        await harness.runSessionStore.requestRun(mode: .transfer, configuration: config)
+        harness.runSessionStore.confirmPrompt()
+        let running = await waitForCondition { harness.engine.pendingContinuation != nil }
+        XCTAssertTrue(running)
+
+        let record = TransferredSourceRecord(
+            sourcePath: "/Volumes/OldCard",
+            firstTransferredAt: Date(),
+            lastTransferredAt: Date(),
+            runCount: 1,
+            lastCopiedCount: 1,
+            totalCopiedCount: 1
+        )
+        await appState.useHistoricalSource(record)
+        harness.setupStore.newProfileName = "midrun"
+        appState.saveCurrentPathsAsProfile()
+        appState.deleteProfile(named: "travel")
+
+        XCTAssertEqual(harness.setupStore.sourcePath, "/tmp/cf31-src")
+        XCTAssertEqual(harness.setupStore.destinationPath, "/tmp/cf31-dest")
+        XCTAssertTrue(harness.repository.savedProfiles.isEmpty)
+        XCTAssertTrue(harness.repository.deletedProfileNames.isEmpty)
+        XCTAssertEqual(harness.setupStore.newProfileName, "midrun")
+    }
+
+    // CF-30: Settings layout/suggestion changes must mark a ready preview stale;
+    // Setup folder/profile changes must reset a ready preview back to .idle.
+    @MainActor
+    func testSettingsAndSetupChangesInvalidateReadyPreview() async throws {
+        let harness = AppStateHarness()
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        harness.setupStore.sourcePath = "/tmp/sourceA"
+        harness.setupStore.destinationPath = "/tmp/destA"
+
+        await appState.startPreview()
+        let ready = await waitForCondition { harness.runSessionStore.status == .dryRunFinished }
+        XCTAssertTrue(ready)
+        XCTAssertFalse(appState.previewReviewStore.isStale)
+
+        // 1. Settings layout change marks preview stale without clearing it.
+        harness.preferencesStore.folderStructure = .yyyy
+        XCTAssertEqual(harness.runSessionStore.status, .dryRunFinished)
+        XCTAssertTrue(
+            appState.previewReviewStore.isStale,
+            "Changing folderStructure in Settings must mark a ready preview stale"
+        )
+
+        // 2. Setup destination change resets a ready preview back to .idle.
+        harness.setupStore.destinationPath = "/tmp/destB"
+        XCTAssertEqual(
+            harness.runSessionStore.status,
+            .idle,
+            "Changing Setup destination must reset a ready preview back to .idle"
+        )
+        XCTAssertFalse(appState.previewReviewStore.isStale)
+    }
+
+    // CF-30 negative: re-assigning unchanged Setup values (Refresh Profiles
+    // re-selects the active profile this way) must not discard a ready preview.
+    @MainActor
+    func testReassigningUnchangedSetupValuesKeepsReadyPreview() async throws {
+        let harness = AppStateHarness()
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        harness.setupStore.sourcePath = "/tmp/sourceA"
+        harness.setupStore.destinationPath = "/tmp/destA"
+
+        await appState.startPreview()
+        let ready = await waitForCondition { harness.runSessionStore.status == .dryRunFinished }
+        XCTAssertTrue(ready)
+
+        harness.setupStore.sourcePath = "/tmp/sourceA"
+        harness.setupStore.destinationPath = "/tmp/destA"
+        harness.setupStore.selectedProfileName = harness.setupStore.selectedProfileName
+        harness.preferencesStore.folderStructure = harness.preferencesStore.folderStructure
+
+        XCTAssertEqual(harness.runSessionStore.status, .dryRunFinished)
+        XCTAssertFalse(appState.previewReviewStore.isStale)
+    }
+
+    // CF-30: ⌘↩ Start Copying menu command must require a ready, non-stale preview.
+    @MainActor
+    func testStartCopyingCommandRequiresReadyNonStalePreview() {
+        XCTAssertFalse(AppCommands.canStartCopyingCommand(
+            isOrganizeSelected: true,
+            canStartRun: true,
+            runStatus: .idle,
+            isRunning: false,
+            isCancelling: false,
+            previewIsStale: false
+        ))
+        XCTAssertFalse(AppCommands.canStartCopyingCommand(
+            isOrganizeSelected: true,
+            canStartRun: true,
+            runStatus: .dryRunFinished,
+            isRunning: false,
+            isCancelling: false,
+            previewIsStale: true
+        ))
+        XCTAssertFalse(AppCommands.canStartCopyingCommand(
+            isOrganizeSelected: false,
+            canStartRun: true,
+            runStatus: .dryRunFinished,
+            isRunning: false,
+            isCancelling: false,
+            previewIsStale: false
+        ))
+        XCTAssertTrue(AppCommands.canStartCopyingCommand(
+            isOrganizeSelected: true,
+            canStartRun: true,
+            runStatus: .dryRunFinished,
+            isRunning: false,
+            isCancelling: false,
+            previewIsStale: false
+        ))
+    }
+
+    // CF-54b: PreviewReviewPanel.syncedEventName must return "" when acceptedEventName
+    // and eventSuggestion are nil (so undoing an event name clears the field).
+    @MainActor
+    func testPreviewReviewRowSyncedEventNameClearsUndoneValue() {
+        let undoneItem = PreviewReviewItem(
+            sourcePath: "/src/IMG_1.JPG",
+            identityRawValue: "10_abc",
+            resolvedDate: Date(timeIntervalSince1970: 1_000_000),
+            dateSource: .photoMetadata,
+            dateConfidence: .high,
+            plannedDestinationPath: nil,
+            status: .ready,
+            issues: [],
+            eventSuggestion: nil,
+            acceptedEventName: nil
+        )
+        XCTAssertEqual(PreviewReviewPanel.syncedEventName(for: undoneItem), "")
+
+        var acceptedItem = undoneItem
+        acceptedItem.acceptedEventName = "Road Trip"
+        XCTAssertEqual(PreviewReviewPanel.syncedEventName(for: acceptedItem), "Road Trip")
+
+        // An undo (event name changed in the store) clears unsaved text.
+        XCTAssertEqual(
+            PreviewReviewPanel.resyncedEventName(current: "Road Trip", from: acceptedItem, to: undoneItem),
+            ""
+        )
+        // An unrelated change (a new date) keeps text the person is still typing.
+        var redatedItem = undoneItem
+        redatedItem.resolvedDate = Date(timeIntervalSince1970: 2_000_000)
+        XCTAssertEqual(
+            PreviewReviewPanel.resyncedEventName(current: "Half-typed", from: undoneItem, to: redatedItem),
+            "Half-typed"
+        )
+    }
+
+    // CF-47: Toolbar Stop and Organize → Stop must cancel an active Organize run
+    // even when the user is currently viewing Deduplicate or Verify.
+    @MainActor
+    func testToolbarAndOrganizeMenuStopCancelOrganizeRunRegardlessOfActiveSidebarTab() async throws {
+        let harness = AppStateHarness()
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        harness.setupStore.sourcePath = "/tmp/source"
+        harness.setupStore.destinationPath = "/tmp/destination"
+
+        let config = RunConfiguration(mode: .transfer, sourcePath: "/tmp/source", destinationPath: "/tmp/destination")
+        harness.engine.preflightResult = .success(
+            RunPreflight(configuration: config, resolvedSourcePath: "/tmp/source", resolvedDestinationPath: "/tmp/destination")
+        )
+        harness.engine.startMode = .pending
+
+        // 1. Toolbar Stop while viewing Deduplicate.
+        await harness.runSessionStore.requestRun(mode: .transfer, configuration: config)
+        harness.runSessionStore.confirmPrompt()
+        let firstRunning = await waitForCondition { harness.engine.pendingContinuation != nil }
+        XCTAssertTrue(firstRunning)
+
+        appState.selection = .deduplicate
+        RootSplitView.stopOrganizeRun(for: appState)
+        XCTAssertEqual(harness.engine.cancelCallCount, 1, "Toolbar Stop must cancel Organize run from Deduplicate tab")
+        XCTAssertTrue(harness.runSessionStore.isCancelling)
+        let firstStopped = await waitForCondition { !harness.runSessionStore.isRunning }
+        XCTAssertTrue(firstStopped)
+
+        // 2. Organize → Stop menu command while viewing Verify.
+        harness.engine.startMode = .pending
+        await harness.runSessionStore.requestRun(mode: .transfer, configuration: config)
+        harness.runSessionStore.confirmPrompt()
+        let secondRunning = await waitForCondition { harness.engine.pendingContinuation != nil }
+        XCTAssertTrue(secondRunning)
+
+        appState.selection = .verify
+        let cancelsBeforeSecondStop = harness.engine.cancelCallCount
+        AppCommands.stopOrganizeRun(for: appState)
+        XCTAssertEqual(
+            harness.engine.cancelCallCount,
+            cancelsBeforeSecondStop + 1,
+            "Organize → Stop must cancel Organize run from Verify tab"
+        )
+        XCTAssertTrue(harness.runSessionStore.isCancelling)
+    }
+
+    // CF-28 fallback & negative: falls back to historyStore.destinationRoot when
+    // setupStore.destinationPath is empty, and refuses when both are empty.
+    @MainActor
+    func testReorganizeTargetFallsBackToHistoryAndRefusesWhenEmpty() {
+        let harness = AppStateHarness()
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+
+        // Negative: empty Setup & History refuses with transient error.
+        XCTAssertEqual(appState.reorganizeTargetDestinationPath, "")
+        appState.reorganizeDestination(targetStructure: .yyyyMM)
+        XCTAssertNotNil(appState.transientErrorMessage)
+        XCTAssertEqual(harness.runSessionStore.status, .idle)
+
+        // Fallback: when Setup destination is empty, uses History destination.
+        harness.historyStore.setDestinationRoot("/tmp/history-fallback")
+        XCTAssertEqual(appState.reorganizeTargetDestinationPath, "/tmp/history-fallback")
+    }
+
+    // CF-30 negative & additional triggers: smartEventSuggestionsEnabled marks stale,
+    // sourcePath resets to idle, startTransfer refuses while stale, and non-preview
+    // states (.idle / .finished) are not clobbered by Settings/Setup changes.
+    @MainActor
+    func testPreviewInvalidationNegativeAndAdditionalTriggers() async {
+        let harness = AppStateHarness()
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        harness.setupStore.sourcePath = "/tmp/sourceA"
+        harness.setupStore.destinationPath = "/tmp/destA"
+
+        // Negative: changing layout while .idle must not mark previewReviewStore stale.
+        harness.preferencesStore.folderStructure = .yyyy
+        XCTAssertFalse(appState.previewReviewStore.isStale)
+        XCTAssertEqual(harness.runSessionStore.status, .idle)
+
+        // Positive: smartEventSuggestionsEnabled change marks ready preview stale
+        // and blocks startTransfer().
+        await appState.startPreview()
+        let ready1 = await waitForCondition { harness.runSessionStore.status == .dryRunFinished }
+        XCTAssertTrue(ready1)
+        harness.preferencesStore.smartEventSuggestionsEnabled.toggle()
+        XCTAssertTrue(appState.previewReviewStore.isStale)
+
+        let preflightCountBefore = harness.engine.preflightConfigurations.count
+        await appState.startTransfer()
+        XCTAssertEqual(
+            harness.engine.preflightConfigurations.count,
+            preflightCountBefore,
+            "startTransfer() must refuse when previewReviewStore.isStale is true"
+        )
+        XCTAssertNotNil(appState.transientErrorMessage)
+
+        // Positive: changing sourcePath resets a ready preview to .idle.
+        harness.setupStore.sourcePath = "/tmp/sourceB"
+        XCTAssertEqual(harness.runSessionStore.status, .idle)
+
+        // Negative: AppCommands.canStartCopyingCommand rejects isRunning, isCancelling,
+        // !canStartRun, and .finished status.
+        XCTAssertFalse(AppCommands.canStartCopyingCommand(
+            isOrganizeSelected: true, canStartRun: true, runStatus: .dryRunFinished,
+            isRunning: true, isCancelling: false, previewIsStale: false
+        ))
+        XCTAssertFalse(AppCommands.canStartCopyingCommand(
+            isOrganizeSelected: true, canStartRun: true, runStatus: .dryRunFinished,
+            isRunning: false, isCancelling: true, previewIsStale: false
+        ))
+        XCTAssertFalse(AppCommands.canStartCopyingCommand(
+            isOrganizeSelected: true, canStartRun: false, runStatus: .dryRunFinished,
+            isRunning: false, isCancelling: false, previewIsStale: false
+        ))
+        XCTAssertFalse(AppCommands.canStartCopyingCommand(
+            isOrganizeSelected: true, canStartRun: true, runStatus: .finished,
+            isRunning: false, isCancelling: false, previewIsStale: false
+        ))
+    }
+
+    // CF-31 positive after run finishes: once the active run completes, Setup
+    // folder mutations resume working normally.
+    @MainActor
+    func testSetupFolderMutationsWorkAgainOnceRunFinishes() async throws {
+        let harness = AppStateHarness()
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("StagedRunResume-\(UUID().uuidString)", isDirectory: true)
+        let folderA = root.appendingPathComponent("A", isDirectory: true)
+        let folderB = root.appendingPathComponent("B", isDirectory: true)
+        let dest = root.appendingPathComponent("Dest", isDirectory: true)
+        for dir in [folderA, folderB, dest] {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
+
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        harness.setupStore.destinationPath = dest.path
+        await appState.addSourceItems([folderA])
+        XCTAssertEqual(harness.setupStore.sourceItems.count, 1)
+
+        // Run completes normally, then adding folderB must succeed.
+        await appState.startPreview()
+        let finished = await waitForCondition { !harness.runSessionStore.isRunning }
+        XCTAssertTrue(finished)
+
+        await appState.addSourceItems([folderB])
+        XCTAssertEqual(harness.setupStore.sourceItems.count, 2)
+    }
+
+    // CF-37 negative: refreshLibraryHealth with empty destination requests no scope.
+    @MainActor
+    func testRefreshLibraryHealthWithEmptyDestinationAcquiresNoScope() async {
+        let harness = AppStateHarness()
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        harness.setupStore.destinationPath = ""
+        harness.folderAccessService.scopedAccessRequests = []
+
+        await appState.refreshLibraryHealth()
+
+        XCTAssertTrue(harness.folderAccessService.scopedAccessRequests.isEmpty)
+        XCTAssertTrue(harness.folderAccessService.openScopedAccessKeys.isEmpty)
+    }
+
+    // CF-47 negative: stopping Organize when idle is a safe no-op and does not
+    // touch Deduplicate when viewing the Deduplicate tab.
+    @MainActor
+    func testStopOrganizeRunWhenIdleIsSafeNoOp() {
+        let harness = AppStateHarness()
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        appState.selection = .deduplicate
+        let cancelsBefore = harness.engine.cancelCallCount
+
+        RootSplitView.stopOrganizeRun(for: appState)
+        AppCommands.stopOrganizeRun(for: appState)
+
+        XCTAssertEqual(harness.runSessionStore.status, .idle)
+        XCTAssertFalse(harness.runSessionStore.isCancelling)
+        XCTAssertGreaterThanOrEqual(harness.engine.cancelCallCount, cancelsBefore)
+    }
+
+    // CF-54b positive: when acceptedEventName is nil but an eventSuggestion is
+    // present, syncedEventName returns the suggested name.
+    @MainActor
+    func testPreviewReviewRowSyncedEventNameFallsBackToSuggestionBeforeEmpty() {
+        let suggested = PreviewReviewItem(
+            sourcePath: "/src/IMG_2.JPG",
+            identityRawValue: "20_def",
+            resolvedDate: Date(timeIntervalSince1970: 1_000_000),
+            dateSource: .photoMetadata,
+            dateConfidence: .high,
+            plannedDestinationPath: nil,
+            status: .ready,
+            issues: [],
+            eventSuggestion: EventSuggestion(
+                groupID: "g1",
+                suggestedName: "Beach Day",
+                source: .sourceFolder,
+                confidence: .medium
+            ),
+            acceptedEventName: nil
+        )
+        XCTAssertEqual(PreviewReviewPanel.syncedEventName(for: suggested), "Beach Day")
     }
 
 }

@@ -147,6 +147,27 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
         activeRunID = nil
     }
 
+    /// Returns a thread-safe closure that cancels the currently active run
+    /// without clearing `activeTask`, so callers (such as the CLI) can await
+    /// `waitForActiveRunToFinish()` before releasing `DestinationOperationLock`
+    /// (INV-19).
+    public func makeCancellationTrigger() -> @Sendable () -> Void {
+        let task = activeTask
+        let cancellationRef = activeCancellationRef
+        return {
+            cancellationRef?.cancel()
+            task?.cancel()
+        }
+    }
+
+    /// Suspends until the active run's detached worker task finishes (including
+    /// any in-flight file mutation and receipt finalization), even when the
+    /// caller's own `Task` has already been cancelled (INV-19).
+    public func waitForActiveRunToFinish() async {
+        guard let task = activeTask else { return }
+        await task.value
+    }
+
     private func setActiveTask(
         _ task: Task<Void, Never>,
         id: UUID,
@@ -566,7 +587,11 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
                     )
                     continuation.finish()
                 } catch is CancellationError {
-                    continuation.finish()
+                    if isCancelledRef.isCancelled || Task.isCancelled {
+                        continuation.finish()
+                    } else {
+                        continuation.finish(throwing: CancellationError())
+                    }
                 } catch {
                     continuation.finish(throwing: error)
                 }
@@ -995,43 +1020,71 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
             return
         }
 
-        try database.enqueuePlannedTransfers(result.transfers, runID: runID)
+        do {
+            try database.enqueuePlannedTransfers(result.transfers, runID: runID)
+        } catch {
+            // CF-49: Nothing was enqueued or copied under `runID`; release the
+            // reservation immediately so a failed enqueue never leaks allowance.
+            await authorizer.releaseMeteredWork(runID: runID)
+            throw error
+        }
+
         let errorCounter = IssueCounter()
-        let executionResult = try transferExecutor.executeQueuedJobs(
-            database: database,
-            destinationRoot: destinationURL,
-            verifyCopies: configuration.verifyCopies,
-            runLogger: runLogger,
-            status: .pending,
-            orderByInsertion: true,
-            maxConcurrentCopies: Self.maxConcurrentCopies(for: configuration),
-            observer: TransferExecutionObserver(
-                onPhaseStarted: { total, _ in
-                    continuation.yield(.phaseStarted(phase: .copy, total: total))
-                },
-                onPhaseProgress: { attempted, total, copiedCount, bytesCopied, bytesTotal, currentSourcePath in
-                    continuation.yield(
-                        .phaseProgress(
-                            phase: .copy,
-                            completed: attempted,
-                            total: total,
-                            copiedCount: copiedCount,
-                            bytesCopied: Int(bytesCopied),
-                            bytesTotal: Int(bytesTotal),
-                            currentFilePath: currentSourcePath
+        let executionResult: TransferExecutionResult
+        do {
+            executionResult = try transferExecutor.executeQueuedJobs(
+                database: database,
+                destinationRoot: destinationURL,
+                verifyCopies: configuration.verifyCopies,
+                runLogger: runLogger,
+                status: .pending,
+                filterRunID: runID,
+                orderByInsertion: true,
+                maxConcurrentCopies: Self.maxConcurrentCopies(for: configuration),
+                observer: TransferExecutionObserver(
+                    onPhaseStarted: { total, _ in
+                        continuation.yield(.phaseStarted(phase: .copy, total: total))
+                    },
+                    onPhaseProgress: { attempted, total, copiedCount, bytesCopied, bytesTotal, currentSourcePath in
+                        continuation.yield(
+                            .phaseProgress(
+                                phase: .copy,
+                                completed: attempted,
+                                total: total,
+                                copiedCount: copiedCount,
+                                bytesCopied: Int(bytesCopied),
+                                bytesTotal: Int(bytesTotal),
+                                currentFilePath: currentSourcePath
+                            )
                         )
-                    )
-                },
-                onIssue: { issue in
-                    if issue.severity == .error {
-                        errorCounter.increment()
+                    },
+                    onIssue: { issue in
+                        if issue.severity == .error {
+                            errorCounter.increment()
+                        }
+                        continuation.yield(.issue(issue))
                     }
-                    continuation.yield(.issue(issue))
+                ),
+                isCancelled: isCancelled,
+                runID: runID
+            )
+        } catch {
+            // CF-49: If execution threw before it began mutating any job, remove
+            // the unexecuted pending jobs for `runID` and release the reservation
+            // (only once zero pending jobs remain, so a future resume can never
+            // inherit a released runID). A job with a recorded mutation state
+            // may have a file in the destination and is the recovery record for
+            // it, so that outcome is ambiguous: keep the rows and settle instead.
+            if let started = try? database.mutationStartedJobCount(runID: runID), started == 0 {
+                try? database.clearPendingJobs(runID: runID)
+                if let remaining = try? database.resumableJobCount(runID: runID), remaining == 0 {
+                    await authorizer.releaseMeteredWork(runID: runID)
                 }
-            ),
-            isCancelled: isCancelled,
-            runID: runID
-        )
+            } else {
+                await settleReservation(runID: runID, database: database, authorizer: authorizer)
+            }
+            throw error
+        }
 
         // Before the cancellation check, not after: a cancel that arrives once
         // the last job has already landed leaves a settleable run, and skipping
@@ -1225,41 +1278,58 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
         }
 
         let errorCounter = IssueCounter()
-        let executionResult = try transferExecutor.executeQueuedJobs(
-            database: database,
-            destinationRoot: destinationURL,
-            verifyCopies: configuration.verifyCopies,
-            runLogger: runLogger,
-            status: .pending,
-            orderByInsertion: true,
-            maxConcurrentCopies: Self.maxConcurrentCopies(for: configuration),
-            observer: TransferExecutionObserver(
-                onPhaseStarted: { total, _ in
-                    continuation.yield(.phaseStarted(phase: .copy, total: total))
-                },
-                onPhaseProgress: { attempted, total, copiedCount, bytesCopied, bytesTotal, currentSourcePath in
-                    continuation.yield(
-                        .phaseProgress(
-                            phase: .copy,
-                            completed: attempted,
-                            total: total,
-                            copiedCount: copiedCount,
-                            bytesCopied: Int(bytesCopied),
-                            bytesTotal: Int(bytesTotal),
-                            currentFilePath: currentSourcePath
+        let executionResult: TransferExecutionResult
+        do {
+            executionResult = try transferExecutor.executeQueuedJobs(
+                database: database,
+                destinationRoot: destinationURL,
+                verifyCopies: configuration.verifyCopies,
+                runLogger: runLogger,
+                status: .pending,
+                orderByInsertion: true,
+                maxConcurrentCopies: Self.maxConcurrentCopies(for: configuration),
+                observer: TransferExecutionObserver(
+                    onPhaseStarted: { total, _ in
+                        continuation.yield(.phaseStarted(phase: .copy, total: total))
+                    },
+                    onPhaseProgress: { attempted, total, copiedCount, bytesCopied, bytesTotal, currentSourcePath in
+                        continuation.yield(
+                            .phaseProgress(
+                                phase: .copy,
+                                completed: attempted,
+                                total: total,
+                                copiedCount: copiedCount,
+                                bytesCopied: Int(bytesCopied),
+                                bytesTotal: Int(bytesTotal),
+                                currentFilePath: currentSourcePath
+                            )
                         )
-                    )
-                },
-                onIssue: { issue in
-                    if issue.severity == .error {
-                        errorCounter.increment()
+                    },
+                    onIssue: { issue in
+                        if issue.severity == .error {
+                            errorCounter.increment()
+                        }
+                        continuation.yield(.issue(issue))
                     }
-                    continuation.yield(.issue(issue))
-                }
-            ),
-            isCancelled: isCancelled,
-            runID: resumeRunID
-        )
+                ),
+                isCancelled: isCancelled,
+                runID: resumeRunID
+            )
+        } catch {
+            // CF-49: For a freshly minted fallback runID (not inherited from an
+            // earlier run's queue), release only if no job was stamped with it,
+            // which happens when the executor begins mutating that job; a
+            // stamped row could let a later resume inherit a released runID.
+            // Otherwise settle.
+            if inheritedRunID == nil,
+               let started = try? database.mutationStartedJobCount(runID: resumeRunID),
+               started == 0 {
+                await authorizer.releaseMeteredWork(runID: resumeRunID)
+            } else {
+                await settleReservation(runID: resumeRunID, database: database, authorizer: authorizer)
+            }
+            throw error
+        }
 
         await settleReservation(runID: resumeRunID, database: database, authorizer: authorizer)
 

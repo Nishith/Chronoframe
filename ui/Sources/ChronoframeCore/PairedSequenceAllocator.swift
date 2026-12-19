@@ -73,7 +73,8 @@ struct PairedSequenceAllocator {
 
     private mutating func takeNext() -> Int {
         let sequence = nextSequence
-        nextSequence += 1
+        let (next, overflow) = nextSequence.addingReportingOverflow(1)
+        nextSequence = overflow ? Int.max : next
         lastAssignedSequence = sequence
         return sequence
     }

@@ -740,4 +740,129 @@ final class ChronoframeCoreReviewOverrideBatchTests: XCTestCase {
         // The oversized request changed nothing.
         XCTAssertEqual(try scalar("SELECT COUNT(*) FROM ReviewOverrideBatches"), 1)
     }
+
+    // AGENTS-INVARIANT: 36
+    func testUndoRestoresDateConflictAcceptedSourceForTakeoutAndOtherConflicts() throws {
+        try database.saveReviewOverride(
+            ReviewOverride(
+                identity: identity(1),
+                sourcePath: path(1),
+                dateConflictAccepted: true,
+                dateConflictAcceptedSource: .takeoutMetadata
+            )
+        )
+        try database.saveReviewOverride(
+            ReviewOverride(
+                identity: identity(2),
+                sourcePath: path(2),
+                dateConflictAccepted: true,
+                dateConflictAcceptedSource: .filename
+            )
+        )
+
+        let id = UUID()
+        try apply(id, entries: [entry(1), entry(2)])
+
+        let applied1 = try XCTUnwrap(load(1))
+        XCTAssertFalse(applied1.dateConflictAccepted)
+        XCTAssertNil(applied1.dateConflictAcceptedSource)
+
+        let undo = try database.undoReviewOverrideBatch(id: id, undoneAt: baseDate.addingTimeInterval(60))
+        XCTAssertEqual(undo, ReviewOverrideBatchUndoResult(restored: 2, removed: 0, keptBecauseChanged: 0))
+
+        let takeoutAlt = DateReviewAlternative(
+            date: baseDate.addingTimeInterval(-3_600),
+            source: .takeoutMetadata
+        )
+        let filenameAlt = DateReviewAlternative(
+            date: baseDate.addingTimeInterval(-7_200),
+            source: .filename
+        )
+
+        let restored1 = try XCTUnwrap(load(1))
+        XCTAssertTrue(restored1.dateConflictAccepted)
+        XCTAssertEqual(restored1.dateConflictAcceptedSource, .takeoutMetadata)
+        XCTAssertTrue(restored1.keepsChosenDate(against: takeoutAlt))
+        XCTAssertFalse(restored1.keepsChosenDate(against: filenameAlt))
+
+        let restored2 = try XCTUnwrap(load(2))
+        XCTAssertTrue(restored2.dateConflictAccepted)
+        XCTAssertEqual(restored2.dateConflictAcceptedSource, .filename)
+        XCTAssertTrue(restored2.keepsChosenDate(against: filenameAlt))
+        XCTAssertFalse(restored2.keepsChosenDate(against: takeoutAlt))
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testUndoPreservesLegacyNullConflictSourceAndSkipsManuallyEditedConflictRow() throws {
+        // Row 1: legacy kept-date decision with nil source (must stay nil across apply/undo).
+        try database.saveReviewOverride(
+            ReviewOverride(
+                identity: identity(1),
+                sourcePath: path(1),
+                dateConflictAccepted: true,
+                dateConflictAcceptedSource: nil
+            )
+        )
+        // Row 2: Takeout conflict accepted, then manually re-dated after batch (undo must leave manual edit alone).
+        try database.saveReviewOverride(
+            ReviewOverride(
+                identity: identity(2),
+                sourcePath: path(2),
+                dateConflictAccepted: true,
+                dateConflictAcceptedSource: .takeoutMetadata
+            )
+        )
+        // Row 3: lone identity row with Takeout conflict; twin path inherits it during batch.
+        try database.saveReviewOverride(
+            ReviewOverride(
+                identity: identity(3),
+                sourcePath: path(3),
+                dateConflictAccepted: true,
+                dateConflictAcceptedSource: .takeoutMetadata
+            )
+        )
+
+        let twinPath = "/src/twin-3.jpg"
+        let id = UUID()
+        try apply(id, entries: [
+            entry(1),
+            entry(2),
+            ReviewOverrideBatchEntry(
+                identity: identity(3),
+                sourcePath: twinPath,
+                captureDate: baseDate.addingTimeInterval(3_600),
+                bucketTimeZoneOffsetSeconds: nil
+            ),
+        ])
+
+        // Manually edit row 2 after batch so batch no longer owns it.
+        let manualDate = baseDate.addingTimeInterval(86_400)
+        try database.saveReviewOverride(
+            ReviewOverride(
+                identity: identity(2),
+                sourcePath: path(2),
+                captureDate: manualDate
+            )
+        )
+
+        let undo = try database.undoReviewOverrideBatch(id: id, undoneAt: baseDate.addingTimeInterval(120))
+        XCTAssertEqual(undo, ReviewOverrideBatchUndoResult(restored: 1, removed: 1, keptBecauseChanged: 1))
+
+        // Row 1 restored with legacy nil source.
+        let restored1 = try XCTUnwrap(load(1))
+        XCTAssertTrue(restored1.dateConflictAccepted)
+        XCTAssertNil(restored1.dateConflictAcceptedSource)
+
+        // Row 2 kept manual edit untouched (negative case: undo must not clobber post-batch manual edit).
+        let kept2 = try XCTUnwrap(load(2))
+        XCTAssertEqual(kept2.captureDate, manualDate)
+        XCTAssertFalse(kept2.dateConflictAccepted)
+        XCTAssertNil(kept2.dateConflictAcceptedSource)
+
+        // Twin row deleted; original lone identity row untouched with Takeout source intact.
+        XCTAssertNil(try database.loadReviewOverride(identity: identity(3), sourcePath: twinPath))
+        let original3 = try XCTUnwrap(load(3))
+        XCTAssertTrue(original3.dateConflictAccepted)
+        XCTAssertEqual(original3.dateConflictAcceptedSource, .takeoutMetadata)
+    }
 }

@@ -209,10 +209,11 @@ public struct TransferExecutor: Sendable {
     public static let maxCollisionCount = 9_999
     public static let destinationCacheBatchSize = 256
 
-    // Matches Chronoframe's own .tmp files only. Update both sides if the
-    // filename convention changes.
+    // Matches Chronoframe's own .tmp files only (including `-edited` variants
+    // and `.supplemental-metadata.json` Takeout sidecars). Update both sides if
+    // the filename convention changes.
     private static let chronoframeTmpPattern: NSRegularExpression? = try? NSRegularExpression(
-        pattern: #"^(?:\d{4}-\d{2}-\d{2}|Unknown)_\d+(?:_collision_\d+)?\.[a-zA-Z0-9]+(?:\.[a-zA-Z0-9]+(?=\.[0-9a-fA-F-]{36}\.tmp$))?(?:\.[0-9a-fA-F-]{36})?\.tmp$"#
+        pattern: #"^(?:\d{4}-\d{2}-\d{2}|Unknown)_\d+(?:_collision_\d+)?(?:(?i:-edited))?(?:_collision_\d+)?\.[a-zA-Z0-9]+(?:(?:\.[a-zA-Z0-9]+|(?i:\.supplemental-metadata(?:_collision_\d+)?\.json))(?=\.[0-9a-fA-F-]{36}\.tmp$))?(?:\.[0-9a-fA-F-]{36})?\.tmp$"#
     )
 
     public var fileHasher: FileIdentityHasher
@@ -336,6 +337,29 @@ public struct TransferExecutor: Sendable {
     /// Best-effort: any failure leaves the PENDING receipt + spool in
     /// place for the next attempt. Returns the number of receipts
     /// successfully consolidated.
+    enum OrganizeReceiptRecoveryOutcome: Sendable, Equatable {
+        case notPending
+        case recovered
+        case failed
+    }
+
+    func recoverPendingOrganizeReceipt(at receiptURL: URL, logsDirectory: URL) -> OrganizeReceiptRecoveryOutcome {
+        guard let data = try? Data(contentsOf: receiptURL),
+              let raw = try? JSONSerialization.jsonObject(with: data),
+              let receipt = raw as? [String: Any],
+              (receipt["status"] as? String) == "PENDING"
+        else {
+            return .notPending
+        }
+        let stem = receiptURL.deletingPathExtension().lastPathComponent
+        let spoolURL = logsDirectory.appendingPathComponent("\(stem).transfers.tmp")
+        return consolidatePendingReceipt(
+            receiptURL: receiptURL,
+            spoolURL: spoolURL,
+            header: receipt
+        ) ? .recovered : .failed
+    }
+
     @discardableResult
     public func recoverInterruptedRuns(at destinationRoot: URL) -> Int {
         let logsDirectory = destinationRoot.appendingPathComponent(
@@ -353,22 +377,7 @@ public struct TransferExecutor: Sendable {
         for receiptURL in files where receiptURL.lastPathComponent.hasPrefix(
             EngineArtifactLayout.chronoframeDefault.auditReceiptPrefix
         ) && receiptURL.pathExtension == "json" {
-            guard let data = try? Data(contentsOf: receiptURL),
-                  let raw = try? JSONSerialization.jsonObject(with: data),
-                  let receipt = raw as? [String: Any],
-                  (receipt["status"] as? String) == "PENDING"
-            else {
-                continue
-            }
-            let stem = receiptURL.deletingPathExtension().lastPathComponent
-            let spoolURL = logsDirectory.appendingPathComponent("\(stem).transfers.tmp")
-            // Try to consolidate; on failure, leave the receipt for the
-            // next pass instead of removing it.
-            if consolidatePendingReceipt(
-                receiptURL: receiptURL,
-                spoolURL: spoolURL,
-                header: receipt
-            ) {
+            if recoverPendingOrganizeReceipt(at: receiptURL, logsDirectory: logsDirectory) == .recovered {
                 recovered += 1
             }
         }
@@ -386,20 +395,25 @@ public struct TransferExecutor: Sendable {
         // matching what `pipeTransferSpool` writes into the receipt's
         // "transfers" array during normal `finish()`.
         let spoolBody: String
-        if FileManager.default.fileExists(atPath: spoolURL.path) {
-            do {
-                let data = try DestinationMetadataFile.readContents(at: spoolURL)
-                spoolBody = String(data: data, encoding: .utf8) ?? ""
-            } catch is DestinationMetadataUnsafeError {
-                // A link or special file at the spool's name is not the journal
-                // this run wrote. Leave the receipt PENDING and the entry in
-                // place rather than splice another file's bytes into it.
-                return false
-            } catch {
+        do {
+            if let data = try DestinationMetadataFile.readContentsIfPresent(at: spoolURL) {
+                // Each kept line keeps its newline so the `,\n` framing that
+                // `sanitizedSpoolBody` splits on survives a dropped line.
+                spoolBody = JournalLines.validUTF8(in: data).map { $0 + "\n" }.joined()
+            } else {
                 spoolBody = ""
             }
-        } else {
-            spoolBody = ""
+        } catch is DestinationMetadataUnsafeError {
+            // A link or special file at the spool's name is not the journal
+            // this run wrote. Leave the receipt PENDING and the entry in
+            // place rather than splice another file's bytes into it.
+            return false
+        } catch {
+            // Any other read failure (EACCES, EIO, a NAS timeout) says nothing
+            // about what the run copied. Finalizing now would write an ABORTED
+            // receipt with no transfers and delete the spool, losing revert for
+            // every file it lists. Leave both for a later recovery.
+            return false
         }
 
         // Compose a final receipt that reflects "this run was
@@ -547,6 +561,7 @@ public struct TransferExecutor: Sendable {
         verifyCopies: Bool,
         runLogger: PersistentRunLogger,
         status: CopyJobStatus = .pending,
+        filterRunID: UUID? = nil,
         orderByInsertion: Bool = true,
         batchSize: Int = 512,
         maxConcurrentCopies: Int = 1,
@@ -569,10 +584,11 @@ public struct TransferExecutor: Sendable {
         #endif
 
         if maxConcurrentCopies > 1 {
-            let totalJobs = try database.queuedJobCount(status: status)
+            let totalJobs = try database.queuedJobCount(status: status, runID: filterRunID)
             let bytesTotal = try totalBytesForQueuedJobs(
                 database: database,
                 status: status,
+                runID: filterRunID,
                 orderByInsertion: orderByInsertion,
                 batchSize: batchSize
             )
@@ -602,6 +618,7 @@ public struct TransferExecutor: Sendable {
             do {
                 try database.enumerateQueuedJobBatches(
                     status: status,
+                    runID: filterRunID,
                     orderByInsertion: orderByInsertion,
                     batchSize: batchSize
                 ) { batch in
@@ -663,10 +680,11 @@ public struct TransferExecutor: Sendable {
             return try context.finish(attemptedJobs: attemptedJobs)
         }
 
-        let totalJobs = try database.queuedJobCount(status: status)
+        let totalJobs = try database.queuedJobCount(status: status, runID: filterRunID)
         let bytesTotal = try totalBytesForQueuedJobs(
             database: database,
             status: status,
+            runID: filterRunID,
             orderByInsertion: orderByInsertion,
             batchSize: batchSize
         )
@@ -695,6 +713,7 @@ public struct TransferExecutor: Sendable {
         do {
             try database.enumerateQueuedJobBatches(
                 status: status,
+                runID: filterRunID,
                 orderByInsertion: orderByInsertion,
                 batchSize: batchSize
             ) { batch in
@@ -980,13 +999,24 @@ public struct TransferExecutor: Sendable {
         let temporaryDestinationPath = try uniqueTemporaryCopyPath(for: requestedDestinationPath)
 
         do {
-            try copyFileContents(from: sourcePath, to: temporaryDestinationPath, policy: policy, onMetadataFailure: {
-                onIssue(RunIssue(
-                    severity: .warning,
-                    message: "Chronoframe copied and verified this file, but the network folder didn't accept some of its Finder metadata (tags, permissions or dates): \(requestedDestinationPath)"
-                ))
-            })
-            try fsyncFile(atPath: temporaryDestinationPath, policy: policy)
+            if policy.isRemote {
+                // On network shares, copy data and flush while the temp file is
+                // still writable (so SMB2 FLUSH has write access even for 0444/0400
+                // source files), then apply best-effort metadata (CF-06, INV-02/28).
+                guard fileCopyStrategy.copyData(sourcePath, temporaryDestinationPath) == 0 else {
+                    throw currentPOSIXError()
+                }
+                try fsyncFile(atPath: temporaryDestinationPath, policy: policy)
+                if fileCopyStrategy.copyMetadata(sourcePath, temporaryDestinationPath) != 0 {
+                    onIssue(RunIssue(
+                        severity: .warning,
+                        message: "Chronoframe copied and verified this file, but the network folder didn't accept some of its Finder metadata (tags, permissions or dates): \(requestedDestinationPath)"
+                    ))
+                }
+            } else {
+                try copyFileContents(from: sourcePath, to: temporaryDestinationPath, policy: policy)
+                try fsyncFile(atPath: temporaryDestinationPath, policy: policy)
+            }
             return temporaryDestinationPath
         } catch {
             if FileManager.default.fileExists(atPath: temporaryDestinationPath) {
@@ -1071,8 +1101,13 @@ public struct TransferExecutor: Sendable {
         )
     }
 
+    private static func pathEntryExists(atPath path: String) -> Bool {
+        var st = stat()
+        return path.withCString { lstat($0, &st) == 0 }
+    }
+
     func collisionResolvedPath(for requestedPath: String) throws -> String {
-        if !FileManager.default.fileExists(atPath: requestedPath) {
+        if !Self.pathEntryExists(atPath: requestedPath) {
             return requestedPath
         }
 
@@ -1090,7 +1125,7 @@ public struct TransferExecutor: Sendable {
             }
 
             let candidatePath = destinationDirectoryURL.appendingPathComponent(filename).path
-            if !FileManager.default.fileExists(atPath: candidatePath) {
+            if !Self.pathEntryExists(atPath: candidatePath) {
                 return candidatePath
             }
         }
@@ -1101,7 +1136,7 @@ public struct TransferExecutor: Sendable {
     private func uniqueTemporaryCopyPath(for requestedPath: String) throws -> String {
         for _ in 0...Self.maxCollisionCount {
             let candidatePath = "\(requestedPath).\(UUID().uuidString)\(Self.orphanedTemporarySuffix)"
-            if !FileManager.default.fileExists(atPath: candidatePath) {
+            if !Self.pathEntryExists(atPath: candidatePath) {
                 return candidatePath
             }
         }
@@ -1197,7 +1232,13 @@ public struct TransferExecutor: Sendable {
     }
 
     private func fsyncFile(atPath path: String, policy: NASRemoteCopyPolicy = .local) throws {
-        let fileDescriptor = open(path, policy.isRemote ? (O_RDWR | O_CLOEXEC | O_NOFOLLOW) : O_RDWR)
+        var fileDescriptor = open(path, O_RDWR | O_CLOEXEC | O_NOFOLLOW)
+        if fileDescriptor < 0, errno == EACCES {
+            // Read-only source files (0444/0400, e.g. locked SD cards) carry their
+            // mode onto the copied temp file; macOS F_FULLFSYNC/fsync operate on an
+            // O_RDONLY descriptor (CF-06, INV-02).
+            fileDescriptor = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW)
+        }
         guard fileDescriptor >= 0 else {
             throw currentPOSIXError()
         }
@@ -1355,12 +1396,14 @@ public struct TransferExecutor: Sendable {
     private func totalBytesForQueuedJobs(
         database: OrganizerDatabase,
         status: CopyJobStatus,
+        runID: UUID? = nil,
         orderByInsertion: Bool,
         batchSize: Int
     ) throws -> Int64 {
         var bytesTotal: Int64 = 0
         try database.enumerateQueuedJobBatches(
             status: status,
+            runID: runID,
             orderByInsertion: orderByInsertion,
             batchSize: batchSize
         ) { batch in
@@ -1640,7 +1683,7 @@ final class StreamingAuditReceiptWriter {
             try pipeTransferSpool(into: receiptHandle)
             try receiptHandle.write(contentsOf: Data("\n  ]\n}\n".utf8))
 
-            _ = fcntl(receiptHandle.fileDescriptor, F_FULLFSYNC)
+            try ReceiptDurability.flushFileDescriptor(receiptHandle.fileDescriptor, for: temporaryReceiptURL)
             try receiptHandle.close()
 
             try DestinationMetadataFile.renameReplacing(temporaryReceiptURL, with: finalReceiptURL)

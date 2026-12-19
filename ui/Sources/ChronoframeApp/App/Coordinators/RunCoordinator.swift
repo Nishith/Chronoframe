@@ -114,6 +114,7 @@ final class RunCoordinator {
     }
 
     func startPreview() async {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         guard canStartRun() else { return }
         lastTransferOrigin = nil
         // A Setup-driven preview replaces any pending import (watched or Photos).
@@ -132,7 +133,7 @@ final class RunCoordinator {
     /// gate on `canStartRun()` (which validates Setup paths) — the
     /// context carries its own validated source and destination.
     func startPreview(importContext: WatchedImportContext) async {
-        guard !runSessionStore.isRunning else { return }
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         lastTransferOrigin = nil
         // Only one import may be pending at a time.
         discardPhotosImportContext()
@@ -153,9 +154,13 @@ final class RunCoordinator {
         photosImportContext: PhotosImportContext,
         editedVersionCounts: PhotosImportEditedVersionCounts? = nil
     ) async {
-        guard !runSessionStore.isRunning else { return }
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         lastTransferOrigin = nil
         activeWatchedImportContext = nil
+        if let prior = activePhotosImportContext,
+           prior.stagingDirectoryURL.standardizedFileURL.path != photosImportContext.stagingDirectoryURL.standardizedFileURL.path {
+            cleanupPhotosStaging(prior)
+        }
         activePhotosImportContext = photosImportContext
         photosImportEditedVersionCounts = editedVersionCounts
         navigate(.organize(.run))
@@ -197,6 +202,7 @@ final class RunCoordinator {
     ///   context it belongs to — a batch offered during a watched-source or
     ///   Photos import has to run against that same source, not the Setup one.
     func startTransfer(batch: FreeTestBatchSelection? = nil) async {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         lastTransferOrigin = nil
         if let context = activeWatchedImportContext {
             await startWatchedTransfer(context: context, batch: batch)

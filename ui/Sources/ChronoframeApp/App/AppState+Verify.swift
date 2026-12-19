@@ -47,13 +47,15 @@ extension AppState {
     /// store follows it. When it doesn't, most often because the drive isn't
     /// connected, the store keeps the saved path: a check then says the folder can't
     /// be opened right now, and the next check resolves the bookmark again.
-    func restoreVerifyFolder() {
+    /// `mounting: .never` at launch and for scheduled checks; a check the user
+    /// starts may mount the drive or share (CF-25).
+    func restoreVerifyFolder(mounting: BookmarkMounting = .allowed) {
         guard verifyStore.phase == .idle || verifyStore.phase == .noFolder,
               let bookmark = preferencesStore.bookmark(for: Self.verifyBookmarkKey)
         else { return }
         let url: URL
         let bookmarkResolved: Bool
-        if let resolved = folderAccessService.resolveBookmark(bookmark) {
+        if let resolved = folderAccessService.resolveBookmark(bookmark, mounting: mounting) {
             if let refreshed = resolved.refreshedBookmark {
                 preferencesStore.storeBookmark(refreshed)
             }
@@ -63,21 +65,42 @@ extension AppState {
             url = URL(fileURLWithPath: bookmark.path, isDirectory: true)
             bookmarkResolved = false
         }
+        let didAccess = bookmarkResolved ? url.startAccessingSecurityScopedResource() : false
+        defer {
+            if didAccess {
+                url.stopAccessingSecurityScopedResource()
+            }
+        }
         verifyStore.configure(
             libraryIdentity: verifyLibraryIdentity(for: url, savedPath: bookmark.path, bookmarkResolved: bookmarkResolved),
             libraryURL: URL(fileURLWithPath: url.path, isDirectory: true)
         )
     }
 
-    /// A key for the folder itself rather than its path: the volume and the folder's
-    /// inode, which survive a rename or move on the same volume. `nil` when the folder
-    /// can't be read right now (an unplugged drive).
-    static func verifyFolderKey(for url: URL) -> String? {
+    /// A key for the folder itself rather than its path: the stable volume
+    /// identifier (UUID or remount URL) and the folder's inode, which survive a
+    /// rename or move on the same volume. Returns `nil` when the folder can't be
+    /// read or sits on a volume with no stable identifier — never an ephemeral
+    /// `device-\(st_dev)` that changes across remounts (CF-44).
+    static func verifyFolderKey(
+        for url: URL,
+        volumeIdentifiers: (URL) -> (uuid: String?, remountURL: URL?) = defaultVerifyVolumeIdentifiers
+    ) -> String? {
         var info = stat()
         guard stat(url.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR else { return nil }
-        let volume = (try? url.resourceValues(forKeys: [.volumeUUIDStringKey]))?.volumeUUIDString
-            ?? "device-\(info.st_dev)"
-        return "\(volume):\(info.st_ino)"
+        let identifiers = volumeIdentifiers(url)
+        if let uuid = identifiers.uuid, !uuid.isEmpty {
+            return "\(uuid):\(info.st_ino)"
+        }
+        if let remount = identifiers.remountURL?.absoluteString, !remount.isEmpty {
+            return "remount:\(remount):\(info.st_ino)"
+        }
+        return nil
+    }
+
+    private nonisolated static func defaultVerifyVolumeIdentifiers(for url: URL) -> (uuid: String?, remountURL: URL?) {
+        let values = try? url.resourceValues(forKeys: [.volumeUUIDStringKey, .volumeURLForRemountingKey])
+        return (values?.volumeUUIDString, values?.volumeURLForRemounting)
     }
 
     /// The Verify folder's identity, keyed by the folder itself (`verifyFolderKey`), not
@@ -152,10 +175,10 @@ extension AppState {
     /// check. The bookmark is resolved again first, so a drive connected since launch
     /// or a renamed folder is picked up.
     func runVerify() async {
-        restoreVerifyFolder()
-        guard verifyStore.libraryURL != nil else { return }
         let scope = scopedAccess(forKeys: [Self.verifyBookmarkKey])
         defer { scope?.close() }
+        restoreVerifyFolder()
+        guard verifyStore.libraryURL != nil else { return }
         await verifyStore.verify(scheduleInterval: verifyCheckInterval)
     }
 
@@ -193,10 +216,10 @@ extension AppState {
     @discardableResult
     func runScheduledVerifyTick(now: Date = Date()) async -> Bool {
         guard verifyScheduledChecksAllowed else { return false }
-        restoreVerifyFolder()
-        guard verifyStore.libraryURL != nil else { return false }
-        let scope = scopedAccess(forKeys: [Self.verifyBookmarkKey])
+        let scope = scopedAccess(forKeys: [Self.verifyBookmarkKey], mounting: .never)
         defer { scope?.close() }
+        restoreVerifyFolder(mounting: .never)
+        guard verifyStore.libraryURL != nil else { return false }
         return await verifyStore.runDueCheckIfNeeded(interval: verifyCheckInterval, enabled: true, now: now)
     }
 

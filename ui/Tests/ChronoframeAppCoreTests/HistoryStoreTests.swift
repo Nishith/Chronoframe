@@ -272,6 +272,127 @@ final class HistoryStoreTests: XCTestCase {
             "Chronoframe could not refresh History. Check that the destination drive is connected, then try again. Details: History index failed"
         )
     }
+
+    // CF-37: History mutations must acquire and close destination security scope.
+    func testHistoryMutationsAcquireAndCloseDestinationSecurityScope() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("HistoryScope-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let fileA = root.appendingPathComponent("a.json")
+        let fileB = root.appendingPathComponent("b.json")
+        try Data("{}".utf8).write(to: fileA)
+        try Data("{}".utf8).write(to: fileB)
+
+        let entryA = RunHistoryEntry(kind: .auditReceipt, title: "A", path: fileA.path, createdAt: Date())
+        let entryB = RunHistoryEntry(kind: .auditReceipt, title: "B", path: fileB.path, createdAt: Date())
+
+        var requestedRoots: [String] = []
+        var openScopeCount = 0
+        var scopeOpenDuringTrash = false
+
+        let store = HistoryStore(
+            entries: [entryA, entryB],
+            destinationRoot: root.path,
+            trashItem: { url in
+                scopeOpenDuringTrash = openScopeCount > 0
+                try FileManager.default.removeItem(at: url)
+            }
+        )
+        store.setDestinationScopeProvider { dest in
+            requestedRoots.append(dest)
+            openScopeCount += 1
+            return SecurityScopedFolderAccess(onClose: { _ in
+                openScopeCount -= 1
+            })
+        }
+
+        // 1. remove(entry:)
+        store.remove(entry: entryA)
+        XCTAssertTrue(scopeOpenDuringTrash, "remove(entry:) must hold destination security scope while trashing")
+        XCTAssertEqual(requestedRoots, [root.path])
+        XCTAssertEqual(openScopeCount, 0)
+
+        // 2. removeAll()
+        scopeOpenDuringTrash = false
+        store.removeAll()
+        XCTAssertTrue(scopeOpenDuringTrash, "removeAll() must hold destination security scope while trashing")
+        XCTAssertEqual(requestedRoots, [root.path, root.path])
+        XCTAssertEqual(openScopeCount, 0)
+
+        // 3. removeTransferredSource(_:)
+        let now = Date()
+        let record = TransferredSourceRecord(
+            sourcePath: "/tmp/card",
+            firstTransferredAt: now,
+            lastTransferredAt: now,
+            runCount: 1,
+            lastCopiedCount: 5,
+            totalCopiedCount: 5
+        )
+        store.removeTransferredSource(record)
+        XCTAssertEqual(requestedRoots, [root.path, root.path, root.path])
+        XCTAssertEqual(openScopeCount, 0)
+
+        // 4. recordSuccessfulTransfer(_:)
+        store.recordSuccessfulTransfer(sourcePath: "/tmp/card", destinationRoot: root.path, copiedCount: 2)
+        XCTAssertEqual(requestedRoots, [root.path, root.path, root.path, root.path])
+        XCTAssertEqual(openScopeCount, 0)
+    }
+
+    // CF-37 negative: empty destinationRoot does not request scope, and a failing
+    // trashItem still closes the acquired security scope cleanly.
+    func testHistoryMutationScopeClosedOnTrashErrorAndSkippedForEmptyRoot() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("HistoryScopeNeg-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let file = root.appendingPathComponent("locked.json")
+        try Data("{}".utf8).write(to: file)
+        let entry = RunHistoryEntry(kind: .auditReceipt, title: "Locked", path: file.path, createdAt: Date())
+
+        var requestedRoots: [String] = []
+        var openScopeCount = 0
+        struct TrashError: Error {}
+
+        let failingStore = HistoryStore(
+            entries: [entry],
+            destinationRoot: root.path,
+            trashItem: { _ in throw TrashError() }
+        )
+        failingStore.setDestinationScopeProvider { dest in
+            requestedRoots.append(dest)
+            openScopeCount += 1
+            return SecurityScopedFolderAccess(onClose: { _ in openScopeCount -= 1 })
+        }
+        failingStore.remove(entry: entry)
+        XCTAssertEqual(requestedRoots, [root.path])
+        XCTAssertEqual(openScopeCount, 0, "Security scope must close even when trashItem throws")
+        XCTAssertNotNil(failingStore.lastRefreshError)
+
+        // Empty destinationRoot must not invoke destinationScopeProvider.
+        var emptyRequests = 0
+        let emptyStore = HistoryStore(entries: [], destinationRoot: "")
+        emptyStore.setDestinationScopeProvider { _ in
+            emptyRequests += 1
+            return SecurityScopedFolderAccess()
+        }
+        let now = Date()
+        emptyStore.removeAll()
+        emptyStore.removeTransferredSource(
+            TransferredSourceRecord(
+                sourcePath: "/tmp/card",
+                firstTransferredAt: now,
+                lastTransferredAt: now,
+                runCount: 1,
+                lastCopiedCount: 1,
+                totalCopiedCount: 1
+            )
+        )
+        XCTAssertEqual(emptyRequests, 0)
+    }
 }
 
 private final class RetryingHistoryIndexer: RunHistoryIndexing, @unchecked Sendable {

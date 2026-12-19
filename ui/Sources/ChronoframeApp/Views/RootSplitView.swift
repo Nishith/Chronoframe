@@ -16,6 +16,12 @@ struct RootSplitView: View {
         self._deduplicateSessionStore = ObservedObject(wrappedValue: appState.deduplicateSessionStore)
     }
 
+    /// Toolbar Stop belongs to the Organize run indicator (`runSessionStore.isRunning`)
+    /// and must stop Organize regardless of which sidebar tab is visible (CF-47).
+    static func stopOrganizeRun(for appState: AppState) {
+        appState.cancelOrganizeRun()
+    }
+
     // AppState's computed refusal crosses into two independent stores. The
     // presenting view must observe both, including a dedupe commit that is
     // refused after its confirmation dialog has closed.
@@ -39,10 +45,11 @@ struct RootSplitView: View {
             ToolbarItemGroup(placement: .primaryAction) {
                 if runSessionStore.isRunning {
                     Button(role: .destructive) {
-                        appState.cancelRun()
+                        Self.stopOrganizeRun(for: appState)
                     } label: {
                         Label("Stop", systemImage: "stop.fill")
                     }
+                    .disabled(runSessionStore.isCancelling)
                 }
             }
         }

@@ -409,9 +409,15 @@ final class PhotosImportStoreTests: XCTestCase {
     }
 
     @MainActor
-    func testCleanupStagingRemovesDirectory() async {
+    func testCleanupStagingRemovesDirectory() async throws {
         let staging = stagingParent()
-        defer { try? FileManager.default.removeItem(at: staging) }
+        let destination = FileManager.default.temporaryDirectory
+            .appendingPathComponent("photos-cleanup-dest-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.removeItem(at: staging)
+            try? FileManager.default.removeItem(at: destination)
+        }
         let store = makeStore(
             albums: [album("all", count: 1)],
             assetsByAlbum: ["all": [asset("a")]],
@@ -421,7 +427,7 @@ final class PhotosImportStoreTests: XCTestCase {
         store.loadAlbumsIfAuthorized()
         store.toggleSelection("a")
         let context = await store.prepareImport(
-            destination: PhotosImportStore.DestinationCapture(path: "/tmp/dest", bookmarkKeys: [])
+            destination: PhotosImportStore.DestinationCapture(path: destination.path, bookmarkKeys: [])
         )
         let unwrapped = try! XCTUnwrap(context)
         XCTAssertTrue(FileManager.default.fileExists(atPath: unwrapped.stagingDirectoryURL.path))

@@ -118,4 +118,22 @@ public protocol GuardianEngine: Sendable {
     /// Execute a verified-restore run. Overwrites the library only from a mirror copy
     /// that re-verifies against the trusted digest at commit time.
     func runRestore(context: GuardianRestoreContext) async throws -> GuardianRestoreExecutionResult
+
+    /// Reconcile any interrupted Guardian restore journals for `libraryURL` under
+    /// the library lock. Never called by read-only scan/Verify (INV-23, INV-25).
+    @discardableResult
+    func recoverInterruptedRestores(
+        libraryURL: URL,
+        libraryIdentity: GuardianLibraryIdentity
+    ) async throws -> [String]
+}
+
+public extension GuardianEngine {
+    @discardableResult
+    func recoverInterruptedRestores(
+        libraryURL: URL,
+        libraryIdentity: GuardianLibraryIdentity
+    ) async throws -> [String] {
+        []
+    }
 }

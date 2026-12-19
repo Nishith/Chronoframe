@@ -153,7 +153,7 @@ public enum DestinationMetadataFile {
         let (handle, temporaryURL) = try createTemporary(beside: url)
         do {
             try body(handle)
-            _ = fcntl(handle.fileDescriptor, F_FULLFSYNC)
+            try ReceiptDurability.flushFileDescriptor(handle.fileDescriptor, for: temporaryURL)
             try handle.close()
             try renameReplacing(temporaryURL, with: url)
         } catch {
