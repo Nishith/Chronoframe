@@ -19,6 +19,9 @@ struct ProtectedFoldersCardModel: Equatable {
     let rows: [Row]
     /// The list exists but cannot be read.
     let isUnreadable: Bool
+    /// The Deduplicate folder cannot be reached, so its list cannot be read. No rows, no Add
+    /// Folder and no Start a New List: only plugging the drive in or choosing the folder again helps.
+    let isRootUnreachable: Bool
     let status: DeduplicateSessionStore.Status
 
     init(rules: ResolvedDeduplicateFolderRules, rootPath: String, status: DeduplicateSessionStore.Status) {
@@ -31,7 +34,7 @@ struct ProtectedFoldersCardModel: Equatable {
                 if statusLines[relativePath] == nil {
                     statusLines[relativePath] = ProtectedFoldersCopy.statusLine(for: problem)
                 }
-            case .unreadable:
+            case .unreadable, .rootUnreachable:
                 break
             }
         }
@@ -40,6 +43,7 @@ struct ProtectedFoldersCardModel: Equatable {
             return Row(relativePath: relative, statusLine: statusLines[relative])
         }
         self.isUnreadable = rules.problems.contains(.unreadable)
+        self.isRootUnreachable = rules.problems.contains(.rootUnreachable)
         self.status = status
     }
 
@@ -51,13 +55,13 @@ struct ProtectedFoldersCardModel: Equatable {
         }
     }
 
-    var showsRows: Bool { !isUnreadable }
+    var showsRows: Bool { !isUnreadable && !isRootUnreachable }
 
     /// An unreadable list gets "Start a New List" instead of rows, and no Add Folder: a new
     /// folder is never written over a list that could not be read.
     var showsStartNewList: Bool { isUnreadable }
 
-    var showsAddFolder: Bool { !isUnreadable }
+    var showsAddFolder: Bool { !isUnreadable && !isRootUnreachable }
 
     var canAdd: Bool { showsAddFolder && !isBusy }
 
@@ -97,6 +101,13 @@ struct ProtectedFoldersCard: View {
                     ForEach(model.rows) { row in
                         folderRow(row, canRemove: model.canRemove)
                     }
+                }
+
+                if model.isRootUnreachable {
+                    Text(verbatim: ProtectedFoldersCopy.rootUnreachable)
+                        .font(.caption)
+                        .foregroundStyle(DesignTokens.ColorSystem.statusWarning)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 HStack(spacing: 8) {

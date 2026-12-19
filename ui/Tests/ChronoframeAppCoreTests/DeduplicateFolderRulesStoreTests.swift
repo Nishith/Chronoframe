@@ -234,17 +234,38 @@ final class DeduplicateFolderRulesStoreTests: XCTestCase {
     }
 
     // AGENTS-INVARIANT: 35
-    func testUnavailableRootWithIdentityKeyedRulesLoadsAsUnreadableNotNone() throws {
+    func testUnavailableRootWithIdentityKeyedRulesLoadsAsRootUnreachableNotNone() throws {
         let store = makeStore()
         // Saving on a real root writes `id-<sha256>.json` and removes any legacy path-keyed file.
         try store.save(makeRules(protected: ["Family"]))
         XCTAssertFalse(FileManager.default.fileExists(atPath: ruleFileURL(for: root.path).path))
 
         // Simulate the volume disconnecting or the root becoming unavailable so
-        // `folderIdentityKey(for:)` returns nil (CF-21). Fail closed as `.unreadable`.
+        // `folderIdentityKey(for:)` returns nil (CF-21). Fail closed as `.rootUnreachable`:
+        // still a block, but not a claim that the list is broken.
         try FileManager.default.removeItem(at: root)
         XCTAssertNil(DeduplicateFolderRulesFileStore.folderIdentityKey(for: root.path))
-        XCTAssertEqual(store.load(folderPath: root.path), .unreadable)
+        XCTAssertEqual(store.load(folderPath: root.path), .rootUnreachable)
+    }
+
+    // AGENTS-INVARIANT: 35
+    func testUnreachableRootIsRootUnreachableWhenOnlyAnotherLibrarysRulesExist() throws {
+        let store = makeStore()
+        // Library A has protected folders on disk.
+        try store.save(makeRules(protected: ["Family"]))
+        // Library B is on a drive that is not plugged in: it never had a list of its own.
+        let unpluggedRoot = base.appendingPathComponent("UnpluggedDrive/Photos", isDirectory: true)
+        XCTAssertNil(DeduplicateFolderRulesFileStore.folderIdentityKey(for: unpluggedRoot.path))
+
+        let load = store.load(folderPath: unpluggedRoot.path)
+
+        XCTAssertEqual(load, .rootUnreachable, "Another library's list must not read as a broken list for this one")
+        // It still blocks every removal: the resolver reports a problem, and no folders are protected.
+        let resolved = DeduplicateFolderRulesResolver.resolve(load, root: unpluggedRoot.path)
+        XCTAssertEqual(resolved.problems, [.rootUnreachable])
+        XCTAssertTrue(resolved.protectedFolders.isEmpty)
+        // And the other library's list is untouched.
+        XCTAssertEqual(store.load(folderPath: root.path), .loaded(makeRules(protected: ["Family"])))
     }
 
     // AGENTS-INVARIANT: 35

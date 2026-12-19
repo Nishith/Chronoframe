@@ -233,6 +233,72 @@ final class ProtectedFoldersCardModelTests: XCTestCase {
         XCTAssertEqual(readable.rows.map(\.relativePath), ["Albums/Best Of"])
     }
 
+    /// Library A has a saved list; the current Deduplicate folder is B, on a drive that is not plugged in.
+    private func pointAtAnUnpluggedFolder(_ rig: ProtectedFoldersRig) throws -> URL {
+        try rig.saveRules(["Albums/Best Of"])
+        let unplugged = rig.scratch.appendingPathComponent("UnpluggedDrive/Photos", isDirectory: true)
+        XCTAssertNil(DeduplicateFolderRulesFileStore.folderIdentityKey(for: unplugged.path))
+        rig.harness.preferencesStore.lastDeduplicateDestinationPath = unplugged.path
+        rig.appState.refreshDeduplicateFolderRules()
+        return unplugged
+    }
+
+    // AGENTS-INVARIANT: 35
+    func testUnreachableFolderBlocksRemovalButOffersNoStartNewList() throws {
+        let rig = try makeRig()
+        _ = try pointAtAnUnpluggedFolder(rig)
+
+        XCTAssertEqual(rig.appState.deduplicateFolderRules.problems, [.rootUnreachable])
+        XCTAssertEqual(rig.appState.deduplicateSessionStore.protectionBlock?.problems, [.rootUnreachable], "Removal stays blocked")
+        let model = rig.model(status: .idle)
+        XCTAssertTrue(model.isRootUnreachable)
+        XCTAssertFalse(model.isUnreadable, "Another library's list is not a broken list for this folder")
+        XCTAssertTrue(model.rows.isEmpty)
+        XCTAssertFalse(model.showsStartNewList, "Start a New List would not fix an unplugged drive")
+        XCTAssertFalse(model.canStartNewList)
+        XCTAssertFalse(model.showsAddFolder)
+        XCTAssertFalse(model.canAdd)
+        XCTAssertFalse(model.canRemove)
+        XCTAssertEqual(
+            ProtectedFoldersCopy.blockNote(for: rig.appState.deduplicateFolderRules.problems),
+            ProtectedFoldersCopy.blockedRootUnreachable
+        )
+    }
+
+    // AGENTS-INVARIANT: 35
+    func testResetAndAddAreRefusedForAnUnreachableFolderAndLeaveOtherListsAlone() throws {
+        let rig = try makeRig()
+        _ = try pointAtAnUnpluggedFolder(rig)
+
+        rig.appState.resetProtectedFolders()
+
+        XCTAssertNil(rig.appState.transientErrorMessage, "Reset does nothing, so it must not report a failed save")
+        XCTAssertEqual(rig.appState.deduplicateFolderRules.problems, [.rootUnreachable])
+        XCTAssertNotNil(rig.appState.deduplicateSessionStore.protectionBlock)
+
+        rig.appState.addProtectedFolder(rig.other)
+
+        XCTAssertEqual(rig.appState.transientErrorMessage, ProtectedFoldersCopy.blockedRootUnreachable)
+        XCTAssertEqual(rig.appState.deduplicateFolderRules.problems, [.rootUnreachable])
+        guard case let .loaded(rules) = rig.rulesStore.load(folderPath: rig.root.path) else {
+            return XCTFail("The reachable library's list must survive")
+        }
+        XCTAssertEqual(rules.protectedRelativePaths, ["Albums/Best Of"])
+    }
+
+    func testPluggingTheFolderBackClearsTheBlock() throws {
+        let rig = try makeRig()
+        _ = try pointAtAnUnpluggedFolder(rig)
+        XCTAssertNotNil(rig.appState.deduplicateSessionStore.protectionBlock)
+
+        rig.harness.preferencesStore.lastDeduplicateDestinationPath = rig.root.path
+        rig.appState.refreshDeduplicateFolderRules()
+
+        XCTAssertNil(rig.appState.deduplicateSessionStore.protectionBlock)
+        XCTAssertFalse(rig.model(status: .idle).isRootUnreachable)
+        XCTAssertEqual(rig.model(status: .idle).rows.map(\.relativePath), ["Albums/Best Of"])
+    }
+
     func testStartANewListRemovesTheFileAfterConfirmation() throws {
         let rig = try makeRig()
         try rig.writeUnreadableRulesFile()

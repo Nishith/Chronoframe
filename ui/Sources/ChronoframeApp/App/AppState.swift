@@ -1353,6 +1353,11 @@ final class AppState: ObservableObject {
             refreshDeduplicateFolderRules()
             transientErrorMessage = ProtectedFoldersCopy.blockedUnreadable
             return
+        case .rootUnreachable:
+            // The list cannot be told apart from another folder's while the folder is out of reach.
+            refreshDeduplicateFolderRules()
+            transientErrorMessage = ProtectedFoldersCopy.blockedRootUnreachable
+            return
         }
         do {
             try rules.addProtectedFolder(url, root: root, now: Date())
@@ -1397,7 +1402,8 @@ final class AppState: ObservableObject {
     }
 
     /// Deletes a list that cannot be read so a new one can be started. Offered only for that case,
-    /// behind a confirmation, and only on the idle screen.
+    /// behind a confirmation, and only on the idle screen. A folder that cannot be reached
+    /// (`.rootUnreachable`) never qualifies: its list is not known to be broken.
     func resetProtectedFolders() {
         guard deduplicateSessionStore.status == .idle else { return }
         let root = deduplicateFolderRulesRootPath

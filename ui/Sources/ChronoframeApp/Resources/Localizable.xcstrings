@@ -6585,6 +6585,40 @@
         }
       }
     },
+    "We can't reach this folder to check its protected folders, so nothing will be moved to the Trash. Nothing was changed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Ordner ist nicht erreichbar, seine geschützten Ordner können nicht geprüft werden. Deshalb wird nichts in den Papierkorb gelegt. Es wurde nichts geändert."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "We can't reach this folder to check its protected folders, so nothing will be moved to the Trash. Nothing was changed."
+          }
+        }
+      }
+    },
+    "We can't reach this folder to check its protected folders. Plug in its drive or choose the folder again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Ordner ist nicht erreichbar, seine geschützten Ordner können nicht geprüft werden. Schließe das Laufwerk an oder wähle den Ordner erneut aus."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "We can't reach this folder to check its protected folders. Plug in its drive or choose the folder again."
+          }
+        }
+      }
+    },
     "We couldn't read your list of protected folders, so nothing will be moved to the Trash. Nothing was changed." : {
       "extractionState" : "manual",
       "localizations" : {
