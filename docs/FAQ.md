@@ -97,7 +97,11 @@ A: A new install uses **Year / Month** (`2019/07`). If Chronoframe finds folders
 
 **Q: My camera's clock was wrong. Can I fix the dates for a whole trip?**
 
-A: Yes. Build a preview, open the **Review** tab and click **Fix Camera Clock…**. Choose **Shift Time** to move every selected photo by the same amount (for example 3 hours earlier), or **Set Date** to give them one day. Pick the photos by folder, by camera, or by a range of days. The list shows each photo's date and folder now and what they will be afterward, so you can check them before you click the **Apply** button. Photos that belong together (a RAW and its JPEG, a Live Photo and its video) and exact copies of a selected photo change together. Click **Rebuild Preview** afterward to see the final file names. Your original files and their dates are never changed: Chronoframe saves the corrected dates in its own records for the destination folder. **Undo Last Batch** puts the dates back as they were. It leaves alone any photo whose date you changed yourself afterward, and it keeps the last 20 corrections.
+A: Yes. Build a preview, open the **Review** tab and click **Fix Camera Clock…**. Choose **Shift Time** to move every selected photo by the same amount (for example 3 hours earlier), or **Set Date** to give them one day. Pick the photos by folder, by camera, or by a range of days. The list shows each photo's date and folder now and what they will be afterward, so you can check them before you click **Apply to N Items**. Photos that belong together (a RAW and its JPEG, a Live Photo and its video) and exact copies of a selected photo change together. Click **Rebuild Preview** afterward to see the final file names. Your original files and their dates are never changed: Chronoframe saves the corrected dates in its own records for the destination folder. **Undo Last Batch** puts the dates back as they were. It leaves alone any photo whose date you changed yourself afterward, and it keeps the last 20 corrections.
+
+**Q: Why do my RAW and JPEG files have the same number after Organize?**
+
+A: Files are numbered per day. When a RAW file and its JPEG or HEIC partner (same source folder, same file name apart from the extension) are both new copies filed on the same day, Chronoframe gives them one number, for example `2024-06-15_011.DNG` and `2024-06-15_011.JPG`. That keeps the pair together in your organized library, and Deduplicate can still see them as a RAW+JPEG pair later. Partners that land on different days, copies that go to `Duplicate/`, and two files with the same extension are numbered on their own. This applies to new copies only: files already in your library, and copies made before this change, are not renamed.
 
 **Q: Can I use custom event names?**
 
@@ -160,7 +164,11 @@ A: No. An edited version is saved as `<name>-edited.<ext>` beside the original, 
 
 A: Yes. On the Deduplicate start screen, use **Protected Folders** and **Add Folder…** to choose folders inside the one you are cleaning up. A file inside a protected folder is never moved to the Trash by Deduplicate, whatever you mark in review: its row shows a lock and reads Keep. When the copies are exact identical copies in a group Chronoframe rates high confidence, and one of them is protected, Chronoframe suggests keeping the protected one. A RAW+JPEG or Live Photo partner and any `.xmp` or `.aae` sidecar of a protected file stay with it. Folder names match without regard to upper and lower case, so Chronoframe may protect slightly more than you expect, never less. **Protect This Folder** on a photo's context menu adds the folder it sits in.
 
-If Chronoframe can't read your list, or a protected folder is missing or can't be checked (a renamed folder or an unplugged drive, for example), it pauses all removal until you fix or remove the entry, and nothing is changed. Protected folders apply to Deduplicate only: Organize, Reorganize, Revert and Library Guardian ignore them, so Reorganize can still move files in a protected folder. The list is stored on this Mac, outside your photo folders, and is not part of the free allowance in the Mac App Store build. See [Protected folders](./SAFETY_AND_RECOVERY.md#protected-folders).
+If Chronoframe can't read your list, or a protected folder is missing or can't be checked (a renamed folder or an unplugged drive, for example), it pauses all removal until you fix or remove the entry, and nothing is changed.
+
+The list follows the folder you are cleaning up, not its path: rename it, or move it elsewhere on the same drive, and it keeps its protected folders. Two cases are not covered in this version, and in both the folder starts with an empty list and Chronoframe does not pause removal, because it can't tell the folder is the one you listed. A folder you delete and create again, or copy or move to another drive, is a new folder. And on a drive macOS gives no volume ID (some network shares), the list is tied to the folder's path, so renaming or moving the folder, or reconnecting the share under another name, loses it. Check **Protected Folders** on the start screen before you scan if either may apply.
+
+Protected folders apply to Deduplicate only: Organize, Reorganize, Revert and Library Guardian ignore them, so Reorganize can still move files in a protected folder. The list is stored on this Mac, outside your photo folders, and is not part of the free allowance in the Mac App Store build. See [Protected folders](./SAFETY_AND_RECOVERY.md#protected-folders).
 
 **Q: Can I deduplicate a folder on my NAS?**
 
@@ -189,6 +197,10 @@ A: Yes. Chronoframe detects existing files and won't overwrite them. If a destin
 **Q: Does Chronoframe work with cloud drives (iCloud, Google Photos, OneDrive)?**
 
 A: Yes, but **slowly**. Cloud drives aren't optimized for the file operations Chronoframe does. Use local or external drives for best performance.
+
+**Q: What is Verify?**
+
+A: **Verify** checks an archive folder for photos and videos that changed or went missing since Chronoframe last recorded them. Choose the folder, start tracking it once, then choose **Check Now**, or turn on **Check automatically while Chronoframe is open** (every week or every month, off by default). Findings are listed by file, with the date the change was found, and you can save the list with **Export List…** to a place outside the checked folder. Verify is free: it doesn't use the Mac App Store free allowance. It reads the folder and never changes, moves, replaces or deletes anything in it, so it can tell you which file to restore from your backup but can't restore it for you. A file that changed on purpose, such as one you edited, stays listed until you select it and choose **Mark as Expected…**. Verify checks photos and videos only; edit sidecars such as `.xmp` aren't checked. Its records are kept on this Mac, outside the folder. See [Safety and Recovery](./SAFETY_AND_RECOVERY.md#verify) and [Troubleshooting](./TROUBLESHOOTING.md#verify-issues).
 
 **Q: What does "Start Tracking This Folder as It Is Today" mean in Verify?**
 
@@ -257,7 +269,7 @@ A: Yes. Save a **Profile** in **Settings → Profiles** with a folder and a dest
 
 **Q: Where does Chronoframe store its data?**
 
-A: Inside your destination folder: `.organize_cache.db` (metadata cache, review edits, dedupe cache), `.organize_logs/` (receipts, recovery journals, reports) and `.organize_log.txt`. Keep them while an operation is active or History shows interrupted work; removing them can discard resume, recovery, history, or undo evidence.
+A: Inside your destination folder: `.organize_cache.db` (metadata cache, review edits, dedupe cache), `.organize_logs/` (receipts, recovery journals, reports) and `.organize_log.txt`. Keep them while an operation is active or History shows interrupted work; removing them can discard resume, recovery, history, or undo evidence. A few records live on this Mac instead, outside your folders: saved Deduplicate reviews, the protected folders list, Verify's records, and the Find a Photo list. See [Technical Documentation](./TECHNICAL.md#generated-files).
 
 ---
 
