@@ -4,7 +4,9 @@ import ChronoframeAppCore
 #if canImport(ChronoframeCore)
 import ChronoframeCore
 #endif
+import AppKit
 import Foundation
+import SwiftUI
 import XCTest
 @testable import ChronoframeApp
 
@@ -65,7 +67,11 @@ final class VerifyViewTests: XCTestCase {
         )
     }
 
-    private func outcome(findings: [GuardianIntegrityFinding], partial: Bool = false) -> GuardianVerifyOutcome {
+    private func outcome(
+        findings: [GuardianIntegrityFinding],
+        partial: Bool = false,
+        receiptMismatchCount: Int = 0
+    ) -> GuardianVerifyOutcome {
         let report = GuardianIntegrityReport(
             generatedAt: Date(timeIntervalSince1970: 1_800_000_000),
             libraryRoot: root.path,
@@ -78,7 +84,8 @@ final class VerifyViewTests: XCTestCase {
             summary: built.summary,
             rows: built.rows,
             baseline: GuardianVerifyBaseline.plan(report: report, manifest: [:]),
-            receiptMatchCount: 0
+            receiptMatchCount: 0,
+            receiptMismatchCount: receiptMismatchCount
         )
     }
 
@@ -224,6 +231,84 @@ final class VerifyViewTests: XCTestCase {
             XCTAssertFalse(VerifyView.showsScopeNote(in: block))
         }
     }
+
+    // MARK: Layout
+
+    /// Regression (chronoframe-planning#78): a wrapping line pinned with
+    /// `fixedSize(horizontal: false, vertical: true)` is measured at zero width when the
+    /// window works out its minimum size, so it reported thousands of points of height.
+    /// The split view honoured that, pushed the sidebar and Verify outside the window, and
+    /// a check of a folder with files showed only blank table rows. Every state that shows
+    /// wrapping text must still fit the main window at its smallest.
+    func testEveryResultStateFitsTheMainWindowAtItsSmallest() async {
+        let untracked = (0..<32).map { finding("2024/06/IMG_\($0).jpg", .new, trust: .unprotected) }
+        let appState = AppStateHarness().makeAppState(performInitialBootstrap: false)
+
+        let checks: [(String, GuardianVerifyOutcome)] = [
+            // Not tracked yet, with the copy-receipt mismatch line.
+            ("not tracked yet", outcome(findings: untracked, receiptMismatchCount: 3)),
+            // Changed and missing files bring the advice line.
+            ("changed and missing", mixedOutcome),
+            // An incomplete check brings the status message.
+            ("incomplete check", outcome(findings: untracked, partial: true)),
+        ]
+        for (name, checked) in checks {
+            let store = makeStore(checked)
+            await store.verify()
+            XCTAssertNotNil(store.outcome, name)
+            assertFitsMainWindow(VerifyView(appState: appState, store: store), name)
+        }
+
+        // Right after tracking starts: the tracked line, with no outcome.
+        let store = makeStore(outcome(findings: untracked))
+        await store.verify()
+        await store.startTracking()
+        XCTAssertNotNil(store.trackingResult)
+        XCTAssertNil(store.outcome)
+        assertFitsMainWindow(VerifyView(appState: appState, store: store), "tracked")
+    }
+
+    private func assertFitsMainWindow(_ view: VerifyView, _ name: String, line: UInt = #line) {
+        let minimum = NSHostingController(rootView: view).sizeThatFits(in: .zero)
+        XCTAssertLessThanOrEqual(
+            minimum.height, DesignTokens.Window.mainMinHeight,
+            "\(name) minimum size \(minimum)", line: line
+        )
+    }
+
+    // MARK: Fixture scenario
+
+    #if DEBUG
+    /// The `verifyFindings` UI-test scenario: Verify selected, after a check of a
+    /// tracked folder that found one of every kind of row, on a neutral path.
+    func testVerifyFindingsScenarioShowsEveryKindOfRow() async {
+        let appState = UITestAppStateFactory.make(scenario: .verifyFindings)
+        let store = appState.verifyStore
+        XCTAssertEqual(appState.selection, .verify)
+        let checked = await waitForCondition(timeoutNanoseconds: 2_000_000_000) { store.outcome != nil }
+        XCTAssertTrue(checked)
+        guard let outcome = store.outcome else { return }
+
+        XCTAssertEqual(store.libraryURL?.path, "/Volumes/Archive/Chronoframe Library")
+        XCTAssertEqual(store.phase, .idle)
+        XCTAssertEqual(
+            VerifyView.stateBlock(hasFolder: true, phase: store.phase, outcome: outcome, trackingResult: nil),
+            .summary
+        )
+        let summary = outcome.summary
+        XCTAssertEqual(
+            [summary.unchanged, summary.changed, summary.missing, summary.couldNotCheck, summary.notTracked],
+            [UITestVerifyFixture.unchangedCount, 2, 1, 2, 2]
+        )
+        XCTAssertEqual(Set(outcome.rows.map(\.kind)), [.changed, .missing, .couldNotCheck, .notTracked])
+        // Changed and missing rows carry both dates; the rest were never flagged.
+        for row in outcome.rows where row.kind == .changed || row.kind == .missing {
+            XCTAssertEqual(row.lastVerifiedAt, UITestVerifyFixture.lastVerifiedAt, row.relativePath)
+            XCTAssertEqual(row.foundAt, UITestVerifyFixture.firstFoundAt, row.relativePath)
+        }
+        XCTAssertTrue(VerifyView.offersStartTracking(canStartTracking: store.canStartTracking, phase: store.phase))
+    }
+    #endif
 
     // MARK: Supporting behavior
 

@@ -62,6 +62,7 @@ enum UITestAppStateFactory {
         var acceptedAfterScan: [DuplicateCluster] = []
         var watchedSourcesStore: WatchedSourcesStore? = nil
         var photosImportStore: PhotosImportStore? = nil
+        var verifyStore: GuardianVerifyStore? = nil
 
         switch scenario {
         case .setupIncompleteRun:
@@ -193,6 +194,15 @@ enum UITestAppStateFactory {
             engine = previewReviewEngine(sourcePath: setupStore.sourcePath, destinationPath: setupStore.destinationPath)
             route = .organize(.setup)
 
+        case .verifyFindings:
+            // Verify after a check that found every kind of row. There is no Verify
+            // route, so the sidebar is selected once the app state exists.
+            setupStore.destinationPath = UITestVerifyFixture.libraryPath
+            historyStore = HistoryStore(destinationRoot: setupStore.destinationPath)
+            engine = previewReviewEngine(sourcePath: "/Volumes/Card/April Session", destinationPath: setupStore.destinationPath)
+            verifyStore = UITestVerifyFixture.makeStore()
+            route = .organize(.setup)
+
         case .guidedFirstRun:
             // A person with nothing configured: empty stores, so the guided setup shows.
             historyStore = HistoryStore()
@@ -260,6 +270,7 @@ enum UITestAppStateFactory {
             deduplicateSessionStore: deduplicateSessionStore,
             watchedSourcesStore: watchedSourcesStore,
             photosImportStore: photosImportStore,
+            verifyStore: verifyStore,
             folderAccessService: folderAccessService,
             finderService: finderService,
             profilesRepository: repository,
@@ -295,6 +306,12 @@ enum UITestAppStateFactory {
         if scenario == .runPreviewReview || scenario == .runPreviewOverAllowance || scenario == .runCopyComplete || scenario == .previewDateConflict {
             Task { @MainActor in
                 await appState.startPreview()
+            }
+        }
+        if let verifyStore {
+            appState.selection = .verify
+            Task { @MainActor in
+                await verifyStore.verify()
             }
         }
         if let deduplicateSessionStore {

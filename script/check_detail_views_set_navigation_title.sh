@@ -17,7 +17,7 @@
 # Nothing else catches it — the app builds, every test passes, and the damage
 # is only visible on screen.
 #
-# Scope: the view types `RootSplitView.detailView` switches to, read out of the
+# Scope: the view types `RootSplitView.screen(for:appState:)` switches to, read out of the
 # source so new destinations are covered automatically.
 #
 # The check looks for an applied `.navigationTitle(` modifier, not the bare
@@ -47,7 +47,7 @@ if [[ ! -f "$ROOT_SPLIT_VIEW" ]]; then
     exit 1
 fi
 
-# Pull the detail view type names out of the `detailView` switch body. The
+# Pull the detail view type names out of the `screen(for:appState:)` switch body. The
 # property ends at the first closing brace back at four-space indentation.
 # Bash 3.2 (macOS default) lacks `mapfile`, so we read line-by-line — the same
 # idiom `script/check_agents_invariants_have_tests.sh` uses.
@@ -57,7 +57,7 @@ while IFS= read -r view; do
     detail_views+=("$view")
 done < <(
     awk '
-        /private var detailView/ { in_block = 1; next }
+        /static func screen\(for / { in_block = 1; next }
         in_block && /^    \}$/   { in_block = 0 }
         in_block && match($0, /[A-Za-z][A-Za-z0-9_]*View\(appState:/) {
             print substr($0, RSTART, RLENGTH - length("(appState:"))
@@ -77,7 +77,7 @@ fi
 # `detail_views` without a trace, passing the rest of the script trivially.
 case_count=$(
     awk '
-        /private var detailView/ { in_block = 1; next }
+        /static func screen\(for / { in_block = 1; next }
         in_block && /^    \}$/   { in_block = 0 }
         in_block && /^[[:space:]]*case / { count++ }
         END { print count + 0 }
@@ -85,7 +85,7 @@ case_count=$(
 )
 
 if [[ ${#detail_views[@]} -ne "$case_count" ]]; then
-    echo "✗ Parsed ${#detail_views[@]} detail view(s) but detailView has $case_count case(s)." >&2
+    echo "✗ Parsed ${#detail_views[@]} detail view(s) but screen(for:appState:) has $case_count case(s)." >&2
     echo "  This guard's parser only recognizes a single-line \`TypeName(appState:\` call" >&2
     echo "  per case; update it to match however the mismatched case is written." >&2
     exit 1

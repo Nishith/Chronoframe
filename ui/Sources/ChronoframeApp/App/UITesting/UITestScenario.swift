@@ -24,6 +24,7 @@ enum UITestScenario: String, CaseIterable {
     case deduplicateReviewCompact
     case deduplicateReviewLanes
     case guidedFirstRun
+    case verifyFindings
 
     static func current(
         environment: [String: String] = ProcessInfo.processInfo.environment,
@@ -78,7 +79,7 @@ enum UITestScenario: String, CaseIterable {
             return NSSize(width: 1360, height: 920)
         case .settingsSections, .settingsLayout, .settingsPerformance, .settingsDeduplicate, .settingsLicense, .settingsDiagnostics:
             return NSSize(width: 1360, height: 920)
-        case .deduplicateReviewWide, .deduplicateReviewLanes, .guidedFirstRun:
+        case .deduplicateReviewWide, .deduplicateReviewLanes, .guidedFirstRun, .verifyFindings:
             return NSSize(width: 1180, height: 820)
         case .deduplicateReviewCompact:
             return NSSize(width: 900, height: 700)
