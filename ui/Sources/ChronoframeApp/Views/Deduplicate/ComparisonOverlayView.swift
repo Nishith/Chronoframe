@@ -88,7 +88,7 @@ struct ComparisonOverlayView: View {
                 .gesture(magnificationGesture)
                 .conditionalHighPriorityGesture(dragGesture, when: activeScale > 1.0)
         }
-        .frame(minWidth: 600, minHeight: 500)
+        .frame(minHeight: 500)
         .background(DesignTokens.ColorSystem.canvas)
     }
 

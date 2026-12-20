@@ -331,6 +331,7 @@ struct RapidTriageView: View {
             .keyboardShortcut(.space, modifiers: [])
             .sheet(item: $comparisonPair) { pair in
                 ComparisonOverlayView(leftPath: pair.leftPath, rightPath: pair.rightPath)
+                    .frame(minWidth: 600)
             }
 
             Button {
