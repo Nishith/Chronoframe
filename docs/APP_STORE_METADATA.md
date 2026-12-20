@@ -100,17 +100,17 @@ The NAS Library line ships only if the NAS flag is turned on after the hardware 
 > Chronoframe 2.1 prüft dein Archiv, ordnet Fotos trotz falsch gestellter Kamerauhr dem richtigen Datum zu und schützt die Ordner, die dir wichtig sind.
 >
 > • Überprüfen: Prüfe einen Ordner mit Fotos und Videos auf Dateien, die sich seit der letzten Prüfung verändert haben oder fehlen. Im Ordner wird nichts verändert. Für alle kostenlos.
-> • Kamerauhr korrigieren: Lief die Uhr einer Kamera falsch, verschiebe das Datum, unter dem Chronoframe ihre Fotos einordnet, für alle um denselben Betrag oder lege einen gemeinsamen Tag fest, bevor etwas kopiert wird. Die Fotodateien selbst werden nie verändert.
-> • Google Takeout: Das Aufnahmedatum aus der .json-Datei eines Takeouts wird vorgeschlagen, wenn es mehr als einen Tag vom Datum des Fotos abweicht oder das Foto kein Datum hat, und die .json-Datei wird neben ihr Foto kopiert.
+> • Kamerauhr korrigieren: Lief die Uhr einer Kamera falsch, verschiebe das Datum, unter dem Chronoframe ihre Fotos einordnet, für alle um dieselbe Zeitspanne oder lege einen gemeinsamen Tag fest, bevor etwas kopiert wird. Die Fotodateien selbst werden nie verändert.
+> • Google Takeout: Das Aufnahmedatum aus der .json-Datei eines Google-Takeout-Exports wird vorgeschlagen, wenn es mehr als einen Tag vom Datum des Fotos abweicht oder das Foto kein Datum hat, und die .json-Datei wird neben das zugehörige Foto kopiert.
 > • Geschützte Ordner unter „Duplikate entfernen“: Dateien in einem geschützten Ordner werden nie in den Papierkorb gelegt.
 > • NAS-Mediathek: Finde identische Kopien unter den Fotos auf deinem NAS. Es wird nur gelesen, auf dem NAS wird nichts verändert.
-> • „Foto finden“ im Verlauf zeigt, wohin eine Datei kopiert wurde, und „Alle Dateien ansehen…“ listet jede gefundene Datei und was mit ihr geschah.
+> • „Foto finden“ im Verlauf zeigt, wohin eine Datei kopiert wurde, und „Alle Dateien ansehen…“ führt jede gefundene Datei auf und zeigt, was mit ihr geschehen ist.
 > • Chronoframe gibt es jetzt auf Deutsch und folgt der Sprache deines Macs.
-> • Eine kurze geführte Einrichtung beim ersten Start und eine Vorschau, die das kostenlose Limit und die Struktur deiner Mediathek zeigt, bevor etwas kopiert wird.
+> • Eine kurze geführte Einrichtung beim ersten Start und eine Vorschau, die das kostenlose Kontingent und die Struktur deiner Mediathek zeigt, bevor etwas kopiert wird.
 > • Kostenlos ausprobieren: Kopiere einen Monat neuer Fotos oder entferne ganze Duplikatgruppen im Rahmen des kostenlosen Kontingents. Kontingent und einmalige Freischaltung bleiben unverändert.
 > • Bearbeitungsdateien (.xmp und .aae) werden zusammen mit ihrem Foto kopiert.
 > • „Diesen Kopiervorgang rückgängig machen…“ auf dem Abschlussbildschirm, mit einer Zählung, die zeigt, dass alle gefundenen Dateien erfasst sind.
-> • Korrekturen: Eine RAW-Datei und ihr JPEG behalten beim Kopieren einen gemeinsamen Namen, widersprüchliche Aufnahmedaten werden in der Vorschau markiert, gespeicherte Duplikatprüfungen bleiben nach einem Neustart erhalten, und ein Fotos-Import lässt sich anhalten und fortsetzen.
+> • Korrekturen: Eine RAW-Datei und ihr JPEG behalten beim Kopieren einen gemeinsamen Namen, widersprüchliche Aufnahmedaten werden in der Vorschau markiert, gespeicherte Duplikatprüfungen bleiben nach einem Neustart von Chronoframe erhalten, und ein Import aus Fotos lässt sich anhalten und fortsetzen.
 >
 > Kein Abo. Deine Originaldateien und deine Fotos-Mediathek bleiben unverändert.
 
