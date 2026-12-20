@@ -2236,7 +2236,9 @@ final class ChronoframeUITests: XCTestCase {
     /// can land while the scroll view is still decelerating, and AppKit spends
     /// that click stopping the scroll instead of delivering it (CI traces on
     /// 2026-12-07 to 12-14 show the click step with no toggle, after the same
-    /// six scrolls a passing run makes). A second click is sent only when the
+    /// six scrolls a passing run makes). That is not the whole cause: on
+    /// 2026-12-20 a second click, 3 s later on a still frame, did not toggle it
+    /// either, so a failure prints where the triangle was. A second click is sent only when the
     /// triangle positively reads as closed, so a slow first expansion, or a
     /// triangle with no readable value, is never toggled shut again.
     @MainActor
@@ -2253,7 +2255,12 @@ final class ChronoframeUITests: XCTestCase {
             triangle.click()
         }
         if content.waitForExistence(timeout: timeout) { return true }
-        print("expandDisclosure: content never appeared; triangle value is \(String(describing: triangle.value))")
+        let app = XCUIApplication()
+        print(
+            "expandDisclosure: content never appeared; triangle value is \(String(describing: triangle.value)),",
+            "frame \(triangle.frame), hittable \(triangle.isHittable),",
+            "windows \(app.windows.allElementsBoundByIndex.map(\.frame)), app state \(app.state.rawValue)"
+        )
         return false
     }
 
