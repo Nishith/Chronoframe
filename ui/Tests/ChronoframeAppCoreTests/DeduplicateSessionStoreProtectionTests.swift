@@ -669,6 +669,19 @@ final class DeduplicateSessionStoreProtectionTests: XCTestCase {
 
     // AGENTS-INVARIANT: 35
     @MainActor
+    func testUnreachableRootEmptiesEveryPlanAndRefusesCommit() async throws {
+        let (store, engine) = await scannedStore()
+        store.acceptSuggestions(in: .identical)
+        XCTAssertFalse(store.reviewedDeletionPlan().items.isEmpty)
+
+        store.applyFolderRules(rules(problems: [.rootUnreachable]))
+
+        XCTAssertEqual(store.protectionBlock?.problems, [.rootUnreachable])
+        assertEveryPlanIsEmptyAndCommitRefused(store, engine: engine)
+    }
+
+    // AGENTS-INVARIANT: 35
+    @MainActor
     func testMissingProtectedFolderEmptiesEveryPlanAndRefusesCommit() async throws {
         let (store, engine) = await scannedStore()
         store.acceptSuggestions(in: .identical)

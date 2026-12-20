@@ -18,7 +18,12 @@ htmlcov/
 .cache/
 .tmp/
 .swift-home/
-.claude/
+# Claude Code: share project settings, subagents and skills; keep local overrides and worktrees private.
+.claude/*
+!.claude/settings.json
+!.claude/launch.json
+!.claude/agents/
+!.claude/skills/
 SESSION_HANDOFF.md
 *.xcuserstate
 xcuserdata/

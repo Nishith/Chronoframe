@@ -63,6 +63,19 @@ final class ProtectedFoldersCopyTests: XCTestCase {
             "We couldn't read your list of protected folders, so nothing will be moved to the Trash. Nothing was changed."
         )
         XCTAssertNotEqual(folderLine, unreadableLine)
+
+        let unreachableLine = ProtectedFoldersCopy.blockNote(for: [.rootUnreachable])
+        XCTAssertEqual(
+            unreachableLine,
+            "We can't reach this folder to check its protected folders, so nothing will be moved to the Trash. Nothing was changed."
+        )
+        XCTAssertEqual(
+            ProtectedFoldersCopy.rootUnreachable,
+            "We can't reach this folder to check its protected folders. Plug in its drive or choose the folder again."
+        )
+        XCTAssertNotEqual(unreachableLine, unreadableLine)
+        XCTAssertNil(ProtectedFoldersCopy.statusLine(for: .rootUnreachable), "An unreachable folder has no rows to annotate")
+        XCTAssertFalse(unreachableLine.contains("Start a New List"))
         XCTAssertTrue(folderLine.hasSuffix("Nothing was changed."))
         XCTAssertTrue(unreadableLine.hasSuffix("Nothing was changed."))
         // An unreadable list wins when both kinds of problem are present: it is the one that
@@ -70,6 +83,10 @@ final class ProtectedFoldersCopyTests: XCTestCase {
         XCTAssertEqual(
             ProtectedFoldersCopy.blockNote(for: [.protectedFolderMissing(relativePath: "Albums"), .unreadable]),
             unreadableLine
+        )
+        XCTAssertEqual(
+            ProtectedFoldersCopy.blockNote(for: [.protectedFolderMissing(relativePath: "Albums"), .rootUnreachable]),
+            unreachableLine
         )
     }
 

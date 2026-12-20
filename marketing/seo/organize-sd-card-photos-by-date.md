@@ -70,5 +70,5 @@ stays continuously organized with a few clicks per import.
 ---
 
 **CTA block:** Chronoframe turns scattered photos into a clean dated
-library with a full preview first. One-time purchase, no subscription,
+library with a full preview first. Free to try, one-time unlock, no subscription,
 entirely on your Mac. [Download on the Mac App Store]

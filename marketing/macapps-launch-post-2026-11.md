@@ -68,7 +68,7 @@ current title is 142 characters and contains two ideas. Pick one.
 
 Outcome-led alternative (for a more skeptical day):
 
-> Chronoframe: a Mac photo organizer that previews every copy before it happens. Copies, never moves. Content-based dedupe for photos and video. $14.99 once
+> Chronoframe: a Mac photo organizer that previews every copy before it happens. Copies, never moves. Content-based dedupe for photos and video. Free to try, $14.99 once to unlock
 
 Note: "I got tired of X so I built Y" is now openly mocked in the sub (a
 post parodying it got 324 upvotes, and a meme titled "Every app thread on
@@ -114,7 +114,7 @@ Native Swift, runs entirely on your Mac. No account, no uploads, no analytics. m
 - vs **Gemini 2** (subscription, from $1.95/mo): duplicates only, exact matches only for video, no organizing.
 - vs **PhotoSweeper** ($14.99 once): a good duplicate tool, photos only.
 
-Dup, a newer App Store app, also does frame-based similar video, so that part is not unique to me. The difference is the combination: preview-first organizing plus exact and similar video dedupe, on device, paid once. If your library is already tidy and you only need dedupe, one of those may suit you better.
+Dup, a newer App Store app, also does frame-based similar video, so that part is not unique to me. The difference is the combination: preview-first organizing plus exact and similar video dedupe, on device, free to try and unlocked once. If your library is already tidy and you only need dedupe, one of those may suit you better.
 
 **Pricing**
 

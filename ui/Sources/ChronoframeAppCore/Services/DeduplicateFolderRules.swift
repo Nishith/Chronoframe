@@ -65,6 +65,9 @@ public enum DeduplicateFolderRulesLoad: Equatable, Sendable {
     case loaded(DeduplicateFolderRules)
     /// The file exists but cannot be used. Never treated as "no rules".
     case unreadable
+    /// The Deduplicate folder itself cannot be checked (drive unplugged, no access), so whether it
+    /// has a list cannot be told. Still a block, but nothing on disk is known to be broken.
+    case rootUnreachable
 }
 
 // MARK: - Resolution
@@ -90,6 +93,9 @@ public struct ResolvedDeduplicateFolderRules: Equatable, Sendable {
 public enum DeduplicateFolderRulesProblem: Equatable, Sendable {
     /// The file exists but cannot be used.
     case unreadable
+    /// The folder cannot be reached, so its list cannot be read. Waiting or choosing the folder
+    /// again fixes it; starting a new list does not.
+    case rootUnreachable
     case protectedFolderMissing(relativePath: String)
     /// The folder's presence could not be checked (never read as missing).
     case protectedFolderUnavailable(relativePath: String)
@@ -106,6 +112,8 @@ public enum DeduplicateFolderRulesResolver {
             return ResolvedDeduplicateFolderRules(protectedFolders: [], preferredFolders: [], problems: [])
         case .unreadable:
             return ResolvedDeduplicateFolderRules(protectedFolders: [], preferredFolders: [], problems: [.unreadable])
+        case .rootUnreachable:
+            return ResolvedDeduplicateFolderRules(protectedFolders: [], preferredFolders: [], problems: [.rootUnreachable])
         case .loaded(let rules):
             let rootURL = URL(fileURLWithPath: root).standardizedFileURL
             var protectedFolders: [String] = []
