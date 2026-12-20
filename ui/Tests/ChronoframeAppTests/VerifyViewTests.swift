@@ -270,7 +270,8 @@ final class VerifyViewTests: XCTestCase {
 
     /// In German the Start Tracking title doesn't fit beside the other buttons at the
     /// smallest window size, and it was cut off before its verb. The row takes two lines there.
-    func testGermanActionRowWrapsInsteadOfCuttingOffATitle() async {
+    func testGermanActionRowWrapsInsteadOfCuttingOffATitle() async throws {
+        try requireCompiledGermanStrings()
         let appState = AppStateHarness().makeAppState(performInitialBootstrap: false)
         let store = makeStore(outcome(findings: [finding("a.jpg", .new, trust: .unprotected)]))
         await store.verify()

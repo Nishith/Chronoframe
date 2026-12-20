@@ -40,6 +40,16 @@ final class MainWindowMinimumSizeTests: XCTestCase {
     }
 
     func testEveryScreenFitsTheMainWindowInEveryFixtureState() async {
+        await assertEveryScreenFitsTheMainWindow(language: "en")
+    }
+
+    /// The other shipped language: the tab strip and the filter are wider in one or the other.
+    func testEveryGermanScreenFitsTheMainWindowInEveryFixtureState() async throws {
+        try requireCompiledGermanStrings()
+        await assertEveryScreenFitsTheMainWindow(language: "de")
+    }
+
+    private func assertEveryScreenFitsTheMainWindow(language: String) async {
         let states = UITestScenario.allCases.map { ($0, UITestAppStateFactory.make(scenario: $0)) }
         // Some fixtures finish loading on the main actor after `make` returns. Measuring
         // one too early would pass without ever laying out the state it stands for.
@@ -52,19 +62,16 @@ final class MainWindowMinimumSizeTests: XCTestCase {
 
         var overflows: [String] = []
         for (scenario, appState) in states {
-            // The shipped languages: the tab strip and the filter are wider in one or the other.
-            for language in ["en", "de"] {
-                for destination in SidebarDestination.allCases {
-                    let view = RootSplitView.screen(for: destination, appState: appState)
-                    let minimum = minimumSize(view, language: language)
-                    if minimum.height > maxHeight || minimum.width > maxScreenWidth {
-                        overflows.append("\(destination.rawValue) in \(scenario.rawValue), \(language): \(minimum)")
-                    }
+            for destination in SidebarDestination.allCases {
+                let view = RootSplitView.screen(for: destination, appState: appState)
+                let minimum = minimumSize(view, language: language)
+                if minimum.height > maxHeight || minimum.width > maxScreenWidth {
+                    overflows.append("\(destination.rawValue) in \(scenario.rawValue), \(language): \(minimum)")
                 }
-                let sidebar = minimumSize(SidebarView(appState: appState), language: language)
-                if sidebar.height > maxHeight {
-                    overflows.append("sidebar in \(scenario.rawValue), \(language): \(sidebar)")
-                }
+            }
+            let sidebar = minimumSize(SidebarView(appState: appState), language: language)
+            if sidebar.height > maxHeight {
+                overflows.append("sidebar in \(scenario.rawValue), \(language): \(sidebar)")
             }
         }
         XCTAssertEqual(
