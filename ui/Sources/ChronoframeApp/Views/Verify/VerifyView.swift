@@ -118,11 +118,21 @@ struct VerifyView: View {
     @State private var filter: Filter = .all
 
     init(appState: AppState) {
+        self.init(appState: appState, store: appState.verifyStore)
+    }
+
+    /// Tests host the view on a store driven by a canned engine.
+    init(appState: AppState, store: GuardianVerifyStore) {
         self.appState = appState
-        self._store = ObservedObject(wrappedValue: appState.verifyStore)
+        self._store = ObservedObject(wrappedValue: store)
         self._preferences = ObservedObject(wrappedValue: appState.preferencesStore)
     }
 
+    // No wrapping text here takes `fixedSize(horizontal: false, vertical: true)`: the
+    // window measures its minimum size at zero width, where such a line reports
+    // thousands of points of height, and the split view then pushes Verify outside the
+    // window (chronoframe-planning#78). A plain Text still wraps to its full height here,
+    // because the findings table is the part that gives way.
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             folderRow
@@ -141,7 +151,6 @@ struct VerifyView: View {
                 Text(verbatim: message)
                     .scaledFont(.label)
                     .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier(AccessibilityIdentifiers.Verify.statusMessage)
             }
         }
@@ -261,12 +270,10 @@ struct VerifyView: View {
                 ))
                 .scaledFont(.body)
                 .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
-                .fixedSize(horizontal: false, vertical: true)
                 if result.receiptMismatches > 0 {
                     Text(verbatim: VerifyCopy.receiptMismatches(result.receiptMismatches))
                         .scaledFont(.body)
                         .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         case .notTrackedYet:
@@ -295,7 +302,6 @@ struct VerifyView: View {
                 Text(verbatim: VerifyCopy.receiptMismatches(mismatches))
                     .scaledFont(.body)
                     .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
             Text(LocalizedStringKey(VerifyCopy.trackingNote), bundle: .module)
                 .scaledFont(.label)
@@ -306,7 +312,6 @@ struct VerifyView: View {
                     .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
             }
         }
-        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func summaryBlock(_ outcome: GuardianVerifyOutcome) -> some View {
@@ -400,7 +405,6 @@ struct VerifyView: View {
                 Text(LocalizedStringKey(VerifyCopy.advice), bundle: .module)
                     .scaledFont(.label)
                     .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
