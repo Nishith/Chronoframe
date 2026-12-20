@@ -276,6 +276,40 @@ final class VerifyViewTests: XCTestCase {
         )
     }
 
+    // MARK: Fixture scenario
+
+    #if DEBUG
+    /// The `verifyFindings` UI-test scenario: Verify selected, after a check of a
+    /// tracked folder that found one of every kind of row, on a neutral path.
+    func testVerifyFindingsScenarioShowsEveryKindOfRow() async {
+        let appState = UITestAppStateFactory.make(scenario: .verifyFindings)
+        let store = appState.verifyStore
+        XCTAssertEqual(appState.selection, .verify)
+        let checked = await waitForCondition(timeoutNanoseconds: 2_000_000_000) { store.outcome != nil }
+        XCTAssertTrue(checked)
+        guard let outcome = store.outcome else { return }
+
+        XCTAssertEqual(store.libraryURL?.path, "/Volumes/Archive/Chronoframe Library")
+        XCTAssertEqual(store.phase, .idle)
+        XCTAssertEqual(
+            VerifyView.stateBlock(hasFolder: true, phase: store.phase, outcome: outcome, trackingResult: nil),
+            .summary
+        )
+        let summary = outcome.summary
+        XCTAssertEqual(
+            [summary.unchanged, summary.changed, summary.missing, summary.couldNotCheck, summary.notTracked],
+            [UITestVerifyFixture.unchangedCount, 2, 1, 2, 2]
+        )
+        XCTAssertEqual(Set(outcome.rows.map(\.kind)), [.changed, .missing, .couldNotCheck, .notTracked])
+        // Changed and missing rows carry both dates; the rest were never flagged.
+        for row in outcome.rows where row.kind == .changed || row.kind == .missing {
+            XCTAssertEqual(row.lastVerifiedAt, UITestVerifyFixture.lastVerifiedAt, row.relativePath)
+            XCTAssertEqual(row.foundAt, UITestVerifyFixture.firstFoundAt, row.relativePath)
+        }
+        XCTAssertTrue(VerifyView.offersStartTracking(canStartTracking: store.canStartTracking, phase: store.phase))
+    }
+    #endif
+
     // MARK: Supporting behavior
 
     func testTrackingLineShownOnlyWhileThereIsNoOutcome() async {

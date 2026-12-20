@@ -286,6 +286,7 @@ final class AppState: ObservableObject {
         photosImportStore: PhotosImportStore? = nil,
         mediaLookupStore: MediaLookupStore? = nil,
         guardianStore: GuardianStore? = nil,
+        verifyStore: GuardianVerifyStore? = nil,
         deduplicateFolderRulesStore: any DeduplicateFolderRulesStoring = DeduplicateFolderRulesFileStore(),
         folderAccessService: any FolderAccessServicing,
         finderService: any FinderServicing,
@@ -327,7 +328,8 @@ final class AppState: ObservableObject {
         let mediaLookupStore = mediaLookupStore ?? AppState.makeMediaLookupStore()
         self.mediaLookupStore = mediaLookupStore
         self.guardianStore = guardianStore ?? GuardianStore(engine: SwiftGuardianEngine(), notifier: GuardianUserNotifier())
-        self.verifyStore = GuardianVerifyStore(engine: SwiftGuardianVerifyEngine(), notifier: GuardianUserNotifier())
+        self.verifyStore = verifyStore
+            ?? GuardianVerifyStore(engine: SwiftGuardianVerifyEngine(), notifier: GuardianUserNotifier())
         self.nasWorkspaceStore = NASWorkspaceStore(
             engine: SwiftNASAssessmentEngine(),
             registry: NASLibraryRegistry(),
