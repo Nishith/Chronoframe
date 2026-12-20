@@ -22,6 +22,7 @@ enum UITestScenario: String, CaseIterable {
     case settingsDiagnostics
     case deduplicateReviewWide
     case deduplicateReviewCompact
+    case deduplicateReviewSmallestWindow
     case deduplicateReviewLanes
     case guidedFirstRun
     case verifyFindings
@@ -64,7 +65,7 @@ enum UITestScenario: String, CaseIterable {
     /// the audit never depends on StoreKit, signing, or a test account.
     var usesMeteredTrialUI: Bool {
         switch self {
-        case .runPreviewReview, .runPreviewOverAllowance, .settingsLicense, .deduplicateReviewWide, .deduplicateReviewCompact, .deduplicateReviewLanes:
+        case .runPreviewReview, .runPreviewOverAllowance, .settingsLicense, .deduplicateReviewWide, .deduplicateReviewCompact, .deduplicateReviewSmallestWindow, .deduplicateReviewLanes:
             return true
         default:
             return false
@@ -82,7 +83,10 @@ enum UITestScenario: String, CaseIterable {
         case .deduplicateReviewWide, .deduplicateReviewLanes, .guidedFirstRun, .verifyFindings:
             return NSSize(width: 1180, height: 820)
         case .deduplicateReviewCompact:
-            return NSSize(width: 900, height: 700)
+            return NSSize(width: Self.mainWindowMinWidth, height: 700)
+        case .deduplicateReviewSmallestWindow:
+            // What people get at the shipping minimum: side by side, with no room to spare.
+            return NSSize(width: DesignTokens.Window.mainMinWidth, height: DesignTokens.Window.mainMinHeight)
         }
     }
 

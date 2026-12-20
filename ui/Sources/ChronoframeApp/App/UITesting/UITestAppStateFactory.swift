@@ -209,7 +209,7 @@ enum UITestAppStateFactory {
             engine = previewReviewEngine(sourcePath: "", destinationPath: "")
             route = .organize(.setup)
 
-        case .deduplicateReviewWide, .deduplicateReviewCompact, .deduplicateReviewLanes:
+        case .deduplicateReviewWide, .deduplicateReviewCompact, .deduplicateReviewSmallestWindow, .deduplicateReviewLanes:
             setupStore.destinationPath = "/Volumes/Archive/Chronoframe Library"
             historyStore = HistoryStore(destinationRoot: setupStore.destinationPath)
             engine = previewReviewEngine(sourcePath: "/Volumes/Card/April Session", destinationPath: setupStore.destinationPath)
