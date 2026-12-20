@@ -73,5 +73,5 @@ move), then dedupe the merged library.
 ---
 
 **CTA block:** Chronoframe finds exact and near-duplicate photos and
-videos, previews every removal, and only ever uses the Trash. One-time
-purchase, on-device. [Download on the Mac App Store]
+videos, previews every removal, and only ever uses the Trash. Free to try,
+one-time unlock, on-device. [Download on the Mac App Store]

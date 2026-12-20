@@ -8,7 +8,7 @@ One kickoff prompt serves every plan folder. Replace `<PLAN_DIR>` with the folde
 
 1. The previous plan's branch is merged to `main` (or you have decided to stack; then edit that plan's D-01 first).
 2. `git status` shows no modified tracked files. Untracked marketing/draft files are fine.
-3. `cp docs/plan/next-half/claude-config/agents/cf-*.md .claude/agents/` and make sure `.claude/settings.json` contains the entries in `docs/plan/next-half/claude-config/settings.json`.
+3. `.claude/agents/cf-*.md` and `.claude/settings.json` are tracked, so a clean checkout already has them. Put any extra rule the plan needs (such as its `git switch` commands) in `.claude/settings.local.json`, and never allow `/bin/zsh -lc *`.
 4. Open Claude Code in `/Users/nishithnand/Code/Chronoframe`, choose Opus, set the permission mode to accept edits (or auto), and paste the kickoff prompt below with the placeholders filled in.
 
 ## Kickoff prompt

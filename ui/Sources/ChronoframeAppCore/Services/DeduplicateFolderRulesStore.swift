@@ -13,7 +13,8 @@ import Foundation
 // identity cannot be read falls back to a key made from its path, and files written by earlier
 // builds (path-keyed) are still found and move to the identity key on first load.
 // Unlike the saved-review store, a file that exists but cannot be used is reported as
-// `.unreadable`, never as "no rules": the fallback for a protection list is to protect
+// `.unreadable` (or `.rootUnreachable` when the root itself cannot be checked), never as
+// "no rules": the fallback for a protection list is to protect
 // more, never to protect nothing (D-PRF-13).
 
 public protocol DeduplicateFolderRulesStoring: Sendable {
@@ -105,9 +106,11 @@ public struct DeduplicateFolderRulesFileStore: DeduplicateFolderRulesStoring {
 
         // INV-35 (CF-21): When the root cannot be examined (unmounted volume, EACCES, closed
         // sandbox scope) and identity-keyed rules exist (or the rules directory itself cannot be
-        // inspected), we cannot prove this root has no protected folders — fail closed.
+        // inspected), we cannot prove this root has no protected folders — fail closed. Reported
+        // as `.rootUnreachable`, not `.unreadable`: the file found may belong to another library,
+        // and "start a new list" cannot fix an unplugged drive.
         if case .rootUnavailable = lookup, mayContainIdentityKeyedRules() {
-            return .unreadable
+            return .rootUnreachable
         }
         return .none
     }
