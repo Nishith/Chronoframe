@@ -2,7 +2,7 @@
 
 Copy-paste-ready source for Chronoframe's current Mac App Store listing. Character limits are noted so nothing gets truncated in App Store Connect. Re-verify version, pricing, screenshots, and hosted URLs for every submission.
 
-**Status (2026-11-21).** These are the direct-free values submitted with 2.0 (511) on 2026-10-21; version 2.0 has been public since 2026-10-22 and the public US listing shows Free with Unlock $14.99. Release state and open tasks: [V2_LAUNCH_CHECKLIST.md](V2_LAUNCH_CHECKLIST.md). The local source for these values is `marketing/release-2.0/metadata/fields.json` and its adjacent text files.
+**Status (2026-11-21).** These are the direct-free values submitted with 2.0 (511) on 2026-10-21; version 2.0 has been public since 2026-10-22 and the public US listing shows Free with Unlock $14.99. Release state and open tasks: [V2_LAUNCH_CHECKLIST.md](V2_LAUNCH_CHECKLIST.md). `marketing/release-2.0/metadata/fields.json` and its adjacent text files are the record of that 2.0 submission; they still use the 2.0 labels (Watched Sources, Run History, revert), so do not paste from them for 2.1. This document carries the 2.1 text.
 
 ## Identity
 
