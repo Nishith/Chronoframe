@@ -1,6 +1,6 @@
 # Find and account — blocked items
 
-Status: two open items. Neither blocks a work package.
+Status: one open item (B-1); it does not block a work package. B-2 resolved on 2026-12-19.
 
 Entry format: see "Blocked items" in `docs/plan/next-half/AGENT_RULES.md`. Only Nishith marks an item resolved.
 
@@ -21,4 +21,4 @@ Entry format: see "Blocked items" in `docs/plan/next-half/AGENT_RULES.md`. Only 
 - **Options:** 1) Accept WP-09 as committed. 2) Ask for the two refinements (D-FAA-233, D-FAA-234) to be removed, leaving only the approved rename fix.
 - **Recommendation:** option 1 if the third review approves; the refinements fix real duplicate and misleading rows.
 - **Owner answer (2026-12-01):** accept as built (D-FAA-250). Status below is left for Nishith to change.
-- **Status:** open
+- **Status:** resolved (owner's mark, 2026-12-19: accept as built, D-FAA-250)
