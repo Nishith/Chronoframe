@@ -77,6 +77,7 @@ enum AccessibilityIdentifiers {
 
     // MARK: - Watched Sources
 
+    static let watchedSourcesTitle = "watchedSourcesTitle"
     static let watchedSourcesAddButton = "watchedSourcesAddButton"
     static let watchedSourcesRefreshButton = "watchedSourcesRefreshButton"
     static func watchedSourceRow(_ id: some CustomStringConvertible) -> String { "watchedSourceRow-\(id)" }

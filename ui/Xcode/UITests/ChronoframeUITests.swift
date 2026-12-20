@@ -752,7 +752,9 @@ final class ChronoframeUITests: XCTestCase {
             (.setupReady, "Choose Folders"),
             (.setupMultiFolder, "Choose Folders"),
             (.healthDashboard, "Health"),
-            (.watchedSources, "Organize"),
+            (.watchedSources, "Watched Folders"),
+            (.deduplicateReviewWide, "Deduplicate"),
+            (.deduplicateReviewCompact, "Deduplicate"),
             (.historyPopulated, "History")
         ]
         for (scenario, title) in expectations {
@@ -811,6 +813,23 @@ final class ChronoframeUITests: XCTestCase {
             scenario: .setupReady,
             baselineEntries: []
         ), "The hero card's \"Choose Folders\" title must not be bypassed by the toolbar-title exception now that it carries its own accessibility identifier")
+    }
+
+    // Same for the Watched Folders heading, which repeats the window's title.
+    func testWatchedFoldersHeadingIsNotBypassedAsToolbarTitleFalsePositive() {
+        XCTAssertFalse(Self.isAllowedAccessibilityAuditIssue(
+            A11yAuditFingerprint(
+                auditType: "contrast",
+                role: "staticText",
+                identifier: "watchedSourcesTitle",
+                label: "",
+                value: "Watched Folders",
+                compactDescription: "Contrast failed",
+                detailedDescription: "Contrast failed for Watched Folders"
+            ),
+            scenario: .watchedSources,
+            baselineEntries: []
+        ))
     }
 
     func testUnlabeledSwiftUILayoutWrapperFindingsAreBypassedNarrowly() {
@@ -946,8 +965,11 @@ final class ChronoframeUITests: XCTestCase {
             // still moving. Bring it on screen and let it settle before clicking.
             XCTAssertTrue(Self.scrollIntoView(detailsTriangle, in: app), "Details disclosure should be scrollable into view")
             XCTAssertTrue(Self.waitUntilFrameSettles(detailsTriangle), "Details disclosure should stop moving")
-            detailsTriangle.click()
-            XCTAssertTrue(Self.button(identifier: "openDestinationButton", in: app).waitForExistence(timeout: 5))
+            let openDestination = Self.button(identifier: "openDestinationButton", in: app)
+            XCTAssertTrue(
+                Self.expandDisclosure(detailsTriangle, revealing: openDestination),
+                "Details disclosure should open and show the destination button"
+            )
             XCTAssertTrue(app.buttons["openDestinationButton"].exists)
             XCTAssertTrue(app.descendants(matching: .any)["runWorkspaceTabs"].exists)
             XCTAssertTrue(app.staticTexts["Reports and Logs"].exists)
@@ -1779,7 +1801,10 @@ final class ChronoframeUITests: XCTestCase {
         .setupReady: "choose folders",
         .setupMultiFolder: "choose folders",
         .healthDashboard: "health",
-        .watchedSources: "organize",
+        .watchedSources: "watched folders",
+        // Only on the macOS 26 SDK and later; older systems show no title during a review.
+        .deduplicateReviewWide: "deduplicate",
+        .deduplicateReviewCompact: "deduplicate",
         .historyPopulated: "history"
     ]
 
@@ -2203,6 +2228,56 @@ final class ChronoframeUITests: XCTestCase {
             RunLoop.current.run(until: Date().addingTimeInterval(0.05))
         }
         return element.exists && element.isEnabled
+    }
+
+    /// Clicks a disclosure triangle until `content` appears, at most twice.
+    ///
+    /// On a slow runner the click that follows a burst of synthesized scrolls
+    /// can land while the scroll view is still decelerating, and AppKit spends
+    /// that click stopping the scroll instead of delivering it (CI traces on
+    /// 2026-12-07 to 12-14 show the click step with no toggle, after the same
+    /// six scrolls a passing run makes). That is not the whole cause: on
+    /// 2026-12-20 a second click, 3 s later on a still frame, did not toggle it
+    /// either, so a failure prints where the triangle was. A second click is sent only when the
+    /// triangle positively reads as closed, so a slow first expansion, or a
+    /// triangle with no readable value, is never toggled shut again.
+    @MainActor
+    private static func expandDisclosure(
+        _ triangle: XCUIElement,
+        revealing content: XCUIElement,
+        timeout: TimeInterval = 5
+    ) -> Bool {
+        if disclosureIsOpen(triangle) == true, content.waitForExistence(timeout: timeout) { return true }
+        triangle.click()
+        if content.waitForExistence(timeout: 2) { return true }
+        if disclosureIsOpen(triangle) == false {
+            _ = waitUntilFrameSettles(triangle, timeout: 2)
+            triangle.click()
+        }
+        if content.waitForExistence(timeout: timeout) { return true }
+        let app = XCUIApplication()
+        print(
+            "expandDisclosure: content never appeared; triangle value is \(String(describing: triangle.value)),",
+            "frame \(triangle.frame), hittable \(triangle.isHittable),",
+            "windows \(app.windows.allElementsBoundByIndex.map(\.frame)), app state \(app.state.rawValue)"
+        )
+        return false
+    }
+
+    /// Whether a disclosure triangle reads as open, or nil when its value cannot be read.
+    @MainActor
+    private static func disclosureIsOpen(_ triangle: XCUIElement) -> Bool? {
+        let reading: Int?
+        switch triangle.value {
+        case let number as NSNumber: reading = number.intValue
+        case let text as String: reading = Int(text)
+        default: reading = nil
+        }
+        switch reading {
+        case 0: return false
+        case 1: return true
+        default: return nil
+        }
     }
 
     /// True once the element's frame is the same across three samples 0.2s apart.

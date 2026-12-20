@@ -22,12 +22,18 @@ struct TrialIndicatorLabel: View {
     /// Applied only when something renders, so an absent indicator leaves no
     /// padding behind. Callers inside an already-padded container pass none.
     let insets: EdgeInsets
+    /// Stretch the opaque band across the container. A band only as wide as the
+    /// text reads as a clipped tab where the surface above it is a different
+    /// colour, as the Deduplicate footer is on the macOS 26 SDK
+    /// (chronoframe-planning#71).
+    let fillsWidth: Bool
 
-    init(appState: AppState, meter: TrialMeter, insets: EdgeInsets = EdgeInsets()) {
+    init(appState: AppState, meter: TrialMeter, insets: EdgeInsets = EdgeInsets(), fillsWidth: Bool = false) {
         self._appState = ObservedObject(wrappedValue: appState)
         self._trialStatusStore = ObservedObject(wrappedValue: appState.trialStatusStore)
         self.meter = meter
         self.insets = insets
+        self.fillsWidth = fillsWidth
     }
 
     private var model: TrialIndicatorModel? {
@@ -60,6 +66,7 @@ struct TrialIndicatorLabel: View {
                 }
             }
             .padding(insets)
+            .frame(maxWidth: fillsWidth ? .infinity : nil)
             // The dedupe footer can sit over split-view material in compact
             // layouts. Give the text a deterministic opaque surface so its
             // contrast does not depend on whatever content is underneath.
