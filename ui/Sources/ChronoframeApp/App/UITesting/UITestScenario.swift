@@ -99,6 +99,13 @@ enum UITestScenario: String, CaseIterable {
     /// every scenario's content scrolls, so nothing is lost.
     static let mainWindowMinHeight: CGFloat = 520
 
+    /// Content-width floor for the main window while a scenario runs.
+    ///
+    /// Below the shipping floor (`DesignTokens.Window.mainMinWidth`) so that
+    /// `deduplicateReviewCompact` still gets the stacked review layout. At the shipping
+    /// floor that layout needs a sidebar wider than its default, which a scenario can't set.
+    static let mainWindowMinWidth: CGFloat = 900
+
     /// Overrides the display's visible area, as `WIDTHxHEIGHT` in points, so a
     /// large development display can reproduce a small CI runner's geometry.
     static let visibleSizeOverrideKey = "CHRONOFRAME_UI_TEST_VISIBLE_SIZE"
