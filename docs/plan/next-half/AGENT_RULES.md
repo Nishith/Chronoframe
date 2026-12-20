@@ -55,7 +55,7 @@ Only Nishith marks an item resolved.
 `git push`, `git reset --hard`, `git clean`, `git stash`, `git checkout -- <path>`, `git restore`, `git add -A`, `git add .`, force anything, `sudo`, worktrees, editing StoreKit configuration or purchase code, changing any `*Capability.isEnabled` release value.
 
 ## Machine facts
-macOS 27.0.1, Xcode 27.2, Swift 6.4.2, Apple Silicon. Baseline `cf_swift.sh build` exit 0 on 2026-11-07 on `feature/nas-v1`. SwiftPM shares one `ui/.build`: only one agent builds at a time. The temp directory is APFS and usually case-insensitive. `.claude/` is gitignored; agent files are installed from `docs/plan/next-half/claude-config/`.
+macOS 27.0.1, Xcode 27.2, Swift 6.4.2, Apple Silicon. Baseline `cf_swift.sh build` exit 0 on 2026-11-07 on `feature/nas-v1`. SwiftPM shares one `ui/.build`: only one agent builds at a time. The temp directory is APFS and usually case-insensitive. `.claude/settings.json`, `.claude/agents/` and `.claude/skills/` are tracked; the agent files are copies of `docs/plan/next-half/claude-config/agents/`.
 
 ## Checkout hygiene
 The checkout may hold unrelated untracked files (`marketing/`, `node_modules/`, `ui/.swiftpm/`, `docs/*.md` drafts). Agents never stage, stash, restore or delete them. Stage explicit paths only.
