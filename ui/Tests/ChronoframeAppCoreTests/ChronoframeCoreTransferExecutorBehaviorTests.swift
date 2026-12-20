@@ -586,6 +586,54 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
         XCTAssertEqual(queueAfterAbort.filter { $0.status == .skipped }.count, 5)
     }
 
+    /// Queues one real copy per entry: `true` copies, `false` fails because a file sits where its
+    /// destination folder has to be. Uses the shipping thresholds.
+    private func runWithDefaultThresholds(_ succeeds: [Bool]) throws -> (TransferExecutionResult, [CopyJobStatus]) {
+        let env = try makeEnvironment(jobCount: 0)
+        try Data("in the way".utf8).write(to: env.destinationRoot.appendingPathComponent("blocked"))
+        let jobs: [QueuedCopyJob] = try succeeds.enumerated().map { index, succeeds in
+            let source = env.sourceRoot.appendingPathComponent("photo_\(index).jpg")
+            try Data("photo-\(index)".utf8).write(to: source)
+            let folder = succeeds ? "2024/01/01" : "blocked"
+            return QueuedCopyJob(
+                sourcePath: source.path,
+                destinationPath: env.destinationRoot.appendingPathComponent("\(folder)/photo_\(index).jpg").path,
+                hash: try FileIdentityHasher().hashIdentity(at: source).rawValue,
+                status: .pending
+            )
+        }
+        try env.database.enqueueQueuedJobs(jobs)
+        let result = try TransferExecutor().execute(
+            queuedJobs: jobs,
+            database: env.database,
+            destinationRoot: env.destinationRoot,
+            verifyCopies: false,
+            runLogger: env.logger,
+            runID: UUID()
+        )
+        return (result, try env.database.loadQueuedJobs(orderByInsertion: true).map(\.status))
+    }
+
+    // AGENTS-INVARIANT: 11
+    func testFiveRealFailuresInARowStopTheRunAndLeaveTheRestPending() throws {
+        let (result, statuses) = try runWithDefaultThresholds([true] + Array(repeating: false, count: 5) + [true, true])
+
+        XCTAssertEqual(result.copiedCount, 1)
+        XCTAssertEqual(result.failedCount, 5)
+        XCTAssertEqual(statuses, [.copied] + Array(repeating: .failed, count: 5) + [.pending, .pending])
+    }
+
+    // AGENTS-INVARIANT: 11
+    func testTwentyRealFailuresInTotalStopTheRunEvenWithSuccessesBetween() throws {
+        // Four failures, then a success, so five in a row never happens.
+        let pattern = Array(repeating: [false, false, false, false, true], count: 6).flatMap { $0 }
+        let (result, statuses) = try runWithDefaultThresholds(pattern)
+
+        XCTAssertEqual(result.failedCount, 20)
+        XCTAssertEqual(result.copiedCount, 4)
+        XCTAssertEqual(statuses.filter { $0 == .pending }.count, 6)
+    }
+
     func testRunAbortsAfterTotalFailureThresholdEvenWhenSuccessesResetConsecutiveFailures() throws {
         let env = try makeEnvironment(jobCount: 0)
         var jobs: [QueuedCopyJob] = []
