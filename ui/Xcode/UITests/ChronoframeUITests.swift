@@ -1435,29 +1435,31 @@ final class ChronoframeUITests: XCTestCase {
 
     func testDeduplicateReviewKeepsActionsVisibleAtWideAndCompactSizes() async {
         await MainActor.run {
-            for scenario in [Scenario.deduplicateReviewWide, .deduplicateReviewCompact] {
-                let app = Self.launchApp(scenario)
+            // The smallest shipping window has no case in `Scenario`, which would add it to
+            // the accessibility audit.
+            for scenario in ["deduplicateReviewWide", "deduplicateReviewCompact", "deduplicateReviewSmallestWindow"] {
+                let app = Self.launchApp(scenarioNamed: scenario)
 
                 let clusterList = Self.element(identifier: "dedupeReviewClusterList", in: app)
-                XCTAssertTrue(clusterList.waitForExistence(timeout: 5), "Cluster list should render for \(scenario.rawValue)")
+                XCTAssertTrue(clusterList.waitForExistence(timeout: 5), "Cluster list should render for \(scenario)")
 
                 let footer = Self.element(identifier: "dedupeCommitFooter", in: app)
-                XCTAssertTrue(footer.waitForExistence(timeout: 10), "Commit footer should render for \(scenario.rawValue)")
+                XCTAssertTrue(footer.waitForExistence(timeout: 10), "Commit footer should render for \(scenario)")
 
                 let acceptCluster = Self.hittableButton(identifier: "dedupeAcceptClusterSuggestionButton", in: app)
                 let acceptAll = Self.button(identifier: "dedupeAcceptAllSuggestionsButton", in: app)
                 let commit = Self.button(identifier: "dedupeCommitButton", in: app)
 
-                XCTAssertTrue(acceptCluster.isHittable, "Accept Suggestion should stay hittable for \(scenario.rawValue)")
+                XCTAssertTrue(acceptCluster.isHittable, "Accept Suggestion should stay hittable for \(scenario)")
                 Self.coordinateClick(acceptCluster)
-                XCTAssertTrue(acceptAll.waitForExistence(timeout: 5), "Accept Identical Copies should stay visible for \(scenario.rawValue)")
+                XCTAssertTrue(acceptAll.waitForExistence(timeout: 5), "Accept Identical Copies should stay visible for \(scenario)")
                 // These fixtures hold near-duplicate and burst groups only, so no
                 // identical group waits and the button has nothing to do (#302).
                 // testDeduplicateAcceptIdenticalCopiesIsEnabledOnlyWhileIdenticalGroupsWait
                 // covers a library that has some.
-                XCTAssertFalse(acceptAll.isEnabled, "Accept Identical Copies should be disabled with no identical group waiting for \(scenario.rawValue)")
-                XCTAssertTrue(commit.waitForExistence(timeout: 5), "Commit should stay visible for \(scenario.rawValue)")
-                XCTAssertTrue(Self.waitUntilEnabled(commit), "Commit should become enabled after accepting a suggestion for \(scenario.rawValue)")
+                XCTAssertFalse(acceptAll.isEnabled, "Accept Identical Copies should be disabled with no identical group waiting for \(scenario)")
+                XCTAssertTrue(commit.waitForExistence(timeout: 5), "Commit should stay visible for \(scenario)")
+                XCTAssertTrue(Self.waitUntilEnabled(commit), "Commit should become enabled after accepting a suggestion for \(scenario)")
 
                 let window = app.windows.firstMatch
                 XCTAssertTrue(window.exists)
@@ -1473,14 +1475,14 @@ final class ChronoframeUITests: XCTestCase {
                         element.frame,
                         named: name,
                         isInside: window.frame,
-                        scenario: scenario.rawValue,
+                        scenario: scenario,
                         tolerance: 5
                     )
                 }
                 XCTAssertLessThanOrEqual(
                     acceptCluster.frame.maxY,
                     footer.frame.minY + 1,
-                    "Review actions must not overlap the commit footer for \(scenario.rawValue)"
+                    "Review actions must not overlap the commit footer for \(scenario)"
                 )
                 // The frame check above allows 5pt of slack; Accept & Next sat
                 // flush against the window edge with its corner cut off while
@@ -1488,7 +1490,7 @@ final class ChronoframeUITests: XCTestCase {
                 XCTAssertLessThanOrEqual(
                     acceptCluster.frame.maxX,
                     window.frame.maxX - 4,
-                    "Accept & Next \(acceptCluster.frame) must clear the window edge \(window.frame) for \(scenario.rawValue)"
+                    "Accept & Next \(acceptCluster.frame) must clear the window edge \(window.frame) for \(scenario)"
                 )
 
                 // BASH-08: the Keep/Delete choice must be reachable in its own
@@ -1501,47 +1503,47 @@ final class ChronoframeUITests: XCTestCase {
                 // to nothing at the compact size.
                 let decision = Self.element(identifier: "dedupeDecisionControl", in: app)
                 let strip = Self.element(identifier: "dedupeMemberStrip", in: app)
-                XCTAssertTrue(decision.waitForExistence(timeout: 5), "Keep/Delete should render for \(scenario.rawValue)")
-                XCTAssertTrue(strip.exists, "Member strip should render for \(scenario.rawValue)")
+                XCTAssertTrue(decision.waitForExistence(timeout: 5), "Keep/Delete should render for \(scenario)")
+                XCTAssertTrue(strip.exists, "Member strip should render for \(scenario)")
                 Self.scrollDetailControlIntoView(decision, above: strip, below: clusterList, in: app)
                 XCTAssertGreaterThanOrEqual(
                     decision.frame.minY,
                     clusterList.frame.maxY - 1,
-                    "Keep/Delete must not overlap the group list for \(scenario.rawValue)"
+                    "Keep/Delete must not overlap the group list for \(scenario)"
                 )
                 XCTAssertLessThanOrEqual(
                     decision.frame.maxY,
                     strip.frame.minY + 1,
-                    "Keep/Delete must not be hidden behind the member strip for \(scenario.rawValue)"
+                    "Keep/Delete must not be hidden behind the member strip for \(scenario)"
                 )
 
                 // The free-trial counter must sit clear of the commit actions,
                 // not be drawn on top of them.
                 let trialCounter = Self.element(identifier: "trialIndicator.dedupe", in: app)
-                XCTAssertTrue(trialCounter.waitForExistence(timeout: 5), "Trial counter should render for \(scenario.rawValue)")
+                XCTAssertTrue(trialCounter.waitForExistence(timeout: 5), "Trial counter should render for \(scenario)")
                 Self.assertFrame(
                     trialCounter.frame,
                     named: "trial counter",
                     isInside: window.frame,
-                    scenario: scenario.rawValue,
+                    scenario: scenario,
                     tolerance: 5
                 )
                 for (name, element) in [("accept all", acceptAll), ("commit", commit)] {
                     XCTAssertFalse(
                         trialCounter.frame.intersects(element.frame),
-                        "Trial counter \(trialCounter.frame) must not overlap \(name) \(element.frame) for \(scenario.rawValue)"
+                        "Trial counter \(trialCounter.frame) must not overlap \(name) \(element.frame) for \(scenario)"
                     )
                 }
 
                 // The preview region above the member strip must leave room to
                 // actually inspect a photo, not a sliver that only scrolls.
                 let detail = Self.element(identifier: "dedupeReviewDetail", in: app)
-                XCTAssertTrue(detail.exists, "Review detail should render for \(scenario.rawValue)")
+                XCTAssertTrue(detail.exists, "Review detail should render for \(scenario)")
                 let previewRegionHeight = strip.frame.minY - detail.frame.minY
                 XCTAssertGreaterThanOrEqual(
                     previewRegionHeight,
                     160,
-                    "Preview region is only \(previewRegionHeight)pt tall for \(scenario.rawValue)"
+                    "Preview region is only \(previewRegionHeight)pt tall for \(scenario)"
                 )
 
                 app.terminate()

@@ -268,6 +268,35 @@ final class VerifyViewTests: XCTestCase {
         assertFitsMainWindow(VerifyView(appState: appState, store: store), "tracked")
     }
 
+    /// In German the Start Tracking title doesn't fit beside the other buttons at the
+    /// smallest window size, and it was cut off before its verb. The row takes two lines there.
+    func testGermanActionRowWrapsInsteadOfCuttingOffATitle() async throws {
+        try requireCompiledGermanStrings()
+        let appState = AppStateHarness().makeAppState(performInitialBootstrap: false)
+        let store = makeStore(outcome(findings: [finding("a.jpg", .new, trust: .unprotected)]))
+        await store.verify()
+        XCTAssertTrue(VerifyView.offersStartTracking(canStartTracking: store.canStartTracking, phase: store.phase))
+        let view = VerifyView(appState: appState, store: store)
+        func size(_ content: some View, width: CGFloat) -> CGSize {
+            NSHostingController(rootView: content.environment(\.locale, Locale(identifier: "de")))
+                .sizeThatFits(in: CGSize(width: width, height: 1_000))
+        }
+
+        // The smallest window beside the widest sidebar, less the screen's 24pt padding.
+        let smallest = DesignTokens.Window.mainMinWidth - DesignTokens.Sidebar.maxWidth - 48
+        let oneLine = size(view.actionRow, width: 2_000)
+        let wrapped = size(view.actionRow, width: smallest)
+        XCTAssertGreaterThan(wrapped.height, oneLine.height * 1.5, "one line \(oneLine), wrapped \(wrapped)")
+        // The wider line at its full width, so nothing in it is cut off.
+        let firstLine = size(view.checkActionsLine.fixedSize(), width: smallest)
+        XCTAssertLessThanOrEqual(firstLine.width, smallest)
+        // The German title was really measured, not the English one.
+        let english = NSHostingController(
+            rootView: view.checkActionsLine.fixedSize().environment(\.locale, Locale(identifier: "en"))
+        ).sizeThatFits(in: CGSize(width: smallest, height: 1_000))
+        XCTAssertNotEqual(firstLine.width, english.width)
+    }
+
     private func assertFitsMainWindow(_ view: VerifyView, _ name: String, line: UInt = #line) {
         let minimum = NSHostingController(rootView: view).sizeThatFits(in: .zero)
         XCTAssertLessThanOrEqual(

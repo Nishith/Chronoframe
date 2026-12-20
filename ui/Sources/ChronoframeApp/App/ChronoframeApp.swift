@@ -73,7 +73,9 @@ struct ChronoframeApp: App {
             RootSplitView(appState: appState)
                 .accessibilityLabel("Chronoframe")
                 .frame(
-                    minWidth: DesignTokens.Window.mainMinWidth,
+                    minWidth: uiTestScenario == nil
+                        ? DesignTokens.Window.mainMinWidth
+                        : UITestScenario.mainWindowMinWidth,
                     idealWidth: DesignTokens.Window.mainIdealWidth,
                     minHeight: uiTestScenario == nil
                         ? DesignTokens.Window.mainMinHeight

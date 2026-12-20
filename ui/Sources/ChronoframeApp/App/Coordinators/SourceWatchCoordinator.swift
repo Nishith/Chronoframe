@@ -105,6 +105,10 @@ final class SourceWatchCoordinator {
         self.workspaceNotificationCenter = workspaceNotificationCenter
     }
 
+    /// Catalog key for the notice shown after a damaged records database is rebuilt.
+    static let rebuiltRecordsNotice =
+        "Chronoframe's watched-folders records were damaged and had to be rebuilt. Your folders are still watched, but each needs a fresh check — counts may take a moment to reappear. No photos were touched."
+
     static func bookmarkKey(for id: UUID) -> String {
         "watched.\(id.uuidString).source"
     }
@@ -125,9 +129,7 @@ final class SourceWatchCoordinator {
             return
         }
         if repository.didQuarantineCorruptStore {
-            store.setStoreNotice(
-                "Chronoframe's watched-folders records were damaged and had to be rebuilt. Your folders are still watched, but each needs a fresh check — counts may take a moment to reappear. No photos were touched."
-            )
+            store.setStoreNotice(AppLocalization.string(Self.rebuiltRecordsNotice))
             // The replacement database starts empty, but the sandbox
             // bookmarks survive — rebuild registry rows from them so a
             // corrupt store cannot silently lose the user's watched

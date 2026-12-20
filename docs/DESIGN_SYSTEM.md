@@ -138,7 +138,7 @@ Consistent spacing throughout the app:
 
 | Token | Value | Purpose |
 |-------|-------|---------|
-| `Window.mainMinWidth` | 900pt | Main window minimum width |
+| `Window.mainMinWidth` | 960pt | Main window minimum width |
 | `Window.mainIdealWidth` | 1180pt | Comfortable viewing width |
 | `Window.mainMinHeight` | 700pt | Main window minimum height |
 | `Window.settingsMinWidth` | 460pt | Settings window minimum width |

@@ -51,7 +51,9 @@ enum DesignTokens {
     }
 
     enum Window {
-        static let mainMinWidth: CGFloat = 900
+        /// Fits the widest sidebar (`Sidebar.maxWidth`) beside the widest screen, which is
+        /// Organize in German at 654pt. A narrower window pushes both edges out of view.
+        static let mainMinWidth: CGFloat = 960
         static let mainIdealWidth: CGFloat = 1_180
         static let mainMinHeight: CGFloat = 700
         static let mainIdealHeight: CGFloat = 820

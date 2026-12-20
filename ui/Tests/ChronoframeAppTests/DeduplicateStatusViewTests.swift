@@ -164,13 +164,21 @@ final class DeduplicateStatusViewTests: XCTestCase {
     func testReviewLayoutBreakpointIs700SoHorizontalLayoutActivatesAboveColumnMinimums() {
         // The breakpoint was lowered from 840 → 700. The HSplitView column
         // minimums are 260 (list) + 420 (detail) = 680pt; 700 gives a safe
-        // margin while still activating wide layout on any window wider than
-        // the 900pt minimum (900 – 248pt sidebar = 652pt < 700 → compact).
+        // margin. At the smallest window the sidebar's width decides the layout:
+        // wide beside the default sidebar, stacked beside the widest one.
         XCTAssertEqual(DesignTokens.DeduplicateLayout.reviewWideBreakpoint, 700, accuracy: 0.5)
         XCTAssertEqual(DeduplicateReviewLayout.mode(forWidth: 700), .wide)
         XCTAssertEqual(DeduplicateReviewLayout.mode(forWidth: 699), .compact)
-        // Minimum window (652pt content) stays in compact — no column overflow
-        XCTAssertEqual(DeduplicateReviewLayout.mode(forWidth: 652), .compact)
+
+        let besideDefaultSidebar = DesignTokens.Window.mainMinWidth - DesignTokens.Sidebar.idealWidth
+        XCTAssertEqual(DeduplicateReviewLayout.mode(forWidth: besideDefaultSidebar), .wide)
+        // The wide layout's columns must fit there without overflowing.
+        XCTAssertGreaterThanOrEqual(
+            besideDefaultSidebar,
+            DesignTokens.DeduplicateLayout.clusterListMinWidth + DesignTokens.DeduplicateLayout.detailMinWidth
+        )
+        let besideWidestSidebar = DesignTokens.Window.mainMinWidth - DesignTokens.Sidebar.maxWidth
+        XCTAssertEqual(DeduplicateReviewLayout.mode(forWidth: besideWidestSidebar), .compact)
     }
 
     func testMemberNavigationMovesToNextAndPreviousPhoto() {

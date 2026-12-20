@@ -421,52 +421,80 @@ struct VerifyView: View {
 
     // MARK: - Actions
 
-    private var actionRow: some View {
-        HStack(spacing: 12) {
-            if store.phase == .checking {
-                Button {
-                    store.cancel()
-                } label: {
-                    Text(LocalizedStringKey(VerifyCopy.stopButton), bundle: .module)
+    /// One line where it fits, otherwise two, so a long title is never cut off: in German
+    /// the Start Tracking title doesn't fit beside the others in a small window.
+    /// Not private, so a test can measure it.
+    var actionRow: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                checkActions
+                markExpectedAction
+                Spacer(minLength: 0)
+                exportAction
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                checkActionsLine
+                HStack(spacing: 12) {
+                    markExpectedAction
+                    Spacer(minLength: 0)
+                    exportAction
                 }
-                .accessibilityIdentifier(AccessibilityIdentifiers.Verify.stop)
-            } else {
-                Button {
-                    Task { await appState.runVerify() }
-                } label: {
-                    Text(LocalizedStringKey(VerifyCopy.checkNowButton), bundle: .module)
-                }
-                .disabled(store.phase != .idle)
-                .accessibilityIdentifier(AccessibilityIdentifiers.Verify.checkNow)
             }
-
-            if Self.offersStartTracking(canStartTracking: store.canStartTracking, phase: store.phase) {
-                Button {
-                    store.confirmingTracking = true
-                } label: {
-                    Text(LocalizedStringKey(VerifyCopy.startTrackingButton), bundle: .module)
-                }
-                .accessibilityIdentifier(AccessibilityIdentifiers.Verify.startTracking)
-            }
-
-            Button {
-                store.confirmingMarkExpected = true
-            } label: {
-                Text(LocalizedStringKey(VerifyCopy.markExpectedButton), bundle: .module)
-            }
-            .disabled(store.phase != .idle || !store.canMarkExpected)
-            .accessibilityIdentifier(AccessibilityIdentifiers.Verify.markExpected)
-
-            Spacer(minLength: 0)
-
-            Button {
-                appState.exportVerifyReport()
-            } label: {
-                Text(LocalizedStringKey(VerifyCopy.exportButton), bundle: .module)
-            }
-            .disabled(store.outcome == nil)
-            .accessibilityIdentifier(AccessibilityIdentifiers.Verify.exportList)
         }
+    }
+
+    /// The first line of the two-line layout, and the wider one.
+    var checkActionsLine: some View {
+        HStack(spacing: 12) { checkActions }
+    }
+
+    @ViewBuilder
+    private var checkActions: some View {
+        if store.phase == .checking {
+            Button {
+                store.cancel()
+            } label: {
+                Text(LocalizedStringKey(VerifyCopy.stopButton), bundle: .module)
+            }
+            .accessibilityIdentifier(AccessibilityIdentifiers.Verify.stop)
+        } else {
+            Button {
+                Task { await appState.runVerify() }
+            } label: {
+                Text(LocalizedStringKey(VerifyCopy.checkNowButton), bundle: .module)
+            }
+            .disabled(store.phase != .idle)
+            .accessibilityIdentifier(AccessibilityIdentifiers.Verify.checkNow)
+        }
+
+        if Self.offersStartTracking(canStartTracking: store.canStartTracking, phase: store.phase) {
+            Button {
+                store.confirmingTracking = true
+            } label: {
+                Text(LocalizedStringKey(VerifyCopy.startTrackingButton), bundle: .module)
+            }
+            .accessibilityIdentifier(AccessibilityIdentifiers.Verify.startTracking)
+        }
+    }
+
+    private var markExpectedAction: some View {
+        Button {
+            store.confirmingMarkExpected = true
+        } label: {
+            Text(LocalizedStringKey(VerifyCopy.markExpectedButton), bundle: .module)
+        }
+        .disabled(store.phase != .idle || !store.canMarkExpected)
+        .accessibilityIdentifier(AccessibilityIdentifiers.Verify.markExpected)
+    }
+
+    private var exportAction: some View {
+        Button {
+            appState.exportVerifyReport()
+        } label: {
+            Text(LocalizedStringKey(VerifyCopy.exportButton), bundle: .module)
+        }
+        .disabled(store.outcome == nil)
+        .accessibilityIdentifier(AccessibilityIdentifiers.Verify.exportList)
     }
 
     // MARK: - Schedule
