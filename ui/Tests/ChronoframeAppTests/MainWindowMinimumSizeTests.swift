@@ -23,8 +23,8 @@ import XCTest
 /// time in a state no test had laid out.
 @MainActor
 final class MainWindowMinimumSizeTests: XCTestCase {
-    /// The detail column's share of the smallest main window.
-    private let maxScreenWidth = DesignTokens.Window.mainMinWidth - DesignTokens.Sidebar.minWidth
+    /// The detail column's share of the smallest main window, with the sidebar at its widest.
+    private let maxScreenWidth = DesignTokens.Window.mainMinWidth - DesignTokens.Sidebar.maxWidth
     private let maxHeight = DesignTokens.Window.mainMinHeight
 
     /// The measurement must still see the failure it guards against, or the test below
@@ -39,29 +39,84 @@ final class MainWindowMinimumSizeTests: XCTestCase {
         XCTAssertGreaterThan(minimum.height, maxHeight, "minimum size \(minimum)")
     }
 
-    func testEveryScreenFitsTheMainWindowInEveryFixtureState() async throws {
+    func testEveryScreenFitsTheMainWindowInEveryFixtureState() async {
+        await assertEveryScreenFitsTheMainWindow(language: "en")
+    }
+
+    /// The other shipped language: the tab strip and the filter are wider in one or the other.
+    func testEveryGermanScreenFitsTheMainWindowInEveryFixtureState() async throws {
+        try requireCompiledGermanStrings()
+        await assertEveryScreenFitsTheMainWindow(language: "de")
+    }
+
+    private func assertEveryScreenFitsTheMainWindow(language: String) async {
         let states = UITestScenario.allCases.map { ($0, UITestAppStateFactory.make(scenario: $0)) }
-        // Some fixtures finish loading on the main actor after `make` returns.
-        try await Task.sleep(nanoseconds: 1_000_000_000)
+        // Some fixtures finish loading on the main actor after `make` returns. Measuring
+        // one too early would pass without ever laying out the state it stands for.
+        for (scenario, appState) in states {
+            let loaded = await waitForCondition(timeoutNanoseconds: 15_000_000_000) {
+                Self.hasFinishedLoading(scenario, appState)
+            }
+            XCTAssertTrue(loaded, "\(scenario.rawValue) never finished loading")
+        }
 
         var overflows: [String] = []
         for (scenario, appState) in states {
             for destination in SidebarDestination.allCases {
                 let view = RootSplitView.screen(for: destination, appState: appState)
-                let minimum = NSHostingController(rootView: view).sizeThatFits(in: .zero)
+                let minimum = minimumSize(view, language: language)
                 if minimum.height > maxHeight || minimum.width > maxScreenWidth {
-                    overflows.append("\(destination.rawValue) in \(scenario.rawValue): \(minimum)")
+                    overflows.append("\(destination.rawValue) in \(scenario.rawValue), \(language): \(minimum)")
                 }
             }
-            let sidebar = NSHostingController(rootView: SidebarView(appState: appState)).sizeThatFits(in: .zero)
+            let sidebar = minimumSize(SidebarView(appState: appState), language: language)
             if sidebar.height > maxHeight {
-                overflows.append("sidebar in \(scenario.rawValue): \(sidebar)")
+                overflows.append("sidebar in \(scenario.rawValue), \(language): \(sidebar)")
             }
         }
         XCTAssertEqual(
             overflows, [],
             "Minimum size larger than the main window (\(maxScreenWidth) × \(maxHeight) for a screen)"
         )
+    }
+
+    /// No fixture sets the Watched Folders notice, and it wraps outside the scroll view.
+    func testWatchedFoldersNoticeFitsTheMainWindow() {
+        let appState = UITestAppStateFactory.make(scenario: .watchedSources)
+        appState.watchedSourcesStore.setStoreNotice(
+            String(repeating: "The records were damaged and had to be rebuilt. ", count: 5)
+        )
+        XCTAssertEqual(appState.organizeSubSelection, .sources)
+        let minimum = minimumSize(RootSplitView.screen(for: .organize, appState: appState), language: "en")
+        XCTAssertLessThanOrEqual(minimum.height, maxHeight, "minimum size \(minimum)")
+        XCTAssertLessThanOrEqual(minimum.width, maxScreenWidth, "minimum size \(minimum)")
+    }
+
+    private func minimumSize(_ view: some View, language: String) -> CGSize {
+        NSHostingController(rootView: view.environment(\.locale, Locale(identifier: language))).sizeThatFits(in: .zero)
+    }
+
+    /// Whether the work `UITestAppStateFactory.make` starts for a scenario is done. No
+    /// `default`, so a new scenario has to say what it waits for.
+    private static func hasFinishedLoading(_ scenario: UITestScenario, _ appState: AppState) -> Bool {
+        switch scenario {
+        case .runPreviewReview, .runPreviewOverAllowance, .previewDateConflict:
+            return appState.runSessionStore.status == .dryRunFinished
+        case .runCopyComplete:
+            return appState.runSessionStore.status == .finished
+        case .verifyFindings:
+            return appState.verifyStore.outcome != nil && appState.verifyStore.phase == .idle
+        case .deduplicateReviewWide, .deduplicateReviewCompact, .deduplicateReviewSmallestWindow:
+            return appState.deduplicateSessionStore.status == .readyToReview
+        case .deduplicateReviewLanes:
+            // The scenario accepts some groups once its scan is done.
+            return appState.deduplicateSessionStore.status == .readyToReview
+                && !appState.deduplicateSessionStore.approvedClusterIDs.isEmpty
+        case .setupIncompleteRun, .setupReady, .setupMultiFolder, .healthDashboard, .watchedSources,
+             .photosImport, .historyPopulated, .profilesPopulated, .settingsSections, .settingsLayout,
+             .settingsPerformance, .settingsDeduplicate, .settingsLicense, .settingsDiagnostics, .guidedFirstRun:
+            return true
+        }
     }
 }
 #endif

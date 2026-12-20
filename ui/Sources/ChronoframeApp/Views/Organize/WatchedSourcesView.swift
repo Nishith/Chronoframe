@@ -195,6 +195,9 @@ struct WatchedSourcesView: View {
         .padding(.vertical, DesignTokens.Layout.compactPadding)
     }
 
+    // No `fixedSize(horizontal: false, vertical: true)` on the notice: it sits outside the
+    // scroll view, so the window would measure it at zero width and the split view would
+    // push the whole screen outside the window (chronoframe-planning#78).
     private func noticeBanner(_ notice: String) -> some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "exclamationmark.triangle")
@@ -203,7 +206,6 @@ struct WatchedSourcesView: View {
             Text(notice)
                 .scaledFont(.label)
                 .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
-                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, DesignTokens.Layout.contentPadding)
         .padding(.vertical, DesignTokens.Layout.inlineSpacing)

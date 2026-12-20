@@ -271,6 +271,17 @@ final class MockDeduplicateEngine: DeduplicateEngine {
 }
 
 extension XCTestCase {
+    /// Skips a test that lays out German views when the resource bundle has no compiled
+    /// German table, because the views would silently render, and measure, English.
+    /// `script/run_swift_test_suites.sh`, which CI uses, compiles the table first; a plain
+    /// `swift test` on a toolchain older than Swift 6.4 does not.
+    func requireCompiledGermanStrings() throws {
+        let german = AppLocalization.resourceBundle.path(forResource: "de", ofType: "lproj")
+        guard let german, FileManager.default.fileExists(atPath: german + "/Localizable.strings") else {
+            throw XCTSkip("No compiled German strings: run script/run_swift_test_suites.sh")
+        }
+    }
+
     /// Older SwiftPM toolchains (Xcode 16.4's Swift 6.1) copy `.xcstrings`
     /// without compiling it into `de.lproj`, leaving only `InfoPlist.strings`
     /// there. Compile the catalog here when the packaged table is missing.

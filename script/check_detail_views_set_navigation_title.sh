@@ -48,7 +48,7 @@ if [[ ! -f "$ROOT_SPLIT_VIEW" ]]; then
 fi
 
 # Pull the detail view type names out of the `screen(for:appState:)` switch body. The
-# property ends at the first closing brace back at four-space indentation.
+# function ends at the first closing brace back at four-space indentation.
 # Bash 3.2 (macOS default) lacks `mapfile`, so we read line-by-line — the same
 # idiom `script/check_agents_invariants_have_tests.sh` uses.
 detail_views=()

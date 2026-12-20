@@ -4,7 +4,7 @@ import XCTest
 
 final class UITestWindowFitTests: XCTestCase {
     private let chrome = NSSize(width: 0, height: 52)
-    private let minimum = NSSize(width: 900, height: UITestScenario.mainWindowMinHeight)
+    private let minimum = NSSize(width: UITestScenario.mainWindowMinWidth, height: UITestScenario.mainWindowMinHeight)
 
     func testPreferredSizeIsKeptWhenTheDisplayIsLargeEnough() {
         let size = UITestScenario.fittedContentSize(
@@ -24,7 +24,7 @@ final class UITestWindowFitTests: XCTestCase {
 
     func testFittedSizeNeverDropsBelowTheMinimum() {
         let size = UITestScenario.fittedContentSize(
-            preferred: NSSize(width: 900, height: 700), chrome: chrome,
+            preferred: UITestScenario.deduplicateReviewCompact.preferredMainWindowSize, chrome: chrome,
             visible: NSSize(width: 800, height: 400), minimum: minimum
         )
         XCTAssertEqual(size, minimum)

@@ -397,6 +397,23 @@ final class SourceWatchCoordinatorTests: XCTestCase {
         harness.coordinator.stop()
     }
 
+    /// The banner shows the notice as a plain `String`, so the coordinator looks it up, which
+    /// only works while the sentence is a catalog key. An English test process cannot tell a
+    /// looked-up sentence from the key itself, so this guards the key, not the lookup.
+    @MainActor
+    func testRebuiltRecordsNoticeIsACatalogKeyWithGerman() async throws {
+        let key = SourceWatchCoordinator.rebuiltRecordsNotice
+        let german = AppLocalization.string(key, bundle: try germanAppBundle())
+        XCTAssertNotEqual(german, key)
+        XCTAssertTrue(german.contains("Keine Fotos wurden angetastet"), german)
+
+        let harness = Harness(testDirectory: temporaryDirectoryURL, scanScript: ScanScript(results: [completeScan([:])]))
+        harness.repository.didQuarantineCorruptStore = true
+        await harness.coordinator.start()
+        XCTAssertEqual(harness.store.storeNotice, AppLocalization.string(key))
+        harness.coordinator.stop()
+    }
+
     @MainActor
     func testOrphanedWatchedBookmarksAreSweptAtStart() async {
         let script = ScanScript(results: [completeScan([:])])

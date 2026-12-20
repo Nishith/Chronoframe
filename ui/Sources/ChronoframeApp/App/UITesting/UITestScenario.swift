@@ -22,6 +22,7 @@ enum UITestScenario: String, CaseIterable {
     case settingsDiagnostics
     case deduplicateReviewWide
     case deduplicateReviewCompact
+    case deduplicateReviewSmallestWindow
     case deduplicateReviewLanes
     case guidedFirstRun
     case verifyFindings
@@ -64,7 +65,7 @@ enum UITestScenario: String, CaseIterable {
     /// the audit never depends on StoreKit, signing, or a test account.
     var usesMeteredTrialUI: Bool {
         switch self {
-        case .runPreviewReview, .runPreviewOverAllowance, .settingsLicense, .deduplicateReviewWide, .deduplicateReviewCompact, .deduplicateReviewLanes:
+        case .runPreviewReview, .runPreviewOverAllowance, .settingsLicense, .deduplicateReviewWide, .deduplicateReviewCompact, .deduplicateReviewSmallestWindow, .deduplicateReviewLanes:
             return true
         default:
             return false
@@ -82,7 +83,10 @@ enum UITestScenario: String, CaseIterable {
         case .deduplicateReviewWide, .deduplicateReviewLanes, .guidedFirstRun, .verifyFindings:
             return NSSize(width: 1180, height: 820)
         case .deduplicateReviewCompact:
-            return NSSize(width: 900, height: 700)
+            return NSSize(width: Self.mainWindowMinWidth, height: 700)
+        case .deduplicateReviewSmallestWindow:
+            // What people get at the shipping minimum: side by side, with no room to spare.
+            return NSSize(width: DesignTokens.Window.mainMinWidth, height: DesignTokens.Window.mainMinHeight)
         }
     }
 
@@ -98,6 +102,13 @@ enum UITestScenario: String, CaseIterable {
     /// under the Dock where nothing is hittable. Scenarios lower it so the window can shrink to fit;
     /// every scenario's content scrolls, so nothing is lost.
     static let mainWindowMinHeight: CGFloat = 520
+
+    /// Content-width floor for the main window while a scenario runs.
+    ///
+    /// Below the shipping floor (`DesignTokens.Window.mainMinWidth`) so that
+    /// `deduplicateReviewCompact` still gets the stacked review layout. At the shipping
+    /// floor that layout needs a sidebar wider than its default, which a scenario can't set.
+    static let mainWindowMinWidth: CGFloat = 900
 
     /// Overrides the display's visible area, as `WIDTHxHEIGHT` in points, so a
     /// large development display can reproduce a small CI runner's geometry.

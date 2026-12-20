@@ -30,6 +30,9 @@ if [[ ! -s "$test_list" ]]; then
     exit 1
 fi
 
+# `swift test list` has just built the bundles the suites load.
+script/compile_test_string_catalogs.sh "$(swift build --package-path ui --disable-sandbox --show-bin-path)"
+
 if [[ -n "$COVERAGE_FLAG" ]]; then
     coverage_profile_store=".tmp/swift-suite-profraw"
     rm -rf "$coverage_profile_store"
