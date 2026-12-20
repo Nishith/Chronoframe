@@ -142,21 +142,25 @@ final class KeyboardInteractionTests: XCTestCase {
         XCTAssertEqual(appliedValues, ["fresh-image"])
 
         // Cancelled task must NOT overwrite state after `await load()` finishes (CF-45).
+        // The load reports that it is running and then waits, so the cancel always lands
+        // mid-load however slow the machine is: iterating `held` ends only on cancellation.
+        let started = AsyncStream<Void>.makeStream()
+        let held = AsyncStream<Void>.makeStream()
         let cancelledTask = Task { @MainActor in
             await ComparisonImageLoadRunner.run(
                 load: {
-                    await withCheckedContinuation { (continuation: CheckedContinuation<String, Never>) in
-                        DispatchQueue.global().asyncAfter(deadline: .now() + 0.03) {
-                            continuation.resume(returning: "stale-image")
-                        }
-                    }
+                    started.continuation.finish()
+                    for await _ in held.stream {}
+                    return "stale-image"
                 },
                 apply: { appliedValues.append($0) }
             )
         }
-        try? await Task.sleep(nanoseconds: 5_000_000)
+        for await _ in started.stream {}
+        XCTAssertEqual(appliedValues, ["fresh-image"], "The load must still be running when it is cancelled")
         cancelledTask.cancel()
         await cancelledTask.value
+        held.continuation.finish()
 
         XCTAssertEqual(appliedValues, ["fresh-image"], "Cancelled comparison load must not apply stale image")
 

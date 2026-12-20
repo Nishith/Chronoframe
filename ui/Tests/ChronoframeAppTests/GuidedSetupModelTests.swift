@@ -1,6 +1,9 @@
 #if canImport(ChronoframeCore)
 import ChronoframeCore
 #endif
+#if canImport(AppKit)
+import AppKit
+#endif
 import Foundation
 import XCTest
 @testable import ChronoframeApp
@@ -288,5 +291,19 @@ final class GuidedSetupModelTests: XCTestCase {
         XCTAssertTrue(destinationModel(destinationPath: "/Archive").canContinue)
         XCTAssertTrue(destinationModel(kind: .applePhotos, destinationPath: "/Archive").canContinue)
         XCTAssertFalse(GuidedSetupModel(step: .source, destinationPath: "/Archive").canContinue)
+    }
+}
+
+final class GuidedSourcePlaceSymbolTests: XCTestCase {
+    /// chronoframe-planning#71: every place carries a distinct, real SF Symbol so the
+    /// choices read as choices, not as disabled grey bars.
+    func testEveryPlaceHasADistinctSystemSymbol() {
+        let names = GuidedSourcePlace.allCases.map(GuidedSourcePlace.symbolName(for:))
+        XCTAssertEqual(Set(names).count, GuidedSourcePlace.allCases.count)
+        #if canImport(AppKit)
+        for name in names {
+            XCTAssertNotNil(NSImage(systemSymbolName: name, accessibilityDescription: nil), name)
+        }
+        #endif
     }
 }

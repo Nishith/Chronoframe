@@ -47,6 +47,21 @@ enum ProtectedFoldersCopy {
         )
     }
 
+    static var blockedRootUnreachable: String {
+        String(
+            localized: "We can't reach this folder to check its protected folders, so nothing will be moved to the Trash. Nothing was changed.",
+            bundle: .module
+        )
+    }
+
+    /// Shown on the card in place of the rows when the Deduplicate folder cannot be reached.
+    static var rootUnreachable: String {
+        String(
+            localized: "We can't reach this folder to check its protected folders. Plug in its drive or choose the folder again.",
+            bundle: .module
+        )
+    }
+
     /// Shown when the list could not be written; the list on screen is left as it was.
     static var saveFailed: String {
         String(localized: "We couldn't save your list of protected folders. Nothing was changed.", bundle: .module)
@@ -88,15 +103,17 @@ enum ProtectedFoldersCopy {
             return cantFindFolder
         case .protectedFolderUnavailable:
             return cantCheckFolder
-        case .unreadable:
+        case .unreadable, .rootUnreachable:
             return nil
         }
     }
 
-    /// The one plain line that explains why removal is paused. An unreadable list wins: it is the
-    /// problem that has no rows for the person to fix.
+    /// The one plain line that explains why removal is paused. An unreadable list or an unreachable
+    /// folder wins: those are the problems that have no rows for the person to fix.
     static func blockNote(for problems: [DeduplicateFolderRulesProblem]) -> String {
-        problems.contains(.unreadable) ? blockedUnreadable : blockedFolders
+        if problems.contains(.unreadable) { return blockedUnreadable }
+        if problems.contains(.rootUnreachable) { return blockedRootUnreachable }
+        return blockedFolders
     }
 
     /// The footer line for files kept because of a protected folder; nil when none were.
@@ -109,7 +126,7 @@ enum ProtectedFoldersCopy {
     static var allStrings: [String] {
         [
             title, subtitle, addFolder, remove, startNewList, startNewListTitle, startNewListMessage,
-            cantFindFolder, cantCheckFolder, blockedFolders, blockedUnreadable, saveFailed, changedBeforeCleanUp,
+            cantFindFolder, cantCheckFolder, blockedFolders, blockedUnreadable, blockedRootUnreachable, rootUnreachable, saveFailed, changedBeforeCleanUp,
             refusal(for: .outsideRoot), refusal(for: .isTheRoot), refusal(for: .alreadyProtected),
             refusal(for: .isALink), refusal(for: .notAFolder),
             removeLabel(relativePath: "Albums"),

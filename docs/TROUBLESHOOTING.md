@@ -76,6 +76,17 @@ Choosing a different folder leaves the current archive unchanged and explains wh
 - The date in the `.json` is within one calendar day of the date Chronoframe found, so there is nothing to review. A date of 0, before 1900, or more than a day after the scan is ignored, and that `.json` still copies.
 <!-- takeout:end -->
 
+### Fix Camera Clock… could not save or says it can't open the folder
+
+**Problem:** After you click **Fix Camera Clock…** and apply a correction, Chronoframe says it couldn't save the correction, or that it can't open the folder the photos came from.
+
+**Solution:**
+- Nothing was changed. A correction is saved all at once or not at all, and your original photos and their dates are never touched.
+- If it can't open the folder, choose that source folder again in Setup, then try again. Chronoframe needs to read it to tell which files belong together (a RAW and its JPEG, a Live Photo and its video).
+- If it couldn't save, check that the destination folder is connected and writable, then try again.
+- After a correction, the preview is out of date on purpose, so a copy can't start until you click **Rebuild Preview**. That is also where you see the final file names.
+- **Undo Last Batch** leaves alone any photo whose date you changed yourself afterward, and the message says how many. It keeps the last 20 corrections, so an older one can't be undone from there.
+
 ---
 
 ## Copy Issues
@@ -178,6 +189,29 @@ If the app or Mac stopped unexpectedly, reconnect the destination drive before r
 - Click a group on the left and choose which items to keep and which to delete (or use **Accept Identical Copies** for groups of identical copies)
 - The **Move to Trash** button activates once at least one file is marked for removal
 
+### Deduplicate says removal is paused because of a protected folder
+
+**Problem:** While you review groups, the **Move to Trash** buttons are off, and a line above them says removal is paused, or that Chronoframe couldn't read your list or reach the folder. **Protected Folders** on the Deduplicate start screen shows the cause.
+
+**Solution:**
+- Leave the review and go back to the Deduplicate start screen. The list can be changed only there, when no scan or review is open.
+- This is on purpose, and nothing was changed. If Chronoframe can't be sure a protected folder is still where you left it, it pauses removal for every file, not only the files in that folder.
+- A row marked **Can't find this folder** means the folder was renamed, moved or deleted, or its drive isn't connected. Reconnect the drive or put the folder back, or choose **Remove** next to it.
+- A row marked **Can't check this folder** means Chronoframe couldn't look at it, for example because macOS denied access. Fix the access, or remove the entry.
+- If it says **We can't reach this folder**, the folder you are cleaning up is out of reach, usually because its drive isn't connected. Connect the drive or choose the folder again. Your list isn't damaged, so Chronoframe doesn't offer to start a new one.
+- If Chronoframe couldn't read the list at all, choose **Start a New List**. After you confirm, the old entries are dropped and those folders are no longer protected, so add them again.
+- Removal stays blocked until the folder is reachable or removed. Chronoframe checks the list again when a drive is connected, when you switch back to the app and when you start a removal.
+
+### My protected folders list is empty
+
+**Problem:** You protected folders before, but **Protected Folders** shows nothing for this folder.
+
+**Solution:**
+- Chronoframe ties the list to the folder you are cleaning up, so renaming it or moving it elsewhere on the same drive keeps the list.
+- A folder you deleted and created again, or copied or moved to another drive, is a new folder and starts with an empty list. Chronoframe can't tell it is the same one, so it does not pause removal. Add the protected folders again before you scan.
+- On a drive macOS gives no volume ID (some network shares), the list is tied to the folder's path. Renaming or moving the folder, or reconnecting the share under another name, loses it. Add the folders again.
+- The list is stored on this Mac, outside your photo folders. A different Mac or user account has its own.
+
 ### Deduplicate says a file changed after the scan
 
 **Problem:** A planned file, pair, or sidecar was skipped as stale when you clicked **Move to Trash**.
@@ -197,6 +231,92 @@ If the app or Mac stopped unexpectedly, reconnect the destination drive before r
 - **Trash Location Unverified:** keep the receipt and journal in place; do not empty Trash until the state is resolved
 - **Manual Recovery Needed:** preserve `.organize_cache.db`, `.organize_logs/`, and any reported path, then contact support with sanitized logs
 - Never treat a permission prompt or disconnected drive as a missing file and clean up the evidence by hand
+
+---
+
+## Verify Issues
+
+Verify only reads the folder it checks, so a check never changes a file, and nothing here asks you to delete anything. Other parts of Chronoframe can move or remove files you are tracking; see [Files are listed as missing after Reorganize, Deduplicate or Undo](#files-are-listed-as-missing-after-reorganize-deduplicate-or-undo).
+
+### Verify says the folder hasn't been recorded yet
+
+**Problem:** After a check, the Verify screen says Chronoframe hasn't recorded this folder yet.
+
+**Solution:**
+- Verify can compare a file only with an earlier record of it. Choose **Start Tracking This Folder as It Is Today** and confirm. The button appears once **Check Now** has finished and read the whole folder.
+- Tracking records each photo and video that has no record yet. It can't tell whether a file was already damaged before today.
+- Photos and videos that match a completed Chronoframe copy receipt are recorded from that receipt. One that no longer matches its receipt is recorded from the receipt too and listed as changed, because it changed after Chronoframe copied it.
+
+### "Some folders couldn't be read, so this check is incomplete"
+
+**Problem:** A check finished with this message, or **Start Tracking** isn't offered.
+
+**Solution:**
+- Nothing in the folder was changed. Because part of it couldn't be read, Verify reports no file as missing and doesn't start tracking.
+- The files it could read were still checked. If one is listed as **Changed**, take it seriously: that result is real.
+- Check that the drive is connected and unlocked, and that macOS lets Chronoframe read the folder (**System Settings → Privacy & Security → Files and Folders**, or choose the folder again with **Choose Folder…**). Then run it again.
+- If Chronoframe can't open the folder at all, it says so and asks you to connect the drive. Verify keeps the folder you chose, so connect the drive and choose **Check Now** again.
+
+### Some files are "not tracked yet"
+
+**Problem:** The summary says some files aren't tracked yet.
+
+**Solution:**
+- Those files were added since you last started tracking, so Verify has no record of them. Until it does, it can't tell you if one of them changes or goes missing.
+- Run **Check Now**, then choose **Start Tracking This Folder as It Is Today** again. It records only the files that have no record. Files already tracked, changed or missing keep the record they have.
+
+### Files are listed as missing after Reorganize, Deduplicate or Undo
+
+**Problem:** You used Chronoframe to reorganize the folder, remove duplicates or undo a copy, and the next check lists files as **Missing**.
+
+**Solution:**
+- Verify keeps its own record and isn't told about these changes. A file that Reorganize moved is listed as missing at its old place and not tracked yet at its new one. A file that Deduplicate moved to the Trash, or that Undo removed, is listed as missing.
+- Don't restore these from your backup; you would get duplicates. Check in History that they are the files that run moved or removed.
+- Select them and choose **Mark as Expected…**, so Verify stops expecting them.
+- After Reorganize, also choose **Start Tracking This Folder as It Is Today**, so the files are tracked at their new places.
+
+### A file is listed as changed, and I edited it on purpose
+
+**Problem:** Verify lists a file as **Changed** after you edited or replaced it yourself.
+
+**Solution:**
+- Verify never accepts a change for you. A changed or missing file stays listed, with its old record, until you decide.
+- Select the files you changed on purpose and choose **Mark as Expected…**, then confirm. Chronoframe records the current bytes of changed files and stops expecting files you removed.
+- If a file changed that you did not change, restore it from your own backup. Verify has no restore, and nothing in the folder is repaired or replaced.
+- A file that changes again after you reviewed it is listed as changed at the next check.
+
+### Some files show "Couldn't check" or "Not downloaded from iCloud"
+
+**Problem:** The **Couldn't check** filter lists files, and the summary says some couldn't be checked.
+
+**Solution:**
+- **Not downloaded from iCloud** means only a placeholder is on this Mac. Download the file in Finder, then check again. Verify doesn't download files.
+- **Couldn't be read** means the file couldn't be opened, for example because macOS denied access or another app has it locked. Fix that and check again.
+- **Changed while being checked** means the file was being written during the check. Check again later.
+- A file Verify couldn't check is never reported as missing, and its record is unchanged.
+
+### Export List… won't save where I chose
+
+**Problem:** **Export List…** says to choose a location outside the archive folder.
+
+**Solution:**
+- Verify doesn't write into the folder it checks, so it refuses a save location inside it. Choose another folder, such as Documents or Desktop.
+
+### A file that isn't a photo or video isn't listed
+
+**Problem:** You expected Verify to notice a change to an `.xmp` sidecar or another file.
+
+**Solution:**
+- Verify checks photos and videos only. Other files in the folder, including edit sidecars such as `.xmp`, aren't checked, so a change to one is not reported.
+- A file that was never tracked and then disappears isn't reported as missing, because there is no record of it to compare against.
+
+### Checks don't run on their own
+
+**Problem:** You turned on **Check automatically while Chronoframe is open**, but no check ran.
+
+**Solution:**
+- Scheduled checks run only while Chronoframe is open, every week or every month as you chose, and only for a folder you have started tracking. A check that came due while the app was closed runs after you open it. If a scheduled check couldn't finish (the drive wasn't connected, for example), Chronoframe tries again within a day. A notification appears only when something changed or went missing.
+- The setting is off by default.
 
 ---
 
