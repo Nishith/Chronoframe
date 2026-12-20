@@ -114,12 +114,22 @@ if [ "$LOCAL_ARCHIVE" -eq 0 ]; then
   "${EXPORT_ARCHIVE_ARGS[@]}" >/dev/null
 
   echo "🧾 Validating exported app..."
+  PKG_FILE=$(find "$EXPORT_DIR" -maxdepth 1 -name "*.pkg" | head -1)
   EXPORTED_APP="${EXPORT_DIR}/${APP_NAME}.app"
-  if [ -d "$EXPORTED_APP" ]; then
-    "${VALIDATOR_COMMAND[@]}" --app-store "$EXPORTED_APP"
+  if [ ! -d "$EXPORTED_APP" ] && [ -n "$PKG_FILE" ]; then
+    # An App Store export holds only the .pkg, so check the app inside it.
+    EXPANDED_PKG_DIR="${TMP_DIR}/expanded-pkg"
+    rm -rf "$EXPANDED_PKG_DIR"
+    pkgutil --expand-full "$PKG_FILE" "$EXPANDED_PKG_DIR"
+    EXPORTED_APP=$(find "$EXPANDED_PKG_DIR" -maxdepth 4 -type d -name "${APP_NAME}.app" | head -1)
   fi
+  if [ -z "$EXPORTED_APP" ] || [ ! -d "$EXPORTED_APP" ]; then
+    echo "error: no ${APP_NAME}.app found in $EXPORT_DIR to validate" >&2
+    exit 1
+  fi
+  "${VALIDATOR_COMMAND[@]}" --app-store "$EXPORTED_APP"
+  echo "➡️  Version: $(plutil -extract CFBundleShortVersionString raw "$EXPORTED_APP/Contents/Info.plist") ($(plutil -extract CFBundleVersion raw "$EXPORTED_APP/Contents/Info.plist"))"
 
-  PKG_FILE=$(find "$EXPORT_DIR" -name "*.pkg" -maxdepth 1 | head -1)
   if [ -n "$PKG_FILE" ]; then
     cp "$PKG_FILE" "$PKG_PATH"
     echo "✅ Mac App Store archive complete!"

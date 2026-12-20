@@ -78,5 +78,5 @@ readable by everything, forever).
 ---
 
 **CTA block:** Chronoframe does steps 3–5 with a preview before every
-change, verified copies, and originals that stay read-only. One-time
-purchase, entirely on-device. [Download on the Mac App Store]
+change, verified copies, and originals that stay read-only. Free to try,
+one-time unlock, entirely on-device. [Download on the Mac App Store]
