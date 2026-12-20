@@ -1,5 +1,3 @@
-# Progress
+# Progress (retired)
 
-No feature branch is in flight in this file. Per-plan progress lives in `docs/plan/<plan>/PROGRESS.md`; German localization state is in `docs/plan/german-localization/`. Decisions are logged in `DECISIONS.md`.
-
-Previous contents (conflicting capture dates, merged in #261) are in git history.
+Status lives in the tracker, `Nishith/chronoframe-planning` (see **Work Tracking** in `AGENTS.md`); the earlier content of this file is at `git show 76c93ed7:PROGRESS.md`.

@@ -1,6 +1,6 @@
 # Protected folders, then keeper preference — blocked items
 
-Status: two open items, both by design at plan time. B-1 ends the first run at the stage gate; B-2 stops WP-00 until the base exists.
+Status: one open item, B-1 (stage 2 is gated; tracked on chronoframe-planning#75). B-2 and B-3 resolved on 2026-12-20.
 
 Entry format: see "Blocked items" in `docs/plan/next-half/AGENT_RULES.md`. Only Nishith marks an item resolved.
 
@@ -20,7 +20,7 @@ Entry format: see "Blocked items" in `docs/plan/next-half/AGENT_RULES.md`. Only 
 - **Tried:** `git fetch -q origin main`; `git log origin/main --oneline -1`
 - **Options:** 1) Wait for #315 to merge, then run WP-00. 2) Stack on `feature/find-and-account` and edit D-PRF-01 and WP-00 first; this plan touches none of its files except `AppState.swift`, both `.xcstrings`, `CLAUDE.md` and `docs/plan/release-2.1/PROGRESS.md`, so a later rebase is mechanical.
 - **Recommendation:** option 1; the owner asked for `main` after #315 and nothing in this plan needs the stack.
-- **Status:** open
+- **Status:** resolved (owner's mark, 2026-12-20: #315 merged 2026-12-06)
 
 ### B-3 — Checkout is in use by another session; WP-00 not run
 - **WP:** WP-00
@@ -30,5 +30,5 @@ Entry format: see "Blocked items" in `docs/plan/next-half/AGENT_RULES.md`. Only 
 - **Tried:** `git fetch origin main` (exit 0; #315 is 3bd8f632 on `origin/main`); branch create (exit 0); `git branch --unset-upstream` (exit 0); stopped before steps 2 to 4 because baseline build and suite share `ui/.build` and one HEAD with the other session.
 - **Options:** 1) Finish or stop the takeout-dates run (and settle the README edit by committing or reverting it), then rerun this plan's kickoff in the same checkout. 2) Give each orchestrator its own clone (`git clone` of this repo), which `AGENT_RULES.md` does not forbid; it forbids worktrees. 3) Allow `git worktree` for this plan, which needs an explicit owner decision because `AGENT_RULES.md` and the Antigravity rule say never.
 - **Recommendation:** option 1; one orchestrator per checkout is what the plans assume (one HEAD, one build directory).
-- **Status:** open
+- **Status:** resolved (owner's mark, 2026-12-20: stage 1 was built in its own worktree and merged in #320 on 2026-12-11)
 - **Update 2026-12-06:** owner chose a worktree (D-PRF-101); WP-00 and later WPs run there. Left open for the owner to mark resolved.
