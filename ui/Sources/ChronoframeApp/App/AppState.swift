@@ -91,6 +91,7 @@ final class AppState: ObservableObject {
     /// Re-reads the protected-folder list when the app comes back to the front, so a folder
     /// renamed in Finder is noticed before the next removal.
     private var activationObserver: NSObjectProtocol?
+    private var volumeMountObserver: NSObjectProtocol?
     /// Resets any non-committing Deduplicate review and stale Guardian report when the shared Organize destination changes (INV-23/24/25/35).
     private var setupDestinationObserver: AnyCancellable?
     private var historyDestinationObserver: AnyCancellable?
@@ -395,6 +396,17 @@ final class AppState: ObservableObject {
             MainActor.assumeIsolated {
                 // Passive re-read: never mount a share for it (CF-25). An
                 // unreadable list pauses removal until a scan or commit reads it.
+                self?.refreshDeduplicateFolderRulesIfChanged(mounting: .never)
+            }
+        }
+        // The card asks the person to plug the drive in, which does not bring the app to the
+        // front, so the list is read again when a volume appears.
+        volumeMountObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didMountNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
                 self?.refreshDeduplicateFolderRulesIfChanged(mounting: .never)
             }
         }
@@ -1353,6 +1365,11 @@ final class AppState: ObservableObject {
             refreshDeduplicateFolderRules()
             transientErrorMessage = ProtectedFoldersCopy.blockedUnreadable
             return
+        case .rootUnreachable:
+            // The list cannot be told apart from another folder's while the folder is out of reach.
+            refreshDeduplicateFolderRules()
+            transientErrorMessage = ProtectedFoldersCopy.blockedRootUnreachable
+            return
         }
         do {
             try rules.addProtectedFolder(url, root: root, now: Date())
@@ -1397,14 +1414,27 @@ final class AppState: ObservableObject {
     }
 
     /// Deletes a list that cannot be read so a new one can be started. Offered only for that case,
-    /// behind a confirmation, and only on the idle screen.
+    /// behind a confirmation, and only on the idle screen. A folder that cannot be reached
+    /// (`.rootUnreachable`) never qualifies: its list is not known to be broken.
     func resetProtectedFolders() {
         guard deduplicateSessionStore.status == .idle else { return }
         let root = deduplicateFolderRulesRootPath
         guard !root.isEmpty else { return }
         let scope = deduplicateSecurityScope(destination: root)
         defer { scope?.close() }
-        guard case .unreadable = deduplicateFolderRulesStore.load(folderPath: root) else { return }
+        switch deduplicateFolderRulesStore.load(folderPath: root) {
+        case .unreadable:
+            break
+        case .rootUnreachable:
+            // The drive went away after the card was drawn.
+            refreshDeduplicateFolderRules()
+            transientErrorMessage = ProtectedFoldersCopy.blockedRootUnreachable
+            return
+        case .none, .loaded:
+            // Nothing is broken any more; show what is there now.
+            refreshDeduplicateFolderRules()
+            return
+        }
         deduplicateFolderRulesStore.remove(folderPath: root)
         refreshDeduplicateFolderRules()
         if deduplicateFolderRules.problems.contains(.unreadable) {
@@ -2266,8 +2296,7 @@ final class MenuBarStatusManager: NSObject {
     }
 
     @objc private func openAppAction() {
-        let mainWindow = NSApp.windows.first { $0.title == "Chronoframe" } ?? NSApp.windows.first
-        mainWindow?.makeKeyAndOrderFront(nil)
+        MainWindowLocator.mainWindow(in: NSApp.windows)?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 

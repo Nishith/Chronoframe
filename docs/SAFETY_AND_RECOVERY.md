@@ -19,6 +19,10 @@ records, and what happens after an interruption.
   hard-delete path.
 - Organize, Deduplicate, Reorganize, and Revert serialize access to a destination
   so two Chronoframe processes cannot mutate the same library at once.
+- Folders you mark as protected are never a Deduplicate removal target, and
+  Deduplicate stops removing anything when it can't confirm that list.
+- Verify only reads the folder it checks. It reports changed or missing photos
+  and videos and never repairs, replaces or re-accepts one for you.
 - Durable receipts and mutation state let Chronoframe reconcile interrupted work
   on the next launch. Ambiguous cases fail closed and remain visible in History.
 
@@ -226,6 +230,20 @@ None of these removes or overwrites a file.
   indexed.
 - **Large searches.** Find a Photo checks the first 200 rows of a search
   when it runs; later rows are checked as you scroll to them.
+
+## RAW And JPEG Partners Share A Number
+
+Organize numbers files per day. A RAW file and its JPEG or HEIC partner (same
+source folder and same file name apart from the extension, the pair Deduplicate
+uses for INV-14) get one shared number when both are new copies filed on the same
+day, so they keep one base name in the organized library (INV-37).
+
+This changes names only. Each file is still copied to its own temporary file,
+verified, and installed without replacing anything, and each file has its own
+line in the receipt, so Undo checks and removes each one on its own. Two files
+with the same extension never share a number, so no two destinations differ only
+by upper and lower case. Duplicates, partners filed on different days and files
+already in the library are numbered as before and are never renamed.
 
 ## Fixing A Wrong Camera Clock
 
@@ -440,6 +458,9 @@ changes nothing:
 - A protected folder cannot be found, for example because it was renamed, moved,
   or its drive is not connected.
 - A protected folder cannot be checked, for example because macOS denies access.
+- The folder you are deduplicating cannot be reached, for example because its
+  drive is not connected. Connect the drive or choose the folder again; the
+  start screen does not offer to start a new list in this case.
 
 While paused, the commit buttons are off and a line says why, and the plan shows
 nothing to remove. The pause clears when the folder is back, or when you remove it
@@ -753,7 +774,7 @@ recorded in it, nothing else. The file is opened read-only, links are never
 followed, and only a regular file of at most 1 MiB is read. The source folder
 is not changed.
 
-The date is a suggestion. It appears in **Preview & Copy** under **Conflicting
+The date is a suggestion (INV-38). It appears in **Preview & Copy** under **Conflicting
 dates** or **Unknown date**, and it never selects a folder or a file name on its
 own. Nothing changes until you press **Use Google Takeout Date** on that photo,
 which saves an ordinary date choice that you can undo.
