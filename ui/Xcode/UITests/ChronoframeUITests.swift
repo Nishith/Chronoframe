@@ -752,7 +752,9 @@ final class ChronoframeUITests: XCTestCase {
             (.setupReady, "Choose Folders"),
             (.setupMultiFolder, "Choose Folders"),
             (.healthDashboard, "Health"),
-            (.watchedSources, "Organize"),
+            (.watchedSources, "Watched Folders"),
+            (.deduplicateReviewWide, "Deduplicate"),
+            (.deduplicateReviewCompact, "Deduplicate"),
             (.historyPopulated, "History")
         ]
         for (scenario, title) in expectations {
@@ -811,6 +813,23 @@ final class ChronoframeUITests: XCTestCase {
             scenario: .setupReady,
             baselineEntries: []
         ), "The hero card's \"Choose Folders\" title must not be bypassed by the toolbar-title exception now that it carries its own accessibility identifier")
+    }
+
+    // Same for the Watched Folders heading, which repeats the window's title.
+    func testWatchedFoldersHeadingIsNotBypassedAsToolbarTitleFalsePositive() {
+        XCTAssertFalse(Self.isAllowedAccessibilityAuditIssue(
+            A11yAuditFingerprint(
+                auditType: "contrast",
+                role: "staticText",
+                identifier: "watchedSourcesTitle",
+                label: "",
+                value: "Watched Folders",
+                compactDescription: "Contrast failed",
+                detailedDescription: "Contrast failed for Watched Folders"
+            ),
+            scenario: .watchedSources,
+            baselineEntries: []
+        ))
     }
 
     func testUnlabeledSwiftUILayoutWrapperFindingsAreBypassedNarrowly() {
@@ -1782,7 +1801,10 @@ final class ChronoframeUITests: XCTestCase {
         .setupReady: "choose folders",
         .setupMultiFolder: "choose folders",
         .healthDashboard: "health",
-        .watchedSources: "organize",
+        .watchedSources: "watched folders",
+        // Only on the macOS 26 SDK and later; older systems show no title during a review.
+        .deduplicateReviewWide: "deduplicate",
+        .deduplicateReviewCompact: "deduplicate",
         .historyPopulated: "history"
     ]
 
@@ -2214,7 +2236,9 @@ final class ChronoframeUITests: XCTestCase {
     /// can land while the scroll view is still decelerating, and AppKit spends
     /// that click stopping the scroll instead of delivering it (CI traces on
     /// 2026-12-07 to 12-14 show the click step with no toggle, after the same
-    /// six scrolls a passing run makes). A second click is sent only when the
+    /// six scrolls a passing run makes). That is not the whole cause: on
+    /// 2026-12-20 a second click, 3 s later on a still frame, did not toggle it
+    /// either, so a failure prints where the triangle was. A second click is sent only when the
     /// triangle positively reads as closed, so a slow first expansion, or a
     /// triangle with no readable value, is never toggled shut again.
     @MainActor
@@ -2231,7 +2255,12 @@ final class ChronoframeUITests: XCTestCase {
             triangle.click()
         }
         if content.waitForExistence(timeout: timeout) { return true }
-        print("expandDisclosure: content never appeared; triangle value is \(String(describing: triangle.value))")
+        let app = XCUIApplication()
+        print(
+            "expandDisclosure: content never appeared; triangle value is \(String(describing: triangle.value)),",
+            "frame \(triangle.frame), hittable \(triangle.isHittable),",
+            "windows \(app.windows.allElementsBoundByIndex.map(\.frame)), app state \(app.state.rawValue)"
+        )
         return false
     }
 

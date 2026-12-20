@@ -146,6 +146,9 @@ struct WatchedSourcesView: View {
         } message: {
             Text("Chronoframe forgets the folder and its counts. No files are touched.", bundle: .module)
         }
+        // Every other Organize tab names itself; without this the window read
+        // "Organize" here (found in the chronoframe-planning#71 fixture pass).
+        .navigationTitle(Text("Watched Folders", bundle: .module))
     }
 
     private var header: some View {
@@ -154,6 +157,7 @@ struct WatchedSourcesView: View {
                 Text("Watched Folders", bundle: .module)
                     .scaledFont(.cardTitle)
                     .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
+                    .accessibilityIdentifier(AccessibilityIdentifiers.watchedSourcesTitle)
                 Text("Chronoframe tells you when new photos or videos arrive.", bundle: .module)
                     .scaledFont(.label)
                     .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
