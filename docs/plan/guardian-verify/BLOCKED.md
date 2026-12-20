@@ -19,7 +19,7 @@ Format: `docs/plan/next-half/AGENT_RULES.md` "Blocked items". Only Nishith marks
 - **Tried:** nothing; planning session only. WP-00 must not start from a base that lacks #315, or the catalogs and `TECHNICAL.md` would conflict a second time at merge.
 - **Options:** 1) Wait for #315 to merge, then run the kickoff. 2) Stack on `feature/find-and-account` (edit D-GVF-150 first; the merge recipe is the same but the base ref changes and the branch must be re-merged after the squash).
 - **Recommendation:** option 1; Verify does not depend on find-and-account's code, so waiting costs only ordering.
-- **Status:** open
+- **Status:** resolved (owner's mark, 2026-12-20: #315 merged 2026-12-06)
 
 ### B-3 — Shared checkout taken over mid-WP-00 by another session
 - **WP:** WP-00 (after step 4, before step 5)
@@ -30,4 +30,4 @@ Format: `docs/plan/next-half/AGENT_RULES.md` "Blocked items". Only Nishith marks
 - **Options:** 1) Let the batch-clock session finish, then rerun this kickoff: on resume, `git switch feature/guardian-verify` and continue at WP-00 step 5 (merge commit exists; do not re-merge). 2) Approve a worktree for one of the two plans (needs a rule change and `git worktree remove` + `git config --unset extensions.worktreeConfig` afterwards).
 - **Recommendation:** Option 1: run plan orchestrators in this checkout one at a time.
 - **Owner instruction (2026-12-06):** work in an own worktree (option 2, D-GVF-162). The run continued in `/Users/nishithnand/Code/Chronoframe-gvf` from WP-00 step 5.
-- **Status:** open (owner marks resolved)
+- **Status:** resolved (owner's mark, 2026-12-20: the build finished in its own worktree and merged in #316 on 2026-12-11)
