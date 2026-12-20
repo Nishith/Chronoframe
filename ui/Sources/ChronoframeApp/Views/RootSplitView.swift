@@ -38,7 +38,7 @@ struct RootSplitView: View {
                     max: DesignTokens.Sidebar.maxWidth
                 )
         } detail: {
-            detailView
+            Self.screen(for: appState.selection, appState: appState)
         }
         .navigationSplitViewStyle(.balanced)
         .toolbar {
@@ -147,9 +147,11 @@ struct RootSplitView: View {
         }
     }
 
+    /// The screen the detail column shows for a sidebar destination. Tests measure every
+    /// one through this, so a new destination is covered without anyone remembering to.
     @ViewBuilder
-    private var detailView: some View {
-        switch appState.selection {
+    static func screen(for selection: SidebarDestination, appState: AppState) -> some View {
+        switch selection {
         case .organize:
             OrganizeContainerView(appState: appState)
         case .photos:
