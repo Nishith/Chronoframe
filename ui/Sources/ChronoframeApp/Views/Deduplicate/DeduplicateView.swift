@@ -138,10 +138,11 @@ struct DeduplicateView: View {
         TrialIndicatorLabel(
             appState: appState,
             meter: .dedupe,
+            // 8 pt in total: every point here comes off the compact preview.
             insets: EdgeInsets(
-                top: 6,
+                top: 4,
                 leading: DesignTokens.Layout.sectionSpacing,
-                bottom: 8,
+                bottom: 4,
                 trailing: DesignTokens.Layout.sectionSpacing
             ),
             fillsWidth: true
