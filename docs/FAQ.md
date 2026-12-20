@@ -97,7 +97,11 @@ A: A new install uses **Year / Month** (`2019/07`). If Chronoframe finds folders
 
 **Q: My camera's clock was wrong. Can I fix the dates for a whole trip?**
 
-A: Yes. Build a preview, open the **Review** tab and click **Fix Camera Clock…**. Choose **Shift Time** to move every selected photo by the same amount (for example 3 hours earlier), or **Set Date** to give them one day. Pick the photos by folder, by camera, or by a range of days. The list shows each photo's date and folder now and what they will be afterward, so you can check them before you click the **Apply** button. Photos that belong together (a RAW and its JPEG, a Live Photo and its video) and exact copies of a selected photo change together. Click **Rebuild Preview** afterward to see the final file names. Your original files and their dates are never changed: Chronoframe saves the corrected dates in its own records for the destination folder. **Undo Last Batch** puts the dates back as they were. It leaves alone any photo whose date you changed yourself afterward, and it keeps the last 20 corrections.
+A: Yes. Build a preview, open the **Review** tab and click **Fix Camera Clock…**. Choose **Shift Time** to move every selected photo by the same amount (for example 3 hours earlier), or **Set Date** to give them one day. Pick the photos by folder, by camera, or by a range of days. The list shows each photo's date and folder now and what they will be afterward, so you can check them before you click **Apply to N Items**. Photos that belong together (a RAW and its JPEG, a Live Photo and its video) and exact copies of a selected photo change together. Click **Rebuild Preview** afterward to see the final file names. Your original files and their dates are never changed: Chronoframe saves the corrected dates in its own records for the destination folder. **Undo Last Batch** puts the dates back as they were. It leaves alone any photo whose date you changed yourself afterward, and it keeps the last 20 corrections.
+
+**Q: Why do my RAW and JPEG files have the same number after Organize?**
+
+A: Files are numbered per day. When a RAW file and its JPEG or HEIC partner (same source folder, same file name apart from the extension) are both new copies filed on the same day, Chronoframe gives them one number, for example `2024-06-15_011.DNG` and `2024-06-15_011.JPG`. That keeps the pair together in your organized library, and Deduplicate can still see them as a RAW+JPEG pair later. Partners that land on different days, copies that go to `Duplicate/`, and two files with the same extension are numbered on their own. This applies to new copies only: files already in your library, and copies made before this change, are not renamed.
 
 **Q: Can I use custom event names?**
 
@@ -190,6 +194,10 @@ A: Yes. Chronoframe detects existing files and won't overwrite them. If a destin
 
 A: Yes, but **slowly**. Cloud drives aren't optimized for the file operations Chronoframe does. Use local or external drives for best performance.
 
+**Q: What is Verify?**
+
+A: **Verify** checks an archive folder for photos and videos that changed or went missing since Chronoframe last recorded them. Choose the folder and choose **Check Now**. The first check offers **Start Tracking This Folder as It Is Today**, which records each photo and video; later checks compare against that record. You can also turn on **Check automatically while Chronoframe is open** (every week or every month, off by default). Photos you add later are counted as not tracked yet, and Verify can't report a change to them until you run a check and choose **Start Tracking This Folder as It Is Today** again, so do that after adding photos. Findings are listed by file, with the date the change was found, and you can save the list with **Export List…** to a place outside the checked folder. Verify is free: it doesn't use the Mac App Store free allowance. It reads the folder and never changes, moves, replaces or deletes anything in it, so it can tell you which file to restore from your backup but can't restore it for you. A file that changed on purpose, such as one you edited, stays listed until you select it and choose **Mark as Expected…**. Verify checks photos and videos only; edit sidecars such as `.xmp` aren't checked. Its records are kept on this Mac, outside the folder. See [Safety and Recovery](./SAFETY_AND_RECOVERY.md#verify) and [Troubleshooting](./TROUBLESHOOTING.md#verify-issues).
+
 **Q: What does "Start Tracking This Folder as It Is Today" mean in Verify?**
 
 A: It records what each photo and video that isn't tracked yet looks like right now, so later checks can tell you which of them changed or went missing. Other files in the folder, including edit sidecars such as `.xmp`, aren't checked. Photos and videos that match a completed Chronoframe copy receipt are recorded from that receipt. One that no longer matches its receipt is recorded from the receipt as well and listed as changed, because it changed after Chronoframe copied it. The rest are recorded as they are today. It does not prove that any file was undamaged before you started tracking, because there is nothing earlier to compare against. It also does not change your files: Verify only reads the folder and keeps its records in Application Support. If some folders couldn't be read, tracking doesn't start. See [Safety and Recovery](./SAFETY_AND_RECOVERY.md#verify).
@@ -257,7 +265,7 @@ A: Yes. Save a **Profile** in **Settings → Profiles** with a folder and a dest
 
 **Q: Where does Chronoframe store its data?**
 
-A: Inside your destination folder: `.organize_cache.db` (metadata cache, review edits, dedupe cache), `.organize_logs/` (receipts, recovery journals, reports) and `.organize_log.txt`. Keep them while an operation is active or History shows interrupted work; removing them can discard resume, recovery, history, or undo evidence.
+A: Inside your destination folder: `.organize_cache.db` (metadata cache, review edits, dedupe cache), `.organize_logs/` (receipts, recovery journals, reports) and `.organize_log.txt`. Keep them while an operation is active or History shows interrupted work; removing them can discard resume, recovery, history, or undo evidence. A few records live on this Mac instead, outside your folders: saved Deduplicate reviews, the protected folders list, Verify's records, and the Find a Photo list. See [Technical Documentation](./TECHNICAL.md#generated-files).
 
 ---
 
