@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+@testable import ChronoframeCore
 @testable import ChronoframeAppCore
 
 final class GermanLocalizationTests: XCTestCase {
@@ -35,6 +36,24 @@ final class GermanLocalizationTests: XCTestCase {
         XCTAssertEqual(CoreL10n.text("Find Files", bundle: bundle), "Dateien suchen")
         XCTAssertEqual(CoreL10n.text("Copy complete", bundle: bundle), "Kopieren abgeschlossen")
         XCTAssertEqual(CoreL10n.text("Needs Attention", bundle: bundle), "Benötigt Aufmerksamkeit")
+    }
+
+    /// A copy that stops because its source disconnected (#80) explains itself
+    /// in German too, in the run log and in the summary.
+    func testSourceDisconnectStopMessagesResolveInGerman() throws {
+        let german = try germanBundle()
+        let folder = "/Volumes/photo/chronoframe-h6-source"
+        let runLog = CoreL10n.text("Chronoframe can't reach the source folder any more, so it stopped copying: \(folder). Reconnect the NAS or drive, then copy again to finish. Copies made so far are verified, and your originals were left untouched.", bundle: german)
+        XCTAssertTrue(runLog.hasPrefix("Chronoframe kann den Quellordner nicht mehr erreichen"), runLog)
+        XCTAssertTrue(runLog.contains(folder), runLog)
+
+        let stopped = TransferExecutionResult(
+            copiedCount: 0, failedCount: 0, bytesCopied: 0, bytesTotal: 0,
+            status: "ABORTED", stopReason: .sourceUnreachable, artifacts: RunArtifactPaths()
+        )
+        let summary = SwiftOrganizerEngine.copyFailureMessage(for: stopped, resumed: false, bundle: german)
+        XCTAssertTrue(summary.hasPrefix("Chronoframe hat das Kopieren angehalten"), summary)
+        XCTAssertTrue(summary.contains("unangetastet"), summary)
     }
 
     func testFolderPickerPromptsResolveInTheCoreTable() throws {

@@ -65,9 +65,23 @@ public enum SourceReachability {
     /// The prefix `UserFacingErrorMessage.runIssueMessage` recognizes.
     public static let stopMessagePrefix = "Chronoframe can't reach the source folder any more, so it stopped copying:"
 
+    static let stopMessageSuffix = ". Reconnect the NAS or drive, then copy again to finish. Copies made so far are verified, and your originals were left untouched."
+
     /// What the run log, the receipt's `abortReason` and the CLI show. Plain
     /// English with no system error text; the app shows a translated version.
     public static func stopMessage(folderPath: String) -> String {
-        "\(stopMessagePrefix) \(folderPath). Reconnect the NAS or drive, then copy again to finish. Copies made so far are verified, and your originals were left untouched."
+        "\(stopMessagePrefix) \(folderPath)\(stopMessageSuffix)"
+    }
+
+    /// The folder named in a `stopMessage`, or nil for any other text.
+    public static func folderPath(fromStopMessage message: String) -> String? {
+        guard message.hasPrefix(stopMessagePrefix), message.hasSuffix(stopMessageSuffix) else {
+            return nil
+        }
+        let folder = message
+            .dropFirst(stopMessagePrefix.count)
+            .dropLast(stopMessageSuffix.count)
+            .trimmingCharacters(in: .whitespaces)
+        return folder.isEmpty ? nil : folder
     }
 }

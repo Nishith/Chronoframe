@@ -96,6 +96,10 @@ public enum UserFacingErrorMessage {
             return String(localized: "Chronoframe did not find supported photo or video files in the source. Choose a different source folder, then try again.", bundle: Bundle.module)
         }
 
+        if let folder = SourceReachability.folderPath(fromStopMessage: message) {
+            return String(localized: "Chronoframe can't reach the source folder any more, so it stopped copying: \(folder). Reconnect the NAS or drive, then copy again to finish. Copies made so far are verified, and your originals were left untouched.", bundle: Bundle.module)
+        }
+
         if let payload = payload(after: "Verification failed:", in: message) {
             let parts = splitSourceDestination(payload)
             return String(localized: "Chronoframe copied this file but could not verify the copy, so the destination copy was removed and the source was left untouched. Source: \(parts.source). Destination: \(parts.destination).", bundle: Bundle.module)
