@@ -30,6 +30,9 @@ public struct TransferExecutionResult: Equatable, Sendable {
     public var bytesTotal: Int64
     public var status: String
     public var abortReason: String?
+    /// Set when the run stopped for a reason the app explains on its own,
+    /// such as a source that disconnected (#80).
+    public var stopReason: RunStopReason?
     public var artifacts: RunArtifactPaths
 
     public init(
@@ -40,6 +43,7 @@ public struct TransferExecutionResult: Equatable, Sendable {
         bytesTotal: Int64,
         status: String = "COMPLETED",
         abortReason: String? = nil,
+        stopReason: RunStopReason? = nil,
         artifacts: RunArtifactPaths
     ) {
         self.copiedCount = copiedCount
@@ -49,6 +53,7 @@ public struct TransferExecutionResult: Equatable, Sendable {
         self.bytesTotal = bytesTotal
         self.status = status
         self.abortReason = abortReason
+        self.stopReason = stopReason
         self.artifacts = artifacts
     }
 }
@@ -244,6 +249,9 @@ public struct TransferExecutor: Sendable {
     public var fullFsync: @Sendable (Int32) -> Int32 = { fcntl($0, F_FULLFSYNC) }
     public var plainFsync: @Sendable (Int32) -> Int32 = { fsync($0) }
     public var volumeFileSystemID: @Sendable (String) -> UInt64? = { NASVolumeClassifier.live.statfs($0)?.fileSystemID }
+    /// Stands in for checking the folder of a source file after a failed read,
+    /// so tests can reproduce a network folder that times out (#80).
+    public var sourceFolderStatusProvider: @Sendable (String) -> Int32 = { SourceReachability.folderStatus(ofFileAtPath: $0) }
     #endif
 
     public init(
@@ -920,6 +928,9 @@ public struct TransferExecutor: Sendable {
                 return .skipped(message: message, logMessage: message)
             }
         } catch {
+            if let stop = sourceUnreachableOutcome(sourcePath: job.sourcePath, error: error, readErrorCode: SourceReachability.posixCode(of: error)) {
+                return stop
+            }
             let message = "Source unreadable, skipping: \(job.sourcePath): \(error.localizedDescription)"
             return .skipped(message: message, logMessage: message)
         }
@@ -969,11 +980,33 @@ public struct TransferExecutor: Sendable {
         } catch let error as NASRemoteCopyError {
             return .runFatal(error)
         } catch {
+            // A copy error can come from either side, so only the source
+            // folder's own state decides here, not the error's code.
+            if let stop = sourceUnreachableOutcome(sourcePath: job.sourcePath, error: error, readErrorCode: nil) {
+                return stop
+            }
             return .failed(
                 message: "Copy failed: \(job.sourcePath) -> \(job.destinationPath): \(error.localizedDescription)",
                 logMessage: "Copy failed: \(job.sourcePath) → \(job.destinationPath): \(error.localizedDescription)"
             )
         }
+    }
+
+    /// `.sourceUnreachable` when a failed read means the source itself has gone
+    /// away (#80), otherwise nil and the caller skips or fails the one file.
+    private func sourceUnreachableOutcome(sourcePath: String, error: Error, readErrorCode: Int32?) -> TransferJobOutcome? {
+        #if DEBUG
+        let folderStatus = sourceFolderStatusProvider(sourcePath)
+        #else
+        let folderStatus = SourceReachability.folderStatus(ofFileAtPath: sourcePath)
+        #endif
+        guard SourceReachability.sourceIsUnreachable(readErrorCode: readErrorCode, folderStatus: folderStatus) else {
+            return nil
+        }
+        return .sourceUnreachable(
+            folderPath: (sourcePath as NSString).deletingLastPathComponent,
+            detail: error.localizedDescription
+        )
     }
 
     private func prepareAtomicCopy(
@@ -1505,6 +1538,9 @@ fileprivate enum TransferJobOutcome: Sendable {
     case failed(message: String, logMessage: String)
     case skipped(message: String, logMessage: String)
     case runFatal(NASRemoteCopyError)
+    /// The source could no longer be reached. Ends the run; the job stays
+    /// pending so a later copy picks it up.
+    case sourceUnreachable(folderPath: String, detail: String)
 }
 
 private final class ParallelTransferOutcomes: @unchecked Sendable {
@@ -1770,6 +1806,7 @@ private final class TransferExecutionContext {
     private var destinationUpdates: [RawFileCacheRecord]
     private var finished = false
     private var abortReason: String?
+    private var stopReason: RunStopReason?
     fileprivate let policy: NASRemoteCopyPolicy
     fileprivate let destinationRoot: URL
     private var appleDoubleCount = 0
@@ -1822,6 +1859,17 @@ private final class TransferExecutionContext {
         abortReason = reason
         runLogger.error(reason)
         observer.onIssue(RunIssue(severity: .error, message: reason))
+    }
+
+    /// Like `abortRunFatally`, for a source that can no longer be reached:
+    /// never counted as a failed or skipped job. The system's error text goes
+    /// to the run log only.
+    func stopRunForUnreachableSource(folderPath: String, detail: String) {
+        let message = SourceReachability.stopMessage(folderPath: folderPath)
+        abortReason = message
+        stopReason = .sourceUnreachable
+        runLogger.error("\(message) (\(detail))")
+        observer.onIssue(RunIssue(severity: .error, message: message))
     }
 
     func process(job: QueuedCopyJob, attemptedJobs: Int) throws -> Bool {
@@ -2012,6 +2060,17 @@ private final class TransferExecutionContext {
             )
             abortRunFatally(error)
             return false
+
+        case let .sourceUnreachable(folderPath, detail):
+            try? database.updateJobMutation(
+                sourcePath: job.sourcePath,
+                runID: runID,
+                intendedDestinationPath: job.destinationPath,
+                actualDestinationPath: nil,
+                mutationState: .failed
+            )
+            stopRunForUnreachableSource(folderPath: folderPath, detail: detail)
+            return false
         }
 
         guard let completedCopy else {
@@ -2084,6 +2143,7 @@ private final class TransferExecutionContext {
             bytesTotal: bytesTotal,
             status: status,
             abortReason: abortReason,
+            stopReason: stopReason,
             artifacts: artifacts
         )
     }
