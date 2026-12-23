@@ -96,6 +96,7 @@ MEANINGFUL_BASENAMES=(
     RunHistoryIndexer
     "RunConfiguration+Profiles"
     TransferExecutor
+    SourceReachability
     RevertExecutor
     DeduplicateExecutor
     ReorganizeExecutor
