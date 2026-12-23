@@ -21,30 +21,69 @@ public enum SourceReachability {
         ENXIO, ETIMEDOUT, ENOTCONN, ENETDOWN, ENETUNREACH, EHOSTDOWN, EHOSTUNREACH,
     ]
 
-    /// Folder-check errors that are about access, not reachability: the folder
-    /// is there, this account just can't look inside it.
-    static let accessErrorCodes: Set<Int32> = [EACCES, EPERM]
+    /// What checking the folder of a source file found after a failed read.
+    public enum FolderCheck: Equatable, Sendable {
+        case present
+        /// The folder is there; this account just can't look inside it.
+        case accessDenied
+        /// The folder isn't there. `volumeGone` when the nearest folder that
+        /// still exists is `/Volumes` or `/`, the way a share or drive looks
+        /// once it unmounts; otherwise it was deleted or renamed on a volume
+        /// that is still mounted.
+        case missing(volumeGone: Bool)
+        /// The check itself failed (`errno`), for example a network folder that
+        /// times out.
+        case failed(Int32)
+    }
 
     /// - Parameters:
     ///   - readErrorCode: the POSIX code of the failed read, when there is one.
-    ///   - folderStatus: 0 when the file's folder could be checked, otherwise
-    ///     the `errno` of that check.
-    static func sourceIsUnreachable(readErrorCode: Int32?, folderStatus: Int32) -> Bool {
+    ///   - folder: what checking the file's folder found.
+    static func sourceIsUnreachable(readErrorCode: Int32?, folder: FolderCheck) -> Bool {
         if let readErrorCode, disconnectErrorCodes.contains(readErrorCode) {
             return true
         }
-        if folderStatus == 0 || accessErrorCodes.contains(folderStatus) {
+        switch folder {
+        case .present, .accessDenied:
             return false
+        case let .missing(volumeGone):
+            return volumeGone
+        case .failed:
+            return true
+        }
+    }
+
+    /// `lstat` of the folder that holds `path`.
+    public static func checkFolder(ofFileAtPath path: String) -> FolderCheck {
+        let folder = (path as NSString).deletingLastPathComponent
+        let code = lstatErrno(folder)
+        switch code {
+        case 0:
+            return .present
+        case EACCES, EPERM:
+            return .accessDenied
+        case ENOENT, ENOTDIR:
+            return .missing(volumeGone: nearestExistingAncestorIsAVolumeContainer(of: folder))
+        default:
+            return .failed(code)
+        }
+    }
+
+    static func nearestExistingAncestorIsAVolumeContainer(of folder: String) -> Bool {
+        var current = (folder as NSString).standardizingPath
+        while current != "/" {
+            current = (current as NSString).deletingLastPathComponent
+            if current.isEmpty { return false }
+            if lstatErrno(current) == 0 {
+                return current == "/Volumes" || current == "/"
+            }
         }
         return true
     }
 
-    /// `lstat` of the folder that holds `path`: 0 when it succeeds, otherwise
-    /// `errno`.
-    static func folderStatus(ofFileAtPath path: String) -> Int32 {
-        let folder = (path as NSString).deletingLastPathComponent
+    private static func lstatErrno(_ path: String) -> Int32 {
         var status = stat()
-        return folder.withCString { lstat($0, &status) } == 0 ? 0 : errno
+        return path.withCString { lstat($0, &status) } == 0 ? 0 : errno
     }
 
     static func posixCode(of error: Error) -> Int32? {

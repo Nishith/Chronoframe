@@ -251,7 +251,7 @@ public struct TransferExecutor: Sendable {
     public var volumeFileSystemID: @Sendable (String) -> UInt64? = { NASVolumeClassifier.live.statfs($0)?.fileSystemID }
     /// Stands in for checking the folder of a source file after a failed read,
     /// so tests can reproduce a network folder that times out (#80).
-    public var sourceFolderStatusProvider: @Sendable (String) -> Int32 = { SourceReachability.folderStatus(ofFileAtPath: $0) }
+    public var sourceFolderCheckProvider: @Sendable (String) -> SourceReachability.FolderCheck = { SourceReachability.checkFolder(ofFileAtPath: $0) }
     #endif
 
     public init(
@@ -996,11 +996,11 @@ public struct TransferExecutor: Sendable {
     /// away (#80), otherwise nil and the caller skips or fails the one file.
     private func sourceUnreachableOutcome(sourcePath: String, error: Error, readErrorCode: Int32?) -> TransferJobOutcome? {
         #if DEBUG
-        let folderStatus = sourceFolderStatusProvider(sourcePath)
+        let folder = sourceFolderCheckProvider(sourcePath)
         #else
-        let folderStatus = SourceReachability.folderStatus(ofFileAtPath: sourcePath)
+        let folder = SourceReachability.checkFolder(ofFileAtPath: sourcePath)
         #endif
-        guard SourceReachability.sourceIsUnreachable(readErrorCode: readErrorCode, folderStatus: folderStatus) else {
+        guard SourceReachability.sourceIsUnreachable(readErrorCode: readErrorCode, folder: folder) else {
             return nil
         }
         return .sourceUnreachable(

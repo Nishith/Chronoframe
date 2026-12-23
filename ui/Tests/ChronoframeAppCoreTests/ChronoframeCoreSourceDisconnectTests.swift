@@ -30,7 +30,7 @@ final class ChronoframeCoreSourceDisconnectTests: XCTestCase {
     func testDisconnectErrorsMeanTheSourceIsUnreachableEvenWhenItsFolderStillChecks() {
         for code in [ENXIO, ETIMEDOUT, ENOTCONN, ENETDOWN, ENETUNREACH, EHOSTDOWN, EHOSTUNREACH] {
             XCTAssertTrue(
-                SourceReachability.sourceIsUnreachable(readErrorCode: code, folderStatus: 0),
+                SourceReachability.sourceIsUnreachable(readErrorCode: code, folder: .present),
                 "errno \(code)"
             )
         }
@@ -39,23 +39,28 @@ final class ChronoframeCoreSourceDisconnectTests: XCTestCase {
     func testAMissingOrUnreadableFileInAReachableFolderIsNotUnreachable() {
         for code in [ENOENT, EACCES, EPERM, EIO] {
             XCTAssertFalse(
-                SourceReachability.sourceIsUnreachable(readErrorCode: code, folderStatus: 0),
+                SourceReachability.sourceIsUnreachable(readErrorCode: code, folder: .present),
                 "errno \(code)"
             )
         }
-        XCTAssertFalse(SourceReachability.sourceIsUnreachable(readErrorCode: nil, folderStatus: 0))
+        XCTAssertFalse(SourceReachability.sourceIsUnreachable(readErrorCode: nil, folder: .present))
     }
 
-    func testAFolderThatCanOnlyNotBeOpenedForPermissionIsNotUnreachable() {
-        XCTAssertFalse(SourceReachability.sourceIsUnreachable(readErrorCode: EACCES, folderStatus: EACCES))
-        XCTAssertFalse(SourceReachability.sourceIsUnreachable(readErrorCode: nil, folderStatus: EPERM))
+    func testAFolderThisAccountCannotOpenIsNotUnreachable() {
+        XCTAssertFalse(SourceReachability.sourceIsUnreachable(readErrorCode: EACCES, folder: .accessDenied))
+        XCTAssertFalse(SourceReachability.sourceIsUnreachable(readErrorCode: nil, folder: .accessDenied))
+    }
+
+    /// A subfolder deleted or renamed between preview and copy is skipped, not
+    /// reported as a disconnected NAS; a folder whose volume unmounted stops.
+    func testAMissingFolderStopsOnlyWhenItsVolumeIsGone() {
+        XCTAssertFalse(SourceReachability.sourceIsUnreachable(readErrorCode: ENOENT, folder: .missing(volumeGone: false)))
+        XCTAssertTrue(SourceReachability.sourceIsUnreachable(readErrorCode: ENOENT, folder: .missing(volumeGone: true)))
     }
 
     func testAFolderThatCannotBeCheckedMeansTheSourceIsUnreachable() {
-        XCTAssertTrue(SourceReachability.sourceIsUnreachable(readErrorCode: ENOENT, folderStatus: ENOENT))
-        XCTAssertTrue(SourceReachability.sourceIsUnreachable(readErrorCode: EIO, folderStatus: EIO))
-        XCTAssertTrue(SourceReachability.sourceIsUnreachable(readErrorCode: nil, folderStatus: ETIMEDOUT))
-        XCTAssertTrue(SourceReachability.sourceIsUnreachable(readErrorCode: nil, folderStatus: ENOTDIR))
+        XCTAssertTrue(SourceReachability.sourceIsUnreachable(readErrorCode: EIO, folder: .failed(EIO)))
+        XCTAssertTrue(SourceReachability.sourceIsUnreachable(readErrorCode: nil, folder: .failed(ETIMEDOUT)))
     }
 
     func testPOSIXCodeIsReadFromHasherFoundationAndSwiftErrors() {
@@ -70,16 +75,25 @@ final class ChronoframeCoreSourceDisconnectTests: XCTestCase {
         XCTAssertNil(SourceReachability.posixCode(of: NSError(domain: NSCocoaErrorDomain, code: NSFileReadUnknownError)))
     }
 
-    func testFolderStatusIsZeroForAFolderAndAnErrnoForAMissingOne() {
-        XCTAssertEqual(SourceReachability.folderStatus(ofFileAtPath: temporaryDirectoryURL.appendingPathComponent("a.jpg").path), 0)
+    func testCheckFolderTellsAPresentFolderFromADeletedOneAndAnUnmountedVolume() throws {
+        XCTAssertEqual(SourceReachability.checkFolder(ofFileAtPath: temporaryDirectoryURL.appendingPathComponent("a.jpg").path), .present)
         XCTAssertEqual(
-            SourceReachability.folderStatus(ofFileAtPath: temporaryDirectoryURL.appendingPathComponent("gone/a.jpg").path),
-            ENOENT
+            SourceReachability.checkFolder(ofFileAtPath: temporaryDirectoryURL.appendingPathComponent("gone/deeper/a.jpg").path),
+            .missing(volumeGone: false)
         )
+        let unmounted = "/Volumes/chronoframe-test-\(UUID().uuidString)/Library/a.jpg"
+        XCTAssertEqual(SourceReachability.checkFolder(ofFileAtPath: unmounted), .missing(volumeGone: true))
+
+        let locked = temporaryDirectoryURL.appendingPathComponent("locked", isDirectory: true)
+        try FileManager.default.createDirectory(at: locked.appendingPathComponent("inner"), withIntermediateDirectories: true)
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked.path)
+        defer { _ = try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path) }
+        XCTAssertEqual(SourceReachability.checkFolder(ofFileAtPath: locked.appendingPathComponent("inner/a.jpg").path), .accessDenied)
     }
 
     // MARK: - Executor
 
+    #if DEBUG
     /// The source folder disappears after the first copy, the way a share's
     /// mount point does when it disconnects. The run stops at the next file:
     /// nothing more is skipped, the rest stays pending for a later copy, the
@@ -91,7 +105,7 @@ final class ChronoframeCoreSourceDisconnectTests: XCTestCase {
         let issues = IssueRecorder()
         let sourceRoot = env.sourceRoot
 
-        let result = try TransferExecutor().execute(
+        let result = try unmountingExecutor(sourceRoot: sourceRoot).execute(
             queuedJobs: env.jobs,
             database: env.database,
             destinationRoot: env.destinationRoot,
@@ -139,7 +153,7 @@ final class ChronoframeCoreSourceDisconnectTests: XCTestCase {
         let env = try makeEnvironment(jobCount: 5)
         try FileManager.default.removeItem(at: env.sourceRoot)
 
-        let result = try TransferExecutor().executeQueuedJobs(
+        let result = try unmountingExecutor(sourceRoot: env.sourceRoot).executeQueuedJobs(
             database: env.database,
             destinationRoot: env.destinationRoot,
             verifyCopies: true,
@@ -157,7 +171,6 @@ final class ChronoframeCoreSourceDisconnectTests: XCTestCase {
         XCTAssertTrue(try temporaryFiles(in: env.destinationRoot).isEmpty)
     }
 
-    #if DEBUG
     /// A network folder that times out when checked counts as unreachable, even
     /// though its path still exists on this Mac.
     func testASourceFolderThatTimesOutWhenCheckedStopsTheRun() throws {
@@ -165,8 +178,8 @@ final class ChronoframeCoreSourceDisconnectTests: XCTestCase {
         try FileManager.default.removeItem(atPath: env.jobs[1].sourcePath)
         var executor = TransferExecutor()
         let missing = env.jobs[1].sourcePath
-        executor.sourceFolderStatusProvider = { path in
-            path == missing ? ETIMEDOUT : SourceReachability.folderStatus(ofFileAtPath: path)
+        executor.sourceFolderCheckProvider = { path in
+            path == missing ? .failed(ETIMEDOUT) : SourceReachability.checkFolder(ofFileAtPath: path)
         }
 
         let result = try executor.execute(
@@ -183,7 +196,54 @@ final class ChronoframeCoreSourceDisconnectTests: XCTestCase {
         XCTAssertEqual(result.stopReason, .sourceUnreachable)
         XCTAssertEqual(try env.database.loadQueuedJobs(orderByInsertion: true).map(\.status), [.copied, .pending, .pending])
     }
+    /// Reports a missing folder under `sourceRoot` the way an unmounted share
+    /// looks (nearest existing folder `/Volumes`), since a test can't unmount
+    /// a real volume.
+    private func unmountingExecutor(sourceRoot: URL) -> TransferExecutor {
+        var executor = TransferExecutor()
+        let rootPath = sourceRoot.path
+        executor.sourceFolderCheckProvider = { path in
+            let check = SourceReachability.checkFolder(ofFileAtPath: path)
+            if path.hasPrefix(rootPath + "/"), check == .missing(volumeGone: false) {
+                return .missing(volumeGone: true)
+            }
+            return check
+        }
+        return executor
+    }
     #endif
+
+    /// A subfolder deleted between preview and copy, on a volume that is still
+    /// mounted, is skipped and the rest of the source still copies.
+    func testADeletedSubfolderOnAMountedVolumeIsSkippedAndTheRunGoesOn() throws {
+        let env = try makeEnvironment(jobCount: 2)
+        let subfolder = env.sourceRoot.appendingPathComponent("Trip", isDirectory: true)
+        try FileManager.default.createDirectory(at: subfolder, withIntermediateDirectories: true)
+        let inSubfolder = subfolder.appendingPathComponent("photo_trip.jpg")
+        try Data("trip".utf8).write(to: inSubfolder)
+        let job = QueuedCopyJob(
+            sourcePath: inSubfolder.path,
+            destinationPath: env.destinationRoot.appendingPathComponent("2024/01/02/photo_trip.jpg").path,
+            hash: try FileIdentityHasher().hashIdentity(at: inSubfolder).rawValue,
+            status: .pending
+        )
+        try env.database.enqueueQueuedJobs([job])
+        try FileManager.default.removeItem(at: subfolder)
+
+        let result = try TransferExecutor().execute(
+            queuedJobs: [job] + env.jobs,
+            database: env.database,
+            destinationRoot: env.destinationRoot,
+            verifyCopies: true,
+            runLogger: env.logger,
+            runID: UUID()
+        )
+
+        XCTAssertEqual(result.copiedCount, 2)
+        XCTAssertEqual(result.skippedCount, 1)
+        XCTAssertEqual(result.status, "COMPLETED")
+        XCTAssertNil(result.stopReason)
+    }
 
     /// One file the account can't read, on a source that is still there, is
     /// skipped and the run goes on, as before.
