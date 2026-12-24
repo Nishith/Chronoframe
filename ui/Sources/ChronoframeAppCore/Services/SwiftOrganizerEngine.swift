@@ -1537,15 +1537,12 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
         continuation.yield(.copyPlanReady(count: result.transferCount))
     }
 
-    /// `Not copied: <file name> (<reason>)`. The template is looked up first and
-    /// the file name filled in afterwards, so the catalog key never contains a
-    /// user's file name.
     /// The summary's one-line reason when a copy didn't finish. A source that
     /// disconnected gets its own message (#80): the failure and skip counts
     /// say nothing useful there ("0 failed and 0 were skipped").
     nonisolated static func copyFailureMessage(for executionResult: TransferExecutionResult, resumed: Bool, bundle: Bundle = .module) -> String {
         if executionResult.stopReason == .sourceUnreachable {
-            return CoreL10n.text("Chronoframe stopped copying because it can't reach the source folder. Reconnect the NAS or drive, then preview again to copy the rest. Copies made so far are verified, and your originals were left untouched.", bundle: bundle)
+            return CoreL10n.text("Chronoframe stopped copying because it can't reach the source folder. Reconnect the NAS or drive, then preview again to copy the rest. Copies made so far are kept, and your originals were left untouched.", bundle: bundle)
         }
         return CorePlurals.transferDidNotFinish(
             failed: executionResult.failedCount,
@@ -1555,6 +1552,9 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
         )
     }
 
+    /// `Not copied: <file name> (<reason>)`. The template is looked up first and
+    /// the file name filled in afterwards, so the catalog key never contains a
+    /// user's file name.
     nonisolated static func unresolvedCompanionMessage(_ companion: UnresolvedCompanion) -> String {
         let template: String
         switch companion.reason {

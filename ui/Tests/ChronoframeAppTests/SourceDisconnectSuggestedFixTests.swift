@@ -15,7 +15,7 @@ final class SourceDisconnectSuggestedFixTests: XCTestCase {
     private let entries = [
         RunIssueLineModel(
             id: 0,
-            text: "[ERROR] Chronoframe can't reach the source folder any more, so it stopped copying: /Volumes/photo/chronoframe-h6-source. Reconnect the NAS or drive, then copy again to finish. Copies made so far are verified, and your originals were left untouched.",
+            text: "[ERROR] Chronoframe can't reach the source folder any more, so it stopped copying: /Volumes/photo/chronoframe-h6-source. Reconnect the NAS or drive, then preview again to copy the rest. Copies made so far are kept, and your originals were left untouched.",
             tone: .danger
         ),
     ]

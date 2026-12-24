@@ -97,7 +97,7 @@ public enum UserFacingErrorMessage {
         }
 
         if let folder = SourceReachability.folderPath(fromStopMessage: message) {
-            return String(localized: "Chronoframe can't reach the source folder any more, so it stopped copying: \(folder). Reconnect the NAS or drive, then copy again to finish. Copies made so far are verified, and your originals were left untouched.", bundle: Bundle.module)
+            return String(localized: "Chronoframe can't reach the source folder any more, so it stopped copying: \(folder). Reconnect the NAS or drive, then preview again to copy the rest. Copies made so far are kept, and your originals were left untouched.", bundle: Bundle.module)
         }
 
         if let payload = payload(after: "Verification failed:", in: message) {

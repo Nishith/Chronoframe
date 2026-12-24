@@ -24,7 +24,7 @@ final class SourceDisconnectMessagingTests: XCTestCase {
         )
         XCTAssertEqual(
             shown,
-            "Chronoframe can't reach the source folder any more, so it stopped copying: \(folder). Reconnect the NAS or drive, then copy again to finish. Copies made so far are verified, and your originals were left untouched."
+            "Chronoframe can't reach the source folder any more, so it stopped copying: \(folder). Reconnect the NAS or drive, then preview again to copy the rest. Copies made so far are kept, and your originals were left untouched."
         )
     }
 
@@ -41,7 +41,7 @@ final class SourceDisconnectMessagingTests: XCTestCase {
             stopReason: .sourceUnreachable,
             artifacts: RunArtifactPaths()
         )
-        let expected = "Chronoframe stopped copying because it can't reach the source folder. Reconnect the NAS or drive, then preview again to copy the rest. Copies made so far are verified, and your originals were left untouched."
+        let expected = "Chronoframe stopped copying because it can't reach the source folder. Reconnect the NAS or drive, then preview again to copy the rest. Copies made so far are kept, and your originals were left untouched."
         XCTAssertEqual(SwiftOrganizerEngine.copyFailureMessage(for: stopped, resumed: false), expected)
         XCTAssertEqual(SwiftOrganizerEngine.copyFailureMessage(for: stopped, resumed: true), expected)
 

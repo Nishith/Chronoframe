@@ -108,7 +108,7 @@ If the app or Mac stopped unexpectedly, reconnect the destination drive before r
 
 ### "Chronoframe can't reach the source folder any more"
 
-**Message:** "Chronoframe can't reach the source folder any more, so it stopped copying: *folder*. Reconnect the NAS or drive, then copy again to finish. Copies made so far are verified, and your originals were left untouched."
+**Message:** "Chronoframe can't reach the source folder any more, so it stopped copying: *folder*. Reconnect the NAS or drive, then preview again to copy the rest. Copies made so far are kept, and your originals were left untouched."
 
 **Problem:** The folder you're copying from went away during the copy. A NAS share disconnected, or an external drive was unplugged or went to sleep. Chronoframe stops at the next file instead of skipping the rest.
 

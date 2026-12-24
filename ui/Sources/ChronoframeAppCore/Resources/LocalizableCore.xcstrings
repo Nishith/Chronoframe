@@ -804,19 +804,19 @@
         }
       }
     },
-    "Chronoframe can't reach the source folder any more, so it stopped copying: %@. Reconnect the NAS or drive, then copy again to finish. Copies made so far are verified, and your originals were left untouched.": {
+    "Chronoframe can't reach the source folder any more, so it stopped copying: %@. Reconnect the NAS or drive, then preview again to copy the rest. Copies made so far are kept, and your originals were left untouched.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chronoframe kann den Quellordner nicht mehr erreichen und hat das Kopieren angehalten: %@. Verbinde das NAS oder Laufwerk erneut und kopiere dann noch einmal, um den Rest zu übernehmen. Die bisherigen Kopien sind geprüft, und deine Originale blieben unangetastet."
+            "value": "Chronoframe kann den Quellordner nicht mehr erreichen und hat das Kopieren angehalten: %@. Verbinde das NAS oder Laufwerk erneut und erstelle die Vorschau noch einmal, um den Rest zu kopieren. Die bisherigen Kopien bleiben erhalten, und deine Originale blieben unangetastet."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chronoframe can't reach the source folder any more, so it stopped copying: %@. Reconnect the NAS or drive, then copy again to finish. Copies made so far are verified, and your originals were left untouched."
+            "value": "Chronoframe can't reach the source folder any more, so it stopped copying: %@. Reconnect the NAS or drive, then preview again to copy the rest. Copies made so far are kept, and your originals were left untouched."
           }
         }
       }
@@ -2242,19 +2242,19 @@
         }
       }
     },
-    "Chronoframe stopped copying because it can't reach the source folder. Reconnect the NAS or drive, then preview again to copy the rest. Copies made so far are verified, and your originals were left untouched.": {
+    "Chronoframe stopped copying because it can't reach the source folder. Reconnect the NAS or drive, then preview again to copy the rest. Copies made so far are kept, and your originals were left untouched.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chronoframe hat das Kopieren angehalten, weil der Quellordner nicht mehr erreichbar ist. Verbinde das NAS oder Laufwerk erneut und erstelle die Vorschau noch einmal, um den Rest zu kopieren. Die bisherigen Kopien sind geprüft, und deine Originale blieben unangetastet."
+            "value": "Chronoframe hat das Kopieren angehalten, weil der Quellordner nicht mehr erreichbar ist. Verbinde das NAS oder Laufwerk erneut und erstelle die Vorschau noch einmal, um den Rest zu kopieren. Die bisherigen Kopien bleiben erhalten, und deine Originale blieben unangetastet."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chronoframe stopped copying because it can't reach the source folder. Reconnect the NAS or drive, then preview again to copy the rest. Copies made so far are verified, and your originals were left untouched."
+            "value": "Chronoframe stopped copying because it can't reach the source folder. Reconnect the NAS or drive, then preview again to copy the rest. Copies made so far are kept, and your originals were left untouched."
           }
         }
       }

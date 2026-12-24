@@ -104,7 +104,7 @@ public enum SourceReachability {
     /// The prefix `UserFacingErrorMessage.runIssueMessage` recognizes.
     public static let stopMessagePrefix = "Chronoframe can't reach the source folder any more, so it stopped copying:"
 
-    static let stopMessageSuffix = ". Reconnect the NAS or drive, then copy again to finish. Copies made so far are verified, and your originals were left untouched."
+    static let stopMessageSuffix = ". Reconnect the NAS or drive, then preview again to copy the rest. Copies made so far are kept, and your originals were left untouched."
 
     /// What the run log, the receipt's `abortReason` and the CLI show. Plain
     /// English with no system error text; the app shows a translated version.
