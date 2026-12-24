@@ -82,7 +82,7 @@ Choosing a different folder leaves the current archive unchanged and explains wh
 
 **Solution:**
 - Nothing was changed. A correction is saved all at once or not at all, and your original photos and their dates are never touched.
-- If it can't open the folder, choose that source folder again in Setup, then try again. Chronoframe needs to read it to tell which files belong together (a RAW and its JPEG, a Live Photo and its video).
+- If it can't open the folder, choose that source folder again in **Choose Folders**, then try again. Chronoframe needs to read it to tell which files belong together (a RAW and its JPEG, a Live Photo and its video).
 - If it couldn't save, check that the destination folder is connected and writable, then try again.
 - After a correction, the preview is out of date on purpose, so a copy can't start until you click **Rebuild Preview**. That is also where you see the final file names.
 - **Undo Last Batch** leaves alone any photo whose date you changed yourself afterward, and the message says how many. It keeps the last 20 corrections, so an older one can't be undone from there.
@@ -175,7 +175,6 @@ If the app or Mac stopped unexpectedly, reconnect the destination drive before r
 
 **Solution:**
 - First scan creates a cache. **Second scans are much faster.**
-- Make sure you have a GPU (Apple Silicon or Intel with dedicated GPU recommended)
 - Adjust the similarity preset:
   1. Open **Settings → Deduplicate** (or use the Detection presets on the setup screen)
   2. Try **Balanced** or **Similar shots** for more matches (but more false positives)
@@ -328,6 +327,7 @@ Verify only reads the folder it checks, so a check never changes a file, and not
 
 **Solution:**
 - This is expected. By default, Chronoframe imports the original photo or video, and edits made in Photos, such as crops and filters, are not included. Your Photos library is never changed, so the edited version is still there.
+- To save the edits too, turn on **Include edited versions** on the Photos screen and import the photo again. The edited version is saved as a separate `<name>-edited` file. Edited videos and Live Photos are not included.
 
 ### The import stopped. Do I have to start over?
 
@@ -522,7 +522,7 @@ The NAS Library workspace isn't available in release builds yet. The copy rules,
 
 ### Where is my data stored?
 
-**Answer:** Your original folders stay where they are, and Chronoframe's support files live in your destination folder. See the [FAQ](./FAQ.md#advanced) for what each file is and when it is safe to remove.
+**Answer:** Your original folders stay where they are, and most of Chronoframe's support files live in your destination folder. A few records are kept on this Mac instead. See the [FAQ](./FAQ.md#advanced) for what each file is and when it is safe to remove.
 
 ### How can I delete Chronoframe?
 
@@ -532,7 +532,7 @@ The NAS Library workspace isn't available in release builds yet. The copy rules,
 3. Right-click **Chronoframe** → Move to Trash
 4. Empty Trash
 
-That's it—Chronoframe doesn't install anything system-wide.
+Chronoframe doesn't install anything system-wide. Removing the app leaves your photos, the support files in your destination folder, and its records on this Mac where they are. Keep the destination's support files if you may want to undo a copy later.
 
 ---
 

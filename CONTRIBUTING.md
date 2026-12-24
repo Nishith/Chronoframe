@@ -42,30 +42,33 @@ Pull requests should:
 
 ## Local Validation
 
-Run the checks that match your change. Chronoframe is Swift-only — there is no Python test suite. The CI-equivalent unit lane uses fresh-process suite shards:
+Run the checks that match your change. Chronoframe is Swift-only — there is no Python test suite. `script/swift_local.sh` sets the isolated home and module cache that CI uses. The CI-equivalent unit lane runs the suites in fresh processes:
 
 ```bash
-/bin/zsh -lc "HOME=$PWD/.tmp/home XDG_CACHE_HOME=$PWD/.tmp/home/Library/Caches CLANG_MODULE_CACHE_PATH=$PWD/.tmp/modulecache SWIFTPM_MODULECACHE_OVERRIDE=$PWD/.tmp/modulecache script/run_swift_test_suites.sh"
+script/swift_local.sh suite
 ```
 
 A direct SwiftPM run is still useful while iterating:
 
 ```bash
-/bin/zsh -lc "HOME=$PWD/.tmp/home XDG_CACHE_HOME=$PWD/.tmp/home/Library/Caches CLANG_MODULE_CACHE_PATH=$PWD/.tmp/modulecache SWIFTPM_MODULECACHE_OVERRIDE=$PWD/.tmp/modulecache swift test --package-path ui"
+script/swift_local.sh test                  # everything
+script/swift_local.sh test SomeTestClass    # one class, or SomeTestClass/testMethod
 ```
 
+The coverage gate, the guards CI runs (including the one that checks every safety invariant has a test), and an unsigned Xcode build:
+
 ```bash
-script/swift_meaningful_coverage.sh
+script/swift_local.sh coverage
+script/swift_local.sh guards
+script/swift_local.sh xcode
 ```
 
-Safety-critical changes should also run the invariant guard:
+If you change text people see in the app, add the German translation too. The check is described under **Commands** in [AGENTS.md](AGENTS.md).
+
+To run the fast guards on every commit, enable the Git hook once per clone:
 
 ```bash
-script/check_agents_invariants_have_tests.sh
-```
-
-```bash
-xcodebuild -project ui/Chronoframe.xcodeproj -scheme Chronoframe -configuration Debug -derivedDataPath .tmp/ChronoframeDerivedData -destination "generic/platform=macOS" CODE_SIGNING_ALLOWED=NO build
+git config core.hooksPath script/git-hooks
 ```
 
 Before opening a pull request:

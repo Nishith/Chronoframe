@@ -2,12 +2,15 @@
 
 [![License](https://img.shields.io/badge/license-source--visible-lightgrey)](LICENSE)
 
-**Organize messy photo and video folders without changing your source files, then clean up duplicates safely through Trash.**
+**Organize messy photo and video folders without changing your source files, clean up duplicates safely through Trash, and check your archive for changed or missing files.**
 
-Chronoframe is a macOS app for people with years of photos and videos spread across phones, camera cards, old laptops, external drives, and backup folders. It helps you build a cleaner library in two practical ways:
+Chronoframe is a macOS app for people with years of photos and videos spread across phones, camera cards, old laptops, external drives, and backup folders. It helps you build and keep a cleaner library in three practical ways:
 
 - **Organize** copies scattered media into a date-based folder structure.
 - **Deduplicate** finds exact photo and video copies plus similar photos so you can choose what to keep.
+- **Verify** checks an archive folder for photos and videos that changed or went missing since Chronoframe last recorded them.
+
+> **Which version this describes.** This README follows the `main` branch, which is version 2.1 and not released yet. The Mac App Store has version 2.0 (checked December 23, 2026). New in 2.1: Verify, the two-question first-time setup, organizing several folders at once, the free whole-month copy, Find a Photo, Copy Summary, Fix Camera Clock, Google Takeout dates, Protected Folders, saved Deduplicate reviews, resuming a stopped Photos import, edited versions from Photos, and the German interface.
 
 Chronoframe always shows you a plan before it changes anything. Your source folder is read-only, transfers can be reviewed before copying, and dedupe choices move files to the macOS Trash instead of permanently deleting them. Durable receipts and recovery state help Chronoframe reconcile interrupted work without guessing.
 
@@ -18,11 +21,15 @@ Chronoframe always shows you a plan before it changes anything. Your source fold
 | Need | Use Chronoframe to |
 | :--- | :--- |
 | Make sense of a messy folder | Copy photos and videos into folders like `2024/06` |
+| Import from Apple Photos | Copy selected originals, and optionally the edited versions of still photos, out of your Photos library, which is only ever read |
+| Keep up with new files | Watch folders for new items and review each import before it copies |
 | Combine old backups | Skip files that are already in the destination |
 | Fix uncertain dates | Review unknown or low-confidence dates before copying |
 | <!-- takeout:begin -->Use the capture dates in a Google Takeout | Offer the date Google recorded for a photo as a suggestion in Preview & Copy, and copy its `.json` beside the photo<!-- takeout:end --> |
 | Keep an eye on the library | Run a Health check for unknown dates, duplicates, and interrupted work |
+| Check an archive for damage or loss | Record a folder as it is today, then list photos and videos that later changed or went missing; Verify only reads the folder |
 | Clean up duplicate files | Find exact photo and video copies by content, not filename |
+| Keep some folders out of cleanup | Mark Protected Folders that Deduplicate never removes anything from |
 | Compare similar shots | Review near-duplicate photos, bursts, RAW+JPEG pairs, and Live Photos |
 | Fix a wrong camera clock | Shift or set the dates of a whole trip's photos in Review, see each old and new folder first, and undo the correction; your originals are never changed |
 | Change the library layout | Safely reorganize an existing destination into a new date structure |
@@ -38,7 +45,8 @@ Chronoframe always shows you a plan before it changes anything. Your source fold
 - **Copies are checked.** Transfers are written safely and verified by default.
 - **Trash, not hard delete.** Deduplicate sends selected files to the macOS Trash.
 - **The preview and commit agree.** Deduplicate executes the same immutable, content-verified plan shown in the commit summary.
-- **One operation at a time.** The app, CLI, and system integrations cannot mutate the same destination concurrently. This guard works per-machine; running Chronoframe from two Macs against the same network/NAS folder at once is not supported, and the app warns you when a destination is on a network drive. Deduplicate works on folders on this Mac or an attached drive; it refuses folders on a network share because recoverable Trash there is unverified.
+- **One operation at a time.** The app, CLI, and system integrations cannot mutate the same destination concurrently. This guard works on one Mac at a time; it does not coordinate two Macs using the same folder.
+- **Destinations on this Mac or an attached drive.** You can organize photos *from* a NAS, but Chronoframe won't organize *into* a folder on an SMB share, because macOS offers no rename there that refuses to replace an existing file. Deduplicate also refuses network folders, because putting files back from Trash there is unverified.
 - **Receipts are kept.** History records what happened so you can inspect, recover, or revert supported runs.
 - **Ambiguity stops the run.** Changed files, missing recovery evidence, and unavailable drives fail closed instead of being guessed away.
 
@@ -48,7 +56,7 @@ Chronoframe always shows you a plan before it changes anything. Your source fold
 
 When a plan is larger than what is left of the free allowance, the preview says so before you click anything. **Start Copying** is replaced by a free copy of one whole month of new photos and videos (the newest month that fits, or the first days of the newest month when none fits) and an **Unlock to Copy Everything** button. A free month never includes exact copies or files with no date, and nothing is copied until you review the listed files and confirm.
 
-The current source targets **macOS 14.0 or later** on Apple Silicon and Intel Macs. Organizing also requires enough free space for a copy of the source library.
+Chronoframe needs **macOS 14.0 or later** on an Apple Silicon or Intel Mac. The interface is in English, and in German from version 2.1. Organizing also requires enough free space for a copy of the source library.
 
 ## Organize Photos
 
@@ -96,6 +104,14 @@ Exact photo and video duplicates are matched by file content, and groups of iden
 
 Chronoframe always suggests keeping one photo in every group. If a group you have accepted has every photo marked Delete, the screen says so and skips that group until you mark one Keep. Its photos stay even when their RAW+JPEG or Live Photo partners are being removed in another group. In the Mac App Store build, [what the free allowance covers in Deduplicate](docs/QUICK_START.md#if-your-reviewed-groups-are-more-than-the-free-allowance) is described in the Quick Start.
 
+## Import from Apple Photos
+
+Open **Photos**, allow access, select photos and videos, and choose **Review & Import**. Chronoframe exports copies of the originals and sends them through the same preview, confirmation and verified copy as any other folder. It never changes, moves or deletes anything in your Photos library. Turn on **Include edited versions** to also save the edited version of each edited still photo as a separate file; edited videos and Live Photos are not included. If an import stops, **Resume Import** carries on with the items that are left.
+
+## Verify an Archive
+
+Open **Verify**, choose a folder, and click **Check Now**. The first check offers **Start Tracking This Folder as It Is Today**, which records each photo and video. Later checks list the ones that changed or went missing, and **Export List…** saves the list. You can have Chronoframe check every week or month while it is open. Verify is free and never writes to the folder. It can't tell whether a file was already damaged before you started tracking, and it can't repair one, so keep a separate backup.
+
 ## Helpful Guides
 
 - [Quick Start](docs/QUICK_START.md) for a short walkthrough.
@@ -116,6 +132,6 @@ For test and build commands, see [CONTRIBUTING.md](CONTRIBUTING.md#local-validat
 
 ## Privacy
 
-Chronoframe works on folders you choose on your Mac. It does not upload your photo library. Its cache, journals, reports, and receipts are stored inside the destination folder so you can inspect them and retain recovery evidence for as long as you need it.
+Chronoframe works on folders you choose on your Mac. It does not upload your photo library. Its cache, journals, reports, and receipts are stored inside the destination folder so you can inspect them and retain recovery evidence for as long as you need it. A few records stay on your Mac outside your photo folders: app preferences, saved Deduplicate reviews, the Protected Folders list, Verify's records, the Find a Photo list, and free-allowance usage.
 
 See the [privacy policy](docs/PRIVACY_POLICY.md) and [Mac App Store release checklist](docs/APP_STORE_RELEASE.md) for release-readiness details.
