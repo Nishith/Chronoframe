@@ -467,6 +467,9 @@ public struct RunSummary: Equatable, Codable, Sendable {
     /// actually copy" for a batch must read this rather than the originally
     /// confirmed selection.
     public var copiedBatchSourcePaths: Set<String>?
+    /// Why the copy stopped, when the app explains it on its own instead of
+    /// through failure counts (a source that disconnected, #80).
+    public var stopReason: RunStopReason?
 
     public init(
         status: RunStatus,
@@ -474,7 +477,8 @@ public struct RunSummary: Equatable, Codable, Sendable {
         metrics: RunMetrics,
         artifacts: RunArtifactPaths,
         failureMessage: String? = nil,
-        copiedBatchSourcePaths: Set<String>? = nil
+        copiedBatchSourcePaths: Set<String>? = nil,
+        stopReason: RunStopReason? = nil
     ) {
         self.status = status
         self.title = title
@@ -482,6 +486,7 @@ public struct RunSummary: Equatable, Codable, Sendable {
         self.artifacts = artifacts
         self.failureMessage = failureMessage
         self.copiedBatchSourcePaths = copiedBatchSourcePaths
+        self.stopReason = stopReason
     }
 }
 

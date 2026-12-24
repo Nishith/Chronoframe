@@ -1184,14 +1184,15 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
                     ),
                     artifacts: summaryArtifacts,
                     failureMessage: completedStatus == .failed
-                        ? CorePlurals.transferDidNotFinish(failed: executionResult.failedCount, skipped: executionResult.skippedCount)
+                        ? Self.copyFailureMessage(for: executionResult, resumed: false)
                         : nil,
                     // Only report retained batch paths on an actual finish:
                     // `retainedBatchSourcePaths` is the set the re-plan
                     // enqueued, not the set that necessarily copied, and a
                     // consumer keying off "retained" for acknowledgment must
                     // never see it for a run that left files unprocessed.
-                    copiedBatchSourcePaths: completedStatus == .finished ? retainedBatchSourcePaths : nil
+                    copiedBatchSourcePaths: completedStatus == .finished ? retainedBatchSourcePaths : nil,
+                    stopReason: executionResult.stopReason
                 )
             )
         )
@@ -1412,8 +1413,9 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
                     ),
                     artifacts: summaryArtifacts,
                     failureMessage: completedStatus == .failed
-                        ? CorePlurals.transferDidNotFinish(failed: executionResult.failedCount, skipped: executionResult.skippedCount, resumed: true)
-                        : nil
+                        ? Self.copyFailureMessage(for: executionResult, resumed: true)
+                        : nil,
+                    stopReason: executionResult.stopReason
                 )
             )
         )
@@ -1533,6 +1535,21 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
             continuation.yield(.issue(RunIssue(severity: .warning, message: unresolvedCompanionMessage(companion))))
         }
         continuation.yield(.copyPlanReady(count: result.transferCount))
+    }
+
+    /// The summary's one-line reason when a copy didn't finish. A source that
+    /// disconnected gets its own message (#80): the failure and skip counts
+    /// say nothing useful there ("0 failed and 0 were skipped").
+    nonisolated static func copyFailureMessage(for executionResult: TransferExecutionResult, resumed: Bool, bundle: Bundle = .module) -> String {
+        if executionResult.stopReason == .sourceUnreachable {
+            return CoreL10n.text("Chronoframe stopped copying because it can't reach the source folder. Reconnect the NAS or drive, then preview again to copy the rest. Copies made so far are kept, and your originals were left untouched.", bundle: bundle)
+        }
+        return CorePlurals.transferDidNotFinish(
+            failed: executionResult.failedCount,
+            skipped: executionResult.skippedCount,
+            resumed: resumed,
+            bundle: bundle
+        )
     }
 
     /// `Not copied: <file name> (<reason>)`. The template is looked up first and
