@@ -10,11 +10,11 @@ Chronoframe is a macOS app for people with years of photos and videos spread acr
 - **Deduplicate** finds exact photo and video copies plus similar photos so you can choose what to keep.
 - **Verify** checks an archive folder for photos and videos that changed or went missing since Chronoframe last recorded them.
 
-> **Which version this describes.** This README follows the `main` branch, which is version 2.1 and not released yet. The Mac App Store has version 2.0 (checked December 23, 2026). New in 2.1: Verify, the two-question first-time setup, organizing several folders at once, the free whole-month copy, Find a Photo, Copy Summary, Fix Camera Clock, Google Takeout dates, Protected Folders, saved Deduplicate reviews, resuming a stopped Photos import, edited versions from Photos, and the German interface.
+> **Which version this describes.** This README follows the `main` branch, which is version 2.1 and not released yet. The Mac App Store has version 2.0 (checked December 23, 2026). New in 2.1: Verify, the two-question first-time setup, organizing several folders at once, the free whole-month copy, Find a Photo, Copy Summary, Fix Camera Clock, Google Takeout dates, Protected Folders, saved Deduplicate reviews, resuming a stopped Photos import, edited versions from Photos, and the German interface. The screenshots are from version 2.0, so some names in them differ from the text: Setup is now **Choose Folders**, Run is **Preview & Copy**, Sources is **Watched Folders**, and Start Transfer is **Start Copying**.
 
 Chronoframe always shows you a plan before it changes anything. Your source folder is read-only, transfers can be reviewed before copying, and dedupe choices move files to the macOS Trash instead of permanently deleting them. Durable receipts and recovery state help Chronoframe reconcile interrupted work without guessing.
 
-![Chronoframe Setup — choose a source and destination, with a contact sheet of the frames it will organize.](docs/screenshots/setup.jpg)
+![Choose your folders. Preview every copy. The setup screen with a source, a destination and a sheet of sample photos.](docs/screenshots/setup.jpg)
 
 ## What You Can Do
 
@@ -69,36 +69,32 @@ When you open Chronoframe with nothing set up, **Choose Folders** asks two quest
 3. Click **Choose Destination…** and pick where organized copies should go.
 4. Click **Preview Plan**. Chronoframe scans the source, resolves dates, and builds a transfer plan. While it works, the screen says your originals are never changed and nothing is copied yet. A new install organizes into **Year / Month** folders by default; if Chronoframe finds folders saved from earlier use, the default stays **Year / Month / Day**, and a layout you chose is never changed.
 
-![Preview Ready for Review — a timeline of the library by month, with discovered, planned, and issue counts.](docs/screenshots/preview-timeline.jpg)
+![4,000 scattered photos. One clean timeline. A finished preview with a timeline from 2013 to 2026 and counts of what will be copied.](docs/screenshots/preview-timeline.jpg)
 
 5. On **Preview & Copy**, inspect the preview: the timeline shows your library by month, and the counts cover what's ready, what's already there, duplicates, and anything that needs attention. The first line of **What will happen** says whether every photo and video Chronoframe found is listed below; if the numbers do not add up, it says so and asks you to rebuild the preview. Open **Review** to fix uncertain dates. The newest month is selected so a sample from that month is on screen, and **How your library will be arranged** shows the newest folders and how many new files each will get, for **Year / Month**, **Year / Month / Day** and **Year**. Clicking another layout rebuilds the preview and copies nothing. The technical panels are under **Details**.
 6. Click **Start Copying** when the preview looks right. Chronoframe copies files into the destination, verifies them, and writes a receipt — your source is never touched. The completion screen says whether every photo and video found is accounted for, and offers **Undo This Copy…** and **Add Another Folder**.
 
-![Transfer Complete — every frame copied, with a run summary and links to open the destination, report, and logs.](docs/screenshots/transfer-complete.jpg)
+![Verified copies. Originals untouched. A finished copy of 4,000 files with no issues reported.](docs/screenshots/transfer-complete.jpg)
 
 ### Check your library's health
 
 The **Health** tab scans the destination on demand and surfaces cleanup opportunities — unknown dates, duplicates, interrupted work, structure drift, and revert safety — with a one-glance health score and shortcuts to act on each.
 
-![Library Health — a health score with cards for unknown dates, duplicates, interrupted work, and structure drift.](docs/screenshots/library-health.jpg)
-
 ### Review and undo from History
 
 The **History** tab keeps every run's reports and receipts. Reuse a past source, inspect logs, or open the **Undo Center** to revert a transfer, dedupe commit, or reorganize run when its files still match the receipt. Right after a copy, **Undo This Copy…** on the completion screen does the same hash-checked undo. If a run was interrupted, History distinguishes work that was recovered from work that needs a drive reconnected or manual attention.
 
-![Run History — archived frames, reusable sources, an undo center, and a list of run reports and receipts.](docs/screenshots/run-history.jpg)
+![Receipts for safer undo. History with copies that can be reverted and a list of reports and receipts.](docs/screenshots/run-history.jpg)
 
 ## Deduplicate Photos and Videos
 
 1. Open **Deduplicate**.
 2. Click **Choose Folder…** to pick the folder to scan, or reuse a recent one. Pick a **Detection** preset (Exact copies, Balanced, or Similar shots) and click **Start Scan**.
 
-![Deduplicate setup — a scan folder, recent folders with files removed and space saved, and detection presets.](docs/screenshots/dedupe-setup.jpg)
-
 3. Review each group. Compare candidates side by side, choose what to **Keep**, and use **Accept & Next** to move through them. **Accept Identical Copies** accepts, in one step, only the groups whose files are the same file byte for byte. Nearly identical groups go through **Quick Review**, and look-alikes are reviewed one by one.
 4. Click **Move to Trash** to send the files you approved to the macOS Trash.
 
-![Deduplicate review — two similar photos compared side by side, with keep and delete choices.](docs/screenshots/dedupe-compare.jpg)
+![Find copies and look-alikes at a glance. Two similar photos side by side, with Keep and Delete choices.](docs/screenshots/dedupe-compare.jpg)
 
 Exact photo and video duplicates are matched by file content, and groups of identical copies can be accepted in one step. Similar-photo groups, bursts, RAW+JPEG pairs, and Live Photo pairs stay reviewable so you can make the final call. Visual matching for video transcodes and re-exports is available as an off-by-default option in **Settings → Deduplicate**; those video matches are always review-only. Before Trash, Chronoframe rechecks each planned file and preserves pair units when anything changed after the scan. Folders you mark as **Protected Folders** are still scanned, but a file inside one is never moved to the Trash by Deduplicate, and if the list can't be read or a protected folder can't be found, removal pauses and nothing is changed.
 
