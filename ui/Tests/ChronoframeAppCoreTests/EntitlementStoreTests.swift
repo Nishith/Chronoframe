@@ -757,8 +757,8 @@ final class EntitlementStoreTests: XCTestCase {
         XCTAssertEqual(store.state, .unlocked(reason: .inAppPurchase))
     }
 
-    /// The ledger key stays account-scoped even without `appTransactionID`,
-    /// which the current build SDK does not expose.
+    /// The ledger key stays account-scoped even without an
+    /// `appTransactionID`.
     @MainActor
     func testLedgerKeyFallsBackToPurchaseInstant() async {
         let storeKit = FakeStoreKitClient()
