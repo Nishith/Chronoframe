@@ -263,7 +263,7 @@ final class ChronoframeCoreEntitlementTests: XCTestCase {
         XCTAssertEqual(appTransaction(purchasedAt: -1, id: "app-txn-9").ledgerAccountKey, "app-txn-9")
     }
 
-    /// The current build SDK has no `appTransactionID`, so the key falls back to
+    /// Without an `appTransactionID`, the key falls back to
     /// the Apple-signed purchase instant — still account-scoped, so a second
     /// person on the same Mac does not inherit a spent allowance.
     func testLedgerKeyFallsBackToPurchaseInstant() {
