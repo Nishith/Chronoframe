@@ -31,10 +31,9 @@ public struct AppTransactionInfo: Equatable, Sendable, Codable {
 
     /// Apple's stable per-account identifier for this app transaction.
     ///
-    /// Optional because older build SDKs do not expose
-    /// `AppTransaction.appTransactionID`. `LiveAppTransactionClient` supplies
-    /// it when compiled with the newer StoreKit surface and preserves the
-    /// original-purchase-date fallback for older CI toolchains.
+    /// `LiveAppTransactionClient` always supplies it. Optional so that evidence
+    /// without one still resolves; `ledgerAccountKey` then falls back to the
+    /// original purchase date.
     public let appTransactionID: String?
 
     /// Set when the app-level transaction has been revoked.
@@ -61,7 +60,7 @@ public struct AppTransactionInfo: Equatable, Sendable, Codable {
     /// so a second person on the same Mac gets their own allowance instead of
     /// inheriting a spent one.
     ///
-    /// Prefers Apple's `appTransactionID`. Until that SDK is available it falls
+    /// Prefers Apple's `appTransactionID`. When that is missing or empty it falls
     /// back to the original purchase instant, which is also account-scoped and
     /// Apple-signed — two accounts acquire the app at different moments, and the
     /// value survives reinstalls. Collisions are possible in principle but need

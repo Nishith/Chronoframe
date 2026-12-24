@@ -580,9 +580,9 @@ Status 2026-11-21: steps 1 to 3 done (511 archived and tested, free price set 20
 - StoreKit's `AppTransaction` does not expose `revocationDate`; that property belongs to product
   `Transaction`. The live app-transaction adapter therefore supplies `nil`. Product refunds and
   Family Sharing revocations continue to flow through `Transaction.currentEntitlements`.
-- The live adapter uses `AppTransaction.appTransactionID` when compiled with Swift 6.1 or newer.
-  The older Swift 6.0 CI toolchain retains the signed `originalPurchaseDate` fallback, so both SDK
-  generations compile while current release builds get Apple's stable account-scoped identifier.
+- The live adapter always supplies `AppTransaction.appTransactionID`, Apple's stable account-scoped
+  identifier. Building it needs the macOS 15.4 SDK (Swift 6.1 or later). The ledger key still falls
+  back to the signed `originalPurchaseDate` when the identifier is missing or empty.
 - Step 2 implements `EntitlementState.locked` rather than the originally planned
   `.trial(allowance)`. The allowance belongs to the ledger, and wiring it into `EntitlementStore`
   would blur the two responsibilities. The UI composes them in T6 and step 5.
