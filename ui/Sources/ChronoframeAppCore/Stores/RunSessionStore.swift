@@ -71,6 +71,10 @@ public final class RunSessionStore: ObservableObject {
     @Published public private(set) var summary: RunSummary?
     @Published public private(set) var prompt: RunPrompt?
     @Published public private(set) var lastPreflight: RunPreflight?
+    /// The folders the current run was asked for. A run refused or broken while
+    /// getting ready has no `lastPreflight`, and the Run screen still has to
+    /// show which folders it was about (Nishith/chronoframe-planning#81).
+    @Published public private(set) var requestedConfiguration: RunConfiguration?
     @Published public private(set) var lastErrorMessage: String?
     /// Set instead of left to `lastErrorMessage` alone when a run was refused
     /// rather than broken.
@@ -241,6 +245,7 @@ public final class RunSessionStore: ObservableObject {
         let finishedPreview = (status == .dryRunFinished && mode == .transfer) ? finishedPreviewSnapshot() : nil
         resetSessionState(mode: mode)
         previewBeforeCopyRequest = finishedPreview
+        requestedConfiguration = configuration
         // Finding #7: capture the epoch AFTER resetSessionState bumps it. If a
         // newer run starts (or the user cancels) while we await preflight, the
         // epoch advances and this completion is stale — its security scope has
@@ -666,6 +671,7 @@ public final class RunSessionStore: ObservableObject {
         summary = nil
         prompt = nil
         lastPreflight = nil
+        requestedConfiguration = nil
         lastErrorMessage = nil
         lastRefusal = nil
         latestPreviewReviewPath = nil
@@ -1240,6 +1246,15 @@ public final class RunSessionStore: ObservableObject {
             )
             return
         }
+        if error is NASCopyDestinationRefusal {
+            // The hero shows the whole message; the log only points to it (#81).
+            handleFailure(
+                message: message,
+                logMessage: CoreL10n.text("Nothing was copied. The reason is at the top of this screen."),
+                stopReason: .destinationRefused
+            )
+            return
+        }
         handleFailure(message: message)
     }
 
@@ -1340,7 +1355,7 @@ public final class RunSessionStore: ObservableObject {
         }
     }
 
-    private func handleFailure(message: String) {
+    private func handleFailure(message: String, logMessage: String? = nil, stopReason: RunStopReason? = nil) {
         isCancelling = false
         prompt = nil
         directOperationCancellation = nil
@@ -1349,13 +1364,14 @@ public final class RunSessionStore: ObservableObject {
         metrics.speedMBps = 0
         metrics.etaSeconds = nil
         lastErrorMessage = message
-        logStore.append("ERROR: \(message)")
+        logStore.append("ERROR: \(logMessage ?? message)")
         summary = RunSummary(
             status: .failed,
             title: CoreL10n.text("Failed"),
             metrics: metrics,
             artifacts: artifacts,
-            failureMessage: message
+            failureMessage: message,
+            stopReason: stopReason
         )
         publishRunCompletion(status: .failed)
         preparedRun?.lease.release()

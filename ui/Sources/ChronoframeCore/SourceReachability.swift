@@ -7,6 +7,10 @@ public enum RunStopReason: String, Codable, Sendable, Equatable {
     /// The source folder could no longer be reached during the copy: a NAS
     /// share disconnected or a drive was unplugged.
     case sourceUnreachable
+    /// The run was refused before anything was copied: the destination is a
+    /// network folder that can't guarantee a copy never replaces a file
+    /// (`NASCopyDestinationRefusal`, INV-28).
+    case destinationRefused
 }
 
 /// Decides whether a failed read of one source file means the whole source has

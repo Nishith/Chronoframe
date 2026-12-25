@@ -687,6 +687,14 @@ struct RunIssuesPanel: View {
                 AppLocalization.string("Your originals are not changed while you resolve these problems.", bundle: bundle),
             ]
         }
+        // Same for a refused destination: "an existing file" read as "exist" and
+        // sent people to the Review tab, which has nothing in it (#81).
+        if stopReason == .destinationRefused {
+            return [
+                AppLocalization.string("Choose a destination on this Mac or an attached drive, then preview again.", bundle: bundle),
+                AppLocalization.string("Your originals are not changed while you resolve these problems.", bundle: bundle),
+            ]
+        }
         let text = entries.map(\.text).joined(separator: "\n").lowercased()
         var fixes: [String] = []
         if text.contains("permission") || text.contains("access") || text.contains("bookmark") {
