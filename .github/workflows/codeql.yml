@@ -104,10 +104,15 @@ jobs:
         with:
           languages: swift
           build-mode: manual
+      # SWIFT_EXEC_MANIFEST: SwiftPM compiles ui/Package.swift before the build.
+      # Traced, that one file cost 5-7 minutes a run, because CodeQL extracted
+      # every SDK module it imports. The manifest is not app code, so its
+      # compile runs outside the tracer; every app source is still traced.
       - name: Build Chronoframe app with SwiftPM
         if: steps.detect.outputs.analyze == 'true'
         run: |
           mkdir -p "$RUNNER_TEMP/swiftpm-home" "$RUNNER_TEMP/swiftpm-cache" "$RUNNER_TEMP/modulecache"
+          SWIFT_EXEC_MANIFEST="$GITHUB_WORKSPACE/script/swiftc_untraced.sh" \
           HOME="$RUNNER_TEMP/swiftpm-home" \
           XDG_CACHE_HOME="$RUNNER_TEMP/swiftpm-cache" \
           CLANG_MODULE_CACHE_PATH="$RUNNER_TEMP/modulecache" \
