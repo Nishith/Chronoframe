@@ -925,6 +925,11 @@ struct RunWorkspaceModel {
         ]
     }
 
+    /// Why the last copy stopped, when the app explains it on its own (#80).
+    var stopReason: RunStopReason? {
+        context.summary?.stopReason
+    }
+
     var issueEntries: [RunIssueLineModel] {
         context.logEntries
             .filter { isIssueLine($0.text) }

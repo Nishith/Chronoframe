@@ -106,6 +106,17 @@ You can safely retry the copy—Chronoframe will skip files already in destinati
 
 If the app or Mac stopped unexpectedly, reconnect the destination drive before reopening Chronoframe. The app reconciles recorded copy state on launch. Check **History** for the recovered or pending copy before removing `.organize_cache.db` or anything in `.organize_logs/`.
 
+### "Chronoframe can't reach the source folder any more"
+
+**Message:** "Chronoframe can't reach the source folder any more, so it stopped copying: *folder*. Reconnect the NAS or drive, then preview again to copy the rest. Copies made so far are kept, and your originals were left untouched."
+
+**Problem:** The folder you're copying from went away during the copy. A NAS share disconnected, or an external drive was unplugged or went to sleep. Chronoframe stops at the next file instead of skipping the rest.
+
+**Solution:**
+- Reconnect the share in Finder (**Go** → **Connect to Server**), or plug the drive back in
+- Preview again, then copy. Files that were already copied show as already there and aren't copied twice
+- If one file is unreadable but the folder is still there, Chronoframe skips just that file and keeps going. This message only appears when the folder itself can't be reached
+
 ### "Another Chronoframe operation is already using this destination"
 
 **Problem:** A preview, copy, deduplicate commit, undo, reorganize, CLI command, or system action refuses to start.
