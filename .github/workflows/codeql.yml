@@ -104,32 +104,46 @@ jobs:
         with:
           languages: swift
           build-mode: manual
-      # SWIFT_EXEC_MANIFEST: SwiftPM compiles ui/Package.swift before the build.
-      # Traced, that one file cost 5-7 minutes a run, because CodeQL extracted
-      # every SDK module it imports. The manifest is not app code, so its
-      # compile runs outside the tracer; every app source is still traced.
-      - name: Build Chronoframe app with SwiftPM
+      # TEMPORARY probe: which launcher gives a native, still traced, SwiftPM?
+      - name: Probe launcher A (arch -arm64)
+        id: a
         if: steps.detect.outputs.analyze == 'true'
+        continue-on-error: true
         run: |
-          mkdir -p "$RUNNER_TEMP/swiftpm-home" "$RUNNER_TEMP/swiftpm-cache" "$RUNNER_TEMP/modulecache"
-          # TEMPORARY diagnosis: what runs before "Building for debugging"? Removed before merge.
-          ( for _ in $(seq 1 28); do sleep 15; echo "SAMPLE $(date +%T)"; ps -axo pid,ppid,etime,time,command | grep -E 'swift|codeql|extractor|sandbox-exec' | grep -v grep | cut -c1-330; done ) > "$RUNNER_TEMP/samples.txt" 2>&1 &
-          SWIFT_EXEC_MANIFEST="$GITHUB_WORKSPACE/script/swiftc_untraced.sh" \
-          HOME="$RUNNER_TEMP/swiftpm-home" \
-          XDG_CACHE_HOME="$RUNNER_TEMP/swiftpm-cache" \
-          CLANG_MODULE_CACHE_PATH="$RUNNER_TEMP/modulecache" \
-          SWIFTPM_MODULECACHE_OVERRIDE="$RUNNER_TEMP/modulecache" \
-            swift build --package-path ui --product ChronoframeApp --arch arm64 --disable-index-store
-      - name: Show build diagnosis (temporary)
-        if: always() && steps.detect.outputs.analyze == 'true'
+          swiftc="$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc"
+          date +%T
+          out="$(arch -arm64 "$swiftc" -print-target-info)"; echo "$out" | head -8
+          date +%T
+          case "$out" in *'"arm64-apple-macosx'*) echo "native=true" >> "$GITHUB_OUTPUT" ;; esac
+      - name: Probe launcher B (pwsh)
+        if: steps.detect.outputs.analyze == 'true'
+        continue-on-error: true
+        shell: pwsh
         run: |
-          cat "$RUNNER_TEMP/samples.txt" || true
-          echo "=== tracer log"
-          log="$RUNNER_TEMP/codeql_databases/log/build-tracer.log"
-          wc -l "$log" || true
-          grep -nE 'Package\.swift|swiftc_untraced|print-target-info|sandbox-exec' "$log" | cut -c1-400 | head -80 || true
-          echo "=== head"; head -60 "$log" | cut -c1-300 || true
-          ls -la "$RUNNER_TEMP/codeql_databases/swift/log" | head -40 || true
+          Get-Date -Format T
+          & "$env:DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc" -print-target-info | Select-Object -First 8
+          Get-Date -Format T
+      - name: Build A
+        if: steps.detect.outputs.analyze == 'true' && steps.a.outputs.native == 'true'
+        env:
+          HOME: ${{ runner.temp }}/swiftpm-home
+          XDG_CACHE_HOME: ${{ runner.temp }}/swiftpm-cache
+          CLANG_MODULE_CACHE_PATH: ${{ runner.temp }}/modulecache
+          SWIFTPM_MODULECACHE_OVERRIDE: ${{ runner.temp }}/modulecache
+        run: |
+          mkdir -p "$HOME" "$XDG_CACHE_HOME" "$CLANG_MODULE_CACHE_PATH"
+          arch -arm64 "$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift" build --package-path ui --product ChronoframeApp --arch arm64 --disable-index-store
+      - name: Build B
+        if: steps.detect.outputs.analyze == 'true' && steps.a.outputs.native != 'true'
+        env:
+          HOME: ${{ runner.temp }}/swiftpm-home
+          XDG_CACHE_HOME: ${{ runner.temp }}/swiftpm-cache
+          CLANG_MODULE_CACHE_PATH: ${{ runner.temp }}/modulecache
+          SWIFTPM_MODULECACHE_OVERRIDE: ${{ runner.temp }}/modulecache
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force $env:HOME, $env:XDG_CACHE_HOME, $env:CLANG_MODULE_CACHE_PATH | Out-Null
+          & "$env:DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift" build --package-path ui --product ChronoframeApp --arch arm64 --disable-index-store
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         if: steps.detect.outputs.analyze == 'true'
         with:
