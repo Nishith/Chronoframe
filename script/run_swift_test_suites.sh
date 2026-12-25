@@ -19,8 +19,13 @@ export SWIFTPM_MODULECACHE_OVERRIDE="$ROOT_DIR/.tmp/modulecache"
 cd "$ROOT_DIR"
 mkdir -p "$XDG_CACHE_HOME" "$CLANG_MODULE_CACHE_PATH" .tmp
 
+# Build once, up front, with the flags the suites run with. `swift test list` accepts
+# `--enable-code-coverage` but builds without instrumentation, so letting it do the build
+# made every coverage run compile the whole package a second time for the first shard.
+swift build --build-tests ${COVERAGE_FLAG:+$COVERAGE_FLAG} --package-path ui --disable-sandbox
+
 test_list=".tmp/swift-test-suites.txt"
-swift test list ${COVERAGE_FLAG:+$COVERAGE_FLAG} --package-path ui --disable-sandbox \
+swift test list --skip-build --package-path ui --disable-sandbox \
     | grep -E '^[[:alnum:]_]+\.[[:alnum:]_]+/' \
     | cut -d/ -f1 \
     | sort -u > "$test_list"
@@ -30,7 +35,7 @@ if [[ ! -s "$test_list" ]]; then
     exit 1
 fi
 
-# `swift test list` has just built the bundles the suites load.
+# The build above produced the bundles the suites load.
 script/compile_test_string_catalogs.sh "$(swift build --package-path ui --disable-sandbox --show-bin-path)"
 
 if [[ -n "$COVERAGE_FLAG" ]]; then
@@ -46,7 +51,6 @@ fi
 # processes avoid that runtime bug without paying one SwiftPM startup per
 # XCTestCase; discovery, execution, and (when requested) aggregate profraw
 # coverage remain complete.
-SKIP_BUILD_FLAG=""
 SHARD_INDEX=0
 MAX_SUITES_PER_SHARD=5
 
@@ -61,8 +65,7 @@ run_shard() {
 
     echo "Running Swift test shard $SHARD_INDEX ($shard_suite_count suites)"
     swift test ${COVERAGE_FLAG:+$COVERAGE_FLAG} --package-path ui --disable-sandbox \
-        ${SKIP_BUILD_FLAG:+$SKIP_BUILD_FLAG} --filter "^(${shard_filter})/"
-    SKIP_BUILD_FLAG="--skip-build"
+        --skip-build --filter "^(${shard_filter})/"
 
     if [[ -n "$COVERAGE_FLAG" ]]; then
         profile_count=0
