@@ -31,7 +31,12 @@ concurrency:
 
 jobs:
   analyze-swift:
-    name: Analyze (Swift)
+    # TEMPORARY three-way comparison; only "native" reports the required check.
+    name: ${{ matrix.v == 'native' && 'Analyze (Swift)' || format('Experiment {0}', matrix.v) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        v: [native, translated, wmo]
     runs-on: macos-15
     timeout-minutes: 60
     permissions:
@@ -104,37 +109,8 @@ jobs:
         with:
           languages: swift
           build-mode: manual
-      # TEMPORARY probe: which launcher gives a native, still traced, SwiftPM?
-      - name: Probe launcher A (arch -arm64)
-        id: a
-        if: steps.detect.outputs.analyze == 'true'
-        continue-on-error: true
-        run: |
-          swiftc="$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc"
-          date +%T
-          out="$(arch -arm64 "$swiftc" -print-target-info)"; echo "$out" | head -8
-          date +%T
-          case "$out" in *'"arm64-apple-macosx'*) echo "native=true" >> "$GITHUB_OUTPUT" ;; esac
-      - name: Probe launcher B (pwsh)
-        if: steps.detect.outputs.analyze == 'true'
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          Get-Date -Format T
-          & "$env:DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc" -print-target-info | Select-Object -First 8
-          Get-Date -Format T
-      - name: Build A
-        if: steps.detect.outputs.analyze == 'true' && steps.a.outputs.native == 'true'
-        env:
-          HOME: ${{ runner.temp }}/swiftpm-home
-          XDG_CACHE_HOME: ${{ runner.temp }}/swiftpm-cache
-          CLANG_MODULE_CACHE_PATH: ${{ runner.temp }}/modulecache
-          SWIFTPM_MODULECACHE_OVERRIDE: ${{ runner.temp }}/modulecache
-        run: |
-          mkdir -p "$HOME" "$XDG_CACHE_HOME" "$CLANG_MODULE_CACHE_PATH"
-          arch -arm64 "$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift" build --package-path ui --product ChronoframeApp --arch arm64 --disable-index-store
-      - name: Build B
-        if: steps.detect.outputs.analyze == 'true' && steps.a.outputs.native != 'true'
+      - name: Build (native)
+        if: steps.detect.outputs.analyze == 'true' && matrix.v == 'native'
         env:
           HOME: ${{ runner.temp }}/swiftpm-home
           XDG_CACHE_HOME: ${{ runner.temp }}/swiftpm-cache
@@ -144,10 +120,52 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force $env:HOME, $env:XDG_CACHE_HOME, $env:CLANG_MODULE_CACHE_PATH | Out-Null
           & "$env:DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift" build --package-path ui --product ChronoframeApp --arch arm64 --disable-index-store
+      - name: Build (wmo)
+        if: steps.detect.outputs.analyze == 'true' && matrix.v == 'wmo'
+        env:
+          HOME: ${{ runner.temp }}/swiftpm-home
+          XDG_CACHE_HOME: ${{ runner.temp }}/swiftpm-cache
+          CLANG_MODULE_CACHE_PATH: ${{ runner.temp }}/modulecache
+          SWIFTPM_MODULECACHE_OVERRIDE: ${{ runner.temp }}/modulecache
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force $env:HOME, $env:XDG_CACHE_HOME, $env:CLANG_MODULE_CACHE_PATH | Out-Null
+          & "$env:DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift" build --package-path ui --product ChronoframeApp --arch arm64 --disable-index-store -c release -Xswiftc -Onone -Xswiftc -DDEBUG
+      - name: Build (translated)
+        if: steps.detect.outputs.analyze == 'true' && matrix.v == 'translated'
+        env:
+          HOME: ${{ runner.temp }}/swiftpm-home
+          XDG_CACHE_HOME: ${{ runner.temp }}/swiftpm-cache
+          CLANG_MODULE_CACHE_PATH: ${{ runner.temp }}/modulecache
+          SWIFTPM_MODULECACHE_OVERRIDE: ${{ runner.temp }}/modulecache
+        run: |
+          mkdir -p "$HOME" "$XDG_CACHE_HOME" "$CLANG_MODULE_CACHE_PATH"
+          swift build --package-path ui --product ChronoframeApp --arch arm64 --disable-index-store
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         if: steps.detect.outputs.analyze == 'true'
         with:
           category: "/language:swift"
+          upload: ${{ matrix.v == 'native' && 'always' || 'never' }}
+          cleanup-level: none
+      - name: Count nodes per file (temporary)
+        if: always() && steps.detect.outputs.analyze == 'true'
+        continue-on-error: true
+        run: |
+          unset DYLD_INSERT_LIBRARIES
+          d="$RUNNER_TEMP/count"; mkdir -p "$d"; cd "$d"
+          printf 'name: tmp/count\nversion: 0.0.1\ndependencies:\n  codeql/swift-all: "*"\n' > qlpack.yml
+          printf 'import swift\nfrom File f, int n\nwhere n = strictcount(AstNode a | a.getLocation().getFile() = f)\nselect f.getAbsolutePath() as path, n\n' > nodes.ql
+          "$CODEQL_DIST/codeql" query run --additional-packs="$CODEQL_DIST/qlpacks" --database="$RUNNER_TEMP/codeql_databases/swift" --output=n.bqrs nodes.ql
+          "$CODEQL_DIST/codeql" bqrs decode --format=csv --output=nodes.csv n.bqrs
+          wc -l nodes.csv
+          (cd "$RUNNER_TEMP/codeql_databases/swift" && ls; unzip -l src.zip 2>/dev/null) > src.txt || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && steps.detect.outputs.analyze == 'true'
+        with:
+          name: nodes-${{ matrix.v }}
+          path: |
+            ${{ runner.temp }}/count/nodes.csv
+            ${{ runner.temp }}/count/src.txt
 
       - name: Report that no analyzed code changed
         if: steps.detect.outputs.analyze != 'true'
