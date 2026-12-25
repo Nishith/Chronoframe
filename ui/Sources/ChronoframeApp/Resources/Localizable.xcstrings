@@ -2857,6 +2857,23 @@
         }
       }
     },
+    "Reconnect the NAS or drive that holds your source folder, then preview again to copy the rest." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbinde das NAS oder Laufwerk mit deinem Quellordner erneut und erstelle die Vorschau noch einmal, um den Rest zu kopieren."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnect the NAS or drive that holds your source folder, then preview again to copy the rest."
+          }
+        }
+      }
+    },
     "and %@ more" : {
       "extractionState" : "manual",
       "localizations" : {

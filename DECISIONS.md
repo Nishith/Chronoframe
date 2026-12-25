@@ -28,6 +28,7 @@ The owner took every recommendation.
 - Owner, 2026-11-30: B12 gains a Finder Quick Action on folders that opens the Organize preview. Owner, 2026-12-01: B12 also gains a Quick Action on files that copies them into their dated place in the default destination. It completes from Finder only when every item has a certain date, no conflicting-date warning and no name collision; otherwise it opens the app's preview (full rules in the B12 card).
 - Owner, 2026-12-01: B9 gains an explicit "start tracking this folder as it is today" baseline through `GuardianManifestUpdater.accept`, which INV-23 already permits.
 - Owner, 2026-12-01: release state is tracked in `docs/plan/release-2.1/PROGRESS.md` (features, owner checks, release gates). Plan folders stay the source of truth; no GitHub Project or per-work-package issues.
+- Owner, 2026-12-19 (supersedes the 2026-12-01 entry above): status lives only in the tracker, `Nishith/chronoframe-planning`. The hand-kept `PROGRESS.md` files and `docs/remaining-work-plan.md` become one-line pointers to it (chronoframe-planning#63). Agent's judgment, for the owner to confirm: the four plans written after the 2026-12-07 migration (batch-clock, guardian-verify, protected-folders, takeout-dates) are retired the same way, because their open items were already on the tracker; and a plan run may still keep its working log in `PROGRESS.md` while it runs, then records the result on the tracker issue and turns the file back into a pointer.
 
 ## Release 2.1 bug sweep (2026-11-29)
 

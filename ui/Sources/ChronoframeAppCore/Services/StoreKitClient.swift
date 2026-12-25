@@ -193,14 +193,9 @@ public struct LiveAppTransactionClient: AppTransactionClient {
         do {
             switch try await AppTransaction.shared {
             case .verified(let appTransaction):
-                // `appTransactionID` was added to the macOS 15.4 SDK. Keep the
-                // older Swift 6.0 CI lane buildable while shipping the stable,
-                // account-scoped identifier from current release toolchains.
-                #if compiler(>=6.1)
+                // `appTransactionID` (macOS 15.4 SDK) is the stable,
+                // account-scoped identifier.
                 let appTransactionID: String? = appTransaction.appTransactionID
-                #else
-                let appTransactionID: String? = nil
-                #endif
                 return .success(
                     AppTransactionInfo(
                         originalPurchaseDate: appTransaction.originalPurchaseDate,

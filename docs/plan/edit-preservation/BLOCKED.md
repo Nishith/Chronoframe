@@ -38,4 +38,4 @@ Rule: log it, then continue with the next independent WP. Only Nishith marks an 
 - **Tried:** confirmed outside WP-08's owned paths (D-EPR-122 covers the store only); not folded in.
 - **Options:** 1) Follow-up PR routing those panes through `DedupeDecisions.keepersForCluster` (or a shared effective-decision helper) with an App test. 2) Leave as is.
 - **Recommendation:** Option 1, a small follow-up so the review UI never contradicts the plan.
-- **Status:** fix built, awaiting the owner's mark. `5379edf7` on `fix/release-2.1-followups`: the panes read `DedupeDecisions.effectiveDecision`.
+- **Status:** resolved (owner's mark, 2026-12-19; merged in Nishith/Chronoframe#312). `5379edf7` on `fix/release-2.1-followups`: the panes read `DedupeDecisions.effectiveDecision`.

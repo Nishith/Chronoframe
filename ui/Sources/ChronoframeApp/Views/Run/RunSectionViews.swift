@@ -669,7 +669,7 @@ struct RunIssuesPanel: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Suggested fixes")
                     .font(.subheadline.weight(.semibold))
-                ForEach(Self.suggestedFixes(for: model.issueEntries), id: \.self) { fix in
+                ForEach(Self.suggestedFixes(for: model.issueEntries, stopReason: model.stopReason), id: \.self) { fix in
                     Label(fix, systemImage: "wrench.and.screwdriver")
                         .font(.caption)
                         .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
@@ -678,7 +678,15 @@ struct RunIssuesPanel: View {
         }
     }
 
-    static func suggestedFixes(for entries: [RunIssueLineModel], bundle: Bundle = .module) -> [String] {
+    static func suggestedFixes(for entries: [RunIssueLineModel], stopReason: RunStopReason? = nil, bundle: Bundle = .module) -> [String] {
+        // A source that disconnected has one fix. The keyword rules below match
+        // paths too ("/Volumes/…" reads as "volume"), so they don't run (#80).
+        if stopReason == .sourceUnreachable {
+            return [
+                AppLocalization.string("Reconnect the NAS or drive that holds your source folder, then preview again to copy the rest.", bundle: bundle),
+                AppLocalization.string("Your originals are not changed while you resolve these problems.", bundle: bundle),
+            ]
+        }
         let text = entries.map(\.text).joined(separator: "\n").lowercased()
         var fixes: [String] = []
         if text.contains("permission") || text.contains("access") || text.contains("bookmark") {
