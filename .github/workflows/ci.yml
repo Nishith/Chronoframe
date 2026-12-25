@@ -281,6 +281,10 @@ jobs:
       # Same flag ui/archive-mas.sh passes. Debug and unsigned, matching the
       # Xcode build lane: this exists to type-check a configuration, not to
       # produce an artifact.
+      #
+      # One architecture: a generic destination would compile every file again
+      # for x86_64, and no source is conditional on the architecture. The
+      # release archive lane still compiles both.
       - name: Build Chronoframe app with MAS_BUILD
         run: |
           xcodebuild \
@@ -290,6 +294,7 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/ChronoframeMASDerivedData" \
             -destination "generic/platform=macOS" \
               CODE_SIGNING_ALLOWED=NO \
+              ARCHS=arm64 \
               "SWIFT_ACTIVE_COMPILATION_CONDITIONS=MAS_BUILD" \
               build
 
