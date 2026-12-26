@@ -104,15 +104,21 @@ jobs:
         with:
           languages: swift
           build-mode: manual
+      # pwsh, not bash: to trace /bin/bash or the /usr/bin/swift shim, CodeQL
+      # copies their Intel slice, and everything started from them then runs
+      # translated under Rosetta. pwsh and the toolchain's own swift are not
+      # system binaries, so SwiftPM runs natively and is still traced.
       - name: Build Chronoframe app with SwiftPM
         if: steps.detect.outputs.analyze == 'true'
+        shell: pwsh
+        env:
+          HOME: ${{ runner.temp }}/swiftpm-home
+          XDG_CACHE_HOME: ${{ runner.temp }}/swiftpm-cache
+          CLANG_MODULE_CACHE_PATH: ${{ runner.temp }}/modulecache
+          SWIFTPM_MODULECACHE_OVERRIDE: ${{ runner.temp }}/modulecache
         run: |
-          mkdir -p "$RUNNER_TEMP/swiftpm-home" "$RUNNER_TEMP/swiftpm-cache" "$RUNNER_TEMP/modulecache"
-          HOME="$RUNNER_TEMP/swiftpm-home" \
-          XDG_CACHE_HOME="$RUNNER_TEMP/swiftpm-cache" \
-          CLANG_MODULE_CACHE_PATH="$RUNNER_TEMP/modulecache" \
-          SWIFTPM_MODULECACHE_OVERRIDE="$RUNNER_TEMP/modulecache" \
-            swift build --package-path ui --product ChronoframeApp --arch arm64 --disable-index-store
+          New-Item -ItemType Directory -Force $env:HOME, $env:XDG_CACHE_HOME, $env:CLANG_MODULE_CACHE_PATH | Out-Null
+          & "$env:DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift" build --package-path ui --product ChronoframeApp --arch arm64 --disable-index-store
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         if: steps.detect.outputs.analyze == 'true'
         with:
