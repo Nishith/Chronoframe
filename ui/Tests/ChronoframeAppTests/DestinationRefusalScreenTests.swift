@@ -73,6 +73,29 @@ final class DestinationRefusalScreenTests: XCTestCase {
         XCTAssertTrue(model.issueEntries.contains { $0.text.contains("boom") })
     }
 
+    func testOpenDestinationOpensTheFolderShownAfterARefusal() async {
+        let harness = AppStateHarness()
+        harness.engine.preflightResult = .failure(refusal)
+        await harness.runSessionStore.requestRun(
+            mode: .preview,
+            configuration: RunConfiguration(mode: .preview, sourcePath: source, destinationPath: destination)
+        )
+        let coordinator = RunCoordinator(
+            preferencesStore: harness.preferencesStore,
+            setupStore: harness.setupStore,
+            historyStore: harness.historyStore,
+            runSessionStore: harness.runSessionStore,
+            finderService: harness.finderService,
+            showSettingsWindowAction: {},
+            navigate: { _ in },
+            canStartRun: { true }
+        )
+
+        coordinator.openDestination()
+
+        XCTAssertEqual(harness.finderService.openedPaths, [destination])
+    }
+
     private var refusal: NASCopyDestinationRefusal {
         .noAtomicNoReplace(path: destination, errorCode: ENOTSUP)
     }

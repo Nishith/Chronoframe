@@ -207,6 +207,8 @@ final class RunSessionReorganizeRevertTests: XCTestCase {
             store.lastErrorMessage,
             NASCopyDestinationRefusal.noAtomicNoReplace(path: fixture.root.path, errorCode: ENOTSUP).errorDescription
         )
+        XCTAssertNil(store.summary?.stopReason, "The organize advice does not fit a reorganize")
+        XCTAssertEqual(store.requestedConfiguration?.destinationPath, fixture.root.path)
         try assertFileLocations(fixture, restoredCount: 0)
         assertLeaseReleased(fixture.root)
     }
@@ -225,6 +227,8 @@ final class RunSessionReorganizeRevertTests: XCTestCase {
             store.lastErrorMessage,
             NASCopyDestinationRefusal.noAtomicNoReplace(path: fixture.root.path, errorCode: ENOTSUP).errorDescription
         )
+        XCTAssertNil(store.summary?.stopReason, "The organize advice does not fit a reorganize")
+        XCTAssertEqual(store.requestedConfiguration?.destinationPath, fixture.root.path)
         try assertFileLocations(fixture, restoredCount: 0)
         assertLeaseReleased(fixture.root)
     }

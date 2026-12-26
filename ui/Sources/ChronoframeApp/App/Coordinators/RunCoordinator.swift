@@ -344,7 +344,12 @@ final class RunCoordinator {
     }
 
     func openDestination() {
-        finderService.openPath(runSessionStore.summary?.artifacts.destinationRoot ?? historyStore.destinationRoot)
+        // A run that failed while getting ready has a summary with no destination.
+        // Open the folder the Run screen shows (`RunWorkspaceModel.destinationRoot`).
+        let destination = runSessionStore.summary?.artifacts.destinationRoot ?? historyStore.destinationRoot
+        finderService.openPath(
+            destination.isEmpty ? runSessionStore.requestedConfiguration?.destinationPath ?? "" : destination
+        )
     }
 
     func openReport() {

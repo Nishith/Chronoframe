@@ -378,6 +378,7 @@ public final class RunSessionStore: ObservableObject {
             return
         }
         resetSessionState(mode: .reorganize)
+        requestedConfiguration = RunConfiguration(mode: .reorganize, sourcePath: "", destinationPath: destinationRoot)
         do {
             let root = URL(fileURLWithPath: destinationRoot, isDirectory: true)
             directOperationLease = try DestinationOperationLock.acquire(
@@ -434,6 +435,7 @@ public final class RunSessionStore: ObservableObject {
             return
         }
         resetSessionState(mode: .reorganize)
+        requestedConfiguration = RunConfiguration(mode: .reorganize, sourcePath: "", destinationPath: destinationRoot)
         do {
             let root = URL(fileURLWithPath: destinationRoot, isDirectory: true)
             directOperationLease = try DestinationOperationLock.acquire(
@@ -1246,7 +1248,9 @@ public final class RunSessionStore: ObservableObject {
             )
             return
         }
-        if error is NASCopyDestinationRefusal {
+        // Reorganize works on an existing library, so "choose a destination, then
+        // preview again" would not help there; it keeps the plain failure.
+        if error is NASCopyDestinationRefusal, currentMode != .reorganize {
             // The hero shows the whole message; the log only points to it (#81).
             handleFailure(
                 message: message,
