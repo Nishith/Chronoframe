@@ -173,7 +173,7 @@ jobs:
         with:
           name: swift-coverage
           path: ${{ runner.temp }}/coverage.json
-          retention-days: 1
+          retention-days: 7 # "Re-run failed jobs" needs it; the job that made it is not re-run
           if-no-files-found: error
 
   meaningful-coverage:
