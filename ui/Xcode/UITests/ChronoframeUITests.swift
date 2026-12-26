@@ -2263,6 +2263,26 @@ final class ChronoframeUITests: XCTestCase {
             "frame \(triangle.frame), hittable \(triangle.isHittable),",
             "windows \(app.windows.allElementsBoundByIndex.map(\.frame)), app state \(app.state.rawValue)"
         )
+        // TEMPORARY diagnosis (removed before review): is it the row, the label or the window?
+        func shot(_ name: String) {
+            XCTContext.runActivity(named: name) { activity in
+                let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+                picture.name = name
+                picture.lifetime = .keepAlways
+                activity.add(picture)
+            }
+        }
+        shot("details-failed")
+        print("DIAG scrollViews", app.scrollViews.allElementsBoundByIndex.map(\.frame), "screen", XCUIScreen.main.screenshot().image.size)
+        print("DIAG tree", app.windows.firstMatch.debugDescription)
+        let origin = triangle.coordinate(withNormalizedOffset: .zero)
+        for (name, dx, dy) in [("label-text", 60.0, 8.0), ("triangle", 7.0, 8.0), ("center-3", 361.0, 5.0), ("center+3", 361.0, 11.0), ("center+8", 361.0, 16.0), ("center-8", 361.0, 0.0)] {
+            origin.withOffset(CGVector(dx: dx, dy: dy)).click()
+            let opened = content.waitForExistence(timeout: 2)
+            print("DIAG click \(name) opened=\(opened) value=\(String(describing: triangle.value)) frame=\(triangle.frame)")
+            shot("after-\(name)")
+            if opened { break }
+        }
         return false
     }
 
