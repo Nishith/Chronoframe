@@ -493,23 +493,6 @@ struct RunWorkspaceShell: View {
     }
 
     @ViewBuilder
-    private var diagnosedPanels: some View {
-        Group {
-            if DetailsFlakeDiagnosis.variant == "nofit" {
-                VStack(alignment: .leading, spacing: 16) {
-                    RunSnapshotPanel(model: model)
-                    RunArtifactsPanel(model: model, appState: appState)
-                }
-            } else {
-                overviewPanels
-            }
-        }
-        .padding(.top, DesignTokens.Spacing.sm)
-        .onAppear { DetailsFlakeDiagnosis.note("CONTENT appeared") }
-        .onDisappear { DetailsFlakeDiagnosis.note("CONTENT gone") }
-    }
-
-    @ViewBuilder
     private var workspaceContent: some View {
         switch workspaceTab {
         case .overview:
@@ -517,40 +500,20 @@ struct RunWorkspaceShell: View {
                 if model.context.status == .dryRunFinished {
                     // A ready preview leads with the photos and the folder
                     // picture; the technical panels stay one click away.
-                    let _ = DetailsFlakeDiagnosis.note("BODY open=\(showsOverviewDetails)")
-                    Group {
-                        if DetailsFlakeDiagnosis.variant == "plain" {
-                            VStack(alignment: .leading, spacing: 0) {
-                                Button {
-                                    DetailsFlakeDiagnosis.note("TAP fired open=\(showsOverviewDetails)")
-                                    showsOverviewDetails.toggle()
-                                } label: {
-                                    Text("Status, reports and logs")
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                if showsOverviewDetails {
-                                    diagnosedPanels
-                                }
-                            }
-                        } else {
-                            DisclosureGroup(isExpanded: $showsOverviewDetails) {
-                                diagnosedPanels
-                            } label: {
-                                Text("Status, reports and logs")
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .contentShape(Rectangle())
-                                    .onTapGesture {
-                                        DetailsFlakeDiagnosis.note("TAP fired open=\(showsOverviewDetails)")
-                                        showsOverviewDetails.toggle()
-                                    }
-                            }
-                        }
+                    DisclosureGroup(isExpanded: $showsOverviewDetails) {
+                        overviewPanels
+                            .padding(.top, DesignTokens.Spacing.sm)
+                    } label: {
+                        // The whole row opens it, not only the small triangle.
+                        Text("Status, reports and logs")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                            .onTapGesture { showsOverviewDetails.toggle() }
                     }
+                    // `.contain` first: an identifier on a bare container
+                    // replaces the identifiers of everything inside it.
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier(AccessibilityIdentifiers.runDetailsDisclosure)
-                    .onChange(of: showsOverviewDetails) { _, now in DetailsFlakeDiagnosis.note("CHANGE open=\(now)") }
                 } else {
                     overviewPanels
                 }

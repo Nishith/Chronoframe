@@ -958,8 +958,7 @@ final class ChronoframeUITests: XCTestCase {
             // FRX C-25: on a ready preview the report and log panels sit behind a collapsed Details disclosure.
             let details = Self.element(identifier: "runDetailsDisclosure", in: app)
             XCTAssertTrue(details.waitForExistence(timeout: 5))
-            let plain = ProcessInfo.processInfo.environment["CHRONOFRAME_DIAG_VARIANT"] == "plain"
-            let detailsTriangle = plain ? details.buttons.firstMatch : details.disclosureTriangles.firstMatch
+            let detailsTriangle = details.disclosureTriangles.firstMatch
             XCTAssertTrue(detailsTriangle.waitForExistence(timeout: 5))
             // The disclosure sits under the photos and the folder picture, which
             // lay out after the window appears and can leave it below the fold or
@@ -1576,9 +1575,6 @@ final class ChronoframeUITests: XCTestCase {
         }
         if let appearance = ProcessInfo.processInfo.environment["CHRONOFRAME_UI_TEST_APPEARANCE"] {
             app.launchEnvironment["CHRONOFRAME_UI_TEST_APPEARANCE"] = appearance
-        }
-        if let variant = ProcessInfo.processInfo.environment["CHRONOFRAME_DIAG_VARIANT"] {
-            app.launchEnvironment["CHRONOFRAME_DIAG_VARIANT"] = variant
         }
         app.launchEnvironment.merge(additionalEnvironment) { _, new in new }
         app.launchArguments += ["--chronoframe-ui-test-scenario", scenarioName, "-AppleTimeZone", "UTC", "-TZ", "UTC", "-ApplePersistenceIgnoreState", "YES"]
@@ -2267,40 +2263,6 @@ final class ChronoframeUITests: XCTestCase {
             "frame \(triangle.frame), hittable \(triangle.isHittable),",
             "windows \(app.windows.allElementsBoundByIndex.map(\.frame)), app state \(app.state.rawValue)"
         )
-        // TEMPORARY diagnosis (removed before review): is it the row, the label or the window?
-        func shot(_ name: String) {
-            XCTContext.runActivity(named: name) { activity in
-                let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-                picture.name = name
-                picture.lifetime = .keepAlways
-                activity.add(picture)
-            }
-        }
-        shot("details-failed")
-        print("DIAG scrollViews", app.scrollViews.allElementsBoundByIndex.map(\.frame), "screen", XCUIScreen.main.screenshot().image.size)
-        print("DIAG tree", app.windows.firstMatch.debugDescription)
-        let origin = triangle.coordinate(withNormalizedOffset: .zero)
-        let page = largestScrollView(in: app)
-        func attempt(_ name: String) -> Bool {
-            origin.withOffset(CGVector(dx: 60, dy: 8)).click()
-            let opened = content.waitForExistence(timeout: 2)
-            print("DIAG \(name) opened=\(opened) frame=\(triangle.frame)")
-            shot("after-\(name)")
-            return opened
-        }
-        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.6)).hover()
-        if attempt("1-mouse-moved-away") { return false }
-        let review = app.radioButtons["Review"].firstMatch
-        review.click()
-        RunLoop.current.run(until: Date().addingTimeInterval(1))
-        print("DIAG 2-review-tab value=\(String(describing: review.value)) triangleExists=\(triangle.exists)")
-        shot("after-2-review-tab")
-        if triangle.exists {
-            page.scroll(byDeltaX: 0, deltaY: 4)
-            if attempt("3-nudged-up-4") { return false }
-            page.scroll(byDeltaX: 0, deltaY: -200)
-            if attempt("4-scrolled-past-end") { return false }
-        }
         return false
     }
 

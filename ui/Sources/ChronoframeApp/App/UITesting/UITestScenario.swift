@@ -165,7 +165,6 @@ enum UITestScenario: String, CaseIterable {
     @MainActor
     static func configureCurrentWindow(for scenario: UITestScenario?, isSettings: Bool = false) {
         guard let scenario else { return }
-        DetailsFlakeDiagnosis.install()
 
         DispatchQueue.main.async {
             if let name = appearanceOverride() {
@@ -205,44 +204,6 @@ enum UITestScenario: String, CaseIterable {
                 window.setFrame(frame(window.frame, clampedTo: visible), display: true)
             }
             NSApp.activate(ignoringOtherApps: true)
-        }
-    }
-}
-
-/// TEMPORARY (removed before review): logs what each click hits in a UI-test run.
-@MainActor
-enum DetailsFlakeDiagnosis {
-    private static var installed = false
-    static let variant = ProcessInfo.processInfo.environment["CHRONOFRAME_DIAG_VARIANT"] ?? "group"
-    static func note(_ line: String) {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("details-diag.log")
-        let data = Data("\(Date().timeIntervalSince1970) pid=\(ProcessInfo.processInfo.processIdentifier) \(line)\n".utf8)
-        if let handle = try? FileHandle(forWritingTo: url) {
-            handle.seekToEndOfFile(); handle.write(data); try? handle.close()
-        } else { try? data.write(to: url) }
-    }
-    static func install() {
-        guard !installed else { return }
-        installed = true
-        NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp, .scrollWheel]) { incoming in
-            nonisolated(unsafe) let event = incoming
-            MainActor.assumeIsolated {
-                guard let window = event.window, let root = window.contentView?.superview ?? window.contentView else {
-                    note("\(event.type.rawValue) no window"); return
-                }
-                let hit = root.hitTest(event.locationInWindow)
-                var chain: [String] = []
-                var view = hit
-                while let current = view, chain.count < 14 {
-                    var item = "\(type(of: current))"
-                    if item.count > 60 { item = String(item.prefix(60)) }
-                    if let clip = current as? NSClipView { item += "[clip origin=\(clip.bounds.origin.y) h=\(clip.bounds.height) doc=\(clip.documentView?.frame.height ?? -1)]" }
-                    chain.append(item); view = current.superview
-                }
-                let dy = event.type == .scrollWheel ? "dy=\(event.scrollingDeltaY) phase=\(event.phase.rawValue)/\(event.momentumPhase.rawValue)" : "click=\(event.clickCount)"
-                note("type=\(event.type.rawValue) at=\(event.locationInWindow) key=\(window.isKeyWindow) \(dy) chain=\(chain.joined(separator: " < "))")
-            }
-            return incoming
         }
     }
 }
