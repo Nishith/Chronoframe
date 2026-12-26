@@ -1,0 +1,76 @@
+{
+ "row": "H6",
+ "date": "2026-12-21",
+ "commit": "167a81e1 (code-identical to main d8bd834a)",
+ "source": "/Volumes/photo/chronoframe-h6-source (110 x 100,663,296 B .mov)",
+ "organize_to_local": {
+  "cmd": "ChronoframeCLI --source <share> --dest ~/nas-h6-dest-20261221 --yes",
+  "exit": 0,
+  "copied": 110,
+  "failed": 0,
+  "real_s": 2008.05,
+  "max_rss_bytes": 53460992,
+  "receipt": {
+   "name": "audit_receipt_20261221_092437_636A5718-…",
+   "status": "COMPLETED",
+   "attempted_jobs": 110,
+   "failed_jobs": 0,
+   "transfers": 110,
+   "verification": {
+    "enabled": true
+   }
+  },
+  "dest_sha256_equal_source": "110/110"
+ },
+ "disk_full": {
+  "dest": "fresh 2 GiB APFS disk image (hdiutil create -size 2g -fs APFS)",
+  "exit": 1,
+  "copied": 20,
+  "failed": 5,
+  "real_s": 825.39,
+  "max_rss_bytes": 51707904,
+  "receipt": {
+   "name": "audit_receipt_20261221_095854_1B4321F4-…",
+   "status": "ABORTED",
+   "abortReason": "Aborting: 5 consecutive failures (out of 25 attempted)",
+   "transfers": 20,
+   "verification": {
+    "enabled": true
+   }
+  },
+  "dest_sha256_equal_source": "20/20",
+  "partial_or_temp_files": 0,
+  "free_after_kib": 122476,
+  "log_excerpt": [
+   "WARNING: Paused: Insufficient disk space on destination (71 MB free, 202 MB needed). Free up space to resume automatically.",
+   "WARNING: Paused: Insufficient disk space on destination (71 MB free, 202 MB needed). Free up space to resume automatically.",
+   "WARNING: Paused: Insufficient disk space on destination (71 MB free, 202 MB needed). Free up space to resume automatically.",
+   "WARNING: Paused: Insufficient disk space on destination (55 MB free, 202 MB needed). Free up space to resume automatically.",
+   "WARNING: Paused: Insufficient disk space on destination (55 MB free, 202 MB needed). Free up space to resume automatically.",
+   "WARNING: Disk space check passed. Resuming run.",
+   "WARNING: Paused: Insufficient disk space on destination (71 MB free, 202 MB needed). Free up space to resume automatically.",
+   "WARNING: Paused: Insufficient disk space on destination (71 MB free, 202 MB needed). Free up space to resume automatically.",
+   "WARNING: Disk space check passed. Resuming run.",
+   "WARNING: Paused: Insufficient disk space on destination (69 MB free, 202 MB needed). Free up space to resume automatically.",
+   "WARNING: Disk space check passed. Resuming run.",
+   "ERROR: Copy failed: /Volumes/photo/chronoframe-h6-source/CLIP_021.mov -> /Volumes/cfh6full/dest/2026/11/09/2026-11-09_021.mov: No space left on device",
+   "ERROR: Copy failed: /Volumes/photo/chronoframe-h6-source/CLIP_022.mov -> /Volumes/cfh6full/dest/2026/11/09/2026-11-09_022.mov: No space left on device",
+   "ERROR: Copy failed: /Volumes/photo/chronoframe-h6-source/CLIP_023.mov -> /Volumes/cfh6full/dest/2026/11/09/2026-11-09_023.mov: No space left on device",
+   "ERROR: Copy failed: /Volumes/photo/chronoframe-h6-source/CLIP_024.mov -> /Volumes/cfh6full/dest/2026/11/09/2026-11-09_024.mov: No space left on device",
+   "WARNING: Paused: Insufficient disk space on destination (71 MB free, 202 MB needed). Free up space to resume automatically.",
+   "WARNING: Paused: Insufficient disk space on destination (71 MB free, 202 MB needed). Free up space to resume automatically.",
+   "WARNING: Paused: Insufficient disk space on destination (61 MB free, 202 MB needed). Free up space to resume automatically.",
+   "WARNING: Disk space check passed. Resuming run.",
+   "WARNING: Paused: Insufficient disk space on destination (71 MB free, 202 MB needed). Free up space to resume automatically.",
+   "WARNING: Paused: Insufficient disk space on destination (71 MB free, 202 MB needed). Free up space to resume automatically.",
+   "WARNING: Disk space check passed. Resuming run.",
+   "WARNING: Paused: Insufficient disk space on destination (71 MB free, 202 MB needed). Free up space to resume automatically.",
+   "WARNING: Disk space check passed. Resuming run.",
+   "ERROR: Copy failed: /Volumes/photo/chronoframe-h6-source/CLIP_025.mov -> /Volumes/cfh6full/dest/2026/11/09/2026-11-09_025.mov: No space left on device",
+   "Transfer complete: 20 copied, 5 failed.",
+   "The transfer did not finish: 5 failed and 0 were skipped. Originals were left untouched."
+  ]
+ },
+ "share_source_unchanged": "size, mtime and inode of all 110 files identical before and after; SHA-256 after equals every destination copy",
+ "D_NASP_129": "not fixed: 'Disk space check passed. Resuming run.' printed 6 times between pauses reporting 55-71 MB free and 202 MB needed; the run then hit ENOSPC on 5 copies (CLIP_021-025)"
+}

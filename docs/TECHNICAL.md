@@ -205,7 +205,7 @@ Read-only opens ignore the policy.
 
 ### Probe Tool
 
-`ChronoframeNASProbeTool` is a local-only SwiftPM executable for real-share qualification evidence. CI builds it but never runs it. Run it only against an empty, disposable folder you created on the share. Run from the repo root after `docs/plan/next-half/bin/cf_swift.sh build`:
+`ChronoframeNASProbeTool` is a local-only SwiftPM executable for real-share qualification evidence. CI builds it but never runs it. Run it only against an empty, disposable folder you created on the share. Run from the repo root after `script/swift_local.sh build`:
 
 ```bash
 ui/.build/debug/ChronoframeNASProbeTool probe --test-dir "/Volumes/<share>/<empty-test-folder>" > probe.json
@@ -443,6 +443,10 @@ Example:
 {"type":"task_progress","task":"copy","completed":412,"total":8193,"bytes_copied":1824251904,"bytes_total":35280441344}
 ```
 
+## Shortcuts
+
+The app provides one App Intent, **Organize Folder with Chronoframe** (`OrganizeFolderIntent`). It takes a source and a destination folder and copies through the same engine, checks, destination lock, receipt and free allowance as the app, using the layout, verification and performance settings saved in the app. It has no preview or confirmation step: running the shortcut starts the copy. It never makes a purchase. Its result text is English only.
+
 ## Profiles
 
 Profiles can be saved in the app or provided to the CLI through `profiles.yaml`:
@@ -463,39 +467,48 @@ mobile_backup:
 
 | Shortcut | Action |
 | :--- | :--- |
-| `Cmd+O` | Choose source folder |
+| `Cmd+O` | Add folders to organize |
 | `Shift+Cmd+O` | Choose destination folder |
 | `Shift+Cmd+P` | Refresh profiles |
 | `Cmd+R` | Preview (non-destructive dry run) |
-| `Cmd+Return` | Start a transfer |
+| `Cmd+Return` | Start copying in Organize; start the scan or move to Trash in Deduplicate |
 | `Cmd+,` | Open Settings |
 | `Cmd+?` | Open Chronoframe Help |
 
-In the Deduplicate review, `←`/`→` move between photos in a group, `Return` confirms the group, `C` compares candidates, and `Space` previews the focused photo.
+In the Deduplicate review, `↑`/`↓` move between groups, `←`/`→` move between photos in a group, `K` marks the focused photo Keep, `D` or `Delete` marks it Delete, `Return` confirms the group, `C` compares candidates, and `Space` previews the focused photo.
 
 ## Build From Source
 
 ### SwiftPM Tests
 
-Use a local home and module cache to avoid system cache noise. CI discovers XCTestCase suites and runs groups of at most five in fresh processes through `script/run_swift_test_suites.sh`:
+`script/swift_local.sh` sets a local home and module cache to avoid system cache noise. CI discovers XCTestCase suites and runs groups of at most five in fresh processes; `suite` does the same through `script/run_swift_test_suites.sh`:
 
 ```bash
-/bin/zsh -lc "HOME=$PWD/.tmp/home XDG_CACHE_HOME=$PWD/.tmp/home/Library/Caches CLANG_MODULE_CACHE_PATH=$PWD/.tmp/modulecache SWIFTPM_MODULECACHE_OVERRIDE=$PWD/.tmp/modulecache script/run_swift_test_suites.sh"
+script/swift_local.sh suite
 ```
 
 For a direct local run:
 
 ```bash
-/bin/zsh -lc "HOME=$PWD/.tmp/home XDG_CACHE_HOME=$PWD/.tmp/home/Library/Caches CLANG_MODULE_CACHE_PATH=$PWD/.tmp/modulecache SWIFTPM_MODULECACHE_OVERRIDE=$PWD/.tmp/modulecache swift test --package-path ui"
+script/swift_local.sh test                  # everything
+script/swift_local.sh test SomeTestClass    # one class, or SomeTestClass/testMethod
 ```
 
 Meaningful Swift coverage gate:
 
 ```bash
-script/swift_meaningful_coverage.sh
+script/swift_local.sh coverage
 ```
 
 This gate focuses on deterministic domain logic, planning, hashing, indexing, user-facing formatting, review metadata, and health scanning. It intentionally excludes most SwiftUI view rendering.
+
+### Guards
+
+Every `script/check_*.sh` guard that CI runs:
+
+```bash
+script/swift_local.sh guards
+```
 
 ### Xcode Build
 
@@ -510,7 +523,7 @@ xcodebuild \
   build
 ```
 
-The Xcode project is used by CodeQL and app builds. It is `objectVersion = 70` and uses a `PBXFileSystemSynchronizedRootGroup` for each of `ChronoframeApp`, `ChronoframeAppCore`, and `ChronoframeCore`, so Swift files added under `ui/Sources/` are compiled without editing `project.pbxproj`. `ui/Package.swift` uses no explicit `sources:` lists, so SwiftPM auto-discovers those sources and the four `ui/Tests/…` test targets too.
+`script/swift_local.sh xcode` runs an unsigned Xcode build with the isolated caches. The Xcode project is used for app builds and UI tests; CodeQL analyzes a SwiftPM build. It is `objectVersion = 70` and uses a `PBXFileSystemSynchronizedRootGroup` for each of `ChronoframeApp`, `ChronoframeAppCore`, and `ChronoframeCore`, so Swift files added under `ui/Sources/` are compiled without editing `project.pbxproj`. `ui/Package.swift` uses no explicit `sources:` lists, so SwiftPM auto-discovers those sources and the five `ui/Tests/…` test targets too.
 
 The one exception is `ui/Xcode/UITests/`. It is not a SwiftPM target, so `swift test` never sees it, and Xcode compiles only what `project.pbxproj` references — an unregistered UI-test file would be silently never built or run while every other CI lane passed. `script/check_uitest_membership.sh` guards this, resolving the `ChronoframeUITests` target's own Sources build phase and following each build file through its `fileRef` to a path, so a wrong-target registration or a same-basename file in a subdirectory cannot produce a false pass.
 
@@ -524,11 +537,18 @@ cd ui
 open "build/Chronoframe.app"
 ```
 
-Release archive:
+Developer ID archive (needs signing and notarization credentials; `--local` makes a non-release archive without them):
 
 ```bash
 cd ui
 ./archive.sh
+```
+
+Mac App Store package (`--local` only checks the bundle structure):
+
+```bash
+cd ui
+./archive-mas.sh
 ```
 
 Validate a bundle:

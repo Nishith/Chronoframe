@@ -1,6 +1,6 @@
 # Chronoframe Production-Readiness Certification
 
-**Status (2026-11-21).** This is the gate-results ledger for the June 2026 certification and the 2.0 release. V2 shipped: the owner recorded **Go on 2026-10-21 for 2.0 (511)** (frozen source `3b38279`, hosted CI and CodeQL green: 24 checks) with the signed-scenario residuals listed in [remaining-work-plan.md](remaining-work-plan.md#still-open-after-launch), and App Store Connect shows 2.0 Ready for Distribution (2026-10-22). Launch status and open tasks: [V2_LAUNCH_CHECKLIST.md](V2_LAUNCH_CHECKLIST.md). Per-build signed evidence: the `release-2.0-5xx-manual-session.md` ledgers and [app-review-replacement-511-2026-10-21.md](app-review-replacement-511-2026-10-21.md). The October candidate-by-candidate history that used to head this file is in those ledgers, not here.
+**Status (2026-11-21).** This is the gate-results ledger for the June 2026 certification and the 2.0 release. V2 shipped: the owner recorded **Go on 2026-10-21 for 2.0 (511)** (frozen source `3b38279`, hosted CI and CodeQL green: 24 checks) with the signed-scenario residuals listed in [remaining-work-plan.md](https://github.com/Nishith/Chronoframe/blob/76c93ed7/docs/remaining-work-plan.md#still-open-after-launch), and App Store Connect shows 2.0 Ready for Distribution (2026-10-22). Launch status and open tasks: [V2_LAUNCH_CHECKLIST.md](V2_LAUNCH_CHECKLIST.md). Per-build signed evidence: the `release-2.0-5xx-manual-session.md` ledgers and [app-review-replacement-511-2026-10-21.md](app-review-replacement-511-2026-10-21.md). The October candidate-by-candidate history that used to head this file is in those ledgers, not here.
 
 Certification date: 2026-06-20
 Status refresh: 2026-09-07; release scope for version 2.0 revised 2026-09-28; release decision 2026-10-21
@@ -14,7 +14,7 @@ The June coordinates above preserve the original certification evidence. The shi
 
 **Go recorded 2026-10-21 for 2.0 (511).** The approval covers the presented candidate, the disclosed review video and the stated residual coverage; it does not turn unrecorded scenarios into passes. Earlier holds (501 stale cancellation count, 502 split Live Photo pairs, 504 History receipt permission, 506 large-receipt rendering, 507 undiscoverable purchase, 510 missing Deduplicate offer) were each fixed in a replacement build and are recorded in their ledgers.
 
-**Scope for 2.0: one developer, Mac App Store distribution only** (owner decision, 2026-09-28). [remaining-work-plan.md](remaining-work-plan.md#version-20-release-scope-revised-2026-09-28) defines what blocks 2.0, the automated baseline, the focused manual session and the Go record. Under that scope the sections below apply as follows. Their recorded results are kept, and nothing is relabelled PASS:
+**Scope for 2.0: one developer, Mac App Store distribution only** (owner decision, 2026-09-28). [remaining-work-plan.md](https://github.com/Nishith/Chronoframe/blob/76c93ed7/docs/remaining-work-plan.md#version-20-release-scope-revised-2026-09-28) defines what blocks 2.0, the automated baseline, the focused manual session and the Go record. Under that scope the sections below apply as follows. Their recorded results are kept, and nothing is relabelled PASS:
 
 | Section | Status for 2.0 |
 |---|---|
