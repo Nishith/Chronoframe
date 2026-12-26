@@ -2,7 +2,7 @@
 
 Feature notes for coding agents, moved out of `AGENTS.md` so they load only when needed. The safety invariants in `AGENTS.md` still govern; where this note and an invariant disagree, the invariant wins.
 
-The Organize workspace's **Sources** tab (`ui/Sources/ChronoframeApp/Views/Organize/WatchedSourcesView.swift`) watches registered source folders via FSEvents and shows a standing "About N new items" **estimate** per source. Design rules that must hold:
+The Organize workspace's **Watched Folders** tab (`ui/Sources/ChronoframeApp/Views/Organize/WatchedSourcesView.swift`) watches registered source folders via FSEvents and shows a standing "About N new items" **estimate** per source. Design rules that must hold:
 
 - **Review-gated only.** Every import goes through the existing preview → consent → verified-transfer pipeline via a `WatchedImportContext` that pins the source bookmark and the destination captured at click time. The run configuration is built from the context — never from Setup and never with a profile name — so a watched import can never be retargeted by profile resolution or manual-path restoration. `RunCoordinator.startTransfer` revalidates the context and cancels (does not retarget) if the active destination changed.
 - **The standing freshness path never touches a destination.** `WatchedSourceFreshness.scan` is discovery-only (MediaDiscovery filters, lstat, no hashing); checkpoints live in an app-side SQLite store at Application Support `watched_sources.db` (`WatchedSourceCheckpointDatabase`, quarantined-not-emptied on corruption); the watch path never opens `.organize_cache.db` or takes `DestinationOperationLock`. A locked test pins this (`testWatchCycleNeverTouchesDestination`).

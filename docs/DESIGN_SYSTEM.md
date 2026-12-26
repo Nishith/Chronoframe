@@ -209,8 +209,8 @@ When you need a new color or value:
 
 All colors are **dynamic** and adapt automatically to macOS light/dark appearance. To test:
 
-1. Open **System Preferences** → **General**
-2. Toggle **Appearance** between Light and Dark
+1. Open **System Settings** → **Appearance**
+2. Switch between **Light** and **Dark**
 3. Chronoframe updates in real-time
 
 **Do not hardcode color values.** Always use semantic tokens.
