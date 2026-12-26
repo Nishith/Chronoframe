@@ -10,15 +10,19 @@ permissions:
 
 jobs:
   repeat:
+    strategy:
+      fail-fast: false
+      matrix:
+        size: [1024x681, 1024x684]
     runs-on: macos-15
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - name: Repeat the test 40 times at the failing window size
+      - name: Repeat the test 30 times
         env:
-          TEST_RUNNER_CHRONOFRAME_UI_TEST_VISIBLE_SIZE: 1024x681
+          TEST_RUNNER_CHRONOFRAME_UI_TEST_VISIBLE_SIZE: ${{ matrix.size }}
         run: |
           xcodebuild \
             -project ui/Chronoframe.xcodeproj \
@@ -28,12 +32,16 @@ jobs:
             -resultBundlePath "$RUNNER_TEMP/details.xcresult" \
             -destination "platform=macOS" \
             -only-testing:ChronoframeUITests/ChronoframeUITests/testRunPreviewReviewScenarioShowsTransferArtifactsAndTabs \
-            -test-iterations 40 \
+            -test-iterations 30 \
             DEVELOPMENT_TEAM= \
             test
+      - name: Show the app's click log
+        if: always()
+        run: |
+          find "$HOME/Library/Containers" "$TMPDIR" -name details-diag.log 2>/dev/null | while read -r f; do echo "LOG $f"; cat "$f"; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
-          name: details-xcresult
+          name: details-xcresult-${{ matrix.size }}
           path: ${{ runner.temp }}/details.xcresult
           retention-days: 7

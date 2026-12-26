@@ -508,7 +508,7 @@ struct RunWorkspaceShell: View {
                         Text("Status, reports and logs")
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
-                            .onTapGesture { showsOverviewDetails.toggle() }
+                            .onTapGesture { DetailsFlakeDiagnosis.note("TAP fired open=\(showsOverviewDetails)"); showsOverviewDetails.toggle() }
                     }
                     // `.contain` first: an identifier on a bare container
                     // replaces the identifiers of everything inside it.

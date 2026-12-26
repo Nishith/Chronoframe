@@ -2276,12 +2276,26 @@ final class ChronoframeUITests: XCTestCase {
         print("DIAG scrollViews", app.scrollViews.allElementsBoundByIndex.map(\.frame), "screen", XCUIScreen.main.screenshot().image.size)
         print("DIAG tree", app.windows.firstMatch.debugDescription)
         let origin = triangle.coordinate(withNormalizedOffset: .zero)
-        for (name, dx, dy) in [("label-text", 60.0, 8.0), ("triangle", 7.0, 8.0), ("center-3", 361.0, 5.0), ("center+3", 361.0, 11.0), ("center+8", 361.0, 16.0), ("center-8", 361.0, 0.0)] {
-            origin.withOffset(CGVector(dx: dx, dy: dy)).click()
+        let page = largestScrollView(in: app)
+        func attempt(_ name: String) -> Bool {
+            origin.withOffset(CGVector(dx: 60, dy: 8)).click()
             let opened = content.waitForExistence(timeout: 2)
-            print("DIAG click \(name) opened=\(opened) value=\(String(describing: triangle.value)) frame=\(triangle.frame)")
+            print("DIAG \(name) opened=\(opened) frame=\(triangle.frame)")
             shot("after-\(name)")
-            if opened { break }
+            return opened
+        }
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.6)).hover()
+        if attempt("1-mouse-moved-away") { return false }
+        let review = app.radioButtons["Review"].firstMatch
+        review.click()
+        RunLoop.current.run(until: Date().addingTimeInterval(1))
+        print("DIAG 2-review-tab value=\(String(describing: review.value)) triangleExists=\(triangle.exists)")
+        shot("after-2-review-tab")
+        if triangle.exists {
+            page.scroll(byDeltaX: 0, deltaY: 4)
+            if attempt("3-nudged-up-4") { return false }
+            page.scroll(byDeltaX: 0, deltaY: -200)
+            if attempt("4-scrolled-past-end") { return false }
         }
         return false
     }
