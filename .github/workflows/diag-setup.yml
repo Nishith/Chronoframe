@@ -1,0 +1,50 @@
+# TEMPORARY: reproduces the Setup safety details test on macOS 15. Removed before review.
+name: Repeat Setup safety test
+
+on:
+  push:
+    branches: [fix/setup-safety-disclosure]
+
+permissions:
+  contents: read
+
+jobs:
+  repeat:
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [before, after]
+    runs-on: macos-15
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Put back the view as it is on main
+        if: matrix.variant == 'before'
+        run: |
+          f=ui/Sources/ChronoframeApp/Views/Setup/SetupSectionViews.swift
+          git show "origin/main:$f" > "$RUNNER_TEMP/view.swift"
+          cp "$RUNNER_TEMP/view.swift" "$f"
+          git diff --stat
+      - name: Repeat the test 30 times
+        env:
+          TEST_RUNNER_CHRONOFRAME_UI_TEST_VISIBLE_SIZE: 1024x681
+        run: |
+          xcodebuild \
+            -project ui/Chronoframe.xcodeproj \
+            -scheme Chronoframe \
+            -configuration Debug \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            -resultBundlePath "$RUNNER_TEMP/details.xcresult" \
+            -destination "platform=macOS" \
+            -only-testing:ChronoframeUITests/ChronoframeUITests/testSetupReadyScenarioRendersHeroReadinessAndPrimaryCta \
+            -test-iterations 30 \
+            DEVELOPMENT_TEAM= \
+            test
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: details-xcresult-${{ matrix.variant }}
+          path: ${{ runner.temp }}/details.xcresult
+          retention-days: 7
