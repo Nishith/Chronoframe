@@ -1,5 +1,7 @@
 # Frequently Asked Questions
 
+These answers follow version 2.1, which is not on the Mac App Store yet (checked December 23, 2026). Version 2.0 does not have every feature described here.
+
 ## Safety & Originals
 
 **Q: Will Chronoframe delete or modify my original photos?**
@@ -113,7 +115,12 @@ A: If your folder layout is `YYYY/Mon/Event`, Chronoframe suggests event names b
 
 **Q: What formats does Chronoframe support?**
 
-A: Photos (JPG, PNG, HEIF, RAW, etc.) and videos (MP4, MOV, etc.). If your OS can read it, Chronoframe can organize it.
+A: Files with these extensions:
+- **Photos:** `.jpg`, `.jpeg`, `.heic`, `.png`, `.gif`, `.bmp`, `.tiff`, `.tif`
+- **RAW:** `.dng`, `.nef`, `.cr2`, `.cr3`, `.arw`, `.raf`, `.orf`, `.rw2`
+- **Videos:** `.mov`, `.mp4`, `.m4v`, `.avi`, `.mkv`, `.wmv`, `.3gp`
+
+Edit sidecars (`.xmp`, `.aae`) and matched Google Takeout `.json` files are copied beside their photo. Other files are left where they are and listed under **Left Out** in the Copy Summary.
 
 **Q: Can I organize several folders at once?**
 
@@ -188,11 +195,11 @@ A: No. Chronoframe saves your Keep and Delete choices and the groups you marked 
 
 **Q: Can I organize into a folder that already has photos?**
 
-A: Yes. Chronoframe detects existing files and won't overwrite them. If a destination collision happens, it gives the new file a distinct name (e.g., `photo_2.jpg`).
+A: Yes. Chronoframe detects existing files and won't overwrite them. If a destination collision happens, it gives the new file a distinct name (for example, `2024-06-15_001_collision_1.jpg`).
 
 **Q: Does Chronoframe work with cloud drives (iCloud, Google Photos, OneDrive)?**
 
-A: Yes, but **slowly**. Cloud drives aren't optimized for the file operations Chronoframe does. Use local or external drives for best performance.
+A: It works with cloud folders that appear in Finder, but only with files already downloaded to your Mac. A file that iCloud has not downloaded is skipped and listed under **Left Out** in the Copy Summary, so download the folder in Finder first. Chronoframe does not sign in to Google Photos, OneDrive or any other service. A local or external drive is faster and more predictable.
 
 **Q: What is Verify?**
 
@@ -212,7 +219,7 @@ A: No. The Photos import is strictly one-directional and read-only. Chronoframe 
 
 **Q: Does importing from Photos keep my edits?**
 
-A: No. By default, Chronoframe imports the original photo or video, so edits made in Photos, such as crops and filters, are not included. Your Photos library is never changed, and the edited version stays in Photos.
+A: Only if you ask for them. By default, Chronoframe imports the original photo or video, so edits made in Photos, such as crops and filters, are not included. Turn on **Include edited versions** on the Photos screen to also save the edited version of each edited still photo as a separate `<name>-edited` file beside the original. Edited videos and Live Photos are not included. Your Photos library is never changed either way.
 
 **Q: The import stopped, or the drive is almost full. Do I have to start over?**
 
@@ -224,7 +231,7 @@ A: No. Chronoframe keeps every item that finished preparing, and **Resume Import
 
 **Q: Chronoframe is asking for permission to access a folder. Why?**
 
-A: macOS requires apps to ask permission before reading folders outside your home directory (like external drives). Click **Allow** and choose the folder.
+A: Chronoframe runs in the macOS App Sandbox, so it can open only the folders you choose in the folder picker, plus your Photos library if you allow it. It remembers that access. If a folder was moved or its drive was reconnected, macOS may need you to choose it again.
 
 **Q: The app says "Permission Denied" for some files.**
 
@@ -259,13 +266,17 @@ swift run --package-path ui ChronoframeCLI --revert ~/Photos/Organized/.organize
 
 See the [Technical Documentation](./TECHNICAL.md#command-line) for all flags.
 
+**Q: Is Chronoframe available in other languages?**
+
+A: The app is in English, and in German from version 2.1. It follows your Mac's language setting. Some Shortcuts results and technical error messages are still in English.
+
 **Q: Can I automate repeated runs?**
 
 A: Yes. Save a **Profile** in **Settings → Profiles** with a folder and a destination, then switch between saved pairs with one click. A profile holds one folder. The Swift CLI can load the same profiles with `--profile NAME`.
 
 **Q: Where does Chronoframe store its data?**
 
-A: Inside your destination folder: `.organize_cache.db` (metadata cache, review edits, dedupe cache), `.organize_logs/` (receipts, recovery journals, reports) and `.organize_log.txt`. Keep them while an operation is active or History shows interrupted work; removing them can discard resume, recovery, history, or undo evidence. A few records live on this Mac instead, outside your folders: saved Deduplicate reviews, the protected folders list, Verify's records, and the Find a Photo list. See [Technical Documentation](./TECHNICAL.md#generated-files).
+A: Inside your destination folder: `.organize_cache.db` (metadata cache, review edits, dedupe cache), `.organize_logs/` (receipts, recovery journals, reports) and `.organize_log.txt`. Keep them while an operation is active or History shows interrupted work; removing them can discard resume, recovery, history, or undo evidence. A few records live on this Mac instead, outside your folders: saved Deduplicate reviews, the protected folders list, Verify's records, watched-folder checkpoints, a Photos import in progress, and the Find a Photo list. See [Technical Documentation](./TECHNICAL.md#generated-files).
 
 ---
 

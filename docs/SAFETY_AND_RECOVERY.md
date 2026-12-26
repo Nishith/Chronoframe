@@ -34,6 +34,7 @@ important library, especially before a large first run or filesystem migration.
 | Operation | What can change | Main safeguards |
 | :--- | :--- | :--- |
 | Organize | New copies in the destination | Read-only source, preview, no overwrite, atomic copy, verification, durable queue and receipt |
+| Apple Photos import | New copies in the destination; nothing in your Photos library | Read-only Photos access by design, whole items only, then the same preview, verification and receipt as Organize |
 | Deduplicate | Approved destination files move to Trash | Immutable plan, expected content identity, pair-unit rules, protected folders, quarantine and descriptor verification, durable journal, Trash only |
 | Fix Camera Clock | Review overrides in Chronoframe's own cache; no photo or video file | All-or-nothing write, original files and receipts never written, preview marked out of date, undo restores recorded prior values only |
 | Reorganize | Existing destination files move to a new layout | Previewed move plan, content recheck, collision protection, pending receipt, per-item mutation state |
@@ -309,6 +310,11 @@ Macs on one share are still not coordinated.
 When the destination is a folder on a network share, or Chronoframe cannot tell
 what kind of volume it is on, copies follow stricter rules. These rules apply to
 every network destination. They are not behind the NAS Library feature flag.
+
+In practice an SMB share, which is how a Mac normally connects to a NAS, is
+refused as an Organize destination, because macOS offers no no-replace rename
+there. Chronoframe tests for it before planning anything, so nothing is copied.
+Organizing from a share into a folder on this Mac or an attached drive works.
 
 - **Verification can't be turned off.** A copy run with verification off does
   not start. Nothing is copied.
@@ -885,6 +891,11 @@ removing it loses nothing.
 Saved Deduplicate reviews are not stored in the destination. They live under
 Application Support (see Saved Deduplicate reviews above), and removing one
 only discards your saved choices.
+
+The Protected Folders list and Verify's records are also kept in Application
+Support, and removing them does matter. Without the list, Deduplicate no longer
+knows which folders you protected. Without its records, Verify can't report a
+change that happened before you start tracking the folder again.
 
 ## Reporting A Safety Problem
 
