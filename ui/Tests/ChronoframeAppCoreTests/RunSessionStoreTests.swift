@@ -420,6 +420,13 @@ final class RunSessionStoreTests: XCTestCase {
         let expected = "This network folder can't guarantee that a copy never replaces an existing file, so Chronoframe won't organize into it. Choose a folder on this Mac or an attached drive. Nothing was copied, and your originals were untouched."
         XCTAssertEqual(store.lastErrorMessage, expected)
         XCTAssertEqual(store.summary?.failureMessage, expected)
+        XCTAssertEqual(store.summary?.stopReason, .destinationRefused)
+        XCTAssertEqual(store.requestedConfiguration, configuration)
+        XCTAssertEqual(
+            store.logLines,
+            ["ERROR: Nothing was copied. The reason is at the top of this screen."],
+            "The hero shows the message; the log points to it"
+        )
         XCTAssertTrue(engine.startConfigurations.isEmpty, "A refused prepare must never start the engine")
         XCTAssertTrue(engine.resumeConfigurations.isEmpty)
     }

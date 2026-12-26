@@ -87,7 +87,9 @@ struct CurrentRunView: View {
                 if model.isBlankIdle {
                     RunIdleOnboardingCard()
                 } else {
-                    RunTimelineView(model: model)
+                    if model.showsTimeline {
+                        RunTimelineView(model: model)
+                    }
 
                     if model.context.status == .dryRunFinished {
                         RunLayoutPictureSection(model: model, appState: appState)
