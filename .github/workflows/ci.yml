@@ -253,7 +253,7 @@ jobs:
         with:
           name: ui-test-products
           path: ${{ runner.temp }}/ui-test-products.tar
-          retention-days: 1
+          retention-days: 7 # "Re-run failed jobs" needs it; the job that made it is not re-run
           if-no-files-found: error
 
   mas-build:
