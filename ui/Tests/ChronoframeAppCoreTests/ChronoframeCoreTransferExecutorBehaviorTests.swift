@@ -1610,6 +1610,161 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
         )
     }
 
+    // MARK: - Disk space check on a nearly full volume
+
+    /// APFS reports about 33 MB as free that it won't allocate (measured on
+    /// 2 GiB to 64 GiB volumes). A check that trusted those bytes passed, the
+    /// copy ran out of space, its temporary file was removed, and the next
+    /// copy passed the same check and failed the same way until the run
+    /// stopped on the failure threshold.
+    // AGENTS-INVARIANT: 11
+    func testDiskSpaceCheckDoesNotPassOnBytesTheVolumeWillNotAllocate() throws {
+        let run = try runOnNearlyFullVolume(jobCount: 5, concurrency: 1, checksBeforeSpaceIsFreed: 2)
+
+        XCTAssertEqual(run.outOfSpaceCopies, 0, "A passed check must not be followed by ENOSPC")
+        XCTAssertEqual(run.result.failedCount, 0)
+        XCTAssertEqual(run.result.copiedCount, 5, "The copies finish once space is freed")
+    }
+
+    /// One pause and one resume for the run, however many workers wait and
+    /// however often each checks again.
+    func testLowDiskSpaceReportsOnePauseAndOneResumeForTheWholeRun() throws {
+        let run = try runOnNearlyFullVolume(jobCount: 3, concurrency: 3, checksBeforeSpaceIsFreed: 6)
+
+        XCTAssertEqual(run.result.copiedCount, 3)
+        XCTAssertEqual(run.spaceMessages.count, 2, "Got: \(run.spaceMessages)")
+        XCTAssertTrue(run.spaceMessages.first?.hasPrefix("Paused: Insufficient disk space") == true)
+        XCTAssertEqual(run.spaceMessages.last, "Disk space check passed. Resuming run.")
+    }
+
+    /// A worker that needs more than the log has asked for reports it, or the
+    /// user frees the amount shown and the run stays paused with no reason given.
+    func testDiskSpacePauseReportsAgainOnlyWhenMoreSpaceIsNeeded() {
+        let pause = DiskSpacePause()
+        var reports: [String] = []
+        func wait(_ megabytes: Int64, isNew: Bool) {
+            pause.waiting(isNewWorker: isNew, megabytesNeeded: megabytes) { reports.append("needs \(megabytes)") }
+        }
+
+        wait(69, isNew: true)
+        wait(69, isNew: false)
+        wait(4_160, isNew: true)
+        wait(69, isNew: false)
+        XCTAssertEqual(reports, ["needs 69", "needs 4160"])
+
+        pause.endWaiting { reports.append("resumed") }
+        XCTAssertEqual(reports.count, 2, "One worker is still short")
+        pause.endWaiting { reports.append("resumed") }
+        wait(69, isNew: true)
+        XCTAssertEqual(reports, ["needs 69", "needs 4160", "resumed", "needs 69"], "A new pause starts over")
+    }
+
+    /// Cancelling while paused is not a resume.
+    func testCancellingWhilePausedForDiskSpaceDoesNotReportAResume() throws {
+        let run = try runOnNearlyFullVolume(jobCount: 2, concurrency: 2, checksBeforeSpaceIsFreed: .max, cancelOnPause: true)
+
+        XCTAssertEqual(run.result.copiedCount, 0)
+        XCTAssertEqual(run.spaceMessages.count, 1, "Got: \(run.spaceMessages)")
+        XCTAssertTrue(run.spaceMessages.first?.hasPrefix("Paused: Insufficient disk space") == true)
+    }
+
+    private struct NearlyFullRun {
+        var result: TransferExecutionResult
+        var outOfSpaceCopies: Int
+        var spaceMessages: [String]
+    }
+
+    /// Runs copies on a fake volume that reports 40 MiB free but can allocate
+    /// nothing, until it has been asked `checksBeforeSpaceIsFreed` times.
+    private func runOnNearlyFullVolume(
+        jobCount: Int,
+        concurrency: Int,
+        checksBeforeSpaceIsFreed: Int,
+        cancelOnPause: Bool = false
+    ) throws -> NearlyFullRun {
+        let env = try makeEnvironment(jobCount: jobCount)
+        defer { env.logger.close() }
+
+        let volume = NearlyFullVolume(checksBeforeSpaceIsFreed: checksBeforeSpaceIsFreed)
+        let issues = IssueLog()
+        let cancelFlag = CancelBox()
+        let strategy = TransferFileCopyStrategy(
+            clone: { _, _ in
+                errno = ENOTSUP
+                return -1
+            },
+            copyAll: { sourcePath, destinationPath in
+                guard volume.canAllocate() else {
+                    errno = ENOSPC
+                    return -1
+                }
+                do {
+                    try FileManager.default.copyItem(atPath: sourcePath, toPath: destinationPath)
+                    return 0
+                } catch {
+                    errno = EIO
+                    return -1
+                }
+            },
+            copyMetadata: { _, _ in 0 }
+        )
+
+        var executor = TransferExecutor(fileCopyStrategy: strategy)
+        executor.freeDiskSpaceProvider = { _ in volume.reportFreeBytes() }
+        executor.isLowPowerModeEnabledProvider = { false }
+        executor.thermalStateProvider = { .nominal }
+
+        // The deadline is only a backstop so a regression fails instead of hanging.
+        let deadline = Date().addingTimeInterval(60)
+        let result = try executor.executeQueuedJobs(
+            database: env.database,
+            destinationRoot: env.destinationRoot,
+            verifyCopies: false,
+            runLogger: env.logger,
+            status: .pending,
+            maxConcurrentCopies: concurrency,
+            observer: TransferExecutionObserver(onIssue: { issue in
+                issues.append(issue.message)
+                if cancelOnPause, issue.message.hasPrefix("Paused:") { cancelFlag.cancel() }
+            }),
+            isCancelled: { cancelFlag.isCancelled || Date() > deadline },
+            runID: UUID()
+        )
+
+        XCTAssertEqual(temporaryFilesUnder(env.destinationRoot), [], "No orphaned .tmp files")
+        return NearlyFullRun(
+            result: result,
+            outOfSpaceCopies: volume.refusedCopies,
+            spaceMessages: issues.messages.filter { $0.hasPrefix("Paused:") || $0.contains("Disk space check passed") }
+        )
+    }
+
+    private final class NearlyFullVolume: @unchecked Sendable {
+        private let lock = NSLock()
+        private let checksBeforeSpaceIsFreed: Int
+        private var checks = 0
+        private var refused = 0
+
+        init(checksBeforeSpaceIsFreed: Int) { self.checksBeforeSpaceIsFreed = checksBeforeSpaceIsFreed }
+
+        var refusedCopies: Int { lock.lock(); defer { lock.unlock() }; return refused }
+
+        func reportFreeBytes() -> Int64 {
+            lock.lock()
+            defer { lock.unlock() }
+            checks += 1
+            return checks > checksBeforeSpaceIsFreed ? 1 << 30 : 40 << 20
+        }
+
+        func canAllocate() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            guard checks <= checksBeforeSpaceIsFreed else { return true }
+            refused += 1
+            return false
+        }
+    }
+
     // AGENTS-INVARIANT: 2
     // AGENTS-INVARIANT: 11
     func testReadOnlySourceFiles0444And0400CopyAndFlushAcrossLocalCloneCopyAllAndRemotePaths() throws {

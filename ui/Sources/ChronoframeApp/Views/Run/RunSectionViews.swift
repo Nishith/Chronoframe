@@ -500,7 +500,14 @@ struct RunWorkspaceShell: View {
                 if model.context.status == .dryRunFinished {
                     // A ready preview leads with the photos and the folder
                     // picture; the technical panels stay one click away.
-                    DisclosureGroup(isExpanded: $showsOverviewDetails) {
+                    // Workaround for macOS 15: read the state here instead of
+                    // passing `$showsOverviewDetails`. With only the binding, this
+                    // body never depends on the value, and in about a quarter of
+                    // CI runs a click set it to true and nothing was redrawn.
+                    let isOpen = showsOverviewDetails
+                    DisclosureGroup(
+                        isExpanded: Binding(get: { isOpen }, set: { showsOverviewDetails = $0 })
+                    ) {
                         overviewPanels
                             .padding(.top, DesignTokens.Spacing.sm)
                     } label: {

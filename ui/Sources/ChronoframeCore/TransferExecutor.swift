@@ -208,9 +208,47 @@ final class InFlightCopyReservations: @unchecked Sendable {
     }
 }
 
+/// Whether the run is paused for disk space. Every parallel worker waits on
+/// its own, so without shared state each one reported its own pause and
+/// resume, and a resume could appear beside another worker's shortfall (#84).
+/// Reports run under the lock, so they reach the log in order.
+final class DiskSpacePause: @unchecked Sendable {
+    private let lock = NSLock()
+    private var waitingWorkers = 0
+    private var reportedMegabytesNeeded: Int64 = 0
+
+    /// Records that a worker is short of space, on every check it makes while
+    /// short. The first one reports; after that only a larger need does, so the
+    /// last pause in the log always names enough space to resume the run.
+    func waiting(isNewWorker: Bool, megabytesNeeded: Int64, report: () -> Void) {
+        lock.lock()
+        defer { lock.unlock() }
+        if isNewWorker { waitingWorkers += 1 }
+        guard megabytesNeeded > reportedMegabytesNeeded else { return }
+        reportedMegabytesNeeded = megabytesNeeded
+        report()
+    }
+
+    /// Removes a worker that found room or was cancelled. Only the last one
+    /// reports; pass nil when nothing resumed.
+    func endWaiting(report: (() -> Void)?) {
+        lock.lock()
+        defer { lock.unlock() }
+        waitingWorkers = max(0, waitingWorkers - 1)
+        if waitingWorkers == 0 {
+            reportedMegabytesNeeded = 0
+            report?()
+        }
+    }
+}
+
 public struct TransferExecutor: Sendable {
     public static let orphanedTemporarySuffix = ".tmp"
-    public static let safetyBufferBytes: Int64 = 10 * 1024 * 1024
+    /// Reported free space a copy must leave unused. APFS reports about 33 MB
+    /// as free that it won't allocate (measured 2026-12-25: 11 MB on a 512 MiB
+    /// volume, 33 MB from 2 GiB to 64 GiB), so a smaller buffer lets the check
+    /// pass and the copy still run out of space.
+    public static let safetyBufferBytes: Int64 = 64 * 1024 * 1024
     public static let maxCollisionCount = 9_999
     public static let destinationCacheBatchSize = 256
 
@@ -227,6 +265,7 @@ public struct TransferExecutor: Sendable {
     public var namingRules: PlannerNamingRules
     var fileCopyStrategy: TransferFileCopyStrategy
     private let inFlightReservations = InFlightCopyReservations()
+    private let diskSpacePause = DiskSpacePause()
 
     #if DEBUG
     public var isLowPowerModeEnabledProvider: @Sendable () -> Bool = { ProcessInfo.processInfo.isLowPowerModeEnabled }
@@ -1201,6 +1240,9 @@ public struct TransferExecutor: Sendable {
             #endif
 
             guard let freeBytes = freeBytesOpt else {
+                if warnedLowSpace {
+                    diskSpacePause.endWaiting(report: nil)
+                }
                 return 0
             }
 
@@ -1210,7 +1252,9 @@ public struct TransferExecutor: Sendable {
                 safetyBufferBytes: Self.safetyBufferBytes
             ) {
                 if warnedLowSpace {
-                    onIssue(RunIssue(severity: .warning, message: "Disk space check passed. Resuming run."))
+                    diskSpacePause.endWaiting {
+                        onIssue(RunIssue(severity: .warning, message: "Disk space check passed. Resuming run."))
+                    }
                 }
                 return sourceSize
             }
@@ -1218,18 +1262,23 @@ public struct TransferExecutor: Sendable {
             // When free space alone would be enough, only other copies' claims
             // are in the way and they release on their own: wait quietly.
             if freeBytes < sourceSize + Self.safetyBufferBytes {
-                warnedLowSpace = true
                 let mbFree = freeBytes / (1024 * 1024)
                 let mbNeeded = (sourceSize + Self.safetyBufferBytes + inFlightReservations.heldBytes) / (1024 * 1024)
-                onIssue(RunIssue(
-                    severity: .warning,
-                    message: "Paused: Insufficient disk space on destination (\(mbFree) MB free, \(mbNeeded) MB needed). Free up space to resume automatically."
-                ))
+                diskSpacePause.waiting(isNewWorker: !warnedLowSpace, megabytesNeeded: mbNeeded) {
+                    onIssue(RunIssue(
+                        severity: .warning,
+                        message: "Paused: Insufficient disk space on destination (\(mbFree) MB free, \(mbNeeded) MB needed). Free up space to resume automatically."
+                    ))
+                }
+                warnedLowSpace = true
             }
 
             Thread.sleep(forTimeInterval: 2.0)
         }
 
+        if warnedLowSpace {
+            diskSpacePause.endWaiting(report: nil)
+        }
         throw posixError(
             code: ENOSPC,
             description: "Run cancelled while waiting for disk space."
