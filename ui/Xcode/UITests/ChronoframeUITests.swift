@@ -2232,30 +2232,19 @@ final class ChronoframeUITests: XCTestCase {
         return element.exists && element.isEnabled
     }
 
-    /// Clicks a disclosure triangle until `content` appears, at most twice.
+    /// Clicks a disclosure triangle once and waits for `content` to appear.
     ///
-    /// On a slow runner the click that follows a burst of synthesized scrolls
-    /// can land while the scroll view is still decelerating, and AppKit spends
-    /// that click stopping the scroll instead of delivering it (CI traces on
-    /// 2026-12-07 to 12-14 show the click step with no toggle, after the same
-    /// six scrolls a passing run makes). That is not the whole cause: on
-    /// 2026-12-20 a second click, 3 s later on a still frame, did not toggle it
-    /// either, so a failure prints where the triangle was. A second click is sent only when the
-    /// triangle positively reads as closed, so a slow first expansion, or a
-    /// triangle with no readable value, is never toggled shut again.
+    /// One click only. A click that shows nothing is a bug in the app: in the
+    /// macOS 15 failures traced on 2026-12-25 every click arrived and changed the
+    /// state, and the view did not redraw (see `RunWorkspaceShell`). A second
+    /// click would only close it again.
     @MainActor
     private static func expandDisclosure(
         _ triangle: XCUIElement,
         revealing content: XCUIElement,
         timeout: TimeInterval = 5
     ) -> Bool {
-        if disclosureIsOpen(triangle) == true, content.waitForExistence(timeout: timeout) { return true }
         triangle.click()
-        if content.waitForExistence(timeout: 2) { return true }
-        if disclosureIsOpen(triangle) == false {
-            _ = waitUntilFrameSettles(triangle, timeout: 2)
-            triangle.click()
-        }
         if content.waitForExistence(timeout: timeout) { return true }
         let app = XCUIApplication()
         print(
@@ -2264,22 +2253,6 @@ final class ChronoframeUITests: XCTestCase {
             "windows \(app.windows.allElementsBoundByIndex.map(\.frame)), app state \(app.state.rawValue)"
         )
         return false
-    }
-
-    /// Whether a disclosure triangle reads as open, or nil when its value cannot be read.
-    @MainActor
-    private static func disclosureIsOpen(_ triangle: XCUIElement) -> Bool? {
-        let reading: Int?
-        switch triangle.value {
-        case let number as NSNumber: reading = number.intValue
-        case let text as String: reading = Int(text)
-        default: reading = nil
-        }
-        switch reading {
-        case 0: return false
-        case 1: return true
-        default: return nil
-        }
     }
 
     /// True once the element's frame is the same across three samples 0.2s apart.
