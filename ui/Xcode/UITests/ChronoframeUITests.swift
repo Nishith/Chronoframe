@@ -942,6 +942,19 @@ final class ChronoframeUITests: XCTestCase {
             XCTAssertFalse(app.staticTexts["Profiles"].exists)
             // The trust details live behind a single collapsed disclosure.
             XCTAssertTrue(Self.element(identifier: "setupSafetyDetailsDisclosure", in: app).exists)
+            let safetyTriangle = app.disclosureTriangles.firstMatch
+            XCTAssertTrue(Self.scrollIntoView(safetyTriangle, in: app), "Safety details should be scrollable into view")
+            XCTAssertTrue(Self.waitUntilFrameSettles(safetyTriangle), "Safety details should stop moving")
+            let checklistTitle = app.staticTexts["Before you start"]
+            XCTAssertFalse(checklistTitle.exists, "Safety details should start closed")
+            // Only the triangle itself opens this one. Its element spans the whole
+            // row and starts left of what is drawn, so take x from the heading,
+            // which shares the triangle's leading edge.
+            let headingFrame = app.staticTexts["3. Preview"].frame
+            let rowFrame = safetyTriangle.frame
+            safetyTriangle.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: headingFrame.minX + 4 - rowFrame.minX, dy: rowFrame.height / 2)).click()
+            XCTAssertTrue(checklistTitle.waitForExistence(timeout: 5), "Safety details should open on one click")
         }
     }
 

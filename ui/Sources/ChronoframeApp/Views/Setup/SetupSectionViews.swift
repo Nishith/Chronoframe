@@ -581,7 +581,13 @@ struct SetupReadinessSection: View {
                 // (trust items + readiness checklist) stays one click away.
                 // The heavy proof belongs at the copy confirmation, not
                 // in front of a preview that copies nothing.
-                DisclosureGroup(isExpanded: $showsSafetyDetails) {
+                // Workaround for macOS 15, as in `RunWorkspaceShell` (#370): read
+                // the state here instead of passing `$showsSafetyDetails`, so
+                // this body depends on the value and redraws when it changes.
+                let isOpen = showsSafetyDetails
+                DisclosureGroup(
+                    isExpanded: Binding(get: { isOpen }, set: { showsSafetyDetails = $0 })
+                ) {
                     VStack(alignment: .leading, spacing: DesignTokens.Layout.cardSpacing) {
                         TrustProofSurface(items: TrustProofModel.setupSafetySummary(
                             source: model.context.sourcePath,
