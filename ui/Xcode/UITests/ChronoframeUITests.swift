@@ -947,10 +947,13 @@ final class ChronoframeUITests: XCTestCase {
             XCTAssertTrue(Self.waitUntilFrameSettles(safetyTriangle), "Safety details should stop moving")
             let checklistTitle = app.staticTexts["Before you start"]
             XCTAssertFalse(checklistTitle.exists, "Safety details should start closed")
-            // Only the triangle itself opens this one, and its element spans the
-            // whole row, so click its leading edge instead of its center.
-            safetyTriangle.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
-                .withOffset(CGVector(dx: 7, dy: 0)).click()
+            // Only the triangle itself opens this one. Its element spans the whole
+            // row and starts left of what is drawn, so take x from the heading,
+            // which shares the triangle's leading edge.
+            let headingFrame = app.staticTexts["3. Preview"].frame
+            let rowFrame = safetyTriangle.frame
+            safetyTriangle.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: headingFrame.minX + 4 - rowFrame.minX, dy: rowFrame.height / 2)).click()
             XCTAssertTrue(checklistTitle.waitForExistence(timeout: 5), "Safety details should open on one click")
         }
     }
