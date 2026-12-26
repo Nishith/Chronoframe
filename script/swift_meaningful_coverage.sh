@@ -1,7 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Usage: swift_meaningful_coverage.sh [THRESHOLD]
+#        swift_meaningful_coverage.sh --export-only FILE   run the suites, write coverage, no gate
+#        swift_meaningful_coverage.sh --gate-only FILE     gate a file written by --export-only
+#
+# CI splits the two halves so one test run feeds both the "SwiftPM tests" and the
+# "Meaningful Swift coverage" checks. The gate half needs no Swift toolchain.
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+MODE="all"
+COVERAGE_FILE=""
+case "${1:-}" in
+    --export-only|--gate-only)
+        MODE="${1#--}"
+        COVERAGE_FILE="${2:?$1 needs a file}"
+        shift 2 ;;
+esac
 THRESHOLD="${1:-95}"
 
 export HOME="$ROOT_DIR/.tmp/home"
@@ -12,6 +26,7 @@ export SWIFTPM_MODULECACHE_OVERRIDE="$ROOT_DIR/.tmp/modulecache"
 cd "$ROOT_DIR"
 mkdir -p "$XDG_CACHE_HOME" "$CLANG_MODULE_CACHE_PATH"
 
+if [[ "$MODE" != "gate-only" ]]; then
 script/run_swift_test_suites.sh --coverage
 rm -f ui/default.profraw
 
@@ -55,11 +70,23 @@ PROFDATA_PATH="$CODECOV_DIR/default.profdata"
 CODECOV_PATH="$CODECOV_DIR/ChronoframeUI.json"
 xcrun llvm-profdata merge -sparse "$CODECOV_DIR"/*.profraw -o "$PROFDATA_PATH"
 xcrun llvm-cov export "$TEST_BINARY" ${EXTRA_OBJECTS[@]+"${EXTRA_OBJECTS[@]}"} \
-    -instr-profile="$PROFDATA_PATH" > "$CODECOV_PATH"
+    -instr-profile="$PROFDATA_PATH" -summary-only > "$CODECOV_PATH"
 
 if [[ ! -f "$CODECOV_PATH" ]]; then
     echo "Coverage JSON not found at: $CODECOV_PATH" >&2
     exit 1
+fi
+
+if [[ "$MODE" == "export-only" ]]; then
+    cp "$CODECOV_PATH" "$COVERAGE_FILE"
+    exit 0
+fi
+else
+    CODECOV_PATH="$COVERAGE_FILE"
+    if [[ ! -s "$CODECOV_PATH" ]]; then
+        echo "Coverage JSON not found at: $CODECOV_PATH" >&2
+        exit 1
+    fi
 fi
 
 # This gate intentionally excludes SwiftUI view bodies, app entry points,
