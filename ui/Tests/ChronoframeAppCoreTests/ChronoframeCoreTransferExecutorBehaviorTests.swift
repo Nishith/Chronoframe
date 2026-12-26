@@ -1637,6 +1637,28 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
         XCTAssertEqual(run.spaceMessages.last, "Disk space check passed. Resuming run.")
     }
 
+    /// A worker that needs more than the log has asked for reports it, or the
+    /// user frees the amount shown and the run stays paused with no reason given.
+    func testDiskSpacePauseReportsAgainOnlyWhenMoreSpaceIsNeeded() {
+        let pause = DiskSpacePause()
+        var reports: [String] = []
+        func wait(_ megabytes: Int64, isNew: Bool) {
+            pause.waiting(isNewWorker: isNew, megabytesNeeded: megabytes) { reports.append("needs \(megabytes)") }
+        }
+
+        wait(69, isNew: true)
+        wait(69, isNew: false)
+        wait(4_160, isNew: true)
+        wait(69, isNew: false)
+        XCTAssertEqual(reports, ["needs 69", "needs 4160"])
+
+        pause.endWaiting { reports.append("resumed") }
+        XCTAssertEqual(reports.count, 2, "One worker is still short")
+        pause.endWaiting { reports.append("resumed") }
+        wait(69, isNew: true)
+        XCTAssertEqual(reports, ["needs 69", "needs 4160", "resumed", "needs 69"], "A new pause starts over")
+    }
+
     /// Cancelling while paused is not a resume.
     func testCancellingWhilePausedForDiskSpaceDoesNotReportAResume() throws {
         let run = try runOnNearlyFullVolume(jobCount: 2, concurrency: 2, checksBeforeSpaceIsFreed: .max, cancelOnPause: true)

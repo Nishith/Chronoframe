@@ -215,13 +215,18 @@ final class InFlightCopyReservations: @unchecked Sendable {
 final class DiskSpacePause: @unchecked Sendable {
     private let lock = NSLock()
     private var waitingWorkers = 0
+    private var reportedMegabytesNeeded: Int64 = 0
 
-    /// Adds a worker that is short of space. Only the first one reports.
-    func beginWaiting(report: () -> Void) {
+    /// Records that a worker is short of space, on every check it makes while
+    /// short. The first one reports; after that only a larger need does, so the
+    /// last pause in the log always names enough space to resume the run.
+    func waiting(isNewWorker: Bool, megabytesNeeded: Int64, report: () -> Void) {
         lock.lock()
         defer { lock.unlock() }
-        waitingWorkers += 1
-        if waitingWorkers == 1 { report() }
+        if isNewWorker { waitingWorkers += 1 }
+        guard megabytesNeeded > reportedMegabytesNeeded else { return }
+        reportedMegabytesNeeded = megabytesNeeded
+        report()
     }
 
     /// Removes a worker that found room or was cancelled. Only the last one
@@ -230,7 +235,10 @@ final class DiskSpacePause: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         waitingWorkers = max(0, waitingWorkers - 1)
-        if waitingWorkers == 0 { report?() }
+        if waitingWorkers == 0 {
+            reportedMegabytesNeeded = 0
+            report?()
+        }
     }
 }
 
@@ -1253,16 +1261,16 @@ public struct TransferExecutor: Sendable {
 
             // When free space alone would be enough, only other copies' claims
             // are in the way and they release on their own: wait quietly.
-            if !warnedLowSpace, freeBytes < sourceSize + Self.safetyBufferBytes {
-                warnedLowSpace = true
+            if freeBytes < sourceSize + Self.safetyBufferBytes {
                 let mbFree = freeBytes / (1024 * 1024)
                 let mbNeeded = (sourceSize + Self.safetyBufferBytes + inFlightReservations.heldBytes) / (1024 * 1024)
-                diskSpacePause.beginWaiting {
+                diskSpacePause.waiting(isNewWorker: !warnedLowSpace, megabytesNeeded: mbNeeded) {
                     onIssue(RunIssue(
                         severity: .warning,
                         message: "Paused: Insufficient disk space on destination (\(mbFree) MB free, \(mbNeeded) MB needed). Free up space to resume automatically."
                     ))
                 }
+                warnedLowSpace = true
             }
 
             Thread.sleep(forTimeInterval: 2.0)
