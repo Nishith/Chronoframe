@@ -230,16 +230,28 @@ jobs:
           echo "DEVELOPER_DIR=$swift6_developer_dir" >> "$GITHUB_ENV"
           echo "::notice title=Selected toolchain::$swift6_developer_dir — $("$swift6_developer_dir/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift" -version 2>&1 | head -1)"
           "$swift6_developer_dir/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift" -version
-      - name: Build Chronoframe app
+      # Builds the app and its UI-test runner once. The two UI lanes below run
+      # these products instead of each compiling the same sources again.
+      # Signing stays on (ad hoc): the UI-test runner needs it.
+      - name: Build Chronoframe app and UI tests
         run: |
           xcodebuild \
             -project ui/Chronoframe.xcodeproj \
             -scheme Chronoframe \
             -configuration Debug \
             -derivedDataPath "$RUNNER_TEMP/ChronoframeDerivedData" \
-            -destination "generic/platform=macOS" \
-              CODE_SIGNING_ALLOWED=NO \
-              build
+            -destination "platform=macOS" \
+            DEVELOPMENT_TEAM= \
+            build-for-testing
+      # A tar keeps the symlinks and executable bits an artifact upload drops.
+      - name: Pack test products
+        run: tar -C "$RUNNER_TEMP/ChronoframeDerivedData/Build" -cf "$RUNNER_TEMP/ui-test-products.tar" Products
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-test-products
+          path: ${{ runner.temp }}/ui-test-products.tar
+          retention-days: 7 # "Re-run failed jobs" needs it; the job that made it is not re-run
+          if-no-files-found: error
 
   mas-build:
     name: Mac App Store build
@@ -292,12 +304,11 @@ jobs:
 
   xcode-ui-tests:
     name: Xcode UI tests
+    needs: xcode-build
     runs-on: macos-15
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0 # full history so the version stamp's commit count is monotonic
       - name: Select Swift 6 toolchain
         run: |
           swift6_developer_dir=""
@@ -315,26 +326,27 @@ jobs:
           echo "DEVELOPER_DIR=$swift6_developer_dir" >> "$GITHUB_ENV"
           echo "::notice title=Selected toolchain::$swift6_developer_dir — $("$swift6_developer_dir/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift" -version 2>&1 | head -1)"
           "$swift6_developer_dir/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift" -version
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ui-test-products
+          path: ${{ runner.temp }}
+      - name: Unpack test products
+        run: tar -C "$RUNNER_TEMP" -xf "$RUNNER_TEMP/ui-test-products.tar"
       - name: Run Chronoframe UI tests
         run: |
-          xcodebuild \
-            -project ui/Chronoframe.xcodeproj \
-            -scheme Chronoframe \
-            -configuration Debug \
+          xcodebuild test-without-building \
+            -xctestrun "$(ls "$RUNNER_TEMP"/Products/*.xctestrun)" \
             -derivedDataPath "$RUNNER_TEMP/ChronoframeUITestDerivedData" \
             -destination "platform=macOS" \
-            -skip-testing:ChronoframeUITests/ChronoframeUITests/testAccessibilityAuditAcrossScenarios \
-            DEVELOPMENT_TEAM= \
-            test
+            -skip-testing:ChronoframeUITests/ChronoframeUITests/testAccessibilityAuditAcrossScenarios
 
   xcode-accessibility-audit:
     name: Xcode accessibility audit
+    needs: xcode-build
     runs-on: macos-15
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0 # full history so the version stamp's commit count is monotonic
       - name: Select Swift 6 toolchain
         run: |
           swift6_developer_dir=""
@@ -360,17 +372,19 @@ jobs:
           defaults write com.apple.dock autohide -bool true
           killall Dock
           sleep 3
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ui-test-products
+          path: ${{ runner.temp }}
+      - name: Unpack test products
+        run: tar -C "$RUNNER_TEMP" -xf "$RUNNER_TEMP/ui-test-products.tar"
       - name: Run Chronoframe accessibility audit
         run: |
-          xcodebuild \
-            -project ui/Chronoframe.xcodeproj \
-            -scheme Chronoframe \
-            -configuration Debug \
+          xcodebuild test-without-building \
+            -xctestrun "$(ls "$RUNNER_TEMP"/Products/*.xctestrun)" \
             -derivedDataPath "$RUNNER_TEMP/ChronoframeAccessibilityAuditDerivedData" \
             -destination "platform=macOS" \
-            -only-testing:ChronoframeUITests/ChronoframeUITests/testAccessibilityAuditAcrossScenarios \
-            DEVELOPMENT_TEAM= \
-            test
+            -only-testing:ChronoframeUITests/ChronoframeUITests/testAccessibilityAuditAcrossScenarios
 
   release-archive-smoke:
     name: Release archive smoke
