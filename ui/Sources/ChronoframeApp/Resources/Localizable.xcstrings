@@ -2857,6 +2857,23 @@
         }
       }
     },
+    "Choose a destination on this Mac or an attached drive, then preview again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle ein Ziel auf diesem Mac oder einem angeschlossenen Laufwerk und erstelle die Vorschau dann noch einmal."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a destination on this Mac or an attached drive, then preview again."
+          }
+        }
+      }
+    },
     "Reconnect the NAS or drive that holds your source folder, then preview again to copy the rest." : {
       "extractionState" : "manual",
       "localizations" : {

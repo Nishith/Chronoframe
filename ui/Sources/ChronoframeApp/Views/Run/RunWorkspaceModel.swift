@@ -119,6 +119,9 @@ struct RunWorkspaceContext {
     var logEntries: [RunWorkspaceLogLine]
     var historyDestinationRoot: String
     var currentSourceRoot: String
+    /// Destination the run was asked for, used when it ended before the engine
+    /// resolved one (#81).
+    var requestedDestinationRoot: String
     var canStartRun: Bool
     var previewReviewIsStale: Bool
     var previewReviewSummary: PreviewReviewSummary
@@ -162,7 +165,8 @@ struct RunWorkspaceContext {
         isCancelling: Bool = false,
         photosEditedVersionCounts: PhotosImportEditedVersionCounts? = nil,
         organizeAllowanceRemaining: Int? = nil,
-        usedFreeTestBatch: Bool = false
+        usedFreeTestBatch: Bool = false,
+        requestedDestinationRoot: String = ""
     ) {
         self.status = status
         self.currentMode = currentMode
@@ -187,6 +191,7 @@ struct RunWorkspaceContext {
         self.photosEditedVersionCounts = photosEditedVersionCounts
         self.organizeAllowanceRemaining = organizeAllowanceRemaining
         self.usedFreeTestBatch = usedFreeTestBatch
+        self.requestedDestinationRoot = requestedDestinationRoot
     }
 }
 
@@ -234,6 +239,7 @@ struct RunWorkspaceModel {
                 historyDestinationRoot: historyStore.destinationRoot,
                 currentSourceRoot: runSessionStore.lastPreflight?.resolvedSourcePath
                     ?? runSessionStore.lastPreflight?.configuration.sourcePath
+                    ?? runSessionStore.requestedConfiguration?.sourcePath
                     ?? "",
                 canStartRun: canStartRun,
                 previewReviewIsStale: previewReviewStore?.isStale ?? false,
@@ -243,7 +249,8 @@ struct RunWorkspaceModel {
                 isCancelling: runSessionStore.isCancelling,
                 photosEditedVersionCounts: photosEditedVersionCounts,
                 organizeAllowanceRemaining: organizeAllowanceRemaining,
-                usedFreeTestBatch: runSessionStore.runUsedFreeTestBatch
+                usedFreeTestBatch: runSessionStore.runUsedFreeTestBatch,
+                requestedDestinationRoot: runSessionStore.requestedConfiguration?.destinationPath ?? ""
             )
         )
     }
@@ -504,7 +511,8 @@ struct RunWorkspaceModel {
                 badgeSymbol: "exclamationmark.octagon.fill",
                 heroSymbol: "exclamationmark.triangle.fill",
                 tone: .danger,
-                primaryAction: .showIssues
+                // A refused destination is fixed by choosing another folder.
+                primaryAction: stopReason == .destinationRefused ? .setup : .showIssues
             )
 
         case .reverted where outcomeMetrics.unavailableCount > 0:
@@ -589,7 +597,8 @@ struct RunWorkspaceModel {
 
     var destinationRoot: String? {
         let destination = context.summary?.artifacts.destinationRoot ?? context.historyDestinationRoot
-        return destination.isEmpty ? nil : destination
+        if !destination.isEmpty { return destination }
+        return context.requestedDestinationRoot.isEmpty ? nil : context.requestedDestinationRoot
     }
 
     var destinationSummaryValue: String {
@@ -763,6 +772,12 @@ struct RunWorkspaceModel {
             line(color: String(localized: "Yellow", bundle: .module), label: String(localized: "Current", bundle: .module), names: current),
             line(color: String(localized: "Gray", bundle: .module), label: String(localized: "Pending", bundle: .module), names: pending),
         ].joined(separator: "\n")
+    }
+
+    /// A run that ended before any file was dated has nothing to chart, and
+    /// "No dated files found" would blame the folders for it (#81).
+    var showsTimeline: Bool {
+        !(context.status == .failed && context.metrics.dateHistogram.isEmpty)
     }
 
     var showsPreviewReview: Bool {

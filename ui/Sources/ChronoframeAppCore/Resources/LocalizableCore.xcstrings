@@ -3527,6 +3527,23 @@
         }
       }
     },
+    "Nothing was copied. The reason is at the top of this screen.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing was copied. The reason is at the top of this screen."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es wurde nichts kopiert. Der Grund steht oben auf diesem Bildschirm."
+          }
+        }
+      }
+    },
     "This network folder can't guarantee that a copy never replaces an existing file, so Chronoframe won't organize into it. Choose a folder on this Mac or an attached drive. Nothing was copied, and your originals were untouched.": {
       "extractionState": "manual",
       "localizations": {
