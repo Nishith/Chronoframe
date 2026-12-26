@@ -958,7 +958,8 @@ final class ChronoframeUITests: XCTestCase {
             // FRX C-25: on a ready preview the report and log panels sit behind a collapsed Details disclosure.
             let details = Self.element(identifier: "runDetailsDisclosure", in: app)
             XCTAssertTrue(details.waitForExistence(timeout: 5))
-            let detailsTriangle = details.disclosureTriangles.firstMatch
+            let plain = ProcessInfo.processInfo.environment["CHRONOFRAME_DIAG_VARIANT"] == "plain"
+            let detailsTriangle = plain ? details.buttons.firstMatch : details.disclosureTriangles.firstMatch
             XCTAssertTrue(detailsTriangle.waitForExistence(timeout: 5))
             // The disclosure sits under the photos and the folder picture, which
             // lay out after the window appears and can leave it below the fold or
@@ -1575,6 +1576,9 @@ final class ChronoframeUITests: XCTestCase {
         }
         if let appearance = ProcessInfo.processInfo.environment["CHRONOFRAME_UI_TEST_APPEARANCE"] {
             app.launchEnvironment["CHRONOFRAME_UI_TEST_APPEARANCE"] = appearance
+        }
+        if let variant = ProcessInfo.processInfo.environment["CHRONOFRAME_DIAG_VARIANT"] {
+            app.launchEnvironment["CHRONOFRAME_DIAG_VARIANT"] = variant
         }
         app.launchEnvironment.merge(additionalEnvironment) { _, new in new }
         app.launchArguments += ["--chronoframe-ui-test-scenario", scenarioName, "-AppleTimeZone", "UTC", "-TZ", "UTC", "-ApplePersistenceIgnoreState", "YES"]

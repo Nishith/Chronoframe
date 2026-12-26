@@ -213,6 +213,7 @@ enum UITestScenario: String, CaseIterable {
 @MainActor
 enum DetailsFlakeDiagnosis {
     private static var installed = false
+    static let variant = ProcessInfo.processInfo.environment["CHRONOFRAME_DIAG_VARIANT"] ?? "group"
     static func note(_ line: String) {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("details-diag.log")
         let data = Data("\(Date().timeIntervalSince1970) pid=\(ProcessInfo.processInfo.processIdentifier) \(line)\n".utf8)
