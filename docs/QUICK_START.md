@@ -1,5 +1,7 @@
 # Chronoframe Quick Start
 
+This guide follows version 2.1, which is not on the Mac App Store yet (checked December 23, 2026). In version 2.0, some screens and names differ.
+
 Get your photos organized in 5 minutes.
 
 ## Installation
@@ -132,6 +134,32 @@ The commit summary and executor use the same content-verified plan. If a planned
 This applies to the Mac App Store build while its free allowance is in use. When the groups you reviewed hold more files than the free allowance has left, the footer says how many duplicates you can remove free and how many your reviewed groups hold. If at least one whole group fits, **Move N Files to Trash Free** moves whole groups, up to the limit, after the usual confirmation, and **Unlock to Remove All N** opens the unlock sheet. When no free removals are left, the footer says so.
 
 After a free removal, the choices you made for the groups still waiting are saved. Scan the same folder again and they come back, only for files that have not changed. Restored choices are only a starting point, and nothing moves to the Trash until you confirm.
+
+## Import from Apple Photos
+
+Set up your organize destination first; imports land there.
+
+1. Open **Photos** and allow access to your library. macOS has no read-only choice, but Chronoframe only reads
+2. Select photos and videos. Turn on **Include edited versions** if you also want the edited version of each edited still photo, saved as `<name>-edited` beside the original. Edited videos and Live Photos are not included
+3. Choose **Review & Import**, check the preview, then start the copy
+
+If preparing the items stops partway, choose **Resume Import** to carry on. See [Photos import issues](./TROUBLESHOOTING.md#photos-import-issues).
+
+## Watch folders for new photos
+
+In **Organize → Watched Folders**, add the folders that keep receiving photos. Chronoframe shows about how many new items each one has. Nothing is copied on its own: choose **Review & Import** to see the exact plan, then confirm it.
+
+## Check an archive with Verify
+
+1. Open **Verify**, choose the folder, and click **Check Now**
+2. After the first complete check, choose **Start Tracking This Folder as It Is Today**
+3. Check again later, or turn on **Check automatically while Chronoframe is open**. Verify lists photos and videos that changed or went missing
+
+Verify only reads the folder, and it is free. It can't repair a file, so restore a damaged one from your own backup. See the [FAQ](./FAQ.md#features--capabilities).
+
+## Find where a photo went
+
+Open **History**, choose **Find a Photo**, and type the original file name. Each result shows where the file is now, which copy put it there, and whether it is still there.
 
 ## Tips
 

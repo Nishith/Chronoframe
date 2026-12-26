@@ -8,7 +8,7 @@ This checklist is the release source of truth for the next Chronoframe Mac App S
 
 Chronoframe is ready to submit only when all items below are complete:
 
-- The version 2.0 gates in [remaining-work-plan.md](remaining-work-plan.md) ("Version 2.0 Release Scope") are met, and the certification report's "Status for 2.0" table is honoured: Developer ID distribution is out of scope, the signed-sandbox matrix is replaced by the focused manual session, the 100,000-file / 1-TB run is deferred, and the owner has recorded the Go decision for the final candidate commit, build number and archive identity. Rows the report marks BLOCKED or PENDING for those out-of-scope gates are not relabelled PASS.
+- The version 2.0 gates in the [June 2026 remaining work plan](https://github.com/Nishith/Chronoframe/blob/76c93ed7/docs/remaining-work-plan.md#version-20-release-scope-revised-2026-09-28) ("Version 2.0 Release Scope", since retired) are met, and the certification report's "Status for 2.0" table is honoured: Developer ID distribution is out of scope, the signed-sandbox matrix is replaced by the focused manual session, the 100,000-file / 1-TB run is deferred, and the owner has recorded the Go decision for the final candidate commit, build number and archive identity. Rows the report marks BLOCKED or PENDING for those out-of-scope gates are not relabelled PASS.
 - `script/run_swift_test_suites.sh` passes with the local cache/home environment from `AGENTS.md`.
 - `script/check_agents_invariants_have_tests.sh` and `script/swift_meaningful_coverage.sh` pass.
 - `xcodebuild -project ui/Chronoframe.xcodeproj -scheme Chronoframe -configuration Debug -derivedDataPath .tmp/ChronoframeDerivedData -destination "generic/platform=macOS" CODE_SIGNING_ALLOWED=NO build` passes.
@@ -16,7 +16,7 @@ Chronoframe is ready to submit only when all items below are complete:
 - `./ui/archive-mas.sh --local` passes bundle structure validation.
 - A signed non-local `./ui/archive-mas.sh` archive exports successfully with Apple Distribution or 3rd Party Mac Developer Application signing.
 - The exported build uploads to App Store Connect and processes successfully.
-- Internal TestFlight passes the manual matrix below, including the free trial and unlock rows, and the focused manual session in `remaining-work-plan.md`.
+- Internal TestFlight passes the manual matrix below, including the free trial and unlock rows, and the focused manual session in the [retired work plan](https://github.com/Nishith/Chronoframe/blob/76c93ed7/docs/remaining-work-plan.md#focused-manual-session-signed-testflight-build).
 - App Store metadata, screenshots, privacy policy URL, support URL, and pricing are complete in App Store Connect.
 - The in-app purchase exists in App Store Connect with Family Sharing ON, and is attached to this version for submission.
 - `ChronoframeUnlock.defaultPolicy()` disables both live and cached legacy unlocks. A new customer receives the allowance regardless of acquisition date; the verified non-consumable unlock removes limits. `MARKETING_VERSION` is `2.1`.
