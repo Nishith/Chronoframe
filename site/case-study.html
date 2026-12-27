@@ -38,7 +38,7 @@
       <div class="container">
         <p class="eyebrow">Engineering case study</p>
         <h1>Engineering for Trust in the Age of AI Agents</h1>
-        <p>Building Chronoframe: a case study in safety, privacy and AI-assisted software development.</p>
+        <p>Building Chronoframe: a case study in safety, privacy, and AI-assisted software development.</p>
         <p class="note">Nishith Nand &middot; December 2026</p>
       </div>
     </section>
@@ -47,11 +47,11 @@
       <div class="container prose">
         <p>I had about twenty years of photos scattered across devices and drives. I built Chronoframe to organize photos and videos and find duplicates without risking the originals.</p>
         <p><strong>Photos are people&rsquo;s memories. Safety had to come first.</strong></p>
-        <p>I built it over several months, mostly on nights and weekends. I owned the requirements, architecture and final decisions. AI agents implemented most of the code.</p>
+        <p>I built it over several months, mostly on nights and weekends. I owned the requirements, architecture, and final decisions. AI agents implemented most of the code.</p>
         <h2>What I did not delegate</h2>
         <ul>
           <li><strong>Product judgment.</strong> Decide which operations are safe to offer and which must be refused.</li>
-          <li><strong>Engineering judgment.</strong> Design guarantees that survive crashes, large libraries and unreliable storage.</li>
+          <li><strong>Engineering judgment.</strong> Design guarantees that survive crashes, large libraries, and unreliable storage.</li>
           <li><strong>Release judgment.</strong> Require evidence that the product behaves as intended before shipping.</li>
         </ul>
       </div>
@@ -60,7 +60,7 @@
     <section id="design">
       <div class="container prose">
         <h2>Design for failure</h2>
-        <p>Safety, privacy and performance are architectural decisions. The main workflow in the app is to read and plan, get explicit user approval, then execute and record.</p>
+        <p>Safety, privacy, and performance are architectural decisions. The main workflow in the app is to read and plan, get explicit user approval, then execute and record.</p>
         <h3>Protect the originals</h3>
         <p>Organization never changes source files or overwrites a destination. Copies are verified by default. Deduplicate rechecks file identity and moves only approved items to Trash.</p>
         <h3>Recovery is part of the design</h3>
@@ -68,9 +68,9 @@
         <h3>Refuse unsafe operations</h3>
         <p>A disconnected drive is not a missing file. Read from a NAS, but refuse network destinations without atomic no-overwrite semantics and deduplication without recoverable Trash.</p>
         <h3>Scale without weakening safety</h3>
-        <p>Bound concurrency, stream SQLite queries and checkpoint hashes. Filter duplicate candidates by size and perceptual hashes before expensive analysis.</p>
+        <p>Bound concurrency, stream SQLite queries, and checkpoint hashes. Filter duplicate candidates by size and perceptual hashes before expensive analysis.</p>
         <h3>Keep personal data local</h3>
-        <p>Photo and video processing stays on the Mac. No accounts, analytics or photo uploads.</p>
+        <p>Photo and video processing stays on the Mac. No accounts, analytics, or photo uploads.</p>
         <p class="note">Sources: <a href="https://github.com/Nishith/Chronoframe/pull/160">Safety and recovery (PR #160)</a> &middot; <a href="https://github.com/Nishith/Chronoframe/pull/143">Streamed planning (PR #143)</a> &middot; <a href="https://github.com/Nishith/Chronoframe/pull/266">Network-volume policy (PR #266)</a> &middot; <a href="https://github.com/Nishith/Chronoframe/pull/359">Source disconnect handling (PR #359)</a> &middot; <a href="https://github.com/Nishith/Chronoframe/blob/main/docs/TECHNICAL.md">Technical documentation</a> &middot; <a href="https://github.com/Nishith/Chronoframe/blob/main/docs/PRIVACY_POLICY.md">Privacy policy</a></p>
       </div>
     </section>
@@ -79,12 +79,12 @@
       <div class="container prose">
         <h2>More autonomy. Same accountability.</h2>
         <p>Agents can orchestrate work. They do not own the safety contract.</p>
-        <p>I used Claude Code, Codex, Antigravity and a little Kimi K3. Initially, I orchestrated individual tasks and reviews. As models improved, I gave them larger chunks of work and let them manage subagents.</p>
+        <p>I used Claude Code, Codex, Antigravity, and a little Kimi K3. Initially, I orchestrated individual tasks and reviews. As models improved, I gave them larger chunks of work and let them manage subagents.</p>
         <ol>
-          <li><strong>Define.</strong> I own requirements, architecture and safety constraints.</li>
+          <li><strong>Define.</strong> I own requirements, architecture, and safety constraints.</li>
           <li><strong>Implement.</strong> In the later workflow, agents write acceptance tests first and implement bounded changes.</li>
           <li><strong>Review.</strong> Separate reviewers, including different models, challenge assumptions.</li>
-          <li><strong>Verify.</strong> Run tests and guards. Record results, gaps and unresolved risks.</li>
+          <li><strong>Verify.</strong> Run tests and guards. Record results, gaps, and unresolved risks.</li>
         </ol>
         <h3>Instructions are not controls</h3>
         <p>Claude Code&rsquo;s setup file pointed to the safety rules but didn&rsquo;t load them automatically. A broad shell permission also bypassed its deny list. I fixed both in December. Instructions guide agents; CI and permissions have to enforce the limits.</p>
@@ -102,13 +102,13 @@
         <p>Passing tests is not the same as being ready to ship.</p>
         <p>Safety rules became 37 named invariants. CI checks that each has a tagged test. That proves a test exists, not that it is sufficient. Coverage focuses on deterministic, safety-relevant logic. I kept automated evidence separate from real-world release validation.</p>
         <h3>Test real failure modes</h3>
-        <p>I cut the network during a 110-file copy from a NAS. The app copied 4, skipped 105, failed 1 and reported completion. No data was lost. The fix stops the run and keeps unfinished files queued. The hardware rerun is pending.</p>
+        <p>I cut the network during a 110-file copy from a NAS. The app copied 4, skipped 105, failed 1, and reported completion. No data was lost. The fix stops the run and keeps unfinished files queued. The hardware rerun is pending.</p>
         <h3>10,000 fixture originals preserved</h3>
         <p>In signed TestFlight testing of a pre-release 2.0 build, undo removed exactly the 344 copies made by a cancelled run. All 9,656 earlier copies and all 10,000 originals retained their SHA-256 digests.</p>
         <h3>Audit beyond the tests</h3>
         <p>Before 2.1, an audit led to 60 fixes, including data-safety bugs, even though the safety rules and tests were already in place.</p>
         <h3>Make release readiness a human decision</h3>
-        <p>2.0 shipped on October 22, 2026. 2.1 is feature complete and in final testing: archive verification, protected folders, file accounting and resumable imports. A 59-row claim-to-test map identifies evidence and gaps.</p>
+        <p>2.0 shipped on October 22, 2026. 2.1 is feature complete and in final testing: archive verification, protected folders, file accounting, and resumable imports. A 59-row claim-to-test map identifies evidence and gaps.</p>
         <p><strong>AI changes the cost of implementation. It does not change who is responsible for the engineering decisions.</strong></p>
         <p class="note">Sources: <a href="https://github.com/Nishith/Chronoframe/pull/357">Disconnect test (PR #357)</a> &middot; <a href="https://github.com/Nishith/Chronoframe/pull/359">Disconnect recovery (PR #359)</a> &middot; <a href="https://github.com/Nishith/Chronoframe/pull/247">Signed TestFlight evidence (PR #247)</a> &middot; <a href="https://github.com/Nishith/Chronoframe/pull/334">2.1 audit fixes (PRs #334</a> &middot; <a href="https://github.com/Nishith/Chronoframe/pull/335">#335</a> &middot; <a href="https://github.com/Nishith/Chronoframe/pull/336">#336</a> &middot; <a href="https://github.com/Nishith/Chronoframe/pull/338">#338</a> &middot; <a href="https://github.com/Nishith/Chronoframe/pull/339">#339</a> &middot; <a href="https://github.com/Nishith/Chronoframe/pull/340">#340)</a> &middot; <a href="https://github.com/Nishith/Chronoframe/pull/353">Claim-to-test mapping (PR #353)</a> &middot; <a href="https://github.com/Nishith/Chronoframe/pull/361">2.1 feature scope (PR #361)</a> &middot; <a href="https://github.com/Nishith/Chronoframe/blob/main/docs/production-readiness-certification.md">2.0 release evidence</a></p>
       </div>
