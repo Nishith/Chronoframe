@@ -84,6 +84,16 @@ final class SetupCoordinator {
         !isRunActive()
     }
 
+    /// `canMutateSetupDuringSession`, saying so when not: for a change the
+    /// person asked for and a run has since overtaken.
+    private func canStillEdit() -> Bool {
+        guard canMutateSetupDuringSession() else {
+            setTransientErrorMessage(String(localized: "That change wasn't made because a copy or preview is running.", bundle: .module))
+            return false
+        }
+        return true
+    }
+
     func bootstrap(restoreBookmarks: Bool = true) {
         droppedItemStager.cleanupAllStagingDirectories()
         if restoreBookmarks {
@@ -163,7 +173,7 @@ final class SetupCoordinator {
     }
 
     private func addSourceItemsNow(_ urls: [URL]) async -> Bool {
-        guard canMutateSetupDuringSession() else { return false }
+        guard canStillEdit() else { return false }
         // The profile Setup shows now ("" for none): the edit is for that one.
         let profile = setupStore.selectedProfileName
         // Set aside a folder that has gone before the list is saved again.
@@ -227,7 +237,7 @@ final class SetupCoordinator {
         // own folder, as long as nothing was rejected.
         let changed = Self.savedContent(next) != Self.savedContent(before)
             || (leavingProfile && rejections.isEmpty)
-        guard changed || next != before, canMutateSetupDuringSession() else { return false }
+        guard changed || next != before, canStillEdit() else { return false }
         guard leavingProfile else {
             return commit(next, from: profile) && changed
         }
@@ -251,13 +261,13 @@ final class SetupCoordinator {
         guard canMutateSetupDuringSession() else { return }
         let choice = profileChoices
         await serializedListEdit {
-            guard self.canMutateSetupDuringSession(), choice == self.profileChoices else { return }
+            guard choice == self.profileChoices, self.canStillEdit() else { return }
             let path = url.resolvingSymlinksInPath().standardizedFileURL.path
             if self.setupStore.usingProfile {
                 let profile = self.setupStore.selectedProfileName
                 let before = await self.profileSources()
                 let next = before.filter { $0.path != path && $0.path != url.path }
-                guard next != before, self.canMutateSetupDuringSession() else { return }
+                guard next != before, self.canStillEdit() else { return }
                 self.adoptProfileDestination(from: profile)
                 self.commit(next, from: profile)
                 return
@@ -434,7 +444,7 @@ final class SetupCoordinator {
         // Asked here, after every wait an edit made: a run may have started, or
         // another profile (or none) may be selected, whose folders Setup now
         // shows.
-        guard canMutateSetupDuringSession(), setupStore.selectedProfileName == profile else { return false }
+        guard canStillEdit(), setupStore.selectedProfileName == profile else { return false }
         let settled = settle(next)
         guard show(settled) else { return false }
         if !profile.isEmpty {
@@ -667,7 +677,7 @@ final class SetupCoordinator {
     func removeUnreachableSource(atPath path: String) async {
         guard canMutateSetupDuringSession() else { return }
         await serializedListEdit {
-            guard self.canMutateSetupDuringSession(),
+            guard self.canStillEdit(),
                   let clicked = self.sources.first(where: { $0.path == path && $0.listedURL == nil })?.id
             else { return }
             // Another folder's share may have stopped answering since.

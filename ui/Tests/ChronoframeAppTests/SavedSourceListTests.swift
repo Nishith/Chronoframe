@@ -363,18 +363,30 @@ final class SourceGateTests: XCTestCase {
         _ = try makeFolder("Delta")
         await probe.waitUntilAsked()
 
-        harness.engine.startMode = .pending
-        let configuration = RunConfiguration(mode: .transfer, sourcePath: "/tmp/a", destinationPath: "/tmp/b")
-        harness.engine.preflightResult = .success(
-            RunPreflight(configuration: configuration, resolvedSourcePath: "/tmp/a", resolvedDestinationPath: "/tmp/b")
-        )
-        await harness.runSessionStore.requestRun(mode: .transfer, configuration: configuration)
-        XCTAssertTrue(harness.runSessionStore.isRunning, "Setup for the test")
+        await startARun()
         await probe.answer(absent: nil)
         await add.value
 
         XCTAssertEqual(harness.setupStore.sourceItems.map(\.lastPathComponent), ["Alpha", "Beta"])
+        XCTAssertEqual(appState.transientErrorMessage, Self.overtakenByARun)
     }
+
+    func testARemoveStillWaitingWhenARunStartsIsNotApplied() async throws {
+        let appState = try await launch()
+        let probe = holdFirstProbe(of: appState)
+        let remove = Task { await appState.removeSourceItem(self.harness.setupStore.sourceItems[0]) }
+        await probe.waitUntilAsked()
+        await startARun()
+
+        await probe.answer(absent: nil)
+        await remove.value
+
+        XCTAssertEqual(harness.setupStore.sourceItems.map(\.lastPathComponent), ["Alpha", "Beta"])
+        XCTAssertEqual(savedNames(), ["Alpha", "Beta"])
+        XCTAssertEqual(appState.transientErrorMessage, Self.overtakenByARun)
+    }
+
+    private static let overtakenByARun = "That change wasn't made because a copy or preview is running."
 
     func testAFreeMonthCopyWaitsForTheFolders() async throws {
         let appState = try await launch(metered: true)

@@ -262,6 +262,7 @@ final class UnreachableSourceFolderTests: XCTestCase {
         )
         for key in [
             "Chronoframe is still checking your folders.",
+            "That change wasn't made because a copy or preview is running.",
             "Your folders or settings changed while Chronoframe was checking them. Preview again before copying.",
             "Not read inside “%@”",
             "Folder won't be read",
