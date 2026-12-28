@@ -494,6 +494,28 @@ final class RunWorkspaceModelTests: XCTestCase {
         XCTAssertEqual(RunWorkspaceModel.countText(999, locale: german), "999")
     }
 
+    /// The Review tiles read "20.0K" under tiles that read "20,000"
+    /// (chronoframe-planning#132).
+    func testTilesWriteLargeCountsInFull() {
+        var metrics = RunMetrics()
+        metrics.discoveredCount = 2_000_000
+        metrics.plannedCount = 20_000
+        let model = RunWorkspaceModel(
+            context: RunWorkspaceContext(
+                status: .dryRunFinished, currentMode: .preview, currentTaskTitle: "", currentPhase: nil,
+                progress: 1, metrics: metrics, summary: nil, lastErrorMessage: nil,
+                warningCount: 0, errorCount: 0, issueCount: 0, logEntries: [],
+                historyDestinationRoot: "", currentSourceRoot: "", canStartRun: true,
+                previewReviewSummary: PreviewReviewSummary(
+                    readyCount: 20_000, needsAttentionCount: 1_250, unknownDateCount: 999, duplicateCount: 1_000_000
+                )
+            )
+        )
+
+        XCTAssertEqual(model.previewReviewSummaryTiles.map(\.value), ["20,000", "1,250", "999", "1,000,000"])
+        XCTAssertEqual(Array(model.metrics.prefix(2).map(\.value)), ["2,000,000", "20,000"])
+    }
+
     // MARK: - isBlankIdle (design-critique fix #7)
 
     func testIsBlankIdleRequiresBothIdleStatusAndZeroDiscoveredFiles() {

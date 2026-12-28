@@ -1012,28 +1012,28 @@ struct RunWorkspaceModel {
             RunMetricTileModel(
                 id: "ready-review",
                 title: String(localized: "Ready", bundle: .module),
-                value: abbreviated(summary.readyCount),
+                value: Self.countText(summary.readyCount),
                 caption: String(localized: "Ready to copy.", bundle: .module),
                 tone: .ready
             ),
             RunMetricTileModel(
                 id: "attention-review",
                 title: String(localized: "Needs Attention", bundle: .module),
-                value: abbreviated(summary.needsAttentionCount),
+                value: Self.countText(summary.needsAttentionCount),
                 caption: String(localized: "No date, an unsure date, or unreadable.", bundle: .module),
                 tone: summary.needsAttentionCount > 0 ? .warning : .success
             ),
             RunMetricTileModel(
                 id: "unknown-review",
                 title: String(localized: "No Date", bundle: .module),
-                value: abbreviated(summary.unknownDateCount),
+                value: Self.countText(summary.unknownDateCount),
                 caption: String(localized: "Go to the Unknown_Date folder unless you set a date.", bundle: .module),
                 tone: summary.unknownDateCount > 0 ? .warning : .success
             ),
             RunMetricTileModel(
                 id: "dupe-review",
                 title: String(localized: "Exact Copies", bundle: .module),
-                value: abbreviated(summary.duplicateCount),
+                value: Self.countText(summary.duplicateCount),
                 caption: String(localized: "Exact copies, set aside in the Duplicate folder.", bundle: .module),
                 tone: summary.duplicateCount > 0 ? .warning : .muted
             ),
@@ -1045,42 +1045,42 @@ struct RunWorkspaceModel {
             RunMetricTileModel(
                 id: "discovered",
                 title: String(localized: "Found", bundle: .module),
-                value: abbreviated(context.metrics.discoveredCount),
+                value: Self.countText(context.metrics.discoveredCount),
                 caption: String(localized: "Photos and videos in your folders.", bundle: .module),
                 tone: .accent
             ),
             RunMetricTileModel(
                 id: "planned",
                 title: String(localized: "To Copy", bundle: .module),
-                value: abbreviated(context.metrics.plannedCount),
+                value: Self.countText(context.metrics.plannedCount),
                 caption: String(localized: "New files in the plan.", bundle: .module),
                 tone: .ready
             ),
             RunMetricTileModel(
                 id: "already",
                 title: String(localized: "Already There", bundle: .module),
-                value: abbreviated(context.metrics.alreadyInDestinationCount),
+                value: Self.countText(context.metrics.alreadyInDestinationCount),
                 caption: String(localized: "Skipped because the same file is already in the library.", bundle: .module),
                 tone: .success
             ),
             RunMetricTileModel(
                 id: "duplicates",
                 title: String(localized: "Exact Copies", bundle: .module),
-                value: abbreviated(context.metrics.duplicateCount),
+                value: Self.countText(context.metrics.duplicateCount),
                 caption: String(localized: "Set aside in the Duplicate folder.", bundle: .module),
                 tone: .warning
             ),
             RunMetricTileModel(
                 id: "issues",
                 title: String(localized: "Problems", bundle: .module),
-                value: abbreviated(problemCount),
+                value: Self.countText(problemCount),
                 caption: String(localized: "Warnings and files that could not be copied or checked.", bundle: .module),
                 tone: issueTone
             ),
             RunMetricTileModel(
                 id: "copied",
                 title: String(localized: "Copied", bundle: .module),
-                value: abbreviated(context.metrics.copiedCount),
+                value: Self.countText(context.metrics.copiedCount),
                 caption: String(localized: "Files copied so far.", bundle: .module),
                 tone: .success
             ),
@@ -1179,16 +1179,6 @@ struct RunWorkspaceModel {
             return .warning
         }
         return .muted
-    }
-
-    private func abbreviated(_ value: Int) -> String {
-        if value >= 1_000_000 {
-            return String(format: "%.1fM", Double(value) / 1_000_000)
-        }
-        if value >= 1_000 {
-            return String(format: "%.1fK", Double(value) / 1_000)
-        }
-        return "\(value)"
     }
 
     private func formattedETA(_ eta: Double?) -> String {
