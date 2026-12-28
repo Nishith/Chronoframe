@@ -752,9 +752,9 @@ public final class PreviewReviewStore: ObservableObject {
         await startApply(entries, rows: rows, kind: kind, detail: detail, destinationRoot: destinationRoot)()
     }
 
-    /// Takes the snapshots and enqueues the write synchronously, so a drain that
-    /// starts right after (a rebuilt preview) waits for it; the returned closure
-    /// awaits the write and updates the store.
+    /// Enqueues the write synchronously, so a drain that starts right after (a
+    /// rebuilt preview) waits for it; the returned closure awaits the write and
+    /// updates the store.
     private func startApply(
         _ entries: [ReviewOverrideBatchEntry],
         rows: [BatchClockPreviewRow],
@@ -765,13 +765,6 @@ public final class PreviewReviewStore: ObservableObject {
         let batchID = UUID()
         let createdAt = Date()
         let artifactAtStart = artifactPath
-        let itemIndexes = Self.indexes(of: items)
-        var snapshots: [String: PreviewReviewItem] = [:]
-        for entry in entries {
-            if let index = itemIndexes[entry.sourcePath] {
-                snapshots[entry.sourcePath] = items[index]
-            }
-        }
 
         beginPendingWrite()
         let pending = enqueueBatchWork(destinationRoot: destinationRoot) { database in
@@ -792,7 +785,6 @@ public final class PreviewReviewStore: ObservableObject {
                 outcome,
                 entries: entries,
                 rows: rows,
-                snapshots: snapshots,
                 destinationRoot: destinationRoot,
                 artifactAtStart: artifactAtStart
             )
@@ -803,7 +795,6 @@ public final class PreviewReviewStore: ObservableObject {
         _ outcome: Result<BatchDatabaseOutput<ReviewOverrideBatchRecord>, Error>,
         entries: [ReviewOverrideBatchEntry],
         rows: [BatchClockPreviewRow],
-        snapshots: [String: PreviewReviewItem],
         destinationRoot: String,
         artifactAtStart: String?
     ) -> BatchClockApplyResult? {
@@ -833,10 +824,24 @@ public final class PreviewReviewStore: ObservableObject {
                 return result
             }
             endPendingWrite(succeeded: true)
-            completeApply(result, snapshots: snapshots, rows: rows)
+            // Taken now, not when the write was queued: an undo still being written
+            // then has put the rows back since, and they are what this batch replaces.
+            completeApply(result, snapshots: snapshots(of: entries), rows: rows)
             lastBatch = output.ledger?.first ?? output.value
             return result
         }
+    }
+
+    /// The loaded items a batch is about to change, for its undo.
+    private func snapshots(of entries: [ReviewOverrideBatchEntry]) -> [String: PreviewReviewItem] {
+        let indexes = Self.indexes(of: items)
+        var snapshots: [String: PreviewReviewItem] = [:]
+        for entry in entries {
+            if let index = indexes[entry.sourcePath] {
+                snapshots[entry.sourcePath] = items[index]
+            }
+        }
+        return snapshots
     }
 
     /// Brings the loaded rows in line with a database undo, or marks them out

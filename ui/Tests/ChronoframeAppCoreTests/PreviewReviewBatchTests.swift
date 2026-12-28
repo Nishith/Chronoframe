@@ -977,6 +977,32 @@ final class PreviewReviewBatchTests: XCTestCase {
         XCTAssertEqual(store.batchNotice, .applied(count: 2))
     }
 
+    // AGENTS-INVARIANT: 36
+    func testARedoChosenWhileTheUndoIsStillBeingWrittenCanBeUndoneOnScreen() throws {
+        let items = makeItems(2)
+        let store = try makeLoadedStoreSynchronously(items)
+        let manager = UndoManager()
+        store.undoManager = manager
+        let batchPreview = preview(store, .shift(seconds: 7_200))
+        _ = runAsync { await store.applyBatch(batchPreview, correction: .shift(seconds: 7_200)) }
+
+        // Nothing runs between these two, so the undo write has not landed yet.
+        manager.undo()
+        manager.redo()
+        _ = runAsync {
+            for _ in 0..<500 where store.batchNotice != .applied(count: 2) || store.isBatchWorkPending {
+                try? await Task.sleep(nanoseconds: 5_000_000)
+            }
+        }
+        XCTAssertEqual(try overrideCount(), 2, "the redo was written")
+
+        _ = runAsync { await store.undoLastBatch() }
+
+        XCTAssertEqual(try overrideCount(), 0)
+        XCTAssertEqual(store.items, items, "the screen shows the dates that are saved")
+        XCTAssertFalse(store.rowsAreOutOfDate)
+    }
+
     /// Holds the database's write lock, so a queued batch write waits until it is released.
     private func lockDatabase() throws -> OpaquePointer {
         var handle: OpaquePointer?
