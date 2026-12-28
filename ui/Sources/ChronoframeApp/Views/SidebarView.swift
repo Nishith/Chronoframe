@@ -135,8 +135,11 @@ struct SidebarView: View {
                 Spacer()
 
                 if showsProgress(for: destination) {
+                    // Hidden, or the button turns into the spinner for
+                    // accessibility and leaves the sidebar while it works.
                     ProgressView()
                         .controlSize(.small)
+                        .accessibilityHidden(true)
                 } else if showsStatusDot(for: destination) {
                     Circle()
                         .fill(statusDotTint(for: destination))
@@ -156,6 +159,7 @@ struct SidebarView: View {
             .contentShape(Capsule(style: .continuous))
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(AccessibilityLabels.sidebarDestination(destination, isWorking: showsProgress(for: destination)))
         .accessibilityIdentifier(AccessibilityIdentifiers.sidebarDestination(destination.rawValue))
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
         .tag(destination)

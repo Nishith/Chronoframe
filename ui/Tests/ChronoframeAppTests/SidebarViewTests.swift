@@ -96,4 +96,26 @@ final class SidebarViewTests: XCTestCase {
             XCTAssertEqual(AppLocalization.string("runs", bundle: german), "Durchläufe")
         }
     }
+
+    func testDestinationLabelKeepsTheNameAndSaysWhenItIsWorking() {
+        XCTAssertEqual(
+            AccessibilityLabels.sidebarDestination(.deduplicate, isWorking: true),
+            "Deduplicate, working"
+        )
+        XCTAssertEqual(
+            AccessibilityLabels.sidebarDestination(.deduplicate, isWorking: false),
+            "Deduplicate, Remove extra copies"
+        )
+        XCTAssertEqual(
+            AccessibilityLabels.sidebarDestination(.verify, isWorking: true),
+            "Verify, working"
+        )
+        let german = AppLocalization.resourceBundle.path(forResource: "de", ofType: "lproj").flatMap(Bundle.init(path:))
+        if let german {
+            XCTAssertEqual(
+                AccessibilityLabels.sidebarDestination(.deduplicate, isWorking: true, bundle: german),
+                "Duplikate entfernen, läuft"
+            )
+        }
+    }
 }
