@@ -18,7 +18,7 @@ struct NASExactGroupDetailView: View {
         if let group = viewModel.selectedGroup {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text(verbatim: group.memberRelativePaths.sorted().first.map(Self.fileName) ?? "")
+                    Text(verbatim: group.memberRelativePaths.sorted().first.map(NASAccessibilityText.fileName) ?? "")
                         .scaledFont(.title, weight: .semibold)
                         .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
                     Text(verbatim: NASLibraryCopy.redundantBytesLabel(bytes: group.redundantLogicalBytes))
@@ -121,9 +121,5 @@ struct NASExactGroupDetailView: View {
             get: { isStale ? nil : store.snapshot?.choices[group.digest]?.keeperRelativePath },
             set: { viewModel.chooseKeeper(digest: group.digest, relativePath: $0) }
         )
-    }
-
-    private static func fileName(_ relativePath: String) -> String {
-        relativePath.split(separator: "/").last.map(String.init) ?? relativePath
     }
 }

@@ -35,7 +35,7 @@ struct NASExactGroupListView: View {
         let keeper = store.snapshot?.choices[group.digest]?.keeperRelativePath
         let stale = store.isChoiceStale(group)
         return VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: Self.fileName(group.memberRelativePaths.sorted().first ?? ""))
+            Text(verbatim: NASAccessibilityText.fileName(group.memberRelativePaths.sorted().first ?? ""))
                 .scaledFont(.body, weight: .semibold)
                 .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
                 .lineLimit(1)
@@ -52,7 +52,7 @@ struct NASExactGroupListView: View {
                     .scaledFont(.label)
                     .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
             } else if let keeper {
-                Text(verbatim: Self.fileName(keeper))
+                Text(verbatim: NASAccessibilityText.fileName(keeper))
                     .scaledFont(.label)
                     .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
                     .lineLimit(1)
@@ -61,9 +61,5 @@ struct NASExactGroupListView: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(NASAccessibilityText.groupRow(group: group, keeper: keeper, isChoiceStale: stale))
         .accessibilityIdentifier(AccessibilityIdentifiers.NAS.groupRow)
-    }
-
-    private static func fileName(_ relativePath: String) -> String {
-        relativePath.split(separator: "/").last.map(String.init) ?? relativePath
     }
 }

@@ -83,7 +83,7 @@ enum NASAccessibilityText {
             + NASLibraryCopy.redundantBytesLabel(bytes: summary.redundantLogicalBytes)
     }
 
-    private static func fileName(_ relativePath: String) -> String {
+    static func fileName(_ relativePath: String) -> String {
         relativePath.split(separator: "/").last.map(String.init) ?? relativePath
     }
 }
