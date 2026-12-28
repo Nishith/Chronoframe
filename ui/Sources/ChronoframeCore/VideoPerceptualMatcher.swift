@@ -346,10 +346,7 @@ public enum VideoPerceptualMatcher {
             // but we set it explicitly here too.
             cluster.annotation = ClusterAnnotation(
                 confidence: .medium,
-                matchReason: MatchReason(
-                    averageDhashDistance: evidence.medianHammingDistance,
-                    kind: .nearDuplicate
-                ),
+                matchReason: MatchReason(kind: .nearDuplicate),
                 videoEvidence: evidence
             )
             clusters.append(cluster)

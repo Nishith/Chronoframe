@@ -40,16 +40,11 @@ public enum ClusterAnnotator {
         pairwiseMatches: [PairwiseMatch]
     ) -> MatchReason {
         let visionDistances = pairwiseMatches.compactMap(\.visionDistance)
-        let dhashDistances = pairwiseMatches.compactMap(\.dhashDistance)
         let timeDeltas = pairwiseMatches.compactMap(\.timeDeltaSeconds)
 
         let avgVision = visionDistances.isEmpty
             ? nil
             : visionDistances.reduce(0, +) / Double(visionDistances.count)
-        let minVision = visionDistances.min()
-        let avgDhash = dhashDistances.isEmpty
-            ? nil
-            : dhashDistances.reduce(0, +) / dhashDistances.count
 
         let dates = cluster.members.compactMap(\.captureDate)
         let timeSpan: TimeInterval? = if let first = dates.min(), let last = dates.max() {
@@ -63,8 +58,6 @@ public enum ClusterAnnotator {
         return MatchReason(
             timeDeltaSeconds: timeSpan,
             averageVisionDistance: avgVision,
-            minVisionDistance: minVision,
-            averageDhashDistance: avgDhash,
             kind: cluster.kind
         )
     }

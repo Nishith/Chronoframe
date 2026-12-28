@@ -36,21 +36,15 @@ extension ConfidenceLevel: Comparable {
 public struct MatchReason: Sendable, Equatable {
     public var timeDeltaSeconds: TimeInterval?
     public var averageVisionDistance: Double?
-    public var minVisionDistance: Double?
-    public var averageDhashDistance: Int?
     public var kind: ClusterKind
 
     public init(
         timeDeltaSeconds: TimeInterval? = nil,
         averageVisionDistance: Double? = nil,
-        minVisionDistance: Double? = nil,
-        averageDhashDistance: Int? = nil,
         kind: ClusterKind
     ) {
         self.timeDeltaSeconds = timeDeltaSeconds
         self.averageVisionDistance = averageVisionDistance
-        self.minVisionDistance = minVisionDistance
-        self.averageDhashDistance = averageDhashDistance
         self.kind = kind
     }
 }

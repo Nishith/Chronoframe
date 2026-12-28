@@ -795,8 +795,6 @@ final class DeduplicateTests: XCTestCase {
         XCTAssertEqual(annotation.matchReason.kind, .burst)
         XCTAssertEqual(try XCTUnwrap(annotation.matchReason.timeDeltaSeconds), 2, accuracy: 0.0001)
         XCTAssertEqual(annotation.matchReason.averageVisionDistance, 0.08)
-        XCTAssertEqual(annotation.matchReason.minVisionDistance, 0.08)
-        XCTAssertEqual(annotation.matchReason.averageDhashDistance, 2)
         XCTAssertTrue(annotation.warnings.isEmpty)
 
         let factors = try XCTUnwrap(annotation.keeperReason?.factors)

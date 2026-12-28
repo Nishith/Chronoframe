@@ -447,8 +447,6 @@ final class DeduplicateStatusViewTests: XCTestCase {
         let burst = MatchReason(
             timeDeltaSeconds: 12,
             averageVisionDistance: 0.08,
-            minVisionDistance: 0.04,
-            averageDhashDistance: 2,
             kind: .burst
         )
         let annotation = ClusterAnnotation(
