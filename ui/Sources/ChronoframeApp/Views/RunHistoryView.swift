@@ -107,7 +107,6 @@ struct RunHistoryView: View {
     @State private var selectedReceiptEntry: RunHistoryEntry?
     @State private var selectedOutcomeEntry: RunHistoryEntry?
     @State private var selectedTimelineMonth: String? = nil
-    @State private var isTimelineScrubbing = false
     @State private var isReconnecting = false
 
     private static let fileSizeFormatter: ByteCountFormatter = {
@@ -358,7 +357,6 @@ struct RunHistoryView: View {
                     buckets: timelineBuckets,
                     barFills: barFills,
                     selectedBucketKey: $selectedTimelineMonth,
-                    isScrubbing: $isTimelineScrubbing,
                     customAccessibilityValue: timelineAccessibilityValue
                 )
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -17,7 +17,6 @@ struct RunTimelineView: View {
     let model: RunWorkspaceModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var selectedBucketKey: String? = nil
-    @State private var isScrubbing = false
     /// Set once the ready preview has been given its starting selection, so a
     /// later deselection or choice by the person is never overridden.
     @State private var didApplyDefaultSelection = false
@@ -37,7 +36,6 @@ struct RunTimelineView: View {
                         buckets: buckets,
                         barFills: barFills,
                         selectedBucketKey: $selectedBucketKey,
-                        isScrubbing: $isScrubbing,
                         customAccessibilityValue: accessibilityValue(selectedKey: selectedBucketKey)
                     )
 

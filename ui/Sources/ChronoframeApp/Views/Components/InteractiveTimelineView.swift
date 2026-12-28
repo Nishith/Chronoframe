@@ -12,13 +12,11 @@ struct InteractiveTimelineView: View {
     let buckets: [DateHistogramBucket]
     let barFills: [Double]
     @Binding var selectedBucketKey: String?
-    @Binding var isScrubbing: Bool
     var customAccessibilityValue: String? = nil
 
     private let chartHeight: CGFloat = 136
     private let minBarHeight: CGFloat = 3
 
-    @State private var hoveredBucketKey: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -36,7 +34,6 @@ struct InteractiveTimelineView: View {
                     .gesture(
                         DragGesture(minimumDistance: 0)
                             .onChanged { value in
-                                isScrubbing = true
                                 let x = value.location.x
                                 let index = Int(x / (barWidth + spacing))
                                 let clampedIndex = max(0, min(buckets.count - 1, index))
@@ -45,9 +42,6 @@ struct InteractiveTimelineView: View {
                                     selectedBucketKey = bucket.key
                                     triggerHapticFeedback()
                                 }
-                            }
-                            .onEnded { _ in
-                                isScrubbing = false
                             }
                     )
 
