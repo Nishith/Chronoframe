@@ -991,8 +991,9 @@ public final class RunSessionStore: ObservableObject {
                 )
             }
 
-        case let .copyPlanReady(count):
+        case let .copyPlanReady(count, companionCount):
             metrics.plannedCount = count
+            metrics.plannedCompanionCount = companionCount
             logStore.append(count == 1 ? "Plan ready: 1 file queued for copy." : "Plan ready: \(count) files queued for copy.")
 
         case let .dateHistogram(buckets):

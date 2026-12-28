@@ -87,6 +87,42 @@ final class RunSessionStoreTests: XCTestCase {
         XCTAssertTrue(store.logLines.contains("Finished: Preview complete"))
     }
 
+    /// The "incl. N sidecar files" note needs the companion count while the
+    /// copy runs and after one that ends in an error, not only in the final
+    /// summary (#135).
+    @MainActor
+    func testSidecarCountIsKnownWhileCopyingAndAfterAFailedCopy() async {
+        let configuration = RunConfiguration(mode: .transfer, sourcePath: "/tmp/source", destinationPath: tempDestinationURL.path)
+        let preflight = RunPreflight(
+            configuration: configuration,
+            resolvedSourcePath: configuration.sourcePath,
+            resolvedDestinationPath: configuration.destinationPath
+        )
+        let engine = MockOrganizerEngine(preflightResult: .success(preflight), startMode: .pending)
+        let store = RunSessionStore(engine: engine, logStore: logStore, historyStore: historyStore)
+
+        await store.requestRun(mode: .transfer, configuration: configuration)
+        if store.prompt != nil {
+            await store.confirmPrompt()
+        }
+        let started = await waitForCondition { engine.pendingContinuation != nil }
+        XCTAssertTrue(started)
+
+        engine.pendingContinuation?.yield(.copyPlanReady(count: 4, companionCount: 2))
+        engine.pendingContinuation?.yield(.phaseStarted(phase: .copy, total: 4))
+        let copying = await waitForCondition { store.currentPhase == .copy }
+        XCTAssertTrue(copying)
+        XCTAssertTrue(store.isRunning)
+        XCTAssertEqual(store.metrics.plannedCount, 4)
+        XCTAssertEqual(store.metrics.plannedCompanionCount, 2)
+
+        engine.pendingContinuation?.finish(throwing: CocoaError(.fileWriteOutOfSpace))
+        let failed = await waitForCondition { store.status == .failed }
+        XCTAssertTrue(failed)
+        XCTAssertEqual(store.metrics.plannedCompanionCount, 2)
+        XCTAssertEqual(store.summary?.metrics.plannedCompanionCount, 2)
+    }
+
     @MainActor
     func testIsRunningIsTrueDuringPreflight() async {
         // Finding #7: preflight must count as "running" so a second operation
