@@ -54,6 +54,7 @@ struct AppCommands: Commands {
                 appState.refreshProfiles()
             }
             .keyboardShortcut("p", modifiers: [.command, .shift])
+            .disabled(runSessionStore.isRunning || runSessionStore.isCancelling)
         }
 
         CommandMenu("Organize") {

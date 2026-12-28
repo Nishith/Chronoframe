@@ -845,6 +845,19 @@ final class SourceGateTests: XCTestCase {
         XCTAssertEqual(harness.setupStore.destinationPath, root.appendingPathComponent("Library").path)
     }
 
+    /// The selected profile is deleted outside the app while a run is going:
+    /// Setup must not show its folder as the person's own, unlisted.
+    func testRefreshingProfilesDuringARunChangesNothing() async throws {
+        let appState = try await launchOnAProfile()
+        await startARun()
+        harness.repository.profiles = []
+
+        appState.refreshProfiles()
+
+        XCTAssertEqual(harness.setupStore.selectedProfileName, "travel")
+        XCTAssertEqual(harness.setupStore.profiles.map(\.name), ["travel", "work"])
+    }
+
     // MARK: - Fixtures
 
     /// Alpha and Beta saved (plus `extra`), a destination, then a launch.

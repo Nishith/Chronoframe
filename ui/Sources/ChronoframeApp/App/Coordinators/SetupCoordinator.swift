@@ -892,10 +892,13 @@ final class SetupCoordinator {
     }
 
     func refreshProfiles() {
+        // A profile gone from disk would leave Setup mid-run showing its folder
+        // as the person's own.
+        guard canMutateSetupDuringSession() else { return }
         let wasUsingProfile = setupStore.usingProfile
         loadProfiles()
         // The selected profile is gone, so Setup shows the person's own folders.
-        if wasUsingProfile, !setupStore.usingProfile, canMutateSetupDuringSession() {
+        if wasUsingProfile, !setupStore.usingProfile {
             restoreManualSetup()
         }
     }
