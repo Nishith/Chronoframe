@@ -60,10 +60,6 @@ enum BatchClockCopy {
         AppLocalization.string("Chronoframe couldn't save the clock correction. Nothing was changed.")
     }
 
-    static var undoFailed: String {
-        AppLocalization.string("Chronoframe couldn't undo the clock correction. Nothing was changed.")
-    }
-
     static var sourceUnavailable: String {
         AppLocalization.string("Chronoframe can't open the folder these photos came from, so it can't tell which files belong together. Nothing was changed. Choose that folder again in Setup, then try again.")
     }

@@ -83,10 +83,6 @@ final class BatchClockCopyTests: XCTestCase {
             BatchClockCopy.applyFailed,
             "Chronoframe couldn't save the clock correction. Nothing was changed."
         )
-        XCTAssertEqual(
-            BatchClockCopy.undoFailed,
-            "Chronoframe couldn't undo the clock correction. Nothing was changed."
-        )
     }
 
     func testNoStringSaysRunRevertMetadataChangedOrSafeToDelete() throws {
@@ -102,7 +98,7 @@ final class BatchClockCopyTests: XCTestCase {
             strings.append(PluralPhrases.batchClockApply(count))
         }
         strings += [
-            BatchClockCopy.unknownCamera, BatchClockCopy.applyFailed, BatchClockCopy.undoFailed,
+            BatchClockCopy.unknownCamera, BatchClockCopy.applyFailed,
             BatchClockCopy.rowMoves, BatchClockCopy.pairedWith("IMG_1.JPG"), BatchClockCopy.nothingSelected,
             BatchClockCopy.originalsNote, BatchClockCopy.pairsNote, BatchClockCopy.finalNamesNote,
             BatchClockCopy.everythingInThisPreview, BatchClockCopy.shiftClampedNote,
