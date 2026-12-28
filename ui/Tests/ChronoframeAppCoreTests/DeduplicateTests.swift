@@ -2917,12 +2917,12 @@ final class DeduplicateTests: XCTestCase {
         )
         try db.saveDedupeFeatureRecords([record])
 
-        let loaded = try db.loadDedupeFeatureRecords()
+        let loaded = try db.loadDedupeFeatureMetadataRecords()
         XCTAssertEqual(loaded.count, 1)
         let restored = try XCTUnwrap(loaded[fixturePath])
         XCTAssertEqual(restored.size, 1234)
         XCTAssertEqual(restored.dhash, 0xDEADBEEFCAFEBABE)
-        XCTAssertEqual(restored.featurePrintData, Data([1, 2, 3, 4]))
+        XCTAssertNil(restored.featurePrintData)
         XCTAssertEqual(restored.sharpness, 0.8, accuracy: 0.0001)
         XCTAssertEqual(restored.faceScore, 0.6)
         XCTAssertEqual(restored.pixelWidth, 4032)
@@ -2935,23 +2935,11 @@ final class DeduplicateTests: XCTestCase {
         XCTAssertEqual(restored.subjectMotionBlur, 0.12)
         XCTAssertEqual(restored.folderRoot, temporaryDirectory.path)
 
-        let metadataOnly = try db.loadDedupeFeatureMetadataRecords()
-        let metadataRecord = try XCTUnwrap(metadataOnly[fixturePath])
-        XCTAssertNil(metadataRecord.featurePrintData)
-        XCTAssertEqual(metadataRecord.dhash, 0xDEADBEEFCAFEBABE)
-        XCTAssertEqual(metadataRecord.eyesOpenScore, 0.92)
-        XCTAssertEqual(metadataRecord.smileScore, 0.74)
-        XCTAssertEqual(metadataRecord.subjectSharpness, 0.66)
-        XCTAssertEqual(metadataRecord.subjectMotionBlur, 0.12)
-        XCTAssertEqual(metadataRecord.folderRoot, temporaryDirectory.path)
-        XCTAssertEqual(
-            try db.loadDedupeFeaturePrintData(for: [fixturePath, "/missing.jpg"])[fixturePath],
-            Data([1, 2, 3, 4])
-        )
+        XCTAssertEqual(try db.loadAllDedupeFeaturePrintData()[fixturePath], Data([1, 2, 3, 4]))
 
         // Pruning removes paths absent from the fresh set.
         try db.pruneDedupeFeatureRecords(notIn: [])
-        XCTAssertTrue(try db.loadDedupeFeatureRecords().isEmpty)
+        XCTAssertTrue(try db.loadDedupeFeatureMetadataRecords().isEmpty)
     }
 
     // MARK: - DedupeSimilarityPreset

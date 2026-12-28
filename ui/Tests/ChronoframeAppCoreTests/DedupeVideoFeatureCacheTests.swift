@@ -143,7 +143,7 @@ final class DedupeVideoFeatureCacheTests: XCTestCase {
         XCTAssertNotNil(videos["/lib/keep.mp4"])
         XCTAssertNil(videos["/lib/gone.mp4"])
         // Photo table untouched by the video prune.
-        XCTAssertNotNil(try db.loadDedupeFeatureRecords()["/lib/photo.jpg"])
+        XCTAssertNotNil(try db.loadDedupeFeatureMetadataRecords()["/lib/photo.jpg"])
     }
 
     func testReplaceUpdatesExistingRow() throws {

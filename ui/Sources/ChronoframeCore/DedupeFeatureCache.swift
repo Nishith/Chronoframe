@@ -99,77 +99,9 @@ extension OrganizerDatabase {
         }
     }
 
-    public func loadDedupeFeatureRecords() throws -> [String: DedupeFeatureRecord] {
-        var rows: [String: DedupeFeatureRecord] = [:]
-        let statement = try prepare(
-            """
-            SELECT path, size, mtime, dhash, feature_print, sharpness, face_score, pixel_width, pixel_height, capture_date, paired_path,
-                   eyes_open_score, smile_score, subject_sharpness, subject_blur, folder_root
-            FROM DedupeFeatures
-            """
-        )
-        defer { sqlite3_finalize(statement) }
-
-        while true {
-            let stepResult = sqlite3_step(statement)
-            if stepResult == SQLITE_DONE { break }
-            guard stepResult == SQLITE_ROW else {
-                throw OrganizerDatabaseError.stepFailed(lastErrorMessage())
-            }
-
-            guard let path = OrganizerDatabase.sqliteString(statement, column: 0) else { continue }
-            let size = sqlite3_column_int64(statement, 1)
-            let mtime = sqlite3_column_double(statement, 2)
-
-            var dhash: UInt64?
-            if sqlite3_column_type(statement, 3) != SQLITE_NULL {
-                dhash = UInt64(bitPattern: sqlite3_column_int64(statement, 3))
-            }
-
-            var featurePrintData: Data?
-            if sqlite3_column_type(statement, 4) == SQLITE_BLOB,
-               let bytes = sqlite3_column_blob(statement, 4) {
-                let length = Int(sqlite3_column_bytes(statement, 4))
-                featurePrintData = Data(bytes: bytes, count: length)
-            }
-
-            let sharpness = sqlite3_column_double(statement, 5)
-            let faceScore: Double? = sqlite3_column_type(statement, 6) == SQLITE_NULL ? nil : sqlite3_column_double(statement, 6)
-            let pixelWidth: Int? = sqlite3_column_type(statement, 7) == SQLITE_NULL ? nil : Int(sqlite3_column_int64(statement, 7))
-            let pixelHeight: Int? = sqlite3_column_type(statement, 8) == SQLITE_NULL ? nil : Int(sqlite3_column_int64(statement, 8))
-            let captureDate: Date? = sqlite3_column_type(statement, 9) == SQLITE_NULL ? nil : Date(timeIntervalSince1970: sqlite3_column_double(statement, 9))
-            let pairedPath: String? = OrganizerDatabase.sqliteString(statement, column: 10)
-            let eyesOpenScore: Double? = sqlite3_column_type(statement, 11) == SQLITE_NULL ? nil : sqlite3_column_double(statement, 11)
-            let smileScore: Double? = sqlite3_column_type(statement, 12) == SQLITE_NULL ? nil : sqlite3_column_double(statement, 12)
-            let subjectSharpness: Double? = sqlite3_column_type(statement, 13) == SQLITE_NULL ? nil : sqlite3_column_double(statement, 13)
-            let subjectMotionBlur: Double? = sqlite3_column_type(statement, 14) == SQLITE_NULL ? nil : sqlite3_column_double(statement, 14)
-            let folderRoot: String? = OrganizerDatabase.sqliteString(statement, column: 15)
-
-            rows[path] = DedupeFeatureRecord(
-                path: path,
-                size: size,
-                modificationTime: mtime,
-                dhash: dhash,
-                featurePrintData: featurePrintData,
-                sharpness: sharpness,
-                faceScore: faceScore,
-                pixelWidth: pixelWidth,
-                pixelHeight: pixelHeight,
-                captureDate: captureDate,
-                pairedPath: pairedPath,
-                eyesOpenScore: eyesOpenScore,
-                smileScore: smileScore,
-                subjectSharpness: subjectSharpness,
-                subjectMotionBlur: subjectMotionBlur,
-                folderRoot: folderRoot
-            )
-        }
-        return rows
-    }
-
     /// Load all cached dedupe metadata except the heavyweight Vision feature
-    /// print blob. The scanner uses this as its warm-cache fast path, then
-    /// fetches feature blobs lazily only for pairs that survive cheap filters.
+    /// print blob. The scanner uses this as its warm-cache fast path and
+    /// loads the blobs in one query (`loadAllDedupeFeaturePrintData`) before clustering.
     public func loadDedupeFeatureMetadataRecords() throws -> [String: DedupeFeatureRecord] {
         var rows: [String: DedupeFeatureRecord] = [:]
         let statement = try prepare(
@@ -228,40 +160,6 @@ extension OrganizerDatabase {
                 folderRoot: folderRoot
             )
         }
-        return rows
-    }
-
-    public func loadDedupeFeaturePrintData(for paths: [String]) throws -> [String: Data] {
-        guard !paths.isEmpty else { return [:] }
-
-        let statement = try prepare("SELECT feature_print FROM DedupeFeatures WHERE path = ?")
-        defer { sqlite3_finalize(statement) }
-
-        var rows: [String: Data] = [:]
-        rows.reserveCapacity(paths.count)
-
-        for path in paths {
-            sqlite3_reset(statement)
-            sqlite3_clear_bindings(statement)
-            sqlite3_bind_text(statement, 1, path, -1, OrganizerDatabase.sqliteTransient)
-
-            let stepResult = sqlite3_step(statement)
-            if stepResult == SQLITE_DONE {
-                continue
-            }
-            guard stepResult == SQLITE_ROW else {
-                throw OrganizerDatabaseError.stepFailed(lastErrorMessage())
-            }
-            guard
-                sqlite3_column_type(statement, 0) == SQLITE_BLOB,
-                let bytes = sqlite3_column_blob(statement, 0)
-            else {
-                continue
-            }
-            let length = Int(sqlite3_column_bytes(statement, 0))
-            rows[path] = Data(bytes: bytes, count: length)
-        }
-
         return rows
     }
 

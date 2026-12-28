@@ -145,14 +145,8 @@ final class CoveragePushTests: XCTestCase {
 
         try database.saveDedupeFeatureRecords([record])
 
-        let loaded = try database.loadDedupeFeatureRecords()
-        XCTAssertEqual(loaded["/path/null"]?.faceScore, nil)
-
         let loadedMeta = try database.loadDedupeFeatureMetadataRecords()
         XCTAssertEqual(loadedMeta["/path/null"]?.faceScore, nil)
-        
-        let emptyPrints = try database.loadDedupeFeaturePrintData(for: [])
-        XCTAssertTrue(emptyPrints.isEmpty)
         
         let allPrints = try database.loadAllDedupeFeaturePrintData()
         XCTAssertTrue(allPrints.isEmpty)
