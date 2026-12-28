@@ -9,9 +9,7 @@ import Foundation
 /// writes for the same library identity, so the two never overwrite each other's
 /// dates once Guardian is switched on.
 ///
-/// A folder checked before this file existed carried its dates in `schedule.json`;
-/// until `verify_schedule.json` is written, `load` reads those once (the next `save`
-/// moves them over). A missing or unreadable file reads as a fresh state (never
+/// A missing or unreadable file reads as a fresh state (never
 /// scheduled), so a corrupt schedule can only cost a catch-up run, never data.
 public struct GuardianVerifyFileSchedulePersistence: GuardianSchedulePersisting {
     private let stateDirectory: @Sendable (GuardianLibraryIdentity) -> URL
@@ -25,16 +23,10 @@ public struct GuardianVerifyFileSchedulePersistence: GuardianSchedulePersisting 
     }
 
     public static let fileName = "verify_schedule.json"
-    /// The file Verify shared with the hidden Guardian workspace before it had its own.
-    static let legacySharedFileName = "schedule.json"
 
     public func load(for identity: GuardianLibraryIdentity) -> GuardianScheduleState {
-        let directory = stateDirectory(identity)
-        let own = directory.appendingPathComponent(Self.fileName)
-        if FileManager.default.fileExists(atPath: own.path) {
-            return Self.read(own) ?? GuardianScheduleState()
-        }
-        return Self.read(directory.appendingPathComponent(Self.legacySharedFileName)) ?? GuardianScheduleState()
+        let own = stateDirectory(identity).appendingPathComponent(Self.fileName)
+        return Self.read(own) ?? GuardianScheduleState()
     }
 
     public func save(_ state: GuardianScheduleState, for identity: GuardianLibraryIdentity) {

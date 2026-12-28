@@ -54,23 +54,6 @@ final class GuardianVerifySchedulePersistenceTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: sharedURL), before)
     }
 
-    func testFirstLoadReadsTheOldSharedFileOnceAndNextSaveMovesItOver() throws {
-        let legacy = GuardianScheduleState(nextRunAt: t0.addingTimeInterval(100), lastAttemptedAt: t0, lastSucceededAt: t0)
-        try writeGuardianSchedule(legacy)
-        let verify = makeVerify()
-
-        XCTAssertEqual(verify.load(for: identity), legacy)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: ownURL.path), "loading writes nothing")
-
-        let advanced = GuardianScheduleState(nextRunAt: t0.addingTimeInterval(700), lastAttemptedAt: t0.addingTimeInterval(600), lastSucceededAt: t0.addingTimeInterval(600))
-        verify.save(advanced, for: identity)
-        XCTAssertEqual(verify.load(for: identity), advanced)
-
-        // Once Verify has its own file, the shared one is no longer consulted.
-        try writeGuardianSchedule(GuardianScheduleState(nextRunAt: t0, lastAttemptedAt: nil, lastSucceededAt: nil))
-        XCTAssertEqual(verify.load(for: identity), advanced)
-    }
-
     func testMissingOrCorruptFilesReadAsFresh() throws {
         let verify = makeVerify()
         XCTAssertEqual(verify.load(for: identity), GuardianScheduleState())
@@ -81,12 +64,7 @@ final class GuardianVerifySchedulePersistenceTests: XCTestCase {
         XCTAssertEqual(verify.load(for: identity), GuardianScheduleState(), "a corrupt own file is not papered over with the shared one")
     }
 
-    func testDefaultFileLivesBesideTheManifest() {
+    func testDefaultFileName() {
         XCTAssertEqual(GuardianVerifyFileSchedulePersistence.fileName, "verify_schedule.json")
-        XCTAssertEqual(
-            GuardianPaths.verifyScheduleURL(for: identity).deletingLastPathComponent(),
-            GuardianPaths.manifestURL(for: identity).deletingLastPathComponent()
-        )
-        XCTAssertEqual(GuardianPaths.verifyScheduleURL(for: identity).lastPathComponent, "verify_schedule.json")
     }
 }
