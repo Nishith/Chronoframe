@@ -725,6 +725,22 @@ struct RunWorkspaceModel {
     var errorCountText: String { Self.countText(context.errorCount) }
     var problemCountText: String { Self.countText(problemCount) }
 
+    /// Label under the ticker's "to copy" figure. "Found" counts photos and
+    /// videos, while the plan also counts the sidecar files copied with them,
+    /// so the label says how many of the files those are
+    /// (chronoframe-planning#135). Display only: the metrics are unchanged.
+    var toCopyTickerLabel: String { Self.toCopyTickerLabel(metrics: context.metrics) }
+
+    static func toCopyTickerLabel(metrics: RunMetrics, locale: Locale = .current, bundle: Bundle = .module) -> String {
+        let sidecars = min(max(0, metrics.plannedCompanionCount), metrics.plannedCount)
+        guard sidecars > 0 else { return "to copy" }
+        return AppLocalization.format(
+            "to copy, incl. %@",
+            PluralPhrases.sidecarFiles(sidecars, locale: locale, bundle: bundle),
+            bundle: bundle
+        )
+    }
+
     var issueSummaryValue: String {
         let warningCount = context.warningCount
         let errorCount = context.errorCount

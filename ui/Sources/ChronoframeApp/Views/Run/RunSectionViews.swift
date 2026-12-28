@@ -412,7 +412,7 @@ struct RunTickerSection: View {
             TickerRow.Entry(
                 id: "planned",
                 value: metrics.plannedCount.formatted(),
-                label: "to copy",
+                label: model.toCopyTickerLabel,
                 tone: .neutral
             ),
             TickerRow.Entry(

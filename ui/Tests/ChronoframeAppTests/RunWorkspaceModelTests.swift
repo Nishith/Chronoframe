@@ -541,6 +541,39 @@ final class RunWorkspaceModelTests: XCTestCase {
         XCTAssertEqual(Array(model.metrics.prefix(2).map(\.value)), ["2,000,000", "20,000"])
     }
 
+    // MARK: - Sidecars in the ticker (chronoframe-planning#135)
+
+    /// "200 found, 400 to copy": "found" counts photos and videos, the plan
+    /// also counts the sidecars copied with them.
+    func testToCopyLabelSaysHowManyOfTheFilesAreSidecars() {
+        func label(planned: Int, sidecars: Int) -> String {
+            RunWorkspaceModel(
+                context: RunWorkspaceContext(
+                    status: .dryRunFinished, currentMode: .preview, currentTaskTitle: "", currentPhase: nil,
+                    progress: 1,
+                    metrics: RunMetrics(discoveredCount: 200, plannedCount: planned, plannedCompanionCount: sidecars),
+                    summary: nil, lastErrorMessage: nil,
+                    warningCount: 0, errorCount: 0, issueCount: 0, logEntries: [],
+                    historyDestinationRoot: "", currentSourceRoot: "", canStartRun: true
+                )
+            ).toCopyTickerLabel
+        }
+
+        XCTAssertEqual(label(planned: 400, sidecars: 200), "to copy, incl. 200 sidecar files")
+        XCTAssertEqual(label(planned: 201, sidecars: 1), "to copy, incl. 1 sidecar file")
+        XCTAssertEqual(label(planned: 200, sidecars: 0), "to copy")
+    }
+
+    func testToCopySidecarLabelIsGerman() throws {
+        let german = try germanAppBundle()
+        let metrics = RunMetrics(plannedCount: 2_400, plannedCompanionCount: 1_200)
+
+        XCTAssertEqual(
+            RunWorkspaceModel.toCopyTickerLabel(metrics: metrics, locale: Locale(identifier: "de_DE"), bundle: german),
+            "zu kopieren, inkl. 1.200 Begleitdateien"
+        )
+    }
+
     // MARK: - isBlankIdle (design-critique fix #7)
 
     func testIsBlankIdleRequiresBothIdleStatusAndZeroDiscoveredFiles() {

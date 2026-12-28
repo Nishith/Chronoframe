@@ -15880,6 +15880,23 @@
         }
       }
     },
+    "to copy, incl. %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "to copy, incl. %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zu kopieren, inkl. %@"
+          }
+        }
+      }
+    },
     "to copy" : {
       "localizations" : {
         "en" : {
