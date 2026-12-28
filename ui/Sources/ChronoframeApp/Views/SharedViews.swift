@@ -720,7 +720,6 @@ struct TrustProofItem: Identifiable, Equatable {
     let symbol: String
     let tone: TrustProofTone
     let accessibilityLabel: String
-    let actionLabel: String?
     /// True when `message` is a finished sentence that names something at
     /// runtime (a folder), already localized. It is shown verbatim: looking it
     /// up as a catalog key can never match, and `Text(LocalizedStringKey:)`
@@ -729,7 +728,7 @@ struct TrustProofItem: Identifiable, Equatable {
     var messageIsResolved = false
 
     static func == (lhs: TrustProofItem, rhs: TrustProofItem) -> Bool {
-        lhs.id == rhs.id && lhs.title == rhs.title && lhs.message == rhs.message && lhs.symbol == rhs.symbol && lhs.tone == rhs.tone && lhs.accessibilityLabel == rhs.accessibilityLabel && lhs.actionLabel == rhs.actionLabel && lhs.messageIsResolved == rhs.messageIsResolved
+        lhs.id == rhs.id && lhs.title == rhs.title && lhs.message == rhs.message && lhs.symbol == rhs.symbol && lhs.tone == rhs.tone && lhs.accessibilityLabel == rhs.accessibilityLabel && lhs.messageIsResolved == rhs.messageIsResolved
     }
 
     /// The message as a plain string, for help text.
@@ -749,8 +748,7 @@ struct TrustProofModel {
             message: "All photo analysis and copies run strictly on this Mac. No files or paths are sent to any server.",
             symbol: "network.slash",
             tone: .success,
-            accessibilityLabel: "Verified local processing. Photos stay on this Mac.",
-            actionLabel: nil
+            accessibilityLabel: "Verified local processing. Photos stay on this Mac."
         ))
 
         // 2. Source Safe Protection
@@ -770,7 +768,6 @@ struct TrustProofModel {
             symbol: "lock.shield",
             tone: .success,
             accessibilityLabel: "Your original files are read-only and safe",
-            actionLabel: nil,
             messageIsResolved: true
         ))
 
@@ -782,8 +779,7 @@ struct TrustProofModel {
                 message: "Every file written to the destination will be hash-checked against the original. Corrupted copies are auto-removed.",
                 symbol: "checkmark.shield",
                 tone: .success,
-                accessibilityLabel: "Hash verification is active",
-                actionLabel: nil
+                accessibilityLabel: "Hash verification is active"
             ))
         } else {
             items.append(TrustProofItem(
@@ -792,30 +788,11 @@ struct TrustProofModel {
                 message: "Copies will not be hash-checked. Originals remain untouched either way.",
                 symbol: "speedometer",
                 tone: .warning,
-                accessibilityLabel: "Warning: hash verification is disabled",
-                actionLabel: nil
+                accessibilityLabel: "Warning: hash verification is disabled"
             ))
         }
 
         return items
-    }
-
-    static func runSafetySummary(isTransfer: Bool) -> [TrustProofItem] {
-        return [
-            TrustProofItem(
-                id: "active_run",
-                title: isTransfer ? "Copy In Progress" : "Preview In Progress",
-                message: isTransfer
-                    ? "Writing copies to the destination. Your original files stay untouched."
-                    : "Reading and planning the copy only. No photos or videos are added to the destination, and your original files stay untouched.",
-                symbol: isTransfer ? "arrow.right.circle.fill" : "eye.fill",
-                tone: isTransfer ? .success : .neutral,
-                accessibilityLabel: isTransfer
-                    ? "Active copy. Originals stay safe."
-                    : "Active preview. Nothing is added to the destination, and originals stay untouched.",
-                actionLabel: nil
-            )
-        ]
     }
 
     static func deduplicateSafetySummary(reviewedGroups: Int, unreviewedGroups: Int, willDeleteCount: Int) -> [TrustProofItem] {
@@ -826,8 +803,7 @@ struct TrustProofModel {
                 message: "Deduplication moves duplicates only to the macOS Trash, never hard-deletes them.",
                 symbol: "trash.fill",
                 tone: .success,
-                accessibilityLabel: "Safe trash-only mode is verified",
-                actionLabel: nil
+                accessibilityLabel: "Safe trash-only mode is verified"
             ),
             TrustProofItem(
                 id: "reviewed_only",
@@ -835,8 +811,7 @@ struct TrustProofModel {
                 message: "\(PluralPhrases.groupsWillBeProcessed(reviewedGroups)) \(PluralPhrases.unreviewedGroupsUntouched(unreviewedGroups))",
                 symbol: "checklist",
                 tone: unreviewedGroups > 0 ? .warning : .success,
-                accessibilityLabel: "\(PluralPhrases.groupsReviewedLabel(reviewedGroups)) \(PluralPhrases.groupsUntouchedLabel(unreviewedGroups))",
-                actionLabel: nil
+                accessibilityLabel: "\(PluralPhrases.groupsReviewedLabel(reviewedGroups)) \(PluralPhrases.groupsUntouchedLabel(unreviewedGroups))"
             )
         ]
 
@@ -847,8 +822,7 @@ struct TrustProofModel {
                 message: "A receipt you can undo from History will be written to .organize_logs before trashing, allowing full restore.",
                 symbol: "arrow.uturn.backward.circle.fill",
                 tone: .success,
-                accessibilityLabel: "Undo receipt active",
-                actionLabel: nil
+                accessibilityLabel: "Undo receipt active"
             ))
         }
 
