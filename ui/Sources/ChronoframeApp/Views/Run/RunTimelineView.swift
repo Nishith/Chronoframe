@@ -449,7 +449,7 @@ struct RunPhaseStrip: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Phase progress")
-            .accessibilityValue(phasesAccessibilityValue)
+            .accessibilityValue(model.phaseStripAccessibilityValue)
             .accessibilityAddTraits(.isImage)
         }
         .frame(height: 4)
@@ -466,12 +466,6 @@ struct RunPhaseStrip: View {
         case .pending:
             return Color.clear
         }
-    }
-
-    private var phasesAccessibilityValue: String {
-        let completed = model.phaseEntries.filter { $0.state == .complete }.count
-        let total = model.phaseEntries.count
-        return TimelinePlurals.phasesComplete(completed, of: total)
     }
 
     private var currentIndex: Int? {

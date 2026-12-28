@@ -167,6 +167,7 @@ final class RunWorkspaceModelTests: XCTestCase {
         copied: Int = 0,
         planned: Int = 0,
         alreadyInDestination: Int = 0,
+        removed: Int = 0,
         lastError: String? = nil
     ) -> RunWorkspaceModel {
         RunWorkspaceModel(
@@ -176,7 +177,7 @@ final class RunWorkspaceModelTests: XCTestCase {
                 currentTaskTitle: "",
                 currentPhase: nil,
                 progress: 0,
-                metrics: RunMetrics(plannedCount: planned, alreadyInDestinationCount: alreadyInDestination, copiedCount: copied),
+                metrics: RunMetrics(plannedCount: planned, alreadyInDestinationCount: alreadyInDestination, copiedCount: copied, revertedCount: removed),
                 summary: nil,
                 lastErrorMessage: lastError,
                 warningCount: 0,
@@ -230,7 +231,7 @@ final class RunWorkspaceModelTests: XCTestCase {
                     badge: "Needs attention"),
             HeroRow(label: "reverted", status: .reverted, mode: nil, canStart: true,
                     title: "Undo complete",
-                    message: "Chronoframe removed the copies listed in that receipt. Copies changed since then were kept.",
+                    message: "Removed 64,212 copies.",
                     badge: "Undone"),
             HeroRow(label: "revertEmpty", status: .revertEmpty, mode: nil, canStart: true,
                     title: "Nothing to undo",
@@ -246,7 +247,7 @@ final class RunWorkspaceModelTests: XCTestCase {
                     badge: "Up to date"),
         ]
         for row in rows {
-            let model = heroModel(status: row.status, mode: row.mode, canStart: row.canStart, copied: 64_212, alreadyInDestination: 64_212)
+            let model = heroModel(status: row.status, mode: row.mode, canStart: row.canStart, copied: 64_212, alreadyInDestination: 64_212, removed: 64_212)
             let hero = model.heroState
             XCTAssertEqual(hero.title, row.title, row.label)
             XCTAssertEqual(hero.message, row.message, row.label)
@@ -371,13 +372,38 @@ final class RunWorkspaceModelTests: XCTestCase {
         XCTAssertEqual(busy.tabTitle(.issues), "Problems (3)")
     }
 
-    func testThroughputSaysDoneWhenFinishedAndStartingOtherwise() {
+    func testThroughputSaysDoneWhenFinishedAndStartingOnlyBeforeTheRunEnds() {
         for status in [RunStatus.finished, .nothingToCopy, .reverted, .reorganized] {
             XCTAssertEqual(heroModel(status: status).throughputSummaryValue, "Done", "\(status)")
         }
-        for status in [RunStatus.running, .preflighting, .idle, .dryRunFinished, .failed, .cancelled] {
+        for status in [RunStatus.running, .preflighting] {
             XCTAssertEqual(heroModel(status: status).throughputSummaryValue, "Starting…", "\(status)")
         }
+        // Nothing measures the whole run, so an ended one shows no rate rather
+        // than claiming it is starting (chronoframe-planning#134).
+        for status in [RunStatus.idle, .dryRunFinished, .failed, .cancelled, .revertEmpty, .nothingToReorganize] {
+            XCTAssertNil(heroModel(status: status).throughputSummaryValue, "\(status)")
+        }
+    }
+
+    /// Every file was copied and the engine was still writing the receipt: the
+    /// Rate line read "Starting…" at 100% (chronoframe-planning#134).
+    func testThroughputSaysFinishingOnceEveryFileHasBeenCopied() {
+        func rate(progress: Double) -> String? {
+            RunWorkspaceModel(
+                context: RunWorkspaceContext(
+                    status: .running, currentMode: .transfer, currentTaskTitle: "", currentPhase: .copy,
+                    progress: progress,
+                    metrics: RunMetrics(plannedCount: 10_100, copiedCount: progress > 0 ? 10_100 : 0),
+                    summary: nil, lastErrorMessage: nil,
+                    warningCount: 0, errorCount: 0, issueCount: 0, logEntries: [],
+                    historyDestinationRoot: "", currentSourceRoot: "", canStartRun: false
+                )
+            ).throughputSummaryValue
+        }
+
+        XCTAssertEqual(rate(progress: 1), "Finishing…")
+        XCTAssertEqual(rate(progress: 0), "Starting…")
     }
 
     func testOutcomeSummaryMessagesMatchContract() {
@@ -388,8 +414,8 @@ final class RunWorkspaceModelTests: XCTestCase {
         // No metrics means nothing was found in the library, which is not "up to date".
         XCTAssertEqual(heroModel(status: .nothingToCopy).outcomeSummaryMessage, "No files to copy were found.")
         XCTAssertEqual(
-            heroModel(status: .reverted).outcomeSummaryMessage,
-            "Copies changed since the original copy were kept."
+            heroModel(status: .reverted, removed: 2).outcomeSummaryMessage,
+            "Removed 2 copies."
         )
         XCTAssertEqual(
             heroModel(status: .reorganized).outcomeSummaryMessage,
@@ -452,7 +478,7 @@ final class RunWorkspaceModelTests: XCTestCase {
 
         let many = model(warnings: 10_100, lines: two)
         XCTAssertEqual(many.problemCount, 10_100)
-        XCTAssertEqual(many.tabTitle(.issues), "Problems (10100)")
+        XCTAssertEqual(many.tabTitle(.issues), "Problems (10,100)")
         XCTAssertEqual(many.unlistedProblemsNote, "Only the latest 2 warnings and errors are listed here.")
 
         XCTAssertEqual(
@@ -465,6 +491,87 @@ final class RunWorkspaceModelTests: XCTestCase {
         )
         XCTAssertNil(model(warnings: 1, errors: 1, lines: two).unlistedProblemsNote)
         XCTAssertNil(model(warnings: 0, lines: []).unlistedProblemsNote)
+    }
+
+    // MARK: - Grouping separators (chronoframe-planning#133)
+
+    func testProblemAndWarningCountsAreGrouped() {
+        let model = RunWorkspaceModel(
+            context: RunWorkspaceContext(
+                status: .reverted, currentMode: .revert, currentTaskTitle: "", currentPhase: nil,
+                progress: 1, metrics: RunMetrics(), summary: nil, lastErrorMessage: nil,
+                warningCount: 10_100, errorCount: 1_200, issueCount: 2_300, logEntries: [],
+                historyDestinationRoot: "", currentSourceRoot: "", canStartRun: false,
+                previewReviewSummary: PreviewReviewSummary(needsAttentionCount: 1_500)
+            )
+        )
+
+        XCTAssertEqual(model.issueSummaryValue, "10,100 warnings, 1,200 errors, 1,100 other problems")
+        XCTAssertEqual(model.tabTitle(.issues), "Problems (12,400)")
+        XCTAssertEqual(model.tabTitle(.review), "Review (1,500)")
+        XCTAssertEqual(model.warningCountText, "10,100")
+        XCTAssertEqual(model.errorCountText, "1,200")
+        XCTAssertEqual(model.problemCountText, "12,400")
+
+        let german = Locale(identifier: "de_DE")
+        XCTAssertEqual(RunWorkspaceModel.countText(10_100, locale: german), "10.100")
+        XCTAssertEqual(RunWorkspaceModel.countText(10_100, locale: Locale(identifier: "en_US")), "10,100")
+        XCTAssertEqual(RunWorkspaceModel.countText(999, locale: german), "999")
+    }
+
+    /// The Review tiles read "20.0K" under tiles that read "20,000"
+    /// (chronoframe-planning#132).
+    func testTilesWriteLargeCountsInFull() {
+        var metrics = RunMetrics()
+        metrics.discoveredCount = 2_000_000
+        metrics.plannedCount = 20_000
+        let model = RunWorkspaceModel(
+            context: RunWorkspaceContext(
+                status: .dryRunFinished, currentMode: .preview, currentTaskTitle: "", currentPhase: nil,
+                progress: 1, metrics: metrics, summary: nil, lastErrorMessage: nil,
+                warningCount: 0, errorCount: 0, issueCount: 0, logEntries: [],
+                historyDestinationRoot: "", currentSourceRoot: "", canStartRun: true,
+                previewReviewSummary: PreviewReviewSummary(
+                    readyCount: 20_000, needsAttentionCount: 1_250, unknownDateCount: 999, duplicateCount: 1_000_000
+                )
+            )
+        )
+
+        XCTAssertEqual(model.previewReviewSummaryTiles.map(\.value), ["20,000", "1,250", "999", "1,000,000"])
+        XCTAssertEqual(Array(model.metrics.prefix(2).map(\.value)), ["2,000,000", "20,000"])
+    }
+
+    // MARK: - Sidecars in the ticker (chronoframe-planning#135)
+
+    /// "200 found, 400 to copy": "found" counts photos and videos, the plan
+    /// also counts the sidecars copied with them.
+    func testToCopyLabelSaysHowManyOfTheFilesAreSidecars() {
+        func label(planned: Int, sidecars: Int) -> String {
+            RunWorkspaceModel(
+                context: RunWorkspaceContext(
+                    status: .dryRunFinished, currentMode: .preview, currentTaskTitle: "", currentPhase: nil,
+                    progress: 1,
+                    metrics: RunMetrics(discoveredCount: 200, plannedCount: planned, plannedCompanionCount: sidecars),
+                    summary: nil, lastErrorMessage: nil,
+                    warningCount: 0, errorCount: 0, issueCount: 0, logEntries: [],
+                    historyDestinationRoot: "", currentSourceRoot: "", canStartRun: true
+                )
+            ).toCopyTickerLabel
+        }
+
+        XCTAssertEqual(label(planned: 400, sidecars: 200), "to copy, incl. 200 sidecar files")
+        XCTAssertEqual(label(planned: 201, sidecars: 1), "to copy, incl. 1 sidecar file")
+        XCTAssertEqual(label(planned: 200, sidecars: 0), "to copy")
+    }
+
+    func testToCopySidecarLabelIsGerman() throws {
+        let german = try germanAppBundle()
+        let metrics = RunMetrics(plannedCount: 2_400, plannedCompanionCount: 1_200)
+
+        XCTAssertEqual(
+            RunWorkspaceModel.toCopyTickerLabel(metrics: metrics, locale: Locale(identifier: "de_DE"), bundle: german),
+            "zu kopieren, inkl. 1.200 Begleitdateien"
+        )
     }
 
     // MARK: - isBlankIdle (design-critique fix #7)
@@ -987,7 +1094,7 @@ final class RunWorkspaceModelTests: XCTestCase {
             status: .reverted,
             metrics: RunMetrics(revertedCount: 4, unavailableCount: 2),
             outcomeRecordPath: nil,
-            taskTitle: "Revert complete"
+            taskTitle: "Undo complete"
         )
         XCTAssertEqual(partial.heroState.title, "Undo not finished")
         XCTAssertEqual(partial.nowSummaryValue, "Undo not finished")
@@ -1020,11 +1127,11 @@ final class RunWorkspaceModelTests: XCTestCase {
             outcomeRecordPath: nil
         )
         let sentence = "3 copies could not be checked because the drive or folder can't be reached. Nothing there was removed. Reconnect it and choose Undo again."
-        XCTAssertEqual(some.outcomeSummaryMessage, sentence)
+        XCTAssertEqual(some.outcomeSummaryMessage, "Removed 4 copies. " + sentence)
         // An undo that must be repeated is not complete (D-FAA-197), and the
         // message must not claim everything in the receipt was removed.
         XCTAssertEqual(some.heroState.title, "Undo not finished")
-        XCTAssertEqual(some.heroState.message, sentence)
+        XCTAssertEqual(some.heroState.message, "Removed 4 copies. " + sentence)
 
         let one = outcomeModel(
             status: .reverted,
@@ -1033,17 +1140,14 @@ final class RunWorkspaceModelTests: XCTestCase {
         )
         XCTAssertEqual(
             one.outcomeSummaryMessage,
-            "1 copy could not be checked because the drive or folder can't be reached. Nothing there was removed. Reconnect it and choose Undo again."
+            "Removed 4 copies. 1 copy could not be checked because the drive or folder can't be reached. Nothing there was removed. Reconnect it and choose Undo again."
         )
 
-        // Nothing unavailable: today's wording is unchanged.
+        // Nothing unavailable: the undo says what it removed.
         let clean = outcomeModel(status: .reverted, metrics: RunMetrics(revertedCount: 4), outcomeRecordPath: nil)
-        XCTAssertEqual(clean.outcomeSummaryMessage, "Copies changed since the original copy were kept.")
+        XCTAssertEqual(clean.outcomeSummaryMessage, "Removed 4 copies.")
         XCTAssertEqual(clean.heroState.title, "Undo complete")
-        XCTAssertEqual(
-            clean.heroState.message,
-            "Chronoframe removed the copies listed in that receipt. Copies changed since then were kept."
-        )
+        XCTAssertEqual(clean.heroState.message, "Removed 4 copies.")
     }
 
     @MainActor
@@ -1063,12 +1167,12 @@ final class RunWorkspaceModelTests: XCTestCase {
         XCTAssertNotEqual(hero.tone, .success)
         XCTAssertNotEqual(hero.badgeTitle, "Undone")
 
-        // The hero's "Now" row shows the hero title, not the engine's "Revert complete".
+        // The hero's "Now" row shows the hero title, not the engine's "Undo complete".
         let engineTitled = outcomeModel(
             status: .reverted,
             metrics: RunMetrics(revertedCount: 0, unavailableCount: 5),
             outcomeRecordPath: nil,
-            taskTitle: "Revert complete"
+            taskTitle: "Undo complete"
         )
         XCTAssertEqual(engineTitled.nowSummaryValue, "Undo not finished")
         // With nothing unavailable the row is exactly the engine title, as before.
@@ -1076,9 +1180,9 @@ final class RunWorkspaceModelTests: XCTestCase {
             status: .reverted,
             metrics: RunMetrics(revertedCount: 4),
             outcomeRecordPath: nil,
-            taskTitle: "Revert complete"
+            taskTitle: "Undo complete"
         )
-        XCTAssertEqual(cleanEngineTitled.nowSummaryValue, "Revert complete")
+        XCTAssertEqual(cleanEngineTitled.nowSummaryValue, "Undo complete")
         // The throughput tile does not say "Done" either.
         XCTAssertEqual(engineTitled.throughputSummaryValue, "Needs attention")
         XCTAssertEqual(cleanEngineTitled.throughputSummaryValue, "Done")

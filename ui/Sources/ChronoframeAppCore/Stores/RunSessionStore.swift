@@ -980,7 +980,7 @@ public final class RunSessionStore: ObservableObject {
                 metrics.missingCount = result.missingCount ?? metrics.missingCount
                 metrics.unavailableCount = result.unavailableCount ?? metrics.unavailableCount
                 logStore.append(
-                    "Revert complete: \(result.revertedCount ?? 0) reverted, \(result.skippedCount ?? 0) preserved, \(result.missingCount ?? 0) already missing\((result.unavailableCount ?? 0) > 0 ? ", \(result.unavailableCount ?? 0) couldn't be checked" : "")."
+                    "Undo complete: \(result.revertedCount ?? 0) removed, \(result.skippedCount ?? 0) kept, \(result.missingCount ?? 0) already missing\((result.unavailableCount ?? 0) > 0 ? ", \(result.unavailableCount ?? 0) couldn't be checked" : "")."
                 )
             case .reorganize:
                 metrics.movedCount = result.movedCount ?? metrics.movedCount
@@ -991,8 +991,9 @@ public final class RunSessionStore: ObservableObject {
                 )
             }
 
-        case let .copyPlanReady(count):
+        case let .copyPlanReady(count, companionCount):
             metrics.plannedCount = count
+            metrics.plannedCompanionCount = companionCount
             logStore.append(count == 1 ? "Plan ready: 1 file queued for copy." : "Plan ready: \(count) files queued for copy.")
 
         case let .dateHistogram(buckets):

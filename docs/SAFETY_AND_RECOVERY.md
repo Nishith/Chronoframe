@@ -85,7 +85,10 @@ important library, especially before a large first run or filesystem migration.
   finished, once History has found that copy's receipt. It asks for confirmation
   and then runs the same undo History runs for that receipt, with the same
   receipt scope, content check and path containment described under Undo
-  above. It is not a separate deletion path.
+  above. It is not a separate deletion path. Run from here or from History, Undo
+  also removes folders it emptied, never a folder that still holds anything
+  (hidden files included), never the destination folder itself, and never through
+  a link.
 - **Free whole month (Mac App Store build).** When a plan is larger than the
   free allowance that is left, the preview says so and offers a free copy of one
   month in place of Start Copying. A month is only a proposal. It holds new

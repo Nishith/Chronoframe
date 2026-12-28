@@ -1268,7 +1268,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chronoframe could not read this revert receipt. Choose a different receipt or run a new transfer."
+            "value": "Chronoframe could not read this undo receipt. Choose a different receipt or run a new transfer."
           }
         },
         "es": {
@@ -1374,7 +1374,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chronoframe could not remove this copied file during revert, so it was left in place. File: %@."
+            "value": "Chronoframe could not remove this copied file during undo, so it was left in place. File: %@."
           }
         },
         "es": {
@@ -3344,7 +3344,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The selected revert receipt could not be found. It may have been moved or deleted. Receipt: %@."
+            "value": "The selected undo receipt could not be found. It may have been moved or deleted. Receipt: %@."
           }
         },
         "es": {
@@ -5854,7 +5854,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Revert is not supported by this engine."
+            "value": "Undo is not supported by this engine."
           }
         },
         "de": {
@@ -6542,7 +6542,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nothing to revert"
+            "value": "Nothing to undo"
           }
         },
         "de": {
@@ -6558,7 +6558,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Revert complete"
+            "value": "Undo complete"
           }
         },
         "de": {

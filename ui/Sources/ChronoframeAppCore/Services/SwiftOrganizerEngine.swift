@@ -1534,7 +1534,7 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
         for companion in result.copyPlan.warnedCompanions {
             continuation.yield(.issue(RunIssue(severity: .warning, message: unresolvedCompanionMessage(companion))))
         }
-        continuation.yield(.copyPlanReady(count: result.transferCount))
+        continuation.yield(.copyPlanReady(count: result.transferCount, companionCount: result.companionOwners.count))
     }
 
     /// The summary's one-line reason when a copy didn't finish. A source that

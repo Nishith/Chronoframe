@@ -107,11 +107,11 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
         )
         XCTAssertTrue(
             RevertExecutorError.invalidReceipt(reason: "bad json").errorDescription?
-                .contains("could not read this revert receipt") == true
+                .contains("could not read this undo receipt") == true
         )
         XCTAssertTrue(
             RevertExecutorError.receiptUnreadable(path: "/receipt.json", reason: "permission denied").errorDescription?
-                .contains("could not open this revert receipt") == true
+                .contains("could not open this undo receipt") == true
         )
     }
 
@@ -186,7 +186,7 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
         XCTAssertEqual(result.revertedCount, 0)
         XCTAssertEqual(result.skippedCount, 1)
         XCTAssertTrue(
-            issues.values.first?.message.contains("destination entry changed") == true,
+            issues.values.first?.message.contains("destination entry that changed during undo") == true,
             "Expected inode-swap refusal, got: \(issues.values.first?.message ?? "<no issue>")"
         )
         // The (swapped-in) imposter file must remain — we refused to touch it.
@@ -385,7 +385,7 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
         // (directories, FIFOs, sockets) via `fstat` before attempting to hash,
         // producing a clearer message than the legacy path.
         XCTAssertTrue(
-            issues.values.first?.message.contains("non-regular file") == true,
+            issues.values.first?.message.hasPrefix("Undo did not remove a non-regular file") == true,
             "Got: \(issues.values.first?.message ?? "<no issue>")"
         )
     }
@@ -426,6 +426,233 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: dstURL.path))
         XCTAssertFalse(FileManager.default.fileExists(atPath: nestedDir.path), "Empty parent directory should be removed")
+    }
+
+    // MARK: - Emptied folders (chronoframe-planning#120)
+
+    /// Writes a file at `path` under `root` and returns its receipt entry. The
+    /// entry names the path as given, so a test can spell it through a link.
+    private func copied(_ path: String, under root: URL) throws -> RevertReceiptTransfer {
+        let url = root.appendingPathComponent(path)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(path.utf8).write(to: url)
+        let identity = try FileIdentityHasher().hashIdentity(at: url)
+        return RevertReceiptTransfer(source: "/src/\(url.lastPathComponent)", dest: url.path, hash: identity.rawValue)
+    }
+
+    private func exists(_ path: String, under root: URL) -> Bool {
+        FileManager.default.fileExists(atPath: root.appendingPathComponent(path).path)
+    }
+
+    private func isLink(_ path: String, under root: URL) -> Bool {
+        (try? FileManager.default.destinationOfSymbolicLink(atPath: root.appendingPathComponent(path).path)) != nil
+    }
+
+    private func revert(_ transfers: [RevertReceiptTransfer], boundary: URL) -> RevertExecutionResult {
+        RevertExecutor().revert(receipt: RevertReceipt(transfers: transfers), destinationBoundary: boundary)
+    }
+
+    private func makeLibrary() throws -> URL {
+        let library = temporaryDirectoryURL.appendingPathComponent("library", isDirectory: true)
+        try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
+        return library
+    }
+
+    // AGENTS-INVARIANT: 8
+    func testRevertRemovesEveryFolderItEmptiedButNeverTheDestination() throws {
+        let library = try makeLibrary()
+        let transfers = [
+            try copied("2024/03/05/a.jpg", under: library),
+            try copied("2024/04/01/b.jpg", under: library),
+            try copied("2023/12/31/c.jpg", under: library),
+        ]
+
+        let result = revert(transfers, boundary: library)
+
+        XCTAssertEqual(result.revertedCount, 3)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: library.path), [])
+        XCTAssertTrue(exists("", under: library), "The destination folder itself stays")
+    }
+
+    func testRevertKeepsAFolderThatHoldsAnythingAndItsParents() throws {
+        let library = try makeLibrary()
+        let transfers = [
+            try copied("2024/03/05/a.jpg", under: library),
+            try copied("2022/01/02/b.jpg", under: library),
+        ]
+        try Data("finder".utf8).write(to: library.appendingPathComponent("2024/03/.DS_Store"))
+        try Data("mine".utf8).write(to: library.appendingPathComponent("2022/01/notes.txt"))
+
+        let result = revert(transfers, boundary: library)
+
+        XCTAssertEqual(result.revertedCount, 2)
+        XCTAssertEqual(result.skippedCount, 0)
+        XCTAssertFalse(exists("2024/03/05", under: library))
+        XCTAssertTrue(exists("2024/03/.DS_Store", under: library), "A hidden file counts as content")
+        XCTAssertFalse(exists("2022/01/02", under: library))
+        XCTAssertTrue(exists("2022/01/notes.txt", under: library))
+    }
+
+    // AGENTS-INVARIANT: 8
+    func testRevertNeverRemovesOrFollowsALinkedFolder() throws {
+        let library = try makeLibrary()
+        try FileManager.default.createDirectory(
+            at: library.appendingPathComponent("real"), withIntermediateDirectories: true
+        )
+        try FileManager.default.createSymbolicLink(
+            at: library.appendingPathComponent("link"),
+            withDestinationURL: library.appendingPathComponent("real")
+        )
+        try FileManager.default.createDirectory(
+            at: library.appendingPathComponent("other"), withIntermediateDirectories: true
+        )
+        try FileManager.default.createSymbolicLink(
+            at: library.appendingPathComponent("shortcut"),
+            withDestinationURL: library.appendingPathComponent("other")
+        )
+        let transfers = [
+            // A link further up the path, and a link as the file's own folder.
+            try copied("link/05/a.jpg", under: library),
+            try copied("shortcut/b.jpg", under: library),
+        ]
+
+        let result = revert(transfers, boundary: library)
+
+        XCTAssertEqual(result.revertedCount, 2)
+        XCTAssertTrue(isLink("link", under: library))
+        XCTAssertTrue(exists("real/05", under: library), "Nothing is removed by way of a link")
+        XCTAssertTrue(isLink("shortcut", under: library))
+        XCTAssertTrue(exists("other", under: library))
+    }
+
+    // AGENTS-INVARIANT: 8
+    func testRevertRemovesNoFolderByWayOfALinkBackToTheDestination() throws {
+        let library = try makeLibrary()
+        try FileManager.default.createSymbolicLink(
+            at: library.appendingPathComponent("loop"), withDestinationURL: library
+        )
+        let linkedLibrary = temporaryDirectoryURL.appendingPathComponent("linked-library")
+        try FileManager.default.createSymbolicLink(at: linkedLibrary, withDestinationURL: library)
+
+        for boundary in [library, linkedLibrary] {
+            let result = revert([try copied("loop/2024/03/c.jpg", under: boundary)], boundary: boundary)
+
+            XCTAssertEqual(result.revertedCount, 1)
+            XCTAssertTrue(exists("2024/03", under: library), "Nothing is removed by way of a link")
+            XCTAssertTrue(isLink("loop", under: library))
+        }
+    }
+
+    /// A receipt path that goes up through `..` must not send the folder
+    /// cleanup walking forever while the destination lock is held.
+    // AGENTS-INVARIANT: 8
+    func testRevertOfAPathThroughDotDotReturnsAndRemovesNoFolder() throws {
+        let library = try makeLibrary()
+        try FileManager.default.createDirectory(
+            at: library.appendingPathComponent("x/y"), withIntermediateDirectories: true
+        )
+        let file = try copied("x/b/c.jpg", under: library)
+        let transfers = [
+            RevertReceiptTransfer(source: file.source, dest: library.path + "/x/y/../b/c.jpg", hash: file.hash)
+        ]
+
+        // Off the test thread, so a cleanup that never ends fails instead of hanging.
+        let outcome = Box<RevertExecutionResult?>(nil)
+        let returned = expectation(description: "undo returns")
+        DispatchQueue.global().async {
+            outcome.set(RevertExecutor().revert(
+                receipt: RevertReceipt(transfers: transfers), destinationBoundary: library
+            ))
+            returned.fulfill()
+        }
+        wait(for: [returned], timeout: 10)
+
+        XCTAssertEqual(outcome.value?.revertedCount, 1)
+        XCTAssertFalse(exists("x/b/c.jpg", under: library))
+        XCTAssertTrue(exists("x/b", under: library))
+        XCTAssertTrue(exists("x/y", under: library))
+    }
+
+    // AGENTS-INVARIANT: 8
+    func testRevertLeavesFoldersOutsideTheDestinationAlone() throws {
+        let library = try makeLibrary()
+        let sibling = temporaryDirectoryURL.appendingPathComponent("library-2", isDirectory: true)
+        let transfers = [try copied("2024/03/a.jpg", under: sibling)]
+        try FileManager.default.createDirectory(
+            at: sibling.appendingPathComponent("2024/04"), withIntermediateDirectories: true
+        )
+
+        let result = revert(transfers, boundary: library)
+
+        XCTAssertEqual(result.skippedCount, 1)
+        XCTAssertTrue(exists("2024/03/a.jpg", under: sibling))
+        XCTAssertTrue(exists("2024/04", under: sibling))
+    }
+
+    /// The person's destination may itself be a link; folders inside it are
+    /// still cleared, and neither the link nor its target goes.
+    // AGENTS-INVARIANT: 8
+    func testRevertThroughALinkedDestinationStopsAtTheDestination() throws {
+        let library = try makeLibrary()
+        let link = temporaryDirectoryURL.appendingPathComponent("linked-library")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: library)
+        let transfers = [try copied("2024/03/05/a.jpg", under: link)]
+
+        let result = revert(transfers, boundary: link)
+
+        XCTAssertEqual(result.revertedCount, 1)
+        XCTAssertFalse(exists("2024", under: library))
+        XCTAssertTrue(exists("", under: library))
+        XCTAssertNotNil(try? FileManager.default.destinationOfSymbolicLink(atPath: link.path))
+    }
+
+    /// Clearing folders must not change how a later entry is counted: through a
+    /// linked destination, a missing file whose folder is gone no longer
+    /// resolves to a path inside the destination.
+    // AGENTS-INVARIANT: 8
+    func testRevertCountsAMissingFileAsMissingWhenItsFolderIsEmptiedThroughALinkedDestination() throws {
+        let library = try makeLibrary()
+        let link = temporaryDirectoryURL.appendingPathComponent("linked-library")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: library)
+        let present = try copied("2024/3/a.jpg", under: link)
+        let gone = try copied("2024/x.jpg", under: link)
+        try FileManager.default.removeItem(atPath: gone.dest)
+        let issues = Recorder<RunIssue>()
+
+        let result = RevertExecutor().revert(
+            receipt: RevertReceipt(transfers: [present, gone]),
+            observer: RevertExecutionObserver(onIssue: { issues.append($0) }),
+            destinationBoundary: link
+        )
+
+        XCTAssertEqual(result.revertedCount, 1)
+        XCTAssertEqual(result.missingCount, 1)
+        XCTAssertEqual(result.skippedCount, 0)
+        XCTAssertEqual(issues.values.map(\.message), [])
+        XCTAssertFalse(exists("2024", under: library), "Emptied folders still go")
+        XCTAssertTrue(exists("", under: library))
+        XCTAssertTrue(isLink("linked-library", under: temporaryDirectoryURL))
+    }
+
+    // AGENTS-INVARIANT: 8
+    func testRevertCancelledPartWayStillClearsTheFoldersItEmptied() throws {
+        let library = try makeLibrary()
+        let transfers = [
+            try copied("2024/03/a.jpg", under: library),
+            try copied("2023/12/b.jpg", under: library),
+        ]
+        let flag = AtomicFlag()
+
+        let result = RevertExecutor().revert(
+            receipt: RevertReceipt(transfers: transfers),
+            observer: RevertExecutionObserver(onTaskProgress: { _, _ in flag.set(true) }),
+            destinationBoundary: library,
+            isCancelled: { flag.value }
+        )
+
+        XCTAssertEqual(result.revertedCount, 1)
+        XCTAssertFalse(exists("2024", under: library))
+        XCTAssertTrue(exists("2023/12/b.jpg", under: library))
     }
 
     func testRevertLeavesNonEmptyParentDirectoryAlone() throws {
@@ -613,7 +840,7 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
             FileManager.default.fileExists(atPath: outsideURL.path),
             "File outside the destination boundary must not be deleted, even on hash match"
         )
-        XCTAssertTrue(issues.values.first?.message.contains("Refusing to revert path outside destination") == true)
+        XCTAssertTrue(issues.values.first?.message.contains("Undo did not remove a path outside the destination") == true)
     }
 
     func testRevertWithBoundaryStillRemovesFilesInsideTheBoundary() throws {
@@ -669,7 +896,7 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
         XCTAssertEqual(result.revertedCount, 0)
         XCTAssertEqual(result.skippedCount, 1)
         XCTAssertTrue(FileManager.default.fileExists(atPath: outsideURL.path))
-        XCTAssertTrue(issues.values.first?.message.contains("outside destination") == true)
+        XCTAssertTrue(issues.values.first?.message.contains("outside the destination") == true)
     }
 
     /// The boundary is a required argument, so there is no caller that can skip
@@ -752,7 +979,7 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
             "File must be preserved when the TOCTOU re-check detects boundary escape"
         )
         XCTAssertTrue(
-            issues.values.first?.message.contains("post-hash re-check") == true,
+            issues.values.first?.message.hasPrefix("Undo did not remove a path outside the destination (post-hash re-check)") == true,
             "Observer must receive the TOCTOU-specific warning message"
         )
     }

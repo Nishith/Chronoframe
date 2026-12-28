@@ -499,7 +499,8 @@ public enum RunEvent: Sendable {
     /// actually landed; it is `nil` for phases that have no such notion.
     case phaseProgress(phase: RunPhase, completed: Int, total: Int, copiedCount: Int?, bytesCopied: Int?, bytesTotal: Int?, currentFilePath: String?)
     case phaseCompleted(phase: RunPhase, result: RunPhaseResult)
-    case copyPlanReady(count: Int)
+    /// `count` includes `companionCount` sidecar files.
+    case copyPlanReady(count: Int, companionCount: Int = 0)
     case dateHistogram(buckets: [DateHistogramBucket])
     case issue(RunIssue)
     case prompt(message: String)

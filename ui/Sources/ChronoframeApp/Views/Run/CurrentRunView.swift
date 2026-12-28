@@ -99,7 +99,9 @@ struct CurrentRunView: View {
                         NowCopyingCard(model: model)
                     }
 
-                    RunTickerSection(model: model)
+                    if model.showsCopyTiles {
+                        RunTickerSection(model: model)
+                    }
 
                     RunWorkspaceShell(
                         model: model,
@@ -218,14 +220,18 @@ private struct RunOutcomeSummaryCard: View {
                     .accessibilityIdentifier(AccessibilityIdentifiers.runOutcomeUnlockRest)
                 }
 
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
-                    summaryMetric("Copied", value: model.outcomeMetrics.copiedCount.formatted(), tint: DesignTokens.ColorSystem.statusSuccess)
-                    summaryMetric("To Copy", value: model.outcomeMetrics.plannedCount.formatted(), tint: DesignTokens.ColorSystem.accentAction)
-                    summaryMetric("Already There", value: model.outcomeMetrics.alreadyInDestinationCount.formatted(), tint: DesignTokens.ColorSystem.inkSecondary)
-                    if model.outcomeMetrics.failedCount > 0 {
-                        summaryMetric("Not copied", value: model.outcomeMetrics.failedCount.formatted(), tint: DesignTokens.Color.danger)
+                if model.showsCopyTiles || model.problemCount > 0 {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
+                        if model.showsCopyTiles {
+                            summaryMetric("Copied", value: model.outcomeMetrics.copiedCount.formatted(), tint: DesignTokens.ColorSystem.statusSuccess)
+                            summaryMetric("To Copy", value: model.outcomeMetrics.plannedCount.formatted(), tint: DesignTokens.ColorSystem.accentAction)
+                            summaryMetric("Already There", value: model.outcomeMetrics.alreadyInDestinationCount.formatted(), tint: DesignTokens.ColorSystem.inkSecondary)
+                            if model.outcomeMetrics.failedCount > 0 {
+                                summaryMetric("Not copied", value: model.outcomeMetrics.failedCount.formatted(), tint: DesignTokens.Color.danger)
+                            }
+                        }
+                        summaryMetric("Problems", value: model.problemCountText, tint: model.issueTone.color)
                     }
-                    summaryMetric("Problems", value: "\(model.problemCount)", tint: model.issueTone.color)
                 }
 
                 ForEach(model.photosEditedSummaryLines, id: \.self) { line in
