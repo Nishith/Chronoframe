@@ -186,7 +186,7 @@ final class SetupCoordinator {
         guard canMutateSetupDuringSession() else { return }
         await serializedListEdit {
             guard self.canMutateSetupDuringSession() else { return }
-            let before = self.currentSourceItemList()
+            let before = self.shownSourceItemList()
             var list = before
             list.remove(url)
             guard list != before else { return }
@@ -354,6 +354,17 @@ final class SetupCoordinator {
             try? list.add(URL(fileURLWithPath: remembered), destinationPath: "")
         }
         return list
+    }
+
+    /// The list a remove button acts on: `currentSourceItemList()`, or the one
+    /// plain folder still shown when it can't be reached. Adding a folder checks
+    /// that it is on disk, which would make an unreachable one impossible to
+    /// remove (chronoframe-planning#85).
+    private func shownSourceItemList() -> SourceItemList {
+        let list = currentSourceItemList()
+        let path = setupStore.sourcePath
+        guard list.items.isEmpty, !path.isEmpty, !droppedItemStager.isStagingPath(path) else { return list }
+        return SourceItemList(items: [URL(fileURLWithPath: path)])
     }
 
     /// `persist: false` is for rebuilding the list at launch from what is
