@@ -24,11 +24,6 @@ public struct AppTransactionInfo: Equatable, Sendable, Codable {
     /// state — which is why it, and not a local timer, anchors grandfathering.
     public let originalPurchaseDate: Date
 
-    /// The app version this customer originally downloaded. Retained for
-    /// diagnostics only: the cutover rule is date-based, because a version
-    /// boundary misclassifies customers in both rollout windows.
-    public let originalAppVersion: String
-
     /// Apple's stable per-account identifier for this app transaction.
     ///
     /// `LiveAppTransactionClient` always supplies it. Optional so that evidence
@@ -46,12 +41,10 @@ public struct AppTransactionInfo: Equatable, Sendable, Codable {
 
     public init(
         originalPurchaseDate: Date,
-        originalAppVersion: String,
         appTransactionID: String? = nil,
         revocationDate: Date? = nil
     ) {
         self.originalPurchaseDate = originalPurchaseDate
-        self.originalAppVersion = originalAppVersion
         self.appTransactionID = appTransactionID
         self.revocationDate = revocationDate
     }
@@ -79,11 +72,9 @@ public struct AppTransactionInfo: Equatable, Sendable, Codable {
 /// `Transaction.currentEntitlements`, so absence is how revocation reaches us.
 public struct OwnedProduct: Equatable, Sendable, Codable {
     public let productID: String
-    public let purchaseDate: Date
 
-    public init(productID: String, purchaseDate: Date) {
+    public init(productID: String) {
         self.productID = productID
-        self.purchaseDate = purchaseDate
     }
 }
 

@@ -23,7 +23,6 @@ final class ChronoframeCoreEntitlementTests: XCTestCase {
     ) -> AppTransactionInfo {
         AppTransactionInfo(
             originalPurchaseDate: cutover.addingTimeInterval(offset),
-            originalAppVersion: "1.2",
             appTransactionID: id,
             revocationDate: revokedAt
         )
@@ -46,7 +45,7 @@ final class ChronoframeCoreEntitlementTests: XCTestCase {
     }
 
     private var ownedUnlock: Result<[OwnedProduct], EntitlementLookupFailure> {
-        .success([OwnedProduct(productID: unlockID, purchaseDate: now)])
+        .success([OwnedProduct(productID: unlockID)])
     }
 
     // MARK: Purchased the unlock
@@ -65,7 +64,7 @@ final class ChronoframeCoreEntitlementTests: XCTestCase {
 
     func testUnrelatedProductDoesNotUnlock() {
         let owned = Result<[OwnedProduct], EntitlementLookupFailure>.success(
-            [OwnedProduct(productID: "com.nishith.chronoframe.somethingelse", purchaseDate: now)]
+            [OwnedProduct(productID: "com.nishith.chronoframe.somethingelse")]
         )
         XCTAssertEqual(resolve(owned: owned, appTransaction: .success(appTransaction(purchasedAt: 60))), .locked)
     }
@@ -115,7 +114,7 @@ final class ChronoframeCoreEntitlementTests: XCTestCase {
             let state = EntitlementResolver.resolve(
                 ownedProducts: .success([]),
                 appTransaction: .success(AppTransactionInfo(
-                    originalPurchaseDate: purchaseDate, originalAppVersion: "2.0", appTransactionID: nil
+                    originalPurchaseDate: purchaseDate, appTransactionID: nil
                 )),
                 cachedLegacyGrant: nil,
                 unlockProductID: ChronoframeUnlock.productID,

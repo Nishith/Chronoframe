@@ -976,7 +976,7 @@ private actor LicenseUITestStoreKit: StoreKitClient {
         missingProduct ? nil : StoreProductInfo(productID: productID, displayName: "Chronoframe Unlock", displayPrice: "£14.99")
     }
     func ownedProducts() async -> Result<[OwnedProduct], EntitlementLookupFailure> {
-        .success(ownsUnlock ? [OwnedProduct(productID: ChronoframeUnlock.productID, purchaseDate: .now)] : [])
+        .success(ownsUnlock ? [OwnedProduct(productID: ChronoframeUnlock.productID)] : [])
     }
     func purchase(productID: String) async -> PurchaseOutcome {
         if cancelsPurchase { return .userCancelled }
@@ -989,7 +989,7 @@ private actor LicenseUITestStoreKit: StoreKitClient {
 
 private struct LicenseUITestAppTransaction: AppTransactionClient {
     func appTransaction() async -> Result<AppTransactionInfo, EntitlementLookupFailure> {
-        .success(AppTransactionInfo(originalPurchaseDate: .now, originalAppVersion: "2.0"))
+        .success(AppTransactionInfo(originalPurchaseDate: .now))
     }
 }
 #endif

@@ -240,13 +240,12 @@ final class EntitlementStoreTests: XCTestCase {
     }
 
     private func ownedUnlock() -> Result<[OwnedProduct], EntitlementLookupFailure> {
-        .success([OwnedProduct(productID: ChronoframeUnlock.productID, purchaseDate: now)])
+        .success([OwnedProduct(productID: ChronoframeUnlock.productID)])
     }
 
     private func legacyInfo(id: String? = "app-txn-1") -> AppTransactionInfo {
         AppTransactionInfo(
             originalPurchaseDate: cutover.addingTimeInterval(-5000),
-            originalAppVersion: "1.2",
             appTransactionID: id
         )
     }
@@ -254,7 +253,6 @@ final class EntitlementStoreTests: XCTestCase {
     private func newInfo() -> AppTransactionInfo {
         AppTransactionInfo(
             originalPurchaseDate: cutover.addingTimeInterval(5000),
-            originalAppVersion: "2.0",
             appTransactionID: "app-txn-2"
         )
     }
@@ -408,7 +406,7 @@ final class EntitlementStoreTests: XCTestCase {
     @MainActor
     func testRefreshUnlocksOnOwnedProduct() async {
         let storeKit = FakeStoreKitClient()
-        storeKit.ownedResult = .success([OwnedProduct(productID: ChronoframeUnlock.productID, purchaseDate: now)])
+        storeKit.ownedResult = .success([OwnedProduct(productID: ChronoframeUnlock.productID)])
         let appTransaction = FakeAppTransactionClient()
         appTransaction.result = .success(newInfo())
         let store = makeStore(storeKit: storeKit, appTransaction: appTransaction)
@@ -430,7 +428,7 @@ final class EntitlementStoreTests: XCTestCase {
         XCTAssertEqual(store.state, .locked)
 
         storeKit.purchaseResult = .purchased
-        storeKit.ownedResult = .success([OwnedProduct(productID: ChronoframeUnlock.productID, purchaseDate: now)])
+        storeKit.ownedResult = .success([OwnedProduct(productID: ChronoframeUnlock.productID)])
         await store.purchase()
 
         XCTAssertEqual(store.state, .unlocked(reason: .inAppPurchase))
@@ -473,7 +471,7 @@ final class EntitlementStoreTests: XCTestCase {
             // `Transaction.updates` and unlocks the store before this
             // purchase's own `.pending` outcome comes back.
             storeKit.ownedResult = .success([
-                OwnedProduct(productID: ChronoframeUnlock.productID, purchaseDate: Date())
+                OwnedProduct(productID: ChronoframeUnlock.productID)
             ])
             await store.refresh()
         }
@@ -526,7 +524,7 @@ final class EntitlementStoreTests: XCTestCase {
 
         // Now the unlock is owned and restore succeeds outright.
         storeKit.ownedResult = .success([
-            OwnedProduct(productID: ChronoframeUnlock.productID, purchaseDate: Date())
+            OwnedProduct(productID: ChronoframeUnlock.productID)
         ])
         await store.restore()
 
@@ -658,7 +656,7 @@ final class EntitlementStoreTests: XCTestCase {
         appTransaction.result = .success(newInfo())
         let store = makeStore(storeKit: storeKit, appTransaction: appTransaction)
 
-        storeKit.ownedResult = .success([OwnedProduct(productID: ChronoframeUnlock.productID, purchaseDate: now)])
+        storeKit.ownedResult = .success([OwnedProduct(productID: ChronoframeUnlock.productID)])
         await store.restore()
 
         XCTAssertEqual(storeKit.syncCallCount, 1)
@@ -739,13 +737,12 @@ final class EntitlementStoreTests: XCTestCase {
         storeKit.ownedResult = .success([])
         let store = makeStore(storeKit: storeKit, appTransaction: appTransaction)
 
-        let purchaseDate = now
         storeKit.whileOwnedProductsSuspended = { [weak store, weak storeKit] in
             guard let store, let storeKit else { return }
             // Only interleave once, or this recurses forever.
             storeKit.whileOwnedProductsSuspended = nil
             storeKit.ownedResult = .success(
-                [OwnedProduct(productID: ChronoframeUnlock.productID, purchaseDate: purchaseDate)]
+                [OwnedProduct(productID: ChronoframeUnlock.productID)]
             )
             await store.refresh()
         }
@@ -766,7 +763,6 @@ final class EntitlementStoreTests: XCTestCase {
         appTransaction.result = .success(
             AppTransactionInfo(
                 originalPurchaseDate: cutover.addingTimeInterval(-5000),
-                originalAppVersion: "1.2",
                 appTransactionID: nil
             )
         )
@@ -810,7 +806,7 @@ final class EntitlementStoreTests: XCTestCase {
     @MainActor
     func testRefreshWithdrawsRevokedAccess() async {
         let storeKit = FakeStoreKitClient()
-        storeKit.ownedResult = .success([OwnedProduct(productID: ChronoframeUnlock.productID, purchaseDate: now)])
+        storeKit.ownedResult = .success([OwnedProduct(productID: ChronoframeUnlock.productID)])
         let appTransaction = FakeAppTransactionClient()
         appTransaction.result = .success(newInfo())
         let store = makeStore(storeKit: storeKit, appTransaction: appTransaction)
@@ -948,7 +944,7 @@ final class EntitlementStoreTests: XCTestCase {
             // Restore's own read already captured "nothing owned"; an approval
             // then lands through an unrelated refresh and unlocks the store.
             storeKit.ownedResult = .success([
-                OwnedProduct(productID: ChronoframeUnlock.productID, purchaseDate: Date())
+                OwnedProduct(productID: ChronoframeUnlock.productID)
             ])
             await store.refresh()
         }
@@ -972,7 +968,7 @@ final class EntitlementStoreTests: XCTestCase {
         storeKit.whileSyncSuspended = { [weak storeKit, weak store] in
             guard let storeKit, let store else { return }
             storeKit.ownedResult = .success([
-                OwnedProduct(productID: ChronoframeUnlock.productID, purchaseDate: Date())
+                OwnedProduct(productID: ChronoframeUnlock.productID)
             ])
             await store.refresh()
         }

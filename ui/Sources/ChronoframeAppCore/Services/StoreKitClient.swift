@@ -112,10 +112,7 @@ public struct LiveStoreKitClient: StoreKitClient {
                 // finished propagating must not unlock the app.
                 guard transaction.revocationDate == nil else { continue }
                 owned.append(
-                    OwnedProduct(
-                        productID: transaction.productID,
-                        purchaseDate: transaction.purchaseDate
-                    )
+                    OwnedProduct(productID: transaction.productID)
                 )
             case .unverified:
                 sawUnverified = true
@@ -199,7 +196,6 @@ public struct LiveAppTransactionClient: AppTransactionClient {
                 return .success(
                     AppTransactionInfo(
                         originalPurchaseDate: appTransaction.originalPurchaseDate,
-                        originalAppVersion: appTransaction.originalAppVersion,
                         appTransactionID: appTransactionID,
                         // `AppTransaction` has no revocation-date property.
                         // Product refunds and Family Sharing changes are read
