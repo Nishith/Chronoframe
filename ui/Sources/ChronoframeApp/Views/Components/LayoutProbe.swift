@@ -24,8 +24,6 @@ enum LayoutProbeName: String, CaseIterable {
     case deduplicateAcceptAndNext
     case deduplicateCommitFooter
     case deduplicateStartScan
-    case deduplicateDiscardSavedReview
-    case deduplicateResumeSavedReview
 }
 
 #if DEBUG

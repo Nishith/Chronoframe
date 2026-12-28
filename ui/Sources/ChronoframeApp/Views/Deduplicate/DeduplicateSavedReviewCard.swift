@@ -3,6 +3,17 @@ import ChronoframeCore
 #endif
 import SwiftUI
 
+/// Discarding a saved review takes two steps: the card's button only asks, and
+/// the confirmation's button discards.
+@MainActor
+struct DeduplicateDiscardStep {
+    let isAsking: Binding<Bool>
+    let discard: () -> Void
+
+    func cardButtonPressed() { isAsking.wrappedValue = true }
+    func confirmed() { discard() }
+}
+
 /// Idle-screen card offering to bring back a review saved for the chosen folder.
 struct DeduplicateSavedReviewCard: View {
     let snapshot: DeduplicateReviewSnapshot
@@ -10,6 +21,10 @@ struct DeduplicateSavedReviewCard: View {
     let resume: () -> Void
     let discard: () -> Void
     @State private var isConfirmingDiscard = false
+
+    private var discardStep: DeduplicateDiscardStep {
+        DeduplicateDiscardStep(isAsking: $isConfirmingDiscard, discard: discard)
+    }
 
     var body: some View {
         MeridianSurfaceCard(style: .inner, tint: DesignTokens.ColorSystem.accentAction) {
@@ -30,18 +45,16 @@ struct DeduplicateSavedReviewCard: View {
                 HStack(spacing: 8) {
                     Spacer(minLength: 0)
                     Button(role: .destructive) {
-                        isConfirmingDiscard = true
+                        discardStep.cardButtonPressed()
                     } label: {
                         Text(LocalizedStringKey(DeduplicateReviewCopy.discardButtonTitle), bundle: .module)
                     }
                     .accessibilityIdentifier(AccessibilityIdentifiers.dedupeSavedReviewDiscard)
-                    .layoutProbe(.deduplicateDiscardSavedReview)
                     Button(action: resume) {
                         Text(LocalizedStringKey(DeduplicateReviewCopy.resumeButtonTitle), bundle: .module)
                     }
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier(AccessibilityIdentifiers.dedupeSavedReviewResume)
-                    .layoutProbe(.deduplicateResumeSavedReview)
                 }
             }
         }
@@ -50,7 +63,9 @@ struct DeduplicateSavedReviewCard: View {
             isPresented: $isConfirmingDiscard,
             titleVisibility: .visible
         ) {
-            Button(role: .destructive, action: discard) {
+            Button(role: .destructive) {
+                discardStep.confirmed()
+            } label: {
                 Text(LocalizedStringKey(DeduplicateReviewCopy.discardButtonTitle), bundle: .module)
             }
             Button(role: .cancel) {} label: {
