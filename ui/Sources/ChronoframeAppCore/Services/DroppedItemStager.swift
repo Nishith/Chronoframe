@@ -127,17 +127,12 @@ public struct DroppedItemStager {
         let encoder = JSONEncoder()
         let data = try encoder.encode(manifest)
         try data.write(to: manifestURL, options: .atomic)
-        let staged = items.count
 
-        guard staged > 0 else {
-            throw DroppedItemStagerError.stagingFailed("no droppable items after staging")
-        }
-
-        let label = humanLabel(itemCount: staged, date: date)
+        let label = humanLabel(itemCount: items.count, date: date)
         return StagedDrop(
             sourceDirectory: stagingDir,
             wasSingleFolder: false,
-            itemCount: staged,
+            itemCount: items.count,
             displayLabel: label
         )
     }

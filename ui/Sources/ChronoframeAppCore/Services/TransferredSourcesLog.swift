@@ -103,15 +103,7 @@ public struct TransferredSourcesLog: @unchecked Sendable {
 
         records.sort { $0.lastTransferredAt > $1.lastTransferredAt }
 
-        do {
-            let encoder = JSONEncoder()
-            encoder.dateEncodingStrategy = .iso8601
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            let data = try encoder.encode(records)
-            try data.write(to: url, options: .atomic)
-        } catch {
-            // Non-fatal: the transfer itself already succeeded.
-        }
+        write(records, to: url)
 
         return records
     }
@@ -125,6 +117,12 @@ public struct TransferredSourcesLog: @unchecked Sendable {
         }
         var records = load(destinationRoot: destinationRoot)
         records.removeAll { $0.sourcePath == sourcePath }
+        write(records, to: url)
+        return records
+    }
+
+    /// Best effort: a failed write never fails the transfer it records.
+    private func write(_ records: [TransferredSourceRecord], to url: URL) {
         do {
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
@@ -134,6 +132,5 @@ public struct TransferredSourcesLog: @unchecked Sendable {
         } catch {
             // Non-fatal.
         }
-        return records
     }
 }
