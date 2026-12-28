@@ -131,6 +131,8 @@ final class SetupCoordinator {
 
     private func addSourceItemsNow(_ urls: [URL]) async -> Bool {
         guard canMutateSetupDuringSession() else { return false }
+        // Set aside a folder that has gone before the list is saved again.
+        await recheckSourceReachabilityNow()
 
         // Hold security-scoped access across validation, the staging manifest
         // and bookmark creation, then release on return. (Open-panel URLs are
@@ -189,6 +191,14 @@ final class SetupCoordinator {
         guard canMutateSetupDuringSession() else { return }
         await serializedListEdit {
             guard self.canMutateSetupDuringSession() else { return }
+            await self.recheckSourceReachabilityNow()
+            // The folder whose row was clicked may just have been found gone.
+            if !self.setupStore.usingProfile,
+               self.unreachableSavedItems.contains(where: { $0.path == url.path }) {
+                self.forgetUnreachable(paths: [url.path])
+                self.removeSavedSourceEntry(atPath: url.path)
+                return
+            }
             let before = self.shownSourceItemList()
             var list = before
             list.remove(url)
@@ -472,7 +482,8 @@ final class SetupCoordinator {
     /// saved list; resolving never deletes a bookmark. The list that was last
     /// chosen wins over the older single folder, even when it holds one item.
     private func restoreSourceItems(mounting: BookmarkMounting = .allowed) {
-        let saved = resolveSavedSourceItems(mounting: mounting)
+        let resolved = resolveSavedSourceItems(mounting: mounting)
+        let saved = resolved + savedFoldersWithoutBookmark(besides: resolved)
         unreachableSavedItems = saved.filter { $0.url == nil }.map(\.bookmark)
         guard !saved.isEmpty else {
             listUnreachablePlainFolder(mounting: mounting)
@@ -567,9 +578,27 @@ final class SetupCoordinator {
         }
     }
 
+    /// Listed folders that have no saved bookmark (writing one failed). They
+    /// can't be opened, so they are listed as unreachable, never left out.
+    private func savedFoldersWithoutBookmark(besides saved: [SavedSourceItem]) -> [SavedSourceItem] {
+        let paths = preferencesStore.manualSourceItemPaths
+        // One path and no list entry is the plain folder, saved on its own.
+        guard !saved.isEmpty || paths.count > 1 else { return [] }
+        let covered = Set(saved.map(\.bookmark.path))
+        return paths.enumerated()
+            .filter { !covered.contains($0.element) }
+            .map { index, path in
+                let key = bookmarkPathResolver.sourceItemBookmarkKey(index: index)
+                return SavedSourceItem(bookmark: FolderBookmark(key: key, path: path, data: Data()), url: nil)
+            }
+    }
+
     /// Resolves one saved folder, recording whether it is now in the Trash.
     private func resolveSavedSourceItem(_ bookmark: FolderBookmark, mounting: BookmarkMounting) -> SavedSourceItem {
-        let resolved = folderAccessService.resolveBookmark(bookmark, mounting: mounting)
+        // An entry without bookmark data has nothing to resolve.
+        let resolved = bookmark.data.isEmpty
+            ? nil
+            : folderAccessService.resolveBookmark(bookmark, mounting: mounting)
         if let resolved, bookmarkPathResolver.noteIfMovedToTrash(resolved.url, savedAt: bookmark) {
             return SavedSourceItem(bookmark: bookmark, url: nil)
         }
@@ -580,6 +609,10 @@ final class SetupCoordinator {
         }
         if let refreshed = resolved.refreshedBookmark {
             preferencesStore.storeBookmark(refreshed)
+            // The saved path list follows, so the old path isn't taken for
+            // a folder without a bookmark.
+            preferencesStore.manualSourceItemPaths = preferencesStore.manualSourceItemPaths
+                .map { $0 == bookmark.path ? refreshed.path : $0 }
         }
         return SavedSourceItem(bookmark: resolved.refreshedBookmark ?? bookmark, url: resolved.url)
     }
@@ -633,7 +666,11 @@ final class SetupCoordinator {
 
     private func removeSavedSourceEntry(atPath path: String) {
         let keys = bookmarkPathResolver.sourceItemKeysInIndexOrder()
-        let remaining = keys.compactMap { preferencesStore.bookmark(for: $0) }.filter { $0.path != path }
+        let stored = keys.compactMap { preferencesStore.bookmark(for: $0) }.filter { $0.path != path }
+        // An unreachable entry may have no stored bookmark yet; it is saved now.
+        let remaining = stored + unreachableSavedItems.filter { entry in
+            entry.path != path && !stored.contains { $0.path == entry.path }
+        }
         for key in keys {
             preferencesStore.removeBookmark(for: key)
         }

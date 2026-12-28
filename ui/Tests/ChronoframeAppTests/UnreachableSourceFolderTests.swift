@@ -81,6 +81,8 @@ final class UnreachableSourceFolderTests: XCTestCase {
 
     func testRemovingTheLastReachableFolderKeepsTheUnreachableOneListed() async throws {
         let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: true)
+        // Gamma stays away as its saved entry moves up the list.
+        harness.folderAccessService.bookmarkResolutionFailures.formUnion(["manual.sourceItem.0", "manual.sourceItem.1"])
 
         for url in harness.setupStore.sourceItems {
             await appState.removeSourceItem(url)
@@ -382,6 +384,100 @@ final class UnreachableSourceFolderTests: XCTestCase {
         await appState.recheckSourceReachability()
 
         XCTAssertEqual(savedFolderNames(), ["Alpha", "Gamma"])
+    }
+
+    /// Writing a bookmark fails for a folder that is gone. The one already
+    /// saved for it must survive the rewrite, under its new key.
+    func testAFailedBookmarkWriteKeepsTheSavedOne() async throws {
+        let resolver = BookmarkPathResolver(
+            preferencesStore: harness.preferencesStore,
+            folderAccessService: harness.folderAccessService
+        )
+        let urls = try ["Alpha", "Beta"].map(makeFolder)
+        await resolver.persistSourceItemBookmarks(for: urls)
+        harness.folderAccessService.bookmarkCreationFailures["manual.sourceItem.0"] = CocoaError(.fileNoSuchFile)
+
+        await resolver.persistSourceItemBookmarks(for: [urls[1]])
+
+        XCTAssertEqual(harness.preferencesStore.bookmark(for: "manual.sourceItem.0")?.path, urls[1].path)
+        XCTAssertNil(harness.preferencesStore.bookmark(for: "manual.sourceItem.1"))
+    }
+
+    func testAddingAFolderFirstNoticesOneThatHasGone() async throws {
+        let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: false)
+        try FileManager.default.removeItem(at: root.appendingPathComponent("Gamma"))
+
+        await appState.addSourceItems([try makeFolder("Delta")])
+
+        XCTAssertEqual(harness.setupStore.sourceItems.map(\.lastPathComponent), ["Alpha", "Beta", "Delta"])
+        XCTAssertEqual(harness.setupStore.unreachableSources.map(\.name), ["Gamma"])
+        XCTAssertEqual(savedFolderNames(), ["Alpha", "Beta", "Delta", "Gamma"])
+        XCTAssertFalse(appState.canStartRun)
+    }
+
+    func testRemovingAFolderFirstNoticesOneThatHasGone() async throws {
+        let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: false)
+        try FileManager.default.removeItem(at: root.appendingPathComponent("Gamma"))
+
+        await appState.removeSourceItem(harness.setupStore.sourceItems[0])
+
+        XCTAssertEqual(harness.setupStore.sourceItems.map(\.lastPathComponent), ["Beta"])
+        XCTAssertEqual(harness.setupStore.unreachableSources.map(\.name), ["Gamma"])
+        XCTAssertEqual(savedFolderNames(), ["Beta", "Gamma"])
+    }
+
+    /// The row the person clicked turned out to be gone.
+    func testRemovingAFolderThatHasJustGoneRemovesIt() async throws {
+        let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: false)
+        let gamma = harness.setupStore.sourceItems[2]
+        try FileManager.default.removeItem(at: root.appendingPathComponent("Gamma"))
+
+        await appState.removeSourceItem(gamma)
+
+        XCTAssertTrue(harness.setupStore.unreachableSources.isEmpty)
+        XCTAssertEqual(savedFolderNames(), ["Alpha", "Beta"])
+        XCTAssertEqual(harness.preferencesStore.manualSourceItemPaths.map(Self.name), ["Alpha", "Beta"])
+    }
+
+    func testASavedPathWithoutABookmarkIsListedAtLaunch() async throws {
+        let folders = try ["Alpha", "Beta", "Gamma"].map(makeFolder)
+        for (index, folder) in folders.prefix(2).enumerated() {
+            harness.preferencesStore.storeBookmark(
+                FolderBookmark(key: "manual.sourceItem.\(index)", path: folder.path, data: Data([1]))
+            )
+        }
+        harness.preferencesStore.manualSourceItemPaths = folders.map(\.path)
+        harness.preferencesStore.lastManualDestinationPath = try makeFolder("Library").path
+
+        let appState = harness.makeAppState()
+        let restored = await waitForCondition { self.harness.setupStore.sourceItems.count == 2 }
+        XCTAssertTrue(restored)
+
+        XCTAssertEqual(harness.setupStore.unreachableSources.map(\.name), ["Gamma"])
+        XCTAssertFalse(appState.canStartRun)
+
+        // And it stays through an edit and a relaunch until it is removed.
+        await appState.removeSourceItem(harness.setupStore.sourceItems[0])
+        XCTAssertEqual(savedFolderNames(), ["Beta", "Gamma"])
+    }
+
+    /// A moved folder gets a refreshed bookmark; its old path is not a second,
+    /// unauthorized folder.
+    func testAMovedFolderIsNotAlsoListedUnderItsOldPath() async throws {
+        let moved = try makeFolder("Gamma moved")
+        harness.folderAccessService.resolvedBookmarks["manual.sourceItem.2"] = ResolvedFolderBookmark(
+            url: moved,
+            refreshedBookmark: FolderBookmark(key: "manual.sourceItem.2", path: moved.path, data: Data([9]))
+        )
+
+        let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: false)
+
+        XCTAssertTrue(harness.setupStore.unreachableSources.isEmpty)
+        XCTAssertTrue(appState.canStartRun)
+        XCTAssertEqual(
+            harness.preferencesStore.manualSourceItemPaths.map(Self.name),
+            ["Alpha", "Beta", "Gamma moved"]
+        )
     }
 
     // MARK: - Fixtures

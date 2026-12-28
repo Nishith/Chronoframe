@@ -80,12 +80,17 @@ final class BookmarkPathResolver {
     }
 
     /// Writes bookmarks for `urls` under indexes 0..<n and removes every other
-    /// `manual.sourceItem.*` key, so a shorter list leaves nothing behind.
+    /// `manual.sourceItem.*` key, so a shorter list leaves nothing behind. A
+    /// bookmark that can't be written (the folder has just gone) keeps the one
+    /// already saved for that path.
     func persistSourceItemBookmarks(for urls: [URL]) async {
         for url in urls {
             trashedFolderPaths.removeAll { $0 == url.path }
         }
         let service = folderAccessService
+        // Read before the loop overwrites the keys.
+        let savedKeys = sourceItemKeysInIndexOrder() + [bookmarkKey(for: .source, profileName: nil)]
+        let saved = savedKeys.compactMap { preferencesStore.bookmark(for: $0) }
         for (index, url) in urls.enumerated() {
             let key = sourceItemBookmarkKey(index: index)
             let bookmark = await Task.detached(priority: .userInitiated) {
@@ -93,6 +98,8 @@ final class BookmarkPathResolver {
             }.value
             if let bookmark {
                 preferencesStore.storeBookmark(bookmark)
+            } else if let kept = saved.first(where: { $0.path == url.path }) {
+                preferencesStore.storeBookmark(FolderBookmark(key: key, path: kept.path, data: kept.data))
             } else {
                 // Never leave an older bookmark under an index it no longer describes.
                 preferencesStore.removeBookmark(for: key)
