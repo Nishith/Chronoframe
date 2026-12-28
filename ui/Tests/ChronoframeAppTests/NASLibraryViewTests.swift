@@ -429,17 +429,10 @@ final class NASLibraryViewTests: XCTestCase {
         let url = try XCTUnwrap(viewModel.previewURL(for: nfd))
         XCTAssertEqual(Array(url.path.utf8), Array("/Volumes/photo/Photos/\(decomposed)".utf8))
 
-        // A group from an older assessment has no on-disk map and falls back to the NFC path.
+        // A group with no on-disk map falls back to the NFC path.
         let legacy = NASExactGroup(digest: "digest-old", size: 1_000, kind: .photo, memberRelativePaths: [composed, "2019/z.jpg"])
         let legacyURL = try XCTUnwrap(viewModel.previewURL(for: legacy))
         XCTAssertEqual(Array(legacyURL.path.utf8), Array("/Volumes/photo/Photos/\(composed)".utf8))
-    }
-
-    func testExactGroupDecodesWithoutTheOnDiskMap() throws {
-        let json = #"{"digest":"d","size":5,"kind":"photo","memberRelativePaths":["a.jpg","b.jpg"]}"#
-        let group = try JSONDecoder().decode(NASExactGroup.self, from: Data(json.utf8))
-        XCTAssertTrue(group.memberOnDiskPaths.isEmpty)
-        XCTAssertEqual(group.onDiskRelativePath(for: "a.jpg"), "a.jpg")
     }
 
     func testPreviewURLRejectsPathsEscapingTheLibraryRoot() async {

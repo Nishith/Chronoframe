@@ -320,19 +320,6 @@ public struct NASExactGroup: Codable, Sendable, Equatable, Identifiable {
     public func onDiskRelativePath(for relativePath: String) -> String {
         memberOnDiskPaths[relativePath] ?? relativePath
     }
-
-    private enum CodingKeys: String, CodingKey {
-        case digest, size, kind, memberRelativePaths, memberOnDiskPaths
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        digest = try container.decode(String.self, forKey: .digest)
-        size = try container.decode(Int64.self, forKey: .size)
-        kind = try container.decode(NASItemKind.self, forKey: .kind)
-        memberRelativePaths = try container.decode([String].self, forKey: .memberRelativePaths)
-        memberOnDiskPaths = try container.decodeIfPresent([String: String].self, forKey: .memberOnDiskPaths) ?? [:]
-    }
 }
 
 public struct NASReviewChoice: Codable, Sendable, Equatable {
