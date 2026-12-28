@@ -887,14 +887,6 @@ struct ClusterDetailPane: View {
             .clipShape(Capsule())
     }
 
-    private func confidenceColor(_ level: ConfidenceLevel) -> Color {
-        switch level {
-        case .high: return DesignTokens.ColorSystem.statusSuccess
-        case .medium: return DesignTokens.ColorSystem.statusWarning
-        case .low: return DesignTokens.ColorSystem.statusDanger
-        }
-    }
-
     private func focusedMember(in cluster: DuplicateCluster) -> PhotoCandidate? {
         if let path = focusedMemberPath, let match = cluster.members.first(where: { $0.path == path }) {
             return match

@@ -1502,6 +1502,18 @@ private struct DeduplicateDestinationCardContent: View {
     }
 }
 
+/// One trailing value-over-label figure in the paused-scan card and run-history rows.
+@MainActor
+private func metric(_ value: String, label: LocalizedStringKey) -> some View {
+    VStack(alignment: .trailing, spacing: 2) {
+        Text(value)
+            .font(.subheadline.weight(.semibold).monospacedDigit())
+        Text(label, bundle: .module)
+            .font(.caption2)
+            .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
+    }
+}
+
 private struct PausedDeduplicateReviewCard: View {
     let groupCount: Int
     let fileCount: Int
@@ -1590,16 +1602,6 @@ private struct PausedDeduplicateReviewCard: View {
             .accessibilityIdentifier(AccessibilityIdentifiers.dedupeResumePausedScanButton)
         }
         .fixedSize()
-    }
-
-    private func metric(_ value: String, label: LocalizedStringKey) -> some View {
-        VStack(alignment: .trailing, spacing: 2) {
-            Text(value)
-                .font(.subheadline.weight(.semibold).monospacedDigit())
-            Text(label, bundle: .module)
-                .font(.caption2)
-                .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
-        }
     }
 }
 
@@ -1700,16 +1702,6 @@ private struct DeduplicateRunHistoryRow: View {
         }
         .controlSize(.small)
         .accessibilityIdentifier(AccessibilityIdentifiers.dedupeUseHistoryFolderButton)
-    }
-
-    private func metric(_ value: String, label: LocalizedStringKey) -> some View {
-        VStack(alignment: .trailing, spacing: 2) {
-            Text(value)
-                .font(.subheadline.weight(.semibold).monospacedDigit())
-            Text(label, bundle: .module)
-                .font(.caption2)
-                .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
-        }
     }
 }
 

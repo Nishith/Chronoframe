@@ -413,14 +413,6 @@ private struct ClusterRow: View {
         }
     }
 
-    private func confidenceColor(_ level: ConfidenceLevel) -> Color {
-        switch level {
-        case .high: return DesignTokens.ColorSystem.statusSuccess
-        case .medium: return DesignTokens.ColorSystem.statusWarning
-        case .low: return DesignTokens.ColorSystem.statusDanger
-        }
-    }
-
     private func confidenceSymbol(_ level: ConfidenceLevel) -> String {
         switch level {
         case .high: return "checkmark.seal.fill"
@@ -433,4 +425,13 @@ private struct ClusterRow: View {
         cluster.suggestedKeeperIDs.prefix(1).contains(member.id)
     }
 
+}
+
+/// Badge and dot color for a cluster's confidence, shared by the list and detail panes.
+func confidenceColor(_ level: ConfidenceLevel) -> Color {
+    switch level {
+    case .high: return DesignTokens.ColorSystem.statusSuccess
+    case .medium: return DesignTokens.ColorSystem.statusWarning
+    case .low: return DesignTokens.ColorSystem.statusDanger
+    }
 }
