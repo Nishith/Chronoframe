@@ -319,9 +319,9 @@ Smart Events are opt-in from Settings. When enabled, preview suggests event grou
 - Date buckets.
 - Capture-time proximity.
 - An 8-hour default split threshold.
-- Specific source folder names when useful.
+- The name of the folder each file is in, when it says something.
 
-Generic names such as `DCIM`, `Camera`, `Photos`, `Imports`, `Downloads`, and `100APPLE` are ignored. If Chronoframe cannot find a meaningful name, it creates an unnamed group for the user to label. Suggestions are review metadata only until accepted, and accepted suggestions require a preview rebuild before transfer.
+Generic names such as `DCIM`, `Camera`, `Photos`, `Imports`, `Downloads`, `100APPLE` and Takeout's `Photos from 2019` are ignored. A file is never offered the name of a folder it is not in, or of a folder you chose as a source, and a file dated only by the file system gets no suggestion. If Chronoframe cannot find a meaningful name, it creates an unnamed group for the user to label. Suggestions are review metadata only until accepted, and accepted suggestions require a preview rebuild before transfer.
 
 ## Library Health
 

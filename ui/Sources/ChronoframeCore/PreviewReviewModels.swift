@@ -514,43 +514,22 @@ public enum EventSuggestionEngine {
 
             for (index, cluster) in clusters.enumerated() {
                 let groupID = "\(dateBucket)-\(index + 1)"
-                let suggestedName = bestSourceFolderName(for: cluster, chosenFolders: chosen)
-                let suggestion = EventSuggestion(
-                    groupID: groupID,
-                    suggestedName: suggestedName,
-                    source: suggestedName == nil ? .timeCluster : .sourceFolder,
-                    confidence: suggestedName == nil ? .low : .medium
-                )
-
                 for candidate in cluster {
-                    suggestionsByPath[candidate.sourcePath] = suggestion
+                    // Only the file's own folder: the others in the cluster say
+                    // nothing about where this one belongs.
+                    let folderName = sourceFolderName(for: candidate, chosenFolders: chosen)
+                    let suggestedName = folderName.flatMap { isGenericFolderName($0) ? nil : $0 }
+                    suggestionsByPath[candidate.sourcePath] = EventSuggestion(
+                        groupID: groupID,
+                        suggestedName: suggestedName,
+                        source: suggestedName == nil ? .timeCluster : .sourceFolder,
+                        confidence: suggestedName == nil ? .low : .medium
+                    )
                 }
             }
         }
 
         return suggestionsByPath
-    }
-
-    private static func bestSourceFolderName(
-        for cluster: [EventSuggestionCandidate],
-        chosenFolders: Set<String>
-    ) -> String? {
-        var counts: [String: Int] = [:]
-        for candidate in cluster {
-            let name = sourceFolderName(for: candidate, chosenFolders: chosenFolders)
-            guard let name, !isGenericFolderName(name) else { continue }
-            counts[name, default: 0] += 1
-        }
-
-        return counts
-            .sorted {
-                if $0.value == $1.value {
-                    return $0.key.localizedCaseInsensitiveCompare($1.key) == .orderedAscending
-                }
-                return $0.value > $1.value
-            }
-            .first?
-            .key
     }
 
     private static func sourceFolderName(
@@ -573,8 +552,29 @@ public enum EventSuggestionEngine {
     }
 
     private static func isGenericFolderName(_ value: String) -> Bool {
-        genericFolderNames.contains(value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+        let name = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            .precomposedStringWithCanonicalMapping
+            .lowercased()
+        return genericFolderNames.contains(name) || isTakeoutYearFolderName(name)
     }
+
+    /// Google Takeout's per-year folders, "Photos from 2019" and its
+    /// translations (`name` is lowercased).
+    private static func isTakeoutYearFolderName(_ name: String) -> Bool {
+        takeoutYearFolderPrefixes.contains { prefix in
+            guard name.hasPrefix(prefix) else { return false }
+            let year = name.dropFirst(prefix.count)
+            return year.count == 4 && year.allSatisfy { $0.isASCII && $0.isNumber }
+        }
+    }
+
+    /// English, German, Spanish and Italian.
+    private static let takeoutYearFolderPrefixes = [
+        "photos from ",
+        "fotos von ",
+        "fotos de ",
+        "foto da ",
+    ]
 
     private static let genericFolderNames: Set<String> = [
         "dcim",

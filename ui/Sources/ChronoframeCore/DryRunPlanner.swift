@@ -319,6 +319,10 @@ public struct DryRunPlanner: Sendable {
 
             if eventSuggestionMode == .suggest,
                let capturedAt = resolvedDate.date,
+               // A file system date says when the file was written (for a
+               // download, all of them at once), not when the event was.
+               resolvedDate.source != .fileSystemCreation,
+               resolvedDate.source != .fileSystemModification,
                dateBucket != namingRules.unknownDateDirectoryName,
                acceptedEventName == nil {
                 eventCandidates.append(
@@ -805,6 +809,10 @@ public struct DryRunPlanner: Sendable {
 
             if eventSuggestionMode == .suggest,
                let capturedAt = resolvedDate.date,
+               // A file system date says when the file was written (for a
+               // download, all of them at once), not when the event was.
+               resolvedDate.source != .fileSystemCreation,
+               resolvedDate.source != .fileSystemModification,
                dateBucket != namingRules.unknownDateDirectoryName,
                acceptedEventName == nil {
                 eventCandidates.append(

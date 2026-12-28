@@ -36,8 +36,11 @@ final class EventSuggestionPlanningTests: XCTestCase {
 
         let names = try suggestedNames(source: staged)
 
-        XCTAssertEqual(names["IMG_20240501_091000.jpg"], "Beach")
-        XCTAssertTrue(Set(names.values).isDisjoint(with: ["A", "B"]), "\(names)")
+        XCTAssertEqual(names, [
+            "IMG_20240501_090000.jpg": "-",
+            "IMG_20240501_091000.jpg": "Beach",
+            "IMG_20240501_092000.jpg": "-",
+        ])
     }
 
     func testOneSourceFolderOffersItsSubfoldersAndNeverItself() throws {
@@ -47,8 +50,22 @@ final class EventSuggestionPlanningTests: XCTestCase {
         let names = try suggestedNames(source: root.appendingPathComponent("A", isDirectory: true))
 
         XCTAssertEqual(names, [
-            "IMG_20240501_090000.jpg": "Beach",
+            "IMG_20240501_090000.jpg": "-",
             "IMG_20240501_091000.jpg": "Beach",
+        ])
+    }
+
+    /// A file system date says when the file was written, not when the
+    /// event was (chronoframe-planning#119).
+    func testAFileDatedOnlyByTheFileSystemGetsNoSuggestion() throws {
+        try write("source/Trip/photo.jpg")
+        try write("source/Trip/IMG_20240501_090000.jpg")
+
+        let names = try suggestedNames(source: root.appendingPathComponent("source", isDirectory: true))
+
+        XCTAssertEqual(names, [
+            "photo.jpg": "-",
+            "IMG_20240501_090000.jpg": "Trip",
         ])
     }
 
