@@ -1003,19 +1003,6 @@ public final class DeduplicateExecutor: @unchecked Sendable {
         )
     }
 
-    /// Re-stat a plan item's live path immediately before Trash and decide
-    /// whether it still identifies the regular file that was scanned
-    /// (Finding #1 / AGENTS-INVARIANT 5, 15). Returns a human-readable
-    /// reason when the item is stale and must be preserved, or `nil` when the
-    /// live file matches and is safe to trash.
-    ///
-    /// Retained as a focused test seam. Production uses quarantine +
-    /// descriptor hashing above to close the path-based TOCTOU window.
-    static func staleReason(for item: DeduplicationPlan.Item) -> String? {
-        if let reason = cheapPreflightReason(for: item) { return reason }
-        return quarantinedIdentityMismatch(item: item, url: URL(fileURLWithPath: item.path))
-    }
-
     /// Verify the receipt directory exists and is writable BEFORE we
     /// touch any user file. Probes by writing + removing a tiny file.
     static func preflightReceiptDirectory(destinationRoot: String) throws -> URL {
