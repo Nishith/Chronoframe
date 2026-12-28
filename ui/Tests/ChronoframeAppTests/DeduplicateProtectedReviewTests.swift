@@ -1,7 +1,7 @@
 import Foundation
 import XCTest
 #if canImport(ChronoframeAppCore)
-import ChronoframeAppCore
+@testable import ChronoframeAppCore
 #endif
 @testable import ChronoframeApp
 @testable import ChronoframeCore
@@ -47,7 +47,8 @@ final class DeduplicateProtectedReviewTests: XCTestCase {
     /// Members of an exact group share one identity; everything else is unique by path.
     private func scannedStore(
         _ clusters: [DuplicateCluster],
-        protecting protectedFolders: [String] = []
+        protecting protectedFolders: [String] = [],
+        sidecarOwners: [String: Set<String>] = [:]
     ) async throws -> DeduplicateSessionStore {
         var identities: [String: FileIdentity] = [:]
         for cluster in clusters {
@@ -56,9 +57,14 @@ final class DeduplicateProtectedReviewTests: XCTestCase {
                 identities[member.path] = FileIdentity(size: member.size, digest: digest)
             }
         }
+        for sidecar in sidecarOwners.keys {
+            identities[sidecar] = FileIdentity(size: 1, digest: "path-\(sidecar)")
+        }
         let engine = MockDeduplicateEngine()
         engine.clustersToEmit = clusters
-        engine.summary = DeduplicateSummary(scanSnapshot: DeduplicateScanSnapshot(identitiesByPath: identities))
+        engine.summary = DeduplicateSummary(scanSnapshot: DeduplicateScanSnapshot(
+            identitiesByPath: identities, sidecarOwners: sidecarOwners
+        ))
         let suiteName = "DeduplicateProtectedReviewTests-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defaults.removePersistentDomain(forName: suiteName)
@@ -454,6 +460,50 @@ final class DeduplicateProtectedReviewTests: XCTestCase {
 
         XCTAssertEqual(store.status, .readyToReview)
         XCTAssertEqual(store.reviewedClusters.count, 2)
+    }
+
+    /// A decision replans only the group it touched, and never a group protection cannot change.
+    // AGENTS-INVARIANT: 35
+    func testADecisionRecountsOnlyTheGroupItChanged() async throws {
+        let keeperC = PhotoCandidate(path: "/dest/x/c-keep.jpg", size: 20, modificationTime: 0)
+        let protectedC = PhotoCandidate(path: "/dest/Albums/c-prot.jpg", size: 20, modificationTime: 0)
+        let groupC = cluster(members: [keeperC, protectedC])
+        let store = try await scannedStore([groupA, groupB, groupC], protecting: [albums])
+        store.acceptSuggestions(in: .identical)
+        XCTAssertEqual(store.reviewedProtectionKeptCount(reviewedPlan: store.reviewedDeletionPlan()), 2)
+        XCTAssertEqual(store.protectionKeptPlannedClusterCount, 2, "Group B has nothing protected")
+
+        store.keepAllInCluster(groupC)
+        XCTAssertEqual(store.reviewedProtectionKeptCount(reviewedPlan: store.reviewedDeletionPlan()), 1)
+        XCTAssertEqual(store.protectionKeptPlannedClusterCount, 3, "Only group C is planned again")
+
+        store.keepAllInCluster(groupB)
+        XCTAssertEqual(store.reviewedProtectionKeptCount(), 1)
+        XCTAssertEqual(store.protectionKeptPlannedClusterCount, 3)
+    }
+
+    /// Two groups joined by a shared sidecar are counted together: the sidecar goes only when both
+    /// of its owners go, so it is counted only once both groups are accepted.
+    // AGENTS-INVARIANT: 35
+    func testGroupsThatShareASidecarAreCountedTogether() async throws {
+        let sidecar = "/dest/Albums/shared.xmp"
+        let first = PhotoCandidate(path: "/dest/x/s-dup.jpg", size: 30, modificationTime: 0, sidecarPaths: [sidecar])
+        let second = PhotoCandidate(path: "/dest/x/t-dup.jpg", size: 40, modificationTime: 0, sidecarPaths: [sidecar])
+        let firstKeeper = PhotoCandidate(path: "/dest/x/s-keep.jpg", size: 30, modificationTime: 0)
+        let secondKeeper = PhotoCandidate(path: "/dest/x/t-keep.jpg", size: 40, modificationTime: 0)
+        let one = cluster(members: [firstKeeper, first])
+        let two = cluster(members: [secondKeeper, second])
+        let store = try await scannedStore(
+            [one, two],
+            protecting: [albums],
+            sidecarOwners: [sidecar: [first.path, second.path]]
+        )
+
+        store.acceptSuggestionsForCluster(one)
+        XCTAssertEqual(store.reviewedProtectionKeptCount(), 1, "The other owner is still unreviewed")
+        store.acceptSuggestionsForCluster(two)
+        XCTAssertEqual(store.reviewedProtectionKeptCount(), 3, "Both copies and the sidecar")
+        XCTAssertEqual(store.protectionKeptPlannedClusterCount, 3, "The two groups are planned together")
     }
 
     // MARK: - Keeper star

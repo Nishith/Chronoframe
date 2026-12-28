@@ -447,7 +447,9 @@ public final class DeduplicateSessionStore: ObservableObject {
     /// Display only: what is committed stays `reviewedDeletionPlan()`. "No folder protected" keeps
     /// every choice the person made and re-reads each decision that is still the suggestion as the
     /// unprotected suggestion. The Keeps of a Keep All group are the person's choice, not protection.
-    public func reviewedProtectionKeptCount() -> Int {
+    ///
+    /// Pass `reviewedPlan` when the caller already built `reviewedDeletionPlan()`.
+    public func reviewedProtectionKeptCount(reviewedPlan: DeduplicationPlan? = nil) -> Int {
         guard protectionBlock == nil, !protection.isEmpty, let configuration = protectedScanConfiguration else {
             return 0
         }
@@ -461,34 +463,36 @@ public final class DeduplicateSessionStore: ObservableObject {
         )
         if let cached = cachedProtectionKeptCount, cached.key == key { return cached.count }
 
-        var unprotected = configuration
-        unprotected.protectedFolders = []
-        let suggested = DeduplicationPlanner.suggestedDecisions(for: clusters, configuration: configuration).byPath
-        let suggestedUnprotected = DeduplicationPlanner.suggestedDecisions(for: clusters, configuration: unprotected).byPath
-        let reviewed = reviewedClusters
-        let keptWholePaths = Set(reviewed
-            .filter { cluster in
-                keptWholeClusterIDs.contains(cluster.id)
-                    && cluster.members.allSatisfy { decisions.byPath[$0.path] == .keep }
-            }
-            .flatMap { $0.members.map(\.path) })
-        var byPath = decisions.byPath
-        for (path, decision) in decisions.byPath
-        where decision == suggested[path] && !keptWholePaths.contains(path) {
-            byPath[path] = suggestedUnprotected[path]
-        }
-        let withoutProtection = DeduplicationPlanner.plan(
-            decisions: DedupeDecisions(byPath: byPath, pairKeepOverrides: decisions.pairKeepOverrides),
-            clusters: reviewed,
-            configuration: unprotected,
-            snapshot: snapshot,
-            fanoutProtectedPaths: unreviewedMemberPaths
+        let basis = ProtectedKeepKey(
+            clusterCount: clusters.count,
+            lastClusterID: clusters.last?.id,
+            snapshotID: snapshot.generationID,
+            folders: protection.folders,
+            rawJpegAsUnit: configuration.treatRawJpegPairsAsUnit,
+            livePhotoAsUnit: configuration.treatLivePhotoPairsAsUnit
         )
-        let count = Set(withoutProtection.items.map(\.path))
-            .subtracting(reviewedDeletionPlan().items.map(\.path))
-            .count
+        if protectionKeptCounter?.basis != basis {
+            protectionKeptCounter = (basis, DeduplicateProtectionKeptCounter(
+                clusters: clusters,
+                configuration: configuration,
+                snapshot: snapshot,
+                protection: protection
+            ))
+        }
+        let count = protectionKeptCounter?.counter.count(
+            reviewedPlan: reviewedPlan ?? reviewedDeletionPlan(),
+            decisions: decisions,
+            approvedClusterIDs: approvedClusterIDs,
+            keptWholeClusterIDs: keptWholeClusterIDs
+        ) ?? 0
         cachedProtectionKeptCount = (key, count)
         return count
+    }
+
+    private var protectionKeptCounter: (basis: ProtectedKeepKey, counter: DeduplicateProtectionKeptCounter)?
+    /// Groups the kept count has planned; lets tests see a decision does not replan the review.
+    var protectionKeptPlannedClusterCount: Int {
+        protectionKeptCounter?.counter.plannedClusterCount ?? 0
     }
 
     private struct ProtectionKeptCountKey: Equatable {
