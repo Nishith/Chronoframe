@@ -90,13 +90,9 @@ struct SetupSourceItemRow: Identifiable, Equatable {
 struct SetupScreenContext {
     var sourcePath: String
     var destinationPath: String
-    var deduplicateDestinationPath: String
     var selectedProfileName: String
     var activeProfile: Profile?
     var usingDroppedSource: Bool
-    var droppedSourceLabel: String?
-    var droppedSourceItemCount: Int
-    var workerCount: Int
     var verifyCopies: Bool
     var isRunInProgress: Bool
     var availableProfileCount: Int
@@ -105,13 +101,9 @@ struct SetupScreenContext {
     init(
         sourcePath: String,
         destinationPath: String,
-        deduplicateDestinationPath: String = "",
         selectedProfileName: String,
         activeProfile: Profile? = nil,
         usingDroppedSource: Bool = false,
-        droppedSourceLabel: String? = nil,
-        droppedSourceItemCount: Int = 0,
-        workerCount: Int = 4,
         verifyCopies: Bool = true,
         isRunInProgress: Bool = false,
         availableProfileCount: Int = 0,
@@ -119,13 +111,9 @@ struct SetupScreenContext {
     ) {
         self.sourcePath = sourcePath
         self.destinationPath = destinationPath
-        self.deduplicateDestinationPath = deduplicateDestinationPath.isEmpty ? destinationPath : deduplicateDestinationPath
         self.selectedProfileName = selectedProfileName
         self.activeProfile = activeProfile
         self.usingDroppedSource = usingDroppedSource
-        self.droppedSourceLabel = droppedSourceLabel
-        self.droppedSourceItemCount = droppedSourceItemCount
-        self.workerCount = workerCount
         self.verifyCopies = verifyCopies
         self.isRunInProgress = isRunInProgress
         self.availableProfileCount = availableProfileCount
@@ -142,21 +130,13 @@ struct SetupScreenModel {
         preferencesStore: PreferencesStore,
         isRunInProgress: Bool
     ) {
-        let dedupePath = !preferencesStore.lastDeduplicateDestinationPath.isEmpty
-            ? preferencesStore.lastDeduplicateDestinationPath
-            : setupStore.destinationPath
-
         self.init(
             context: SetupScreenContext(
                 sourcePath: setupStore.sourcePath,
                 destinationPath: setupStore.destinationPath,
-                deduplicateDestinationPath: dedupePath,
                 selectedProfileName: setupStore.selectedProfileName,
                 activeProfile: setupStore.activeProfile,
                 usingDroppedSource: setupStore.usingDroppedSource,
-                droppedSourceLabel: setupStore.droppedSourceLabel,
-                droppedSourceItemCount: setupStore.droppedSourceItemCount,
-                workerCount: preferencesStore.workerCount,
                 verifyCopies: preferencesStore.verifyCopies,
                 isRunInProgress: isRunInProgress,
                 availableProfileCount: setupStore.profiles.count,

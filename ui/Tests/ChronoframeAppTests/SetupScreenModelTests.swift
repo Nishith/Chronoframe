@@ -59,8 +59,6 @@ final class SetupScreenModelTests: XCTestCase {
             selectedProfileName: profile?.name ?? "",
             activeProfile: profile,
             usingDroppedSource: dropped,
-            droppedSourceLabel: dropped ? "2 items" : nil,
-            droppedSourceItemCount: dropped ? 2 : 0,
             verifyCopies: verify,
             isRunInProgress: running,
             sourceItems: rows
@@ -270,9 +268,6 @@ final class SetupScreenModelTests: XCTestCase {
                 selectedProfileName: "",
                 activeProfile: nil,
                 usingDroppedSource: false,
-                droppedSourceLabel: nil,
-                droppedSourceItemCount: 0,
-                workerCount: 4,
                 verifyCopies: true,
                 isRunInProgress: false
             )
@@ -297,9 +292,6 @@ final class SetupScreenModelTests: XCTestCase {
                 selectedProfileName: profile.name,
                 activeProfile: profile,
                 usingDroppedSource: false,
-                droppedSourceLabel: nil,
-                droppedSourceItemCount: 0,
-                workerCount: 8,
                 verifyCopies: false,
                 isRunInProgress: false
             )
@@ -339,9 +331,6 @@ final class SetupScreenModelTests: XCTestCase {
                 selectedProfileName: "",
                 activeProfile: nil,
                 usingDroppedSource: false,
-                droppedSourceLabel: nil,
-                droppedSourceItemCount: 0,
-                workerCount: 4,
                 verifyCopies: true,
                 isRunInProgress: false
             )

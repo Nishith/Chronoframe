@@ -45,10 +45,6 @@ enum PluralPhrases {
         phrase(count, one: "1 file missing", other: "%@ files missing", locale: locale, bundle: bundle)
     }
 
-    static func workers(_ count: Int, bundle: Bundle = .module) -> String {
-        phrase(count, one: "1 worker", other: "%@ workers", bundle: bundle)
-    }
-
     // MARK: History
 
     /// "3 reports and logs · 2 reusable folders."

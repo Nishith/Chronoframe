@@ -25,8 +25,6 @@ final class PluralPhraseTests: XCTestCase {
         XCTAssertEqual(PluralPhrases.copies(3), "3 copies")
         XCTAssertEqual(PluralPhrases.months(1), "1 month")
         XCTAssertEqual(PluralPhrases.months(12), "12 months")
-        XCTAssertEqual(PluralPhrases.workers(1), "1 worker")
-        XCTAssertEqual(PluralPhrases.workers(8), "8 workers")
     }
 
     func testHistorySummaryJoinsTwoIndependentPhrases() {
@@ -219,8 +217,6 @@ final class PluralPhraseTests: XCTestCase {
         XCTAssertEqual(PluralPhrases.copies(2, bundle: de), "2 Kopien")
         XCTAssertEqual(PluralPhrases.months(1, bundle: de), "1 Monat")
         XCTAssertEqual(PluralPhrases.months(2, bundle: de), "2 Monate")
-        XCTAssertEqual(PluralPhrases.workers(1, bundle: de), "1 Arbeits-Thread")
-        XCTAssertEqual(PluralPhrases.workers(4, bundle: de), "4 Arbeits-Threads")
         XCTAssertEqual(
             PluralPhrases.historySummary(reports: 1, folders: 1, bundle: de),
             "1 Bericht oder Protokoll · 1 wiederverwendbarer Ordner."
