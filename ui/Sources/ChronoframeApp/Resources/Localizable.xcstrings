@@ -5684,6 +5684,23 @@
         }
       }
     },
+    "Removal is paused" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Entfernen ist pausiert"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removal is paused"
+          }
+        }
+      }
+    },
     "Removal is paused until the folders above are back or removed. Nothing was changed." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5697,6 +5714,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Removal is paused until the folders above are back or removed. Nothing was changed."
+          }
+        }
+      }
+    },
+    "Removal is paused until these protected folders are back or removed: %@. Nothing was changed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Entfernen ist pausiert, bis diese geschützten Ordner wieder da sind oder entfernt wurden: %@. Es wurde nichts geändert."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removal is paused until these protected folders are back or removed: %@. Nothing was changed."
+          }
+        }
+      }
+    },
+    "Removal is paused until “%@” is back or removed from your protected folders. Nothing was changed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Entfernen ist pausiert, bis „%@“ wieder da ist oder aus deinen geschützten Ordnern entfernt wurde. Es wurde nichts geändert."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removal is paused until “%@” is back or removed from your protected folders. Nothing was changed."
           }
         }
       }
@@ -5918,6 +5969,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Shift Time"
+          }
+        }
+      }
+    },
+    "Show Protected Folders" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geschützte Ordner anzeigen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Protected Folders"
           }
         }
       }
@@ -6938,6 +7006,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "With %@"
+          }
+        }
+      }
+    },
+    "Your choices are kept." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Auswahl bleibt erhalten."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your choices are kept."
           }
         }
       }

@@ -33,11 +33,25 @@ enum ProtectedFoldersCopy {
 
     static var cantCheckFolder: String { String(localized: "Can't check this folder", bundle: .module) }
 
-    static var blockedFolders: String {
-        String(
-            localized: "Removal is paused until the folders above are back or removed. Nothing was changed.",
+    /// The review shows no folder rows, so the line names the missing or unchecked folders itself.
+    static func blockedFolders(_ relativePaths: [String]) -> String {
+        if relativePaths.count == 1, let only = relativePaths.first {
+            return AppLocalization.format(
+                "Removal is paused until “%@” is back or removed from your protected folders. Nothing was changed.",
+                only,
+                bundle: .module
+            )
+        }
+        return AppLocalization.format(
+            "Removal is paused until these protected folders are back or removed: %@. Nothing was changed.",
+            relativePaths.joined(separator: ", "),
             bundle: .module
         )
+    }
+
+    /// The review's way to the list, which can only be changed on the start screen (D-PRF-26).
+    static var showProtectedFolders: String {
+        String(localized: "Show Protected Folders", bundle: .module)
     }
 
     static var blockedUnreadable: String {
@@ -113,7 +127,14 @@ enum ProtectedFoldersCopy {
     static func blockNote(for problems: [DeduplicateFolderRulesProblem]) -> String {
         if problems.contains(.unreadable) { return blockedUnreadable }
         if problems.contains(.rootUnreachable) { return blockedRootUnreachable }
-        return blockedFolders
+        return blockedFolders(problems.compactMap { problem in
+            switch problem {
+            case .protectedFolderMissing(let relativePath), .protectedFolderUnavailable(let relativePath):
+                return relativePath
+            case .unreadable, .rootUnreachable:
+                return nil
+            }
+        })
     }
 
     /// The footer line for files kept because of a protected folder; nil when none were.
@@ -126,7 +147,8 @@ enum ProtectedFoldersCopy {
     static var allStrings: [String] {
         [
             title, subtitle, addFolder, remove, startNewList, startNewListTitle, startNewListMessage,
-            cantFindFolder, cantCheckFolder, blockedFolders, blockedUnreadable, blockedRootUnreachable, rootUnreachable, saveFailed, changedBeforeCleanUp,
+            cantFindFolder, cantCheckFolder, blockedFolders(["Albums"]), blockedFolders(["Albums", "Trips"]),
+            showProtectedFolders, blockedUnreadable, blockedRootUnreachable, rootUnreachable, saveFailed, changedBeforeCleanUp,
             refusal(for: .outsideRoot), refusal(for: .isTheRoot), refusal(for: .alreadyProtected),
             refusal(for: .isALink), refusal(for: .notAFolder),
             removeLabel(relativePath: "Albums"),

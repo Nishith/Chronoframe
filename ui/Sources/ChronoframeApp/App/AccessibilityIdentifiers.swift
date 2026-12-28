@@ -120,6 +120,7 @@ enum AccessibilityIdentifiers {
     static let dedupeRemoveProtectedFolderButton = "dedupeRemoveProtectedFolderButton"
     static let dedupeStartNewProtectedListButton = "dedupeStartNewProtectedListButton"
     static let dedupeProtectionBlockNote = "dedupeProtectionBlockNote"
+    static let dedupeShowProtectedFoldersButton = "dedupeShowProtectedFoldersButton"
     static let dedupeProtectThisFolderButton = "dedupeProtectThisFolderButton"
     static let dedupeProtectedBadge = "dedupeProtectedBadge"
     static let dedupeProtectedKeptNote = "dedupeProtectedKeptNote"
@@ -282,6 +283,7 @@ enum AccessibilityIdentifiers {
         dedupeRestoredBanner, dedupeRestoredBannerDismiss, dedupeSavedReviewDiscard, dedupeSavedReviewResume,
         dedupeProtectedFoldersCard, dedupeAddProtectedFolderButton, dedupeProtectedFolderRow,
         dedupeRemoveProtectedFolderButton, dedupeStartNewProtectedListButton, dedupeProtectionBlockNote,
+        dedupeShowProtectedFoldersButton,
         dedupeProtectThisFolderButton, dedupeProtectedBadge, dedupeProtectedKeptNote,
         dedupeLanes, dedupeLanesAcceptSafe, dedupeLanesQuickReview,
         dedupeLanesQuickReviewNearlyIdentical, quickReviewAcceptRest, dedupeFreeBatchCommit, dedupeUnlockAll,

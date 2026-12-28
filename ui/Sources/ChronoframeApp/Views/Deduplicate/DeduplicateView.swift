@@ -544,7 +544,8 @@ struct DeduplicateView: View {
             TrustProofSurface(items: TrustProofModel.deduplicateSafetySummary(
                 reviewedGroups: reviewedCount,
                 unreviewedGroups: unreviewedCount,
-                willDeleteCount: toDelete
+                willDeleteCount: toDelete,
+                isRemovalPaused: sessionStore.protectionBlock != nil
             ), isCondensed: condensedTrustSummary)
             .padding(.horizontal, DesignTokens.Spacing.md)
 
@@ -559,11 +560,19 @@ struct DeduplicateView: View {
             }
 
             if let block = sessionStore.protectionBlock {
-                Text(ProtectedFoldersCopy.blockNote(for: block.problems))
-                    .font(.callout)
-                    .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier(AccessibilityIdentifiers.dedupeProtectionBlockNote)
+                VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
+                    Text(ProtectedFoldersCopy.blockNote(for: block.problems))
+                        .font(.callout)
+                        .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier(AccessibilityIdentifiers.dedupeProtectionBlockNote)
+                    // The review is kept; the start screen's card changes the list, then Resume.
+                    Button(ProtectedFoldersCopy.showProtectedFolders) {
+                        sessionStore.pauseReview()
+                    }
+                    .buttonStyle(.borderedMicroDelight)
+                    .accessibilityIdentifier(AccessibilityIdentifiers.dedupeShowProtectedFoldersButton)
+                }
             }
 
             ViewThatFits(in: .horizontal) {
@@ -720,8 +729,9 @@ struct DeduplicateView: View {
             reviewedBytes: bytes,
             freeBatch: freeBatchFooterOffer(toDelete: toDelete)?.batch
         )
-        let title = Self.commitFooterTitle(fileCount: counts.files, hardDelete: hardDelete)
-        let detail = Self.commitFooterDetail(byteCount: counts.bytes, hardDelete: hardDelete)
+        let isRemovalPaused = sessionStore.protectionBlock != nil
+        let title = Self.commitFooterTitle(fileCount: counts.files, hardDelete: hardDelete, isRemovalPaused: isRemovalPaused)
+        let detail = Self.commitFooterDetail(byteCount: counts.bytes, hardDelete: hardDelete, isRemovalPaused: isRemovalPaused)
         let reviewed = reviewedCount == 1
             ? String(localized: "1 group reviewed", bundle: .module)
             : String(localized: "\(reviewedCount) groups reviewed", bundle: .module)
@@ -1249,7 +1259,11 @@ extension DeduplicateView {
             : String(localized: "Moving files to Trash…", bundle: .module)
     }
 
-    static func commitFooterTitle(fileCount: Int, hardDelete: Bool) -> String {
+    static func commitFooterTitle(fileCount: Int, hardDelete: Bool, isRemovalPaused: Bool = false) -> String {
+        // A blocked plan is empty however many groups were accepted.
+        if isRemovalPaused {
+            return String(localized: "Removal is paused", bundle: .module)
+        }
         guard fileCount > 0 else {
             return String(localized: "Nothing will move to Trash yet", bundle: .module)
         }
@@ -1300,7 +1314,10 @@ extension DeduplicateView {
         return notes
     }
 
-    static func commitFooterDetail(byteCount: Int64, hardDelete: Bool) -> String {
+    static func commitFooterDetail(byteCount: Int64, hardDelete: Bool, isRemovalPaused: Bool = false) -> String {
+        if isRemovalPaused {
+            return String(localized: "Your choices are kept.", bundle: .module)
+        }
         guard byteCount > 0 else {
             // ByteCountFormatter renders 0 as the words "Zero KB" — guide the
             // user toward the next step instead of printing that.

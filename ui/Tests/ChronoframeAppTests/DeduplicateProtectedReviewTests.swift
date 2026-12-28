@@ -398,6 +398,64 @@ final class DeduplicateProtectedReviewTests: XCTestCase {
         XCTAssertEqual(store.reviewedProtectionKeptCount(), 0, "The count follows the folder list")
     }
 
+    // MARK: - Removal paused (chronoframe-planning#110)
+
+    /// Accepted groups and a blocked plan: the footer says removal is paused, not that nothing is
+    /// selected yet or that a suggestion still has to be accepted.
+    // AGENTS-INVARIANT: 35
+    func testBlockedFooterSaysRemovalIsPausedAfterGroupsWereAccepted() async throws {
+        let store = try await scannedStore([groupA, groupB])
+        store.applyFolderRules(ResolvedDeduplicateFolderRules(
+            protectedFolders: [albums],
+            preferredFolders: [],
+            problems: [.protectedFolderMissing(relativePath: "Albums")]
+        ))
+        store.acceptSuggestions(in: .identical)
+        let plan = store.reviewedDeletionPlan()
+        XCTAssertTrue(plan.items.isEmpty, "premise: a blocked plan is empty")
+
+        let paused = store.protectionBlock != nil
+        XCTAssertEqual(
+            DeduplicateView.commitFooterTitle(fileCount: plan.count, hardDelete: false, isRemovalPaused: paused),
+            "Removal is paused"
+        )
+        XCTAssertEqual(
+            DeduplicateView.commitFooterDetail(byteCount: plan.totalBytes, hardDelete: false, isRemovalPaused: paused),
+            "Your choices are kept."
+        )
+        let safety = TrustProofModel.deduplicateSafetySummary(
+            reviewedGroups: store.reviewedClusters.count,
+            unreviewedGroups: 0,
+            willDeleteCount: plan.count,
+            isRemovalPaused: paused
+        )
+        XCTAssertFalse(safety.contains { $0.id == "reviewed_only" }, "No \"groups will be processed\" while paused")
+        XCTAssertTrue(safety.contains { $0.id == "trash_only" })
+    }
+
+    /// "Show Protected Folders" pauses the review, the start screen's card removes the entry, and the
+    /// review resumes where it was.
+    // AGENTS-INVARIANT: 35
+    func testAReviewLeftToFixTheFoldersResumesWithItsChoices() async throws {
+        let store = try await scannedStore([groupA, groupB], protecting: [albums])
+        store.applyFolderRules(ResolvedDeduplicateFolderRules(
+            protectedFolders: [albums],
+            preferredFolders: [],
+            problems: [.protectedFolderMissing(relativePath: "Albums")]
+        ))
+        store.acceptSuggestions(in: .identical)
+
+        store.pauseReview()
+        XCTAssertTrue(store.hasPausedReview)
+        store.applyFolderRules(rules(protecting: []))
+        XCTAssertNil(store.protectionBlock)
+        XCTAssertTrue(store.pausedReviewMatches(configuration: DeduplicateConfiguration(destinationPath: root)))
+        store.resumePausedReview()
+
+        XCTAssertEqual(store.status, .readyToReview)
+        XCTAssertEqual(store.reviewedClusters.count, 2)
+    }
+
     // MARK: - Keeper star
 
     func testSuggestedStarSitsOnTheProtectedMemberOfAnExactGroup() async throws {
