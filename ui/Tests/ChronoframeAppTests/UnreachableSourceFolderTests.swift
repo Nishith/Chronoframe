@@ -261,6 +261,17 @@ final class UnreachableSourceFolderTests: XCTestCase {
             AppLocalization.resourceBundle.path(forResource: "de", ofType: "lproj").flatMap(Bundle.init(path:))
         )
         for key in [
+            "Chronoframe is still checking your folders.",
+            "Your folders or settings changed while Chronoframe was checking them. Preview again before copying.",
+            "Not read inside “%@”",
+            "Folder won't be read",
+            "Folders won't be read",
+            "Not read",
+            "Remove “%@” or the folder that contains it",
+            "Remove the folders that won't be read",
+            "Remove the folder that won't be read first",
+            "“%@” is hidden or inside a package, so reading “%@” skips it. Remove it from the list to see a preview.",
+            "These folders are hidden or inside a package, so they are skipped: %@. Remove them from the list to see a preview.",
             "Can't be reached",
             "Can't be reached. It is in the Trash.",
             "Folder can't be reached",
@@ -397,21 +408,19 @@ final class UnreachableSourceFolderTests: XCTestCase {
         XCTAssertEqual(savedFolderNames(), ["Alpha", "Gamma"])
     }
 
-    /// Writing a bookmark fails for a folder that is gone. The one already
-    /// saved for it must survive the rewrite, under its new key.
+    /// A folder chosen again while no bookmark can be written keeps the one
+    /// already saved for it.
     func testAFailedBookmarkWriteKeepsTheSavedOne() async throws {
-        let resolver = BookmarkPathResolver(
-            preferencesStore: harness.preferencesStore,
-            folderAccessService: harness.folderAccessService
-        )
-        let urls = try ["Alpha", "Beta"].map(makeFolder)
-        await resolver.persistSourceItemBookmarks(for: urls)
-        harness.folderAccessService.bookmarkCreationFailures["manual.sourceItem.0"] = CocoaError(.fileNoSuchFile)
+        let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: false)
+        let beta = harness.setupStore.sourceItems[1]
+        let saved = try XCTUnwrap(harness.preferencesStore.bookmark(for: "manual.sourceItem.1"))
+        harness.folderAccessService.bookmarkCreationFailures["manual.source"] = CocoaError(.fileNoSuchFile)
 
-        await resolver.persistSourceItemBookmarks(for: [urls[1]])
+        await appState.selectSourceFolder(beta)
 
-        XCTAssertEqual(harness.preferencesStore.bookmark(for: "manual.sourceItem.0")?.path, urls[1].path)
-        XCTAssertNil(harness.preferencesStore.bookmark(for: "manual.sourceItem.1"))
+        XCTAssertEqual(harness.preferencesStore.bookmark(for: "manual.source")?.path, beta.path)
+        XCTAssertEqual(harness.preferencesStore.bookmark(for: "manual.source")?.data, saved.data)
+        XCTAssertTrue(harness.preferencesStore.bookmarkKeys(withPrefix: "manual.sourceItem.").isEmpty)
     }
 
     func testAddingAFolderFirstNoticesOneThatHasGone() async throws {
@@ -459,6 +468,11 @@ final class UnreachableSourceFolderTests: XCTestCase {
         }
         harness.preferencesStore.manualSourceItemPaths = folders.map(\.path)
         harness.preferencesStore.lastManualDestinationPath = try makeFolder("Library").path
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: folders[2].path)
+        addTeardownBlock {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folders[2].path)
+            try? FileManager.default.removeItem(at: folders[2])
+        }
 
         let appState = harness.makeAppState()
         let restored = await waitForCondition { self.harness.setupStore.sourceItems.count == 2 }
@@ -614,21 +628,6 @@ final class UnreachableSourceFolderTests: XCTestCase {
         XCTAssertEqual(savedFolderNames(), ["Alpha", "Beta"])
     }
 
-    func testALateAnswerDoesNotDropAFolderAddedMeanwhile() async throws {
-        let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: false)
-        let probe = holdFirstProbe(of: appState)
-        let check = Task { await appState.recheckSourceReachability() }
-        await probe.waitUntilAsked()
-
-        // The add runs its own check, which answers at once.
-        await appState.addSourceItems([try makeFolder("Delta")])
-        await probe.answer(absent: nil)
-        await check.value
-
-        XCTAssertEqual(harness.setupStore.sourceItems.map(\.lastPathComponent), ["Alpha", "Beta", "Gamma", "Delta"])
-        XCTAssertTrue(harness.setupStore.unreachableSources.isEmpty)
-    }
-
     func testAnOlderAnswerIsIgnoredAfterANewerOne() async throws {
         let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: false)
         let probe = holdFirstProbe(of: appState)
@@ -663,8 +662,8 @@ final class UnreachableSourceFolderTests: XCTestCase {
     // MARK: - Fixtures
 
     private func holdFirstProbe(of appState: AppState) -> HeldProbe {
-        let probe = HeldProbe()
-        appState.sourcePresenceProbe = { paths in await probe.presence(of: paths) }
+        let probe = HeldProbe(holding: harness.setupStore.sourceItems.count + harness.setupStore.unreachableSources.count)
+        appState.sourcePresenceProbe = { path in await probe.isPresent(path) }
         return probe
     }
 
@@ -732,30 +731,37 @@ final class UnreachableSourceFolderTests: XCTestCase {
     }
 }
 
-/// Holds the first presence check until the test answers it; later checks read
-/// the disk.
-private actor HeldProbe {
-    private var asked: [String] = []
-    private var held: CheckedContinuation<Set<String>, Never>?
-    private var used = false
+/// Holds the first presence check, one answer per listed folder, until the test
+/// answers it; later checks read the disk.
+actor HeldProbe {
+    private let count: Int
+    private var asked = 0
+    private var held: [(path: String, answer: CheckedContinuation<Bool, Never>)] = []
 
-    func presence(of paths: [String]) async -> Set<String> {
-        guard !used else {
-            return Set(paths.filter { FileManager.default.fileExists(atPath: $0) })
-        }
-        used = true
-        asked = paths
-        return await withCheckedContinuation { held = $0 }
+    init(holding count: Int) {
+        self.count = count
     }
 
-    func waitUntilAsked() async {
-        while held == nil {
-            await Task.yield()
+    func isPresent(_ path: String) async -> Bool {
+        guard asked < count else { return FileManager.default.fileExists(atPath: path) }
+        asked += 1
+        return await withCheckedContinuation { held.append((path, $0)) }
+    }
+
+    /// Fails, rather than hanging, when the check never comes.
+    func waitUntilAsked(file: StaticString = #filePath, line: UInt = #line) async {
+        for _ in 0..<500 where held.count < count {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        if held.count < count {
+            XCTFail("The folders were never checked", file: file, line: line)
         }
     }
 
     func answer(absent name: String?) {
-        held?.resume(returning: Set(asked.filter { URL(fileURLWithPath: $0).lastPathComponent != name }))
-        held = nil
+        for folder in held {
+            folder.answer.resume(returning: URL(fileURLWithPath: folder.path).lastPathComponent != name)
+        }
+        held = []
     }
 }

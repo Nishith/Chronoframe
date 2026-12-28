@@ -678,7 +678,7 @@ struct SetupReadinessSection: View {
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent)
-        .disabled(!model.canStartRun || isRunInProgress)
+        .disabled(!model.canStartRun || isRunInProgress || model.context.isCheckingSourceFolders)
         .accessibilityIdentifier(AccessibilityIdentifiers.previewButton)
         .accessibilityLabel("Preview plan")
         .accessibilityHint(previewHint)

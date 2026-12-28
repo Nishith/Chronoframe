@@ -264,10 +264,7 @@ struct SetupView: View {
     /// contact sheet reads the first listed folder instead.
     private var contactSheetFolder: URL? {
         guard DroppedItemStager.isStagingPath(setupStore.sourcePath) else { return nil }
-        return setupStore.sourceItems.first { item in
-            var isDirectory: ObjCBool = false
-            return FileManager.default.fileExists(atPath: item.path, isDirectory: &isDirectory) && isDirectory.boolValue
-        }
+        return setupStore.sourceItems.first { !setupStore.looseFileItems.contains($0) }
     }
 
     private var contactSheetPath: String {

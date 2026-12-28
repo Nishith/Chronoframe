@@ -258,8 +258,13 @@ final class AppStateTests: XCTestCase {
     }
 
     @MainActor
-    func testBootstrapRestoresManualBookmarksAndRefreshesHistory() {
+    func testBootstrapRestoresManualBookmarksAndRefreshesHistory() throws {
         let harness = AppStateHarness()
+        let newCard = FileManager.default.temporaryDirectory
+            .appendingPathComponent("NewCard-\(UUID().uuidString)", isDirectory: true)
+            .resolvingSymlinksInPath()
+        try FileManager.default.createDirectory(at: newCard, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: newCard) }
         harness.preferencesStore.storeBookmark(
             FolderBookmark(key: "manual.source", path: "/Volumes/OldCard", data: Data([0x01]))
         )
@@ -267,8 +272,8 @@ final class AppStateTests: XCTestCase {
             FolderBookmark(key: "manual.destination", path: "/Volumes/OldArchive", data: Data([0x02]))
         )
         harness.folderAccessService.resolvedBookmarks["manual.source"] = ResolvedFolderBookmark(
-            url: URL(fileURLWithPath: "/Volumes/NewCard"),
-            refreshedBookmark: FolderBookmark(key: "manual.source", path: "/Volumes/NewCard", data: Data([0x11]))
+            url: newCard,
+            refreshedBookmark: FolderBookmark(key: "manual.source", path: newCard.path, data: Data([0x11]))
         )
         harness.folderAccessService.resolvedBookmarks["manual.destination"] = ResolvedFolderBookmark(
             url: URL(fileURLWithPath: "/Volumes/NewArchive"),
@@ -277,11 +282,11 @@ final class AppStateTests: XCTestCase {
 
         let appState = harness.makeAppState()
 
-        XCTAssertEqual(appState.setupStore.sourcePath, "/Volumes/NewCard")
+        XCTAssertEqual(appState.setupStore.sourcePath, newCard.path)
         XCTAssertEqual(appState.setupStore.destinationPath, "/Volumes/NewArchive")
-        XCTAssertEqual(appState.preferencesStore.lastManualSourcePath, "/Volumes/NewCard")
+        XCTAssertEqual(appState.preferencesStore.lastManualSourcePath, newCard.path)
         XCTAssertEqual(appState.preferencesStore.lastManualDestinationPath, "/Volumes/NewArchive")
-        XCTAssertEqual(appState.preferencesStore.bookmark(for: "manual.source")?.path, "/Volumes/NewCard")
+        XCTAssertEqual(appState.preferencesStore.bookmark(for: "manual.source")?.path, newCard.path)
         XCTAssertEqual(appState.preferencesStore.bookmark(for: "manual.destination")?.path, "/Volumes/NewArchive")
         XCTAssertEqual(appState.historyStore.destinationRoot, "/Volumes/NewArchive")
     }
@@ -307,7 +312,7 @@ final class AppStateTests: XCTestCase {
     }
 
     @MainActor
-    func testBootstrapForgetsOrganizeFoldersThatAreNowInTheTrash() {
+    func testBootstrapForgetsATrashedDestinationAndBlocksOnATrashedSource() {
         let harness = AppStateHarness()
         saveTrashedFolder(harness, key: "manual.source", name: "Old Card")
         saveTrashedFolder(harness, key: "manual.destination", name: "Old Library")
@@ -318,12 +323,13 @@ final class AppStateTests: XCTestCase {
 
         XCTAssertEqual(appState.setupStore.sourcePath, "")
         XCTAssertEqual(appState.setupStore.destinationPath, "", "A copy must never go to the Trash")
-        XCTAssertEqual(harness.preferencesStore.lastManualSourcePath, "")
+        XCTAssertEqual(harness.setupStore.unreachableSources.map(\.isInTrash), [true])
+        XCTAssertFalse(appState.canStartRun)
         XCTAssertEqual(harness.preferencesStore.lastManualDestinationPath, "")
         XCTAssertNil(harness.preferencesStore.bookmark(for: "manual.destination"))
         XCTAssertEqual(appState.historyStore.destinationRoot, "")
         XCTAssertTrue(appState.transientErrorMessage?.contains("“Old Library” is in the Trash") == true)
-        XCTAssertTrue(appState.transientErrorMessage?.contains("“Old Card” is in the Trash") == true)
+        XCTAssertTrue(appState.transientErrorMessage?.contains("“Old Card” is in the Trash. Put it back") == true)
     }
 
     /// A folder the person chose inside the Trash on purpose is left alone.
@@ -1380,12 +1386,17 @@ final class AppStateTests: XCTestCase {
     }
 
     @MainActor
-    func testFacadeRoutesProfileAndHistoryActionsAcrossCollaborators() async {
+    func testFacadeRoutesProfileAndHistoryActionsAcrossCollaborators() async throws {
         let harness = AppStateHarness()
+        let card = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Card-\(UUID().uuidString)", isDirectory: true)
+            .resolvingSymlinksInPath()
+        try FileManager.default.createDirectory(at: card, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: card) }
         harness.repository.profiles = [
-            Profile(name: "travel", sourcePath: "/Volumes/Card", destinationPath: "/Volumes/Trips")
+            Profile(name: "travel", sourcePath: card.path, destinationPath: "/Volumes/Trips")
         ]
-        harness.preferencesStore.storeBookmark(FolderBookmark(key: "manual.source", path: "/Volumes/Card", data: Data([0x01])))
+        harness.preferencesStore.storeBookmark(FolderBookmark(key: "manual.source", path: card.path, data: Data([0x01])))
         harness.preferencesStore.storeBookmark(FolderBookmark(key: "manual.destination", path: "/Volumes/Trips", data: Data([0x02])))
         let appState = harness.makeAppState()
 
@@ -1395,7 +1406,7 @@ final class AppStateTests: XCTestCase {
         appState.saveCurrentPathsAsProfile()
 
         let record = TransferredSourceRecord(
-            sourcePath: "/Volumes/Card",
+            sourcePath: card.path,
             firstTransferredAt: Date(),
             lastTransferredAt: Date(),
             runCount: 1,
@@ -1407,7 +1418,7 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(appState.selection, .organize)
         XCTAssertEqual(appState.organizeSubSelection, .setup)
         XCTAssertEqual(appState.setupStore.selectedProfileName, "")
-        XCTAssertEqual(appState.setupStore.sourcePath, "/Volumes/Card")
+        XCTAssertEqual(appState.setupStore.sourcePath, card.path)
         XCTAssertEqual(harness.repository.savedProfiles.last?.name, "archive")
     }
 

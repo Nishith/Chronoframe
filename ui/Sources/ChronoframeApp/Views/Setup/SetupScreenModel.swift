@@ -103,6 +103,8 @@ struct SetupScreenContext {
     var sourceItems: [SetupSourceItemRow]
     /// Listed folders that can't be reached; each blocks preview and copy.
     var unreachableSources: [UnreachableSourceFolder]
+    /// A preview or copy is waiting to hear whether the folders are there.
+    var isCheckingSourceFolders: Bool
 
     init(
         sourcePath: String,
@@ -118,7 +120,8 @@ struct SetupScreenContext {
         isRunInProgress: Bool = false,
         availableProfileCount: Int = 0,
         sourceItems: [SetupSourceItemRow] = [],
-        unreachableSources: [UnreachableSourceFolder] = []
+        unreachableSources: [UnreachableSourceFolder] = [],
+        isCheckingSourceFolders: Bool = false
     ) {
         self.sourcePath = sourcePath
         self.destinationPath = destinationPath
@@ -134,6 +137,7 @@ struct SetupScreenContext {
         self.availableProfileCount = availableProfileCount
         self.sourceItems = sourceItems
         self.unreachableSources = unreachableSources
+        self.isCheckingSourceFolders = isCheckingSourceFolders
     }
 }
 
@@ -165,7 +169,8 @@ struct SetupScreenModel {
                 isRunInProgress: isRunInProgress,
                 availableProfileCount: setupStore.profiles.count,
                 sourceItems: Self.sourceItemRows(for: setupStore),
-                unreachableSources: setupStore.blockingUnreachableSources
+                unreachableSources: setupStore.blockingUnreachableSources,
+                isCheckingSourceFolders: setupStore.isCheckingSourceFolders
             )
         )
     }
@@ -177,24 +182,22 @@ struct SetupScreenModel {
     @MainActor
     private static func sourceItemRows(for setupStore: SetupStore) -> [SetupSourceItemRow] {
         if setupStore.activeProfile == nil, !setupStore.sourceItems.isEmpty {
-            return setupStore.sourceItems.map(row(for:))
+            return setupStore.sourceItems.map { row(for: $0, isFolder: !setupStore.looseFileItems.contains($0)) }
         }
         let sourcePath = setupStore.sourcePath
         if !sourcePath.isEmpty, !DroppedItemStager.isStagingPath(sourcePath) {
-            return [row(for: URL(fileURLWithPath: sourcePath))]
+            return [row(for: URL(fileURLWithPath: sourcePath), isFolder: true)]
         }
         return []
     }
 
-    private static func row(for url: URL) -> SetupSourceItemRow {
-        var isDirectory: ObjCBool = false
-        let exists = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
+    private static func row(for url: URL, isFolder: Bool) -> SetupSourceItemRow {
         let name = url.lastPathComponent
         return SetupSourceItemRow(
             id: url.path,
             name: name.isEmpty ? url.path : name,
             parent: (url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath,
-            isFolder: exists ? isDirectory.boolValue : true
+            isFolder: isFolder
         )
     }
 
@@ -222,7 +225,7 @@ struct SetupScreenModel {
 
     var sourceStepState: SetupStepState {
         if isBlocked {
-            return .needed(String(localized: "Can't be reached", bundle: .module), .warning)
+            return .needed(UnreachableSourceText.summaryValue(context.unreachableSources), .warning)
         }
         if context.usingDroppedSource || !context.sourcePath.isEmpty {
             return .ready("", .success)

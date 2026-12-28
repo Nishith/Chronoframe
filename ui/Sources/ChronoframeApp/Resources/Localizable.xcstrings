@@ -1,6 +1,116 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Chronoframe is still checking your folders." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe prüft noch deine Ordner."
+          }
+        }
+      }
+    },
+    "Your folders or settings changed while Chronoframe was checking them. Preview again before copying." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Ordner oder Einstellungen haben sich geändert, während Chronoframe sie geprüft hat. Erstelle vor dem Kopieren eine neue Vorschau."
+          }
+        }
+      }
+    },
+    "Not read inside “%@”" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird in „%@“ nicht gelesen"
+          }
+        }
+      }
+    },
+    "Folder won't be read" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordner wird nicht gelesen"
+          }
+        }
+      }
+    },
+    "Folders won't be read" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordner werden nicht gelesen"
+          }
+        }
+      }
+    },
+    "Not read" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht gelesen"
+          }
+        }
+      }
+    },
+    "Remove “%@” or the folder that contains it" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entferne „%@“ oder den Ordner, der ihn enthält"
+          }
+        }
+      }
+    },
+    "Remove the folders that won't be read" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entferne die Ordner, die nicht gelesen werden"
+          }
+        }
+      }
+    },
+    "Remove the folder that won't be read first" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entferne zuerst den Ordner, der nicht gelesen wird"
+          }
+        }
+      }
+    },
+    "“%@” is hidden or inside a package, so reading “%@” skips it. Remove it from the list to see a preview." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ ist versteckt oder liegt in einem Paket und wird deshalb beim Lesen von „%@“ übersprungen. Entferne ihn aus der Liste, um eine Vorschau zu sehen."
+          }
+        }
+      }
+    },
+    "These folders are hidden or inside a package, so they are skipped: %@. Remove them from the list to see a preview." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Ordner sind versteckt oder liegen in einem Paket und werden deshalb übersprungen: %@. Entferne sie aus der Liste, um eine Vorschau zu sehen."
+          }
+        }
+      }
+    },
     "“%@” is in the Trash. Put it back and Chronoframe will use it again." : {
       "extractionState" : "manual",
       "localizations" : {

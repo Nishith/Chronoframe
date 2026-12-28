@@ -4,18 +4,22 @@ import ChronoframeCore
 import Foundation
 import Combine
 
-/// A saved source folder a run can't use right now: it can't be reached, or it
-/// overlaps the destination. It stays listed, and nothing is previewed or
-/// copied until it can join the list or is removed.
+/// A saved source folder a run can't use right now: it can't be reached, it
+/// overlaps the destination, or a listed folder would skip it. It stays listed,
+/// and nothing is previewed or copied until it can join the list or is removed.
 public struct UnreachableSourceFolder: Identifiable, Equatable, Sendable {
     public let path: String
     public let isInTrash: Bool
     public let overlapsDestination: Bool
+    /// The listed folder this one is inside, where reading that folder never
+    /// looks (a hidden folder or a package).
+    public let unreadInside: String?
 
-    public init(path: String, isInTrash: Bool = false, overlapsDestination: Bool = false) {
+    public init(path: String, isInTrash: Bool = false, overlapsDestination: Bool = false, unreadInside: String? = nil) {
         self.path = path
         self.isInTrash = isInTrash
         self.overlapsDestination = overlapsDestination
+        self.unreadInside = unreadInside
     }
 
     public var id: String { path }
@@ -45,6 +49,11 @@ public final class SetupStore: ObservableObject {
     /// The folders the user has listed to organize. Independent of the selected
     /// profile, which stays single-folder (D-CLP-21).
     @Published public private(set) var sourceItems: [URL] = []
+    /// Those of `sourceItems` that are loose files rather than folders, so
+    /// Setup never has to ask the disk while it draws.
+    @Published public private(set) var looseFileItems: Set<URL> = []
+    /// True while a preview or copy waits to hear whether the folders are there.
+    @Published public private(set) var isCheckingSourceFolders = false
 
     /// Saved folders of that list that can't be reached, kept apart from
     /// `sourceItems`, which holds only what a run would read.
@@ -70,8 +79,13 @@ public final class SetupStore: ObservableObject {
         self.droppedSourceItemCount = droppedSourceItemCount
     }
 
-    public func setSourceItems(_ items: [URL]) {
+    public func setSourceItems(_ items: [URL], looseFiles: Set<URL> = []) {
+        looseFileItems = looseFiles
         sourceItems = items
+    }
+
+    public func setCheckingSourceFolders(_ isChecking: Bool) {
+        isCheckingSourceFolders = isChecking
     }
 
     public func setUnreachableSources(_ folders: [UnreachableSourceFolder]) {

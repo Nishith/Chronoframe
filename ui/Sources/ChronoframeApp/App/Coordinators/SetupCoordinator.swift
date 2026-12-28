@@ -18,30 +18,28 @@ final class SetupCoordinator {
     /// The staging directory this coordinator built for the current folder
     /// list, so it can be removed when the list is rebuilt or shrinks.
     private var stagingDirectory: URL?
-    /// Saved folders that can't be reached (an unmounted drive, or the Trash).
-    /// They are kept in the saved list, never inferred missing, written back
-    /// after every edit of the visible list, and listed in Setup, where each
-    /// blocks preview and copy until it is back or removed.
-    private var unreachableSavedItems: [FolderBookmark] = [] {
-        didSet {
-            overlappingPaths.formIntersection(unreachableSavedItems.map(\.path))
-            publishUnreachableSources()
-        }
-    }
-    /// Those of them that are there but overlap the destination: they are
-    /// described as that, and reported once.
-    private var overlappingPaths: Set<String> = [] {
+    /// The person's own source folders, in order: the only in-memory form of
+    /// them, one folder or several (chronoframe-planning#127). Each is listed
+    /// (part of a run) or blocking it; one leaves only when the person removes
+    /// or replaces it, or a listed folder comes to cover it. `SetupStore` shows
+    /// this list and `records` saves it; nothing else writes either.
+    private var sources: [SavedSource] = [] {
         didSet { publishUnreachableSources() }
     }
-    private static let sourceItemKeyPrefix = "manual.sourceItem."
-    /// Which of the given paths are on disk, asked off the main actor: a share
-    /// whose server is asleep can take a long time to answer. Tests replace it
-    /// to control when the answer arrives.
-    var sourcePresenceProbe: @Sendable ([String]) async -> Set<String> = { paths in
-        await Task.detached(priority: .userInitiated) {
-            Set(paths.filter { FileManager.default.fileExists(atPath: $0) })
-        }.value
+    private lazy var records = SavedSourceRecords(
+        preferencesStore: preferencesStore,
+        resolver: bookmarkPathResolver,
+        folderAccessService: folderAccessService,
+        isStagingPath: { [droppedItemStager] in droppedItemStager.isStagingPath($0) }
+    )
+    /// Whether a path is on disk, asked off the main actor: a share whose
+    /// server is asleep can take a long time to answer. Tests replace it to
+    /// control when the answer arrives.
+    var sourcePresenceProbe: @Sendable (String) async -> Bool = { path in
+        await SourcePresenceCheck.shared.exists(path)
     }
+    /// A path with no answer after this long counts as one that can't be reached.
+    var sourceProbeTimeout: Duration = .seconds(4)
     /// The checks asked for and the newest one applied, so a slow answer never
     /// overrides a later one.
     private var probeCount = 0
@@ -82,11 +80,14 @@ final class SetupCoordinator {
         droppedItemStager.cleanupAllStagingDirectories()
         if restoreBookmarks {
             bookmarkPathResolver.restoreManualPaths(into: setupStore, mounting: .never)
-            restoreSourceItems(mounting: .never)
         }
-        refreshProfiles()
-        if restoreBookmarks, let activeProfile = setupStore.activeProfile {
-            bookmarkPathResolver.restoreProfilePaths(named: activeProfile.name, into: setupStore, mounting: .never)
+        loadProfiles()
+        if restoreBookmarks {
+            if let activeProfile = setupStore.activeProfile {
+                bookmarkPathResolver.restoreProfilePaths(named: activeProfile.name, into: setupStore, mounting: .never)
+            } else if !setupStore.usingProfile {
+                restoreSources(mounting: .never)
+            }
         }
         reloadHistory(destinationRoot: setupStore.destinationPath)
     }
@@ -152,7 +153,7 @@ final class SetupCoordinator {
     private func addSourceItemsNow(_ urls: [URL]) async -> Bool {
         guard canMutateSetupDuringSession() else { return false }
         // Set aside a folder that has gone before the list is saved again.
-        await recheckSourceReachabilityNow()
+        await recheckSourcesNow()
 
         // Hold security-scoped access across validation, the staging manifest
         // and bookmark creation, then release on return. (Open-panel URLs are
@@ -161,8 +162,8 @@ final class SetupCoordinator {
         defer { for url in accessed { url.stopAccessingSecurityScopedResource() } }
 
         let leavingProfile = setupStore.usingProfile
-        let before = currentSourceItemList()
-        var list = before
+        let before = leavingProfile ? await profileSources() : sources
+        var next = before
         var rejections: [String] = []
         for url in urls {
             if url.startAccessingSecurityScopedResource() { accessed.append(url) }
@@ -174,10 +175,29 @@ final class SetupCoordinator {
                 rejections.append(message)
                 continue
             }
+            // Whether it may join; `settle` decides what it then covers.
+            var list = SourceItemList(items: next.compactMap(\.listedURL))
             do {
                 try list.add(url, destinationPath: setupStore.destinationPath)
             } catch {
                 rejections.append(error.localizedDescription)
+                continue
+            }
+            let added = url.resolvingSymlinksInPath().standardizedFileURL
+            let made = await records.makeBookmark(for: added)
+            let bookmark = made
+                ?? records.storedBookmark(forPath: added.path)
+                ?? FolderBookmark(key: "", path: added.path, data: Data())
+            var source = SavedSource(
+                bookmark: FolderBookmark(key: bookmark.key, path: added.path, data: bookmark.data),
+                state: .listed(added, isFile: false)
+            )
+            // A folder chosen again replaces its entry, listed or not.
+            if let index = next.firstIndex(where: { $0.path == added.path }) {
+                source.id = next[index].id
+                next[index] = source
+            } else {
+                next.append(source)
             }
         }
         if !rejections.isEmpty {
@@ -188,18 +208,15 @@ final class SetupCoordinator {
 
         // Leaving a profile applies the list even when it equals the profile's
         // own folder, as long as nothing was rejected.
-        guard list != before || (leavingProfile && rejections.isEmpty) else { return false }
-        if leavingProfile {
-            adoptProfileDestination()
+        let changed = Self.savedContent(next) != Self.savedContent(before)
+            || (leavingProfile && rejections.isEmpty)
+        guard changed || next != before, canMutateSetupDuringSession() else { return false }
+        guard leavingProfile else {
+            return commit(next) && changed
         }
-        let applied = await applySourceItems(list)
-        if applied {
-            if leavingProfile {
-                setupStore.clearProfileSelection()
-            }
-            preferencesStore.lastSelectedProfileName = ""
-        }
-        return applied
+        guard changed else { return false }
+        adoptProfileDestination()
+        return commit(next, leavingProfile: true)
     }
 
     private static func isExistingFile(_ url: URL) -> Bool {
@@ -211,26 +228,20 @@ final class SetupCoordinator {
         guard canMutateSetupDuringSession() else { return }
         await serializedListEdit {
             guard self.canMutateSetupDuringSession() else { return }
-            await self.recheckSourceReachabilityNow()
-            // The folder whose row was clicked may just have been found gone.
-            if !self.setupStore.usingProfile,
-               self.unreachableSavedItems.contains(where: { $0.path == url.path }) {
-                self.forgetUnreachable(paths: [url.path])
-                self.removeSavedSourceEntry(atPath: url.path)
+            let path = url.resolvingSymlinksInPath().standardizedFileURL.path
+            if self.setupStore.usingProfile {
+                let before = await self.profileSources()
+                let next = before.filter { $0.path != path && $0.path != url.path }
+                guard next != before, self.canMutateSetupDuringSession() else { return }
+                self.adoptProfileDestination()
+                self.commit(next, leavingProfile: true)
                 return
             }
-            let before = self.shownSourceItemList()
-            var list = before
-            list.remove(url)
-            guard list != before else { return }
-            let leavingProfile = self.setupStore.usingProfile
-            if leavingProfile {
-                self.adoptProfileDestination()
-            }
-            if await self.applySourceItems(list), leavingProfile {
-                self.setupStore.clearProfileSelection()
-                self.preferencesStore.lastSelectedProfileName = ""
-            }
+            // By identity: the recheck may find the folder gone or moved.
+            let clicked = self.sources.first { $0.path == path || $0.path == url.path }?.id
+            await self.recheckSourcesNow()
+            guard let clicked else { return }
+            self.removeSource(withID: clicked)
         }
     }
 
@@ -248,14 +259,31 @@ final class SetupCoordinator {
         return await task.value
     }
 
-    /// Runs `replace`, which swaps the whole folder list from outside Setup
-    /// (History's "Use Again"), after any list edit in flight has finished, so
-    /// a suspended add or remove cannot write its stale list over it. A profile
-    /// that `replace` leaves keeps the destination Setup shows, as add/remove do.
-    func replaceSourceList(_ replace: @escaping @MainActor () -> Void) async {
+    /// History's "Use as source again": the folder at `path` replaces the list,
+    /// after any list edit in flight. It is looked up like a saved folder, so
+    /// one that can't be opened is listed as such.
+    func replaceSources(withPath path: String) async {
         await serializedListEdit {
-            self.adoptProfileDestination()
-            replace()
+            guard self.canMutateSetupDuringSession() else { return }
+            let url = URL(fileURLWithPath: path)
+            var bookmark = self.records.storedBookmark(forPath: path)
+            if bookmark == nil {
+                bookmark = await self.records.makeBookmark(for: url)
+            }
+            var source = SavedSource(
+                bookmark: bookmark ?? FolderBookmark(key: "", path: path, data: Data()),
+                state: .unreachable
+            )
+            let answer = await self.ask(about: path)
+            guard self.canMutateSetupDuringSession() else { return }
+            if let isThere = answer {
+                source = self.lookUp(source, mounting: .allowed, isThere: isThere)
+            }
+            let leavingProfile = self.setupStore.usingProfile
+            if leavingProfile {
+                self.adoptProfileDestination()
+            }
+            self.commit([source], leavingProfile: leavingProfile)
         }
     }
 
@@ -291,28 +319,34 @@ final class SetupCoordinator {
     /// while a profile is active leaves profile mode while preserving the
     /// profile's source folder and bookmark as the manual source.
     private func adoptProfileSource() async {
-        let name = setupStore.selectedProfileName
+        guard setupStore.usingProfile else { return }
+        let next = await profileSources()
+        guard canMutateSetupDuringSession() else { return }
+        if next.isEmpty {
+            // A profile with no folder of its own brings the manual list back.
+            setupStore.clearProfileSelection()
+            restoreSources(mounting: .never)
+        } else {
+            commit(next, leavingProfile: true)
+        }
+    }
+
+    /// The folder Setup shows while a profile is active, as a list to edit.
+    private func profileSources() async -> [SavedSource] {
         let path = setupStore.sourcePath
-        guard setupStore.usingProfile, !name.isEmpty else { return }
-        guard !path.isEmpty, !droppedItemStager.isStagingPath(path) else {
-            return
+        guard !path.isEmpty, !droppedItemStager.isStagingPath(path) else { return [] }
+        let url = URL(fileURLWithPath: path)
+        let profileKey = bookmarkPathResolver.bookmarkKey(for: .source, profileName: setupStore.selectedProfileName)
+        var bookmark = records.storedBookmark(forPath: path, preferring: [profileKey])
+        if bookmark == nil {
+            bookmark = await records.makeBookmark(for: url)
         }
-        preferencesStore.lastManualSourcePath = path
-        let manualKey = bookmarkPathResolver.bookmarkKey(for: .source, profileName: nil)
-        let profileKey = bookmarkPathResolver.bookmarkKey(for: .source, profileName: name)
-        if preferencesStore.bookmark(for: manualKey)?.path != path {
-            if let bookmark = preferencesStore.bookmark(for: profileKey), bookmark.path == path {
-                preferencesStore.storeBookmark(FolderBookmark(key: manualKey, path: bookmark.path, data: bookmark.data))
-            } else {
-                preferencesStore.removeBookmark(for: manualKey)
-            }
-        }
-        await bookmarkPathResolver.persistSourceItemBookmarks(for: [])
-        preferencesStore.manualSourceItemPaths = [path]
-        unreachableSavedItems = []
-        let sourceURL = URL(fileURLWithPath: path)
-        setupStore.sourceURL = sourceURL
-        setupStore.setSourceItems([sourceURL])
+        let source = SavedSource(
+            bookmark: bookmark ?? FolderBookmark(key: "", path: path, data: Data()),
+            state: .unreachable
+        )
+        guard let isThere = await ask(about: path) else { return [source] }
+        return [lookUp(source, mounting: .never, isThere: isThere)]
     }
 
     func selectSourceFolder(_ url: URL) async {
@@ -340,147 +374,235 @@ final class SetupCoordinator {
             setTransientErrorMessage(error.localizedDescription)
             return
         }
+        let chosen = list.items[0]
+        let made = await records.makeBookmark(for: chosen)
+        let bookmark = made
+            ?? records.storedBookmark(forPath: chosen.path)
+            ?? FolderBookmark(key: "", path: chosen.path, data: Data())
 
+        guard canMutateSetupDuringSession() else { return }
         let leavingProfile = setupStore.usingProfile
         if leavingProfile {
             adoptProfileDestination()
         }
-        // An explicit replacement: it also ends the saved list's unreachable entries.
-        unreachableSavedItems = []
-        let applied = await applySourceItems(list)
-        if applied {
-            if leavingProfile {
-                setupStore.clearProfileSelection()
-            }
+        // An explicit replacement: it also ends the list's unreachable entries.
+        let source = SavedSource(
+            bookmark: FolderBookmark(key: bookmark.key, path: chosen.path, data: bookmark.data),
+            state: .listed(chosen, isFile: false)
+        )
+        commit([source], leavingProfile: leavingProfile)
+    }
+
+    // MARK: - The one list
+
+    /// What is saved about each entry, whatever the order.
+    private static func savedContent(_ sources: [SavedSource]) -> [String] {
+        sources.map { "\($0.path)\u{0}\($0.bookmark.data.base64EncodedString())" }.sorted()
+    }
+
+    /// The one way to change the list after launch: decides what may run, shows
+    /// it, then saves it. False when nothing was changed.
+    @discardableResult
+    private func commit(_ next: [SavedSource], leavingProfile: Bool = false) -> Bool {
+        // Asked here, after every wait an edit made: a run may have started, or
+        // a profile may have been selected, whose folder Setup now shows.
+        guard canMutateSetupDuringSession(), leavingProfile || !setupStore.usingProfile else { return false }
+        let settled = settle(next)
+        guard show(settled) else { return false }
+        if leavingProfile {
+            setupStore.clearProfileSelection()
             preferencesStore.lastSelectedProfileName = ""
         }
-    }
-
-    /// Drops the saved list's unreachable entries after the list was replaced
-    /// outside this coordinator (a folder chosen from History), as an explicit
-    /// replacement here does.
-    func forgetUnreachableSavedItems() {
-        unreachableSavedItems = []
-    }
-
-    /// The folder list as the user sees it. With a profile active the list is
-    /// seeded from the profile's own folder (what Setup shows), never from the
-    /// manual state the profile hides. After a relaunch with one plain folder
-    /// the store's list is empty, so that remembered folder seeds it; otherwise
-    /// adding a second folder would silently drop the first.
-    private func currentSourceItemList() -> SourceItemList {
-        var list = SourceItemList()
-        if setupStore.usingProfile {
-            let path = setupStore.sourcePath
-            if !path.isEmpty, !droppedItemStager.isStagingPath(path) {
-                try? list.add(URL(fileURLWithPath: path), destinationPath: "")
-            }
-            return list
+        for gone in sources where !settled.contains(where: { $0.path == gone.path }) {
+            bookmarkPathResolver.forgetTrashed(path: gone.path)
         }
-        if !setupStore.sourceItems.isEmpty {
-            return SourceItemList(items: setupStore.sourceItems)
-        }
-        let remembered = preferencesStore.lastManualSourcePath
-        // A saved list of other folders means the last plain folder was replaced.
-        let saved = preferencesStore.manualSourceItemPaths
-        if !remembered.isEmpty, !droppedItemStager.isStagingPath(remembered),
-           saved.isEmpty || saved == [remembered] {
-            try? list.add(URL(fileURLWithPath: remembered), destinationPath: "")
-        }
-        return list
-    }
-
-    /// The list a remove button acts on: `currentSourceItemList()`, or the one
-    /// plain folder still shown when it can't be reached. Adding a folder checks
-    /// that it is on disk, which would make an unreachable one impossible to
-    /// remove (chronoframe-planning#85).
-    private func shownSourceItemList() -> SourceItemList {
-        let list = currentSourceItemList()
-        let path = setupStore.sourcePath
-        guard list.items.isEmpty, !path.isEmpty, !droppedItemStager.isStagingPath(path) else { return list }
-        return SourceItemList(items: [URL(fileURLWithPath: path)])
-    }
-
-    /// `persist: false` is for rebuilding the list at launch from what is
-    /// already saved: it stages and shows the list but writes no bookmarks or
-    /// paths, so entries that could not be reached this session stay saved.
-    @discardableResult
-    private func applySourceItems(_ list: SourceItemList, persist: Bool = true) async -> Bool {
-        let items = list.items
-        let previousStagingDirectory = stagingDirectory
-
-        if items.isEmpty {
-            removeStagingDirectory(previousStagingDirectory)
-            setupStore.sourcePath = ""
-            setupStore.sourceURL = nil
-            setupStore.clearDroppedSource()
-            if persist {
-                preferencesStore.lastManualSourcePath = ""
-                bookmarkPathResolver.removeBookmark(for: .source, profileName: nil)
-                // Unreachable folders are listed with their own remove button,
-                // so removing the last reachable one leaves them saved.
-                await persistSavedList([])
-            }
-        } else if !list.needsStaging {
-            let url = items[0]
-            removeStagingDirectory(previousStagingDirectory)
-            setupStore.sourcePath = url.path
-            setupStore.sourceURL = url
-            setupStore.clearDroppedSource()
-            if persist {
-                // A folder chosen again is no longer unreachable.
-                forgetUnreachable(paths: [url.path])
-                preferencesStore.lastManualSourcePath = url.path
-                await bookmarkPathResolver.persistBookmark(for: url, role: .source, profileName: nil)
-                if unreachableSavedItems.isEmpty {
-                    await bookmarkPathResolver.persistSourceItemBookmarks(for: [])
-                    preferencesStore.manualSourceItemPaths = [url.path]
-                } else {
-                    await persistSavedList(items)
-                }
-            }
-        } else {
-            let staged: StagedDrop
-            do {
-                staged = try droppedItemStager.stage(urls: items)
-            } catch {
-                setTransientErrorMessage(UserFacingErrorMessage.message(for: error, context: .droppedItems))
-                return false
-            }
-            removeStagingDirectory(previousStagingDirectory)
-            stagingDirectory = staged.sourceDirectory
-            setupStore.sourcePath = staged.sourceDirectory.path
-            setupStore.sourceURL = staged.sourceDirectory
-            setupStore.droppedSourceLabel = SourceItemList.summaryLabel(count: items.count)
-            setupStore.droppedSourceItemCount = items.count
-            if persist {
-                forgetUnreachable(paths: Set(items.map(\.path)))
-                // The saved list, not `lastManualSourcePath` (which never holds
-                // a staging path), is what launch restores for a staged list.
-                await persistSavedList(items)
-            }
-        }
-
-        setupStore.setSourceItems(items)
+        sources = records.save(settled)
+        retainSourceAccess()
         return true
     }
 
-    /// Saves the visible items and then the unreachable entries after them.
-    private func persistSavedList(_ items: [URL]) async {
-        await bookmarkPathResolver.persistSourceItemBookmarks(for: items)
-        var paths = items.map(\.path)
-        var moved: [FolderBookmark] = []
-        for bookmark in unreachableSavedItems {
-            let key = bookmarkPathResolver.sourceItemBookmarkKey(index: paths.count)
-            let entry = FolderBookmark(key: key, path: bookmark.path, data: bookmark.data)
-            preferencesStore.storeBookmark(entry)
-            moved.append(entry)
-            paths.append(bookmark.path)
+    /// Applies what a look at the disk found (launch, or a later check). Nothing
+    /// is written unless a bookmark or path changed.
+    private func apply(_ looked: [SavedSource], over before: [String]) {
+        guard canMutateSetupDuringSession() else { return }
+        var settled = settle(looked)
+        if !show(settled) {
+            // Nothing could be shown: no folder may drop out of the list.
+            settled = looked.map { source in
+                var source = source
+                if source.listedURL != nil { source.state = .unreachable }
+                return source
+            }
+            _ = show(settled)
         }
-        // A bookmark refreshed when the folder returns is saved under its
-        // entry's key, so the entry must carry the key it has now.
-        unreachableSavedItems = moved
-        preferencesStore.manualSourceItemPaths = paths
+        let saved = Set(before)
+        if Self.savedContent(settled).allSatisfy(saved.contains) {
+            sources = settled
+        } else {
+            sources = records.save(settled)
+        }
+        retainSourceAccess()
+    }
+
+    /// Rebuilds the list from what is saved, at launch (staging is wiped on
+    /// every launch) or when a profile is left.
+    private func restoreSources(mounting: BookmarkMounting) {
+        let saved = records.load(mounting: mounting)
+            .map { SavedSource(bookmark: $0, state: .unreachable) }
+        let looked = saved.map { lookUp($0, mounting: mounting, isThere: false) }
+        apply(looked, over: Self.savedContent(saved))
+    }
+
+    /// Looks one entry up: listed when its folder is there and can be opened.
+    /// Never deletes anything (an inaccessible folder is not a missing one).
+    private func lookUp(_ source: SavedSource, mounting: BookmarkMounting, isThere: Bool) -> SavedSource {
+        var next = source
+        next.state = .unreachable
+        // An entry without bookmark data has nothing to resolve.
+        guard !source.bookmark.data.isEmpty else {
+            if SavedSourceDisk.canRead(source.path) {
+                next.state = .listed(URL(fileURLWithPath: source.path), isFile: false)
+            }
+            return next
+        }
+        guard let resolved = folderAccessService.resolveBookmark(source.bookmark, mounting: mounting) else {
+            // A local folder that was gone and is back at its path: its old
+            // bookmark is dead, and it is usable if the app can still open it.
+            if source.wasMissing, !BookmarkPathResolver.shouldPreserveUnresolvedBookmark(source.bookmark),
+               SavedSourceDisk.canRead(source.path) {
+                next.bookmark.data = Data()
+                next.state = .listed(URL(fileURLWithPath: source.path), isFile: false)
+                next.wasMissing = false
+            } else {
+                next.wasMissing = source.wasMissing
+                    || !(isThere || FileManager.default.fileExists(atPath: source.path))
+            }
+            return next
+        }
+        next.wasMissing = false
+        let url = resolved.url
+        if bookmarkPathResolver.noteIfMovedToTrash(url, savedAt: source.bookmark) {
+            next.state = .inTrash
+            return next
+        }
+        bookmarkPathResolver.forgetTrashed(path: source.path)
+        let didAccess = url.startAccessingSecurityScopedResource()
+        defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
+        guard (isThere && url.path == source.path) || FileManager.default.fileExists(atPath: url.path) else {
+            return next
+        }
+        // A folder that was only moved or renamed is followed.
+        next.bookmark = FolderBookmark(
+            key: source.bookmark.key,
+            path: url.resolvingSymlinksInPath().standardizedFileURL.path,
+            data: resolved.refreshedBookmark?.data ?? source.bookmark.data
+        )
+        next.state = .listed(url, isFile: false)
+        return next
+    }
+
+    /// Decides which of the folders that are there may run together, by the
+    /// rules of `SourceItemList`: one that overlaps the destination blocks, one
+    /// a listed folder covers is dropped, and one a listed folder would skip
+    /// blocks. An overlap with the destination is reported when it is new.
+    private func settle(_ next: [SavedSource]) -> [SavedSource] {
+        let reportedOverlaps = Set(sources.filter { $0.state == .overlapsDestination }.map(\.path))
+        // Whether a listed folder skips one is decided again each time: the one
+        // that did may have just been removed.
+        var settled = next.map { source in
+            var source = source
+            if case .unread = source.state {
+                source.state = .listed(URL(fileURLWithPath: source.path), isFile: false)
+            }
+            return source
+        }
+        var list = SourceItemList()
+        var messages: [String] = []
+        for index in settled.indices {
+            guard let url = settled[index].listedURL else { continue }
+            do {
+                try list.add(url, destinationPath: setupStore.destinationPath)
+            } catch SourceItemListError.insideListed {
+                continue
+            } catch SourceItemListError.overlapsDestination(let name) {
+                settled[index].state = .overlapsDestination
+                if !reportedOverlaps.contains(settled[index].path) {
+                    messages.append(SourceItemListError.overlapsDestination(name: name).localizedDescription)
+                }
+            } catch {
+                // It went away again; its row says so.
+                settled[index].state = .unreachable
+            }
+        }
+        var claimed = Set<String>()
+        var covered = Set<UUID>()
+        for index in settled.indices {
+            guard let url = settled[index].listedURL else { continue }
+            let resolved = url.resolvingSymlinksInPath().standardizedFileURL
+            if let parent = list.items.first(where: { resolved.path.hasPrefix($0.path + "/") }) {
+                if SavedSourceDisk.reading(parent, reaches: resolved) {
+                    covered.insert(settled[index].id)
+                } else {
+                    settled[index].state = .unread(inside: parent.lastPathComponent)
+                }
+            } else if claimed.insert(resolved.path).inserted {
+                settled[index].state = .listed(resolved, isFile: SavedSourceDisk.isFile(resolved))
+                settled[index].bookmark.path = resolved.path
+            } else {
+                covered.insert(settled[index].id)
+            }
+        }
+        if !messages.isEmpty {
+            setTransientErrorMessage(messages.joined(separator: "\n"))
+        }
+        return settled.filter { !covered.contains($0.id) }
+    }
+
+    /// Shows the listed folders in Setup, staging them when there is more than
+    /// one. An unchanged list is left alone: staging it afresh would drop a
+    /// finished preview. False when it could not be staged.
+    private func show(_ next: [SavedSource]) -> Bool {
+        let items = next.compactMap(\.listedURL)
+        let files = Set(next.compactMap { source -> URL? in
+            guard case let .listed(url, isFile) = source.state, isFile else { return nil }
+            return url
+        })
+        let needsStaging = items.count > 1 || !files.isEmpty
+        let isShown = items == setupStore.sourceItems && (needsStaging
+            ? stagingDirectory != nil && setupStore.sourcePath == stagingDirectory?.path
+            : setupStore.sourcePath == (items.first?.path ?? "") && !setupStore.usingDroppedSource)
+        if !isShown {
+            if needsStaging {
+                let staged: StagedDrop
+                do {
+                    staged = try droppedItemStager.stage(urls: items)
+                } catch {
+                    setTransientErrorMessage(UserFacingErrorMessage.message(for: error, context: .droppedItems))
+                    return false
+                }
+                removeStagingDirectory(stagingDirectory)
+                stagingDirectory = staged.sourceDirectory
+                setupStore.sourcePath = staged.sourceDirectory.path
+                setupStore.sourceURL = staged.sourceDirectory
+                setupStore.droppedSourceLabel = SourceItemList.summaryLabel(count: items.count)
+                setupStore.droppedSourceItemCount = items.count
+            } else {
+                removeStagingDirectory(stagingDirectory)
+                setupStore.sourcePath = items.first?.path ?? ""
+                setupStore.sourceURL = items.first
+                setupStore.clearDroppedSource()
+            }
+        }
+        setupStore.setSourceItems(items, looseFiles: files)
+        return true
+    }
+
+    /// Session access to the listed folders and the destination. Never mounts.
+    private func retainSourceAccess() {
+        bookmarkPathResolver.retainManualScopedAccess(
+            sources: sources.filter { $0.listedURL != nil }.map(\.bookmark),
+            mounting: .never
+        )
     }
 
     /// Removes a staging directory this coordinator created. Anything outside
@@ -496,249 +618,46 @@ final class SetupCoordinator {
         stagingDirectory = nil
     }
 
-    /// Rebuilds the saved folder list at launch (staging is wiped on every
-    /// launch) or after a profile is cleared. Items that do not resolve this
-    /// session (an unmounted drive, a deleted file) are skipped but stay in the
-    /// saved list; resolving never deletes a bookmark. The list that was last
-    /// chosen wins over the older single folder, even when it holds one item.
-    private func restoreSourceItems(mounting: BookmarkMounting = .allowed) {
-        let resolved = resolveSavedSourceItems(mounting: mounting)
-        let saved = resolved + savedFoldersWithoutBookmark(besides: resolved)
-        unreachableSavedItems = saved.filter { $0.url == nil }.map(\.bookmark)
-        guard !saved.isEmpty else {
-            listUnreachablePlainFolder(mounting: mounting)
-            return
-        }
-
-        let reachable: [FoundSourceFolder] = saved.compactMap { item in
-            item.url.map { (bookmark: item.bookmark, url: $0) }
-        }
-        guard !reachable.isEmpty else {
-            // Nothing reachable: do not fall back to an older folder the user replaced.
-            if !setupStore.usingProfile, !setupStore.usingDroppedSource {
-                setupStore.sourcePath = ""
-                setupStore.sourceURL = nil
-            }
-            clearStaleSourceItems()
-            return
-        }
-
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            await self.serializedListEdit { await self.applyRestoredSourceItems(reachable) }
-        }
-    }
-
-    private func applyRestoredSourceItems(_ reachable: [FoundSourceFolder]) async {
-        // Bail unless the manual view is still current: a selected
-        // profile owns the source (D-CLP-21), and a different list
-        // applied since must not be overwritten.
-        guard !setupStore.usingProfile else { return }
-        var accessed: [URL] = []
-        defer { for url in accessed { url.stopAccessingSecurityScopedResource() } }
-        for folder in reachable where folder.url.startAccessingSecurityScopedResource() {
-            accessed.append(folder.url)
-        }
-        var list = SourceItemList()
-        let (rejected, overlapping) = admit(reachable, into: &list)
-        if !setupStore.sourceItems.isEmpty,
-           setupStore.sourceItems != list.items || setupStore.usingDroppedSource {
-            // A stale list must not outlive the folder a run will use;
-            // a newer staged list (or a profile) is left as it is.
-            clearStaleSourceItems()
-            return
-        }
-        unreachableSavedItems += rejected
-        overlappingPaths = overlapping
-        if !(await applySourceItems(list, persist: false)) {
-            // Nothing could be shown: no folder may drop out of both lists.
-            unreachableSavedItems += reachable.map(\.bookmark).filter { !rejected.contains($0) }
-        }
-    }
-
-    private typealias FoundSourceFolder = (bookmark: FolderBookmark, url: URL)
-
-    /// Adds saved folders that are on disk to `list`, and returns those that
-    /// can't join it: they stay listed rather than vanish. One inside a listed
-    /// folder is dropped, since the parent covers it. An overlap with the
-    /// destination is reported when it is new.
-    private func admit(
-        _ folders: [FoundSourceFolder],
-        into list: inout SourceItemList
-    ) -> (rejected: [FolderBookmark], overlapping: Set<String>) {
-        var rejected: [FolderBookmark] = []
-        var overlapping: Set<String> = []
-        var messages: [String] = []
-        for folder in folders {
-            do {
-                try list.add(folder.url, destinationPath: setupStore.destinationPath)
-            } catch SourceItemListError.insideListed {
-                continue
-            } catch SourceItemListError.overlapsDestination(let name) {
-                rejected.append(folder.bookmark)
-                overlapping.insert(folder.bookmark.path)
-                if !overlappingPaths.contains(folder.bookmark.path) {
-                    messages.append(SourceItemListError.overlapsDestination(name: name).localizedDescription)
-                }
-            } catch {
-                // It went away again; its row says so.
-                rejected.append(folder.bookmark)
-            }
-        }
-        if !messages.isEmpty {
-            setTransientErrorMessage(messages.joined(separator: "\n"))
-        }
-        return (rejected, overlapping)
-    }
-
-    private struct SavedSourceItem {
-        let bookmark: FolderBookmark
-        /// Nil when the bookmark did not resolve this time.
-        let url: URL?
-    }
-
-    /// Resolves the saved folder list in index order without removing anything:
-    /// a bookmark that does not resolve is reported, not deleted (an
-    /// inaccessible folder is not a missing one).
-    private func resolveSavedSourceItems(mounting: BookmarkMounting) -> [SavedSourceItem] {
-        let prefix = Self.sourceItemKeyPrefix
-        let keys = preferencesStore.bookmarkKeys(withPrefix: prefix)
-            .compactMap { key -> (index: Int, key: String)? in
-                Int(key.dropFirst(prefix.count)).map { ($0, key) }
-            }
-            .sorted { $0.index < $1.index }
-            .map(\.key)
-        return keys.compactMap { key in
-            guard let bookmark = preferencesStore.bookmark(for: key) else { return nil }
-            return resolveSavedSourceItem(bookmark, mounting: mounting)
-        }
-    }
-
-    /// Listed folders that have no saved bookmark (writing one failed). They
-    /// can't be opened, so they are listed as unreachable, never left out.
-    private func savedFoldersWithoutBookmark(besides saved: [SavedSourceItem]) -> [SavedSourceItem] {
-        let paths = preferencesStore.manualSourceItemPaths
-        // One path and no list entry is the plain folder, saved on its own.
-        guard !saved.isEmpty || paths.count > 1 else { return [] }
-        let covered = Set(saved.map(\.bookmark.path))
-        return paths.enumerated()
-            .filter { !covered.contains($0.element) }
-            .map { index, path in
-                let key = bookmarkPathResolver.sourceItemBookmarkKey(index: index)
-                return SavedSourceItem(bookmark: FolderBookmark(key: key, path: path, data: Data()), url: nil)
-            }
-    }
-
-    /// Resolves one saved folder, recording whether it is now in the Trash.
-    private func resolveSavedSourceItem(
-        _ bookmark: FolderBookmark,
-        mounting: BookmarkMounting,
-        present: Set<String> = []
-    ) -> SavedSourceItem {
-        // An entry without bookmark data has nothing to resolve.
-        let resolved = bookmark.data.isEmpty
-            ? nil
-            : folderAccessService.resolveBookmark(bookmark, mounting: mounting)
-        if let resolved, bookmarkPathResolver.noteIfMovedToTrash(resolved.url, savedAt: bookmark) {
-            return SavedSourceItem(bookmark: bookmark, url: nil)
-        }
-        bookmarkPathResolver.forgetTrashed(path: bookmark.path)
-        // A folder that isn't on disk is listed, never silently left out.
-        guard let resolved,
-              present.contains(resolved.url.path) || FileManager.default.fileExists(atPath: resolved.url.path)
-        else {
-            return SavedSourceItem(bookmark: bookmark, url: nil)
-        }
-        if let refreshed = resolved.refreshedBookmark {
-            preferencesStore.storeBookmark(refreshed)
-            // The saved path list follows, so the old path isn't taken for
-            // a folder without a bookmark.
-            preferencesStore.manualSourceItemPaths = preferencesStore.manualSourceItemPaths
-                .map { $0 == bookmark.path ? refreshed.path : $0 }
-        }
-        return SavedSourceItem(bookmark: resolved.refreshedBookmark ?? bookmark, url: resolved.url)
-    }
-
-    /// One plain folder is saved on its own, not in the list. When it can't be
-    /// reached it is listed like any other (chronoframe-planning#127).
-    private func listUnreachablePlainFolder(mounting: BookmarkMounting) {
-        let path = preferencesStore.lastManualSourcePath
-        let listed = preferencesStore.manualSourceItemPaths
-        guard !setupStore.usingProfile, !setupStore.usingDroppedSource,
-              !path.isEmpty, !droppedItemStager.isStagingPath(path),
-              listed.isEmpty || listed == [path],
-              !FileManager.default.fileExists(atPath: path) else { return }
-        let key = bookmarkPathResolver.bookmarkKey(for: .source, profileName: nil)
-        let bookmark = preferencesStore.bookmark(for: key)
-        // A bookmark that still resolves follows a folder that was only moved.
-        if let bookmark, folderAccessService.resolveBookmark(bookmark, mounting: mounting) != nil { return }
-        unreachableSavedItems = [bookmark ?? FolderBookmark(key: key, path: path, data: Data())]
-        setupStore.sourcePath = ""
-        setupStore.sourceURL = nil
-        clearStaleSourceItems()
-    }
-
     private func publishUnreachableSources() {
-        setupStore.setUnreachableSources(unreachableSavedItems.map { bookmark in
-            UnreachableSourceFolder(
-                path: bookmark.path,
-                isInTrash: bookmarkPathResolver.trashedFolderPaths.contains(bookmark.path),
-                overlapsDestination: overlappingPaths.contains(bookmark.path)
-            )
+        setupStore.setUnreachableSources(sources.compactMap { source in
+            switch source.state {
+            case .listed:
+                return nil
+            case .unreachable:
+                return UnreachableSourceFolder(path: source.path)
+            case .inTrash:
+                return UnreachableSourceFolder(path: source.path, isInTrash: true)
+            case .overlapsDestination:
+                return UnreachableSourceFolder(path: source.path, overlapsDestination: true)
+            case let .unread(parent):
+                return UnreachableSourceFolder(path: source.path, unreadInside: parent)
+            }
         })
     }
 
-    private func forgetUnreachable(paths: Set<String>) {
-        guard unreachableSavedItems.contains(where: { paths.contains($0.path) }) else { return }
-        for path in paths { bookmarkPathResolver.forgetTrashed(path: path) }
-        unreachableSavedItems.removeAll { paths.contains($0.path) }
-    }
-
-    /// The remove button of a folder that can't be reached. It edits the saved
-    /// list directly, so it never depends on the visible list having been
-    /// rebuilt yet.
+    /// The remove button of a folder that can't be used.
     func removeUnreachableSource(atPath path: String) async {
         guard canMutateSetupDuringSession() else { return }
         await serializedListEdit {
             guard self.canMutateSetupDuringSession(),
-                  self.unreachableSavedItems.contains(where: { $0.path == path }) else { return }
-            self.forgetUnreachable(paths: [path])
-            self.removeSavedSourceEntry(atPath: path)
+                  let clicked = self.sources.first(where: { $0.path == path && $0.listedURL == nil })?.id
+            else { return }
+            // Another folder's share may have stopped answering since.
+            await self.recheckSourcesNow()
+            self.removeSource(withID: clicked)
         }
     }
 
-    private func removeSavedSourceEntry(atPath path: String) {
-        let keys = bookmarkPathResolver.sourceItemKeysInIndexOrder()
-        let stored = keys.compactMap { preferencesStore.bookmark(for: $0) }.filter { $0.path != path }
-        // An unreachable entry may have no stored bookmark yet; it is saved now.
-        let remaining = stored + unreachableSavedItems.filter { entry in
-            entry.path != path && !stored.contains { $0.path == entry.path }
-        }
-        for key in keys {
-            preferencesStore.removeBookmark(for: key)
-        }
-        let renumbered = remaining.enumerated().map { index, bookmark in
-            let key = bookmarkPathResolver.sourceItemBookmarkKey(index: index)
-            return FolderBookmark(key: key, path: bookmark.path, data: bookmark.data)
-        }
-        for bookmark in renumbered {
-            preferencesStore.storeBookmark(bookmark)
-        }
-        unreachableSavedItems = unreachableSavedItems.map { entry in
-            renumbered.first { $0.path == entry.path } ?? entry
-        }
-        preferencesStore.manualSourceItemPaths = preferencesStore.manualSourceItemPaths.filter { $0 != path }
-        // The single-folder keys may still name it, or an older folder the list replaced.
-        if preferencesStore.lastManualSourcePath == path || preferencesStore.manualSourceItemPaths.isEmpty {
-            preferencesStore.lastManualSourcePath = ""
-            bookmarkPathResolver.removeBookmark(for: .source, profileName: nil)
-        }
+    private func removeSource(withID id: UUID) {
+        guard sources.contains(where: { $0.id == id }) else { return }
+        commit(sources.filter { $0.id != id })
     }
 
-    /// Looks again at every listed folder: one that is back (a drive plugged in,
-    /// a folder put back from the Trash) joins the list, and one that has gone
-    /// is listed as unreachable. Only what is shown changes; the saved list
-    /// already holds them all. Never mounts a share.
+    // MARK: - Checking the disk
+
+    /// Looks again at every folder on the list: one that is back (a drive
+    /// plugged in, a folder put back from the Trash) joins a run, one that has
+    /// gone blocks it. Never mounts a share.
     ///
     /// The disk is asked before the list is touched, so a slow answer holds up
     /// neither the window nor other edits. `stillWanted` is asked when it arrives.
@@ -748,107 +667,67 @@ final class SetupCoordinator {
         let presence = await probeSources()
         await serializedListEdit {
             guard stillWanted() else { return }
-            await self.applySourceReachability(presence)
+            self.applySourceReachability(presence)
         }
     }
 
     /// The recheck an add or remove makes from inside its own edit.
-    private func recheckSourceReachabilityNow() async {
+    private func recheckSourcesNow() async {
         guard canMutateSetupDuringSession(), !setupStore.usingProfile else { return }
-        await applySourceReachability(await probeSources())
+        applySourceReachability(await probeSources())
     }
 
     private struct SourcePresence {
         let order: Int
-        let asked: Set<String>
-        let present: Set<String>
+        /// The answer for each entry asked about; nil when none came in time.
+        let answers: [UUID: Bool?]
+    }
+
+    private func ask(about path: String) async -> Bool? {
+        let probe = sourcePresenceProbe
+        return await SourcePresenceCheck.answer(within: sourceProbeTimeout) { await probe(path) }
     }
 
     private func probeSources() async -> SourcePresence {
         probeCount += 1
         let order = probeCount
-        let paths = setupStore.sourceItems.map(\.path) + unreachableSavedItems.map(\.path)
-        let present = await sourcePresenceProbe(paths)
-        return SourcePresence(order: order, asked: Set(paths), present: present)
+        let probe = sourcePresenceProbe
+        let timeout = sourceProbeTimeout
+        let asked = sources.map { (id: $0.id, path: $0.path) }
+        let answers = await withTaskGroup(of: (UUID, Bool?).self) { group in
+            for entry in asked {
+                group.addTask {
+                    (entry.id, await SourcePresenceCheck.answer(within: timeout) { await probe(entry.path) })
+                }
+            }
+            var answers: [UUID: Bool?] = [:]
+            for await (id, answer) in group {
+                answers.updateValue(answer, forKey: id)
+            }
+            return answers
+        }
+        return SourcePresence(order: order, answers: answers)
     }
 
     /// Applies an answer to the list as it is now. A folder removed since is not
     /// brought back, and one added since is left as it is.
-    private func applySourceReachability(_ presence: SourcePresence) async {
+    private func applySourceReachability(_ presence: SourcePresence) {
         guard canMutateSetupDuringSession(), !setupStore.usingProfile,
               presence.order > appliedProbe else { return }
         appliedProbe = presence.order
-        let listed = setupStore.sourceItems
-        let lost = listed.filter { presence.asked.contains($0.path) && !presence.present.contains($0.path) }
-
-        let lostBookmarks = lost.map { savedBookmark(forPath: $0.path) }
-        let notAsked = unreachableSavedItems.filter { !presence.asked.contains($0.path) }
-        let notAskedOverlapping = overlappingPaths.intersection(notAsked.map(\.path))
-        var stillUnreachable = notAsked
-        var found: [FoundSourceFolder] = []
-        // A listed folder that was only moved or renamed is followed, as at launch.
-        for bookmark in unreachableSavedItems.filter({ presence.asked.contains($0.path) }) + lostBookmarks {
-            if let url = resolveSavedSourceItem(bookmark, mounting: .never, present: presence.present).url {
-                found.append((bookmark, url))
-            } else {
-                stillUnreachable.append(bookmark)
+        let next = sources.map { source -> SavedSource in
+            guard let answer = presence.answers[source.id] else { return source }
+            guard let isThere = answer else {
+                // No answer: the disk must not be touched for it here either.
+                var silent = source
+                silent.state = .unreachable
+                return silent
             }
+            if isThere, source.listedURL != nil { return source }
+            return lookUp(source, mounting: .never, isThere: isThere)
         }
-
-        guard !found.isEmpty || !lost.isEmpty else {
-            // The reason a folder is unreachable can change while it stays so.
-            overlappingPaths = notAskedOverlapping
-            publishUnreachableSources()
-            return
-        }
-
-        var accessed: [URL] = []
-        defer { for url in accessed { url.stopAccessingSecurityScopedResource() } }
-        var list = SourceItemList(items: listed.filter { !lost.contains($0) })
-        for folder in found where folder.url.startAccessingSecurityScopedResource() {
-            accessed.append(folder.url)
-        }
-        let admission = admit(found, into: &list)
-        stillUnreachable += admission.rejected
-        // Rebuilding an unchanged list would stage it afresh and drop a
-        // finished preview.
-        let changed = list.items != listed
-        var applied = true
-        if changed {
-            applied = await applySourceItems(list, persist: false)
-        }
-        // If the list can't be rebuilt, no folder may drop out of both lists.
-        if applied {
-            unreachableSavedItems = stillUnreachable
-        } else {
-            unreachableSavedItems += lostBookmarks
-        }
-        overlappingPaths = admission.overlapping.union(notAskedOverlapping)
-        if changed {
-            bookmarkPathResolver.retainManualScopedAccess(mounting: .never)
-        }
-    }
-
-    /// The saved authorization for a listed folder: its list entry, or the
-    /// single-folder bookmark.
-    private func savedBookmark(forPath path: String) -> FolderBookmark {
-        let manualKey = bookmarkPathResolver.bookmarkKey(for: .source, profileName: nil)
-        return savedSourceBookmark(forPath: path)
-            ?? FolderBookmark(key: manualKey, path: path, data: Data())
-    }
-
-    private func savedSourceBookmark(forPath path: String, profileNames: [String] = []) -> FolderBookmark? {
-        let manualKey = bookmarkPathResolver.bookmarkKey(for: .source, profileName: nil)
-        let profileKeys = profileNames.filter { !$0.isEmpty }
-            .map { bookmarkPathResolver.bookmarkKey(for: .source, profileName: $0) }
-        let keys = bookmarkPathResolver.sourceItemKeysInIndexOrder() + [manualKey] + profileKeys
-        return keys.lazy.compactMap { self.preferencesStore.bookmark(for: $0) }.first { $0.path == path }
-    }
-
-    private func clearStaleSourceItems() {
-        if !setupStore.usingProfile, !setupStore.usingDroppedSource {
-            setupStore.setSourceItems([])
-        }
+        guard next != sources else { return }
+        apply(next, over: Self.savedContent(sources))
     }
 
     /// Runs the blocking filesystem validation off the main actor and returns
@@ -876,6 +755,14 @@ final class SetupCoordinator {
         }
     }
 
+    /// The folders Setup shows as the source right now.
+    private func listShown() -> SourceItemList {
+        guard setupStore.usingProfile else { return SourceItemList(items: setupStore.sourceItems) }
+        let path = setupStore.sourcePath
+        guard !path.isEmpty, !droppedItemStager.isStagingPath(path) else { return SourceItemList() }
+        return SourceItemList(items: [URL(fileURLWithPath: path)])
+    }
+
     func chooseDestinationFolder() async {
         guard canMutateSetupDuringSession() else { return }
         guard let url = folderAccessService.chooseDestinationFolder(
@@ -900,15 +787,15 @@ final class SetupCoordinator {
 
         // Check the folders the run would use. While a profile is active the
         // store's list is the hidden manual one, not what Setup shows.
-        let sources = setupStore.usingProfile ? currentSourceItemList() : SourceItemList(items: setupStore.sourceItems)
-        if let conflict = sources.firstConflict(withDestination: url.path) {
+        guard canMutateSetupDuringSession() else { return }
+        if let conflict = listShown().firstConflict(withDestination: url.path) {
             setTransientErrorMessage(conflict.localizedDescription)
             return
         }
 
-        let leavingProfile = setupStore.usingProfile
-        if leavingProfile {
+        if setupStore.usingProfile {
             await adoptProfileSource()
+            guard canMutateSetupDuringSession() else { return }
             setupStore.clearProfileSelection()
         }
         setupStore.destinationPath = url.path
@@ -916,7 +803,7 @@ final class SetupCoordinator {
         preferencesStore.lastSelectedProfileName = ""
         await bookmarkPathResolver.persistBookmark(for: url, role: .destination, profileName: nil)
         // A folder set aside for overlapping the old destination may fit now.
-        if !overlappingPaths.isEmpty {
+        if sources.contains(where: { $0.state == .overlapsDestination }) {
             await recheckSourceReachability()
         }
         // Scope is still held here, so the destination scan can read it.
@@ -940,15 +827,26 @@ final class SetupCoordinator {
         guard canMutateSetupDuringSession() else { return }
         setupStore.clearProfileSelection()
         preferencesStore.lastSelectedProfileName = ""
-        bookmarkPathResolver.restoreManualPaths(into: setupStore)
-        // The list a profile hid is rebuilt from the saved list, which is the
-        // truth; a partly reachable one must not be mistaken for a newer list.
-        setupStore.setSourceItems([])
-        restoreSourceItems()
+        restoreManualSetup()
         reloadHistory(destinationRoot: setupStore.destinationPath)
     }
 
+    /// The person's own folders, which a profile hid, rebuilt from what is saved.
+    private func restoreManualSetup() {
+        bookmarkPathResolver.restoreManualPaths(into: setupStore)
+        restoreSources(mounting: .allowed)
+    }
+
     func refreshProfiles() {
+        let wasUsingProfile = setupStore.usingProfile
+        loadProfiles()
+        // The selected profile is gone, so Setup shows the person's own folders.
+        if wasUsingProfile, !setupStore.usingProfile, canMutateSetupDuringSession() {
+            restoreManualSetup()
+        }
+    }
+
+    private func loadProfiles() {
         do {
             let profiles = try profilesRepository.loadProfiles()
             setupStore.updateProfiles(profiles)
@@ -995,10 +893,9 @@ final class SetupCoordinator {
 
             // Only a bookmark of this very folder: selecting the profile
             // follows its bookmark, wherever that leads.
-            if let sourceBookmark = savedSourceBookmark(
-                forPath: profile.sourcePath,
-                profileNames: [setupStore.selectedProfileName, name]
-            ) {
+            let profileKeys = [setupStore.selectedProfileName, name].filter { !$0.isEmpty }
+                .map { bookmarkPathResolver.bookmarkKey(for: .source, profileName: $0) }
+            if let sourceBookmark = records.storedBookmark(forPath: profile.sourcePath, preferring: profileKeys) {
                 preferencesStore.storeBookmark(
                     FolderBookmark(key: profileSourceKey, path: sourceBookmark.path, data: sourceBookmark.data)
                 )

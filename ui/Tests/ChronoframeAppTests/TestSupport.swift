@@ -65,14 +65,18 @@ final class AppStateHarness {
     /// so a check never writes into the real Application Support (#131).
     let guardianStateParent: URL
 
-    init() {
+    /// `relaunching` reads the preferences another harness wrote, with blank
+    /// stores and services, as after quitting and reopening the app.
+    init(relaunching previous: AppStateHarness? = nil) {
         photosStagingParent = FileManager.default.temporaryDirectory
             .appendingPathComponent("appstate-harness-photos-\(UUID().uuidString)", isDirectory: true)
         guardianStateParent = FileManager.default.temporaryDirectory
             .appendingPathComponent("appstate-harness-guardian-\(UUID().uuidString)", isDirectory: true)
-        suiteName = "AppStateTests-\(UUID().uuidString)"
+        suiteName = previous?.suiteName ?? "AppStateTests-\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)!
-        defaults.removePersistentDomain(forName: suiteName)
+        if previous == nil {
+            defaults.removePersistentDomain(forName: suiteName)
+        }
 
         preferencesStore = PreferencesStore(defaults: defaults)
         setupStore = SetupStore()
