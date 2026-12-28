@@ -288,9 +288,7 @@ struct DeduplicateView: View {
         if sessionStore.hasPausedReview {
             let canResume = canResumePausedReview
             PausedDeduplicateReviewCard(
-                groupCount: sessionStore.clusters.count,
-                fileCount: sessionStore.pendingDeleteCount,
-                recoverableBytes: sessionStore.totalRecoverableBytes,
+                shownMetrics: Self.pausedReviewMetrics(for: sessionStore),
                 settingsChanged: !canResume,
                 resume: resumePausedReview,
                 discard: resetDeduplicate
@@ -1558,10 +1556,28 @@ private struct DeduplicateDestinationCardContent: View {
     }
 }
 
+struct PausedReviewMetric: Equatable {
+    let value: String
+    let label: LocalizedStringKey
+}
+
+extension DeduplicateView {
+    /// The paused card's figures. While protected folders block removal the plan
+    /// is empty, so what would be removed is not shown rather than shown as zero.
+    static func pausedReviewMetrics(for store: DeduplicateSessionStore) -> [PausedReviewMetric] {
+        let groupCount = store.clusters.count
+        let groups = PausedReviewMetric(value: "\(groupCount)", label: groupCount == 1 ? "group" : "groups")
+        guard store.protectionBlock == nil else { return [groups] }
+        return [
+            groups,
+            PausedReviewMetric(value: "\(store.pendingDeleteCount)", label: "selected"),
+            PausedReviewMetric(value: DeduplicateByteCount.string(store.totalRecoverableBytes), label: "recoverable"),
+        ]
+    }
+}
+
 private struct PausedDeduplicateReviewCard: View {
-    let groupCount: Int
-    let fileCount: Int
-    let recoverableBytes: Int64
+    let shownMetrics: [PausedReviewMetric]
     let settingsChanged: Bool
     let resume: () -> Void
     let discard: () -> Void
@@ -1619,9 +1635,9 @@ private struct PausedDeduplicateReviewCard: View {
 
     private var metrics: some View {
         HStack(spacing: 16) {
-            metric("\(groupCount)", label: groupCount == 1 ? "group" : "groups")
-            metric("\(fileCount)", label: "selected")
-            metric(DeduplicateByteCount.string(recoverableBytes), label: "recoverable")
+            ForEach(Array(shownMetrics.enumerated()), id: \.offset) { _, shown in
+                metric(shown.value, label: shown.label)
+            }
         }
         .fixedSize(horizontal: true, vertical: false)
     }

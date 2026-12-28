@@ -506,6 +506,28 @@ final class DeduplicateProtectedReviewTests: XCTestCase {
         XCTAssertEqual(store.protectionKeptPlannedClusterCount, 3, "The two groups are planned together")
     }
 
+    /// While protection blocks removal the plan is empty, so "0 selected · Zero KB recoverable"
+    /// would contradict "Your choices are kept." on the paused card.
+    // AGENTS-INVARIANT: 35
+    func testPausedCardShowsNoRemovalFiguresWhileProtectionBlocksRemoval() async throws {
+        let store = try await scannedStore([groupA, groupB])
+        store.acceptSuggestions(in: .identical)
+        store.pauseReview()
+        XCTAssertEqual(
+            DeduplicateView.pausedReviewMetrics(for: store).map(\.label),
+            ["groups", "selected", "recoverable"]
+        )
+
+        store.applyFolderRules(ResolvedDeduplicateFolderRules(
+            protectedFolders: [albums],
+            preferredFolders: [],
+            problems: [.protectedFolderMissing(relativePath: "Albums")]
+        ))
+
+        XCTAssertEqual(DeduplicateView.pausedReviewMetrics(for: store).map(\.value), ["2"])
+        XCTAssertEqual(DeduplicateView.pausedReviewMetrics(for: store).map(\.label), ["groups"])
+    }
+
     // MARK: - Keeper star
 
     func testSuggestedStarSitsOnTheProtectedMemberOfAnExactGroup() async throws {
