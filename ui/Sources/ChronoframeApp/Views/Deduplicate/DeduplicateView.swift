@@ -578,7 +578,7 @@ struct DeduplicateView: View {
                         .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier(AccessibilityIdentifiers.dedupeProtectionBlockNote)
-                    // The review is kept; the start screen's card changes the list, then Resume.
+                    // The review is kept; the start screen's card changes the list, then Return to Scan.
                     Button(ProtectedFoldersCopy.showProtectedFolders) {
                         sessionStore.pauseReview()
                     }

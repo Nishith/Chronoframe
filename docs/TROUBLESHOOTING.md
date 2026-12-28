@@ -204,7 +204,7 @@ If the app or Mac stopped unexpectedly, reconnect the destination drive before r
 **Problem:** While you review groups, the **Move to Trash** buttons are off, and a line above them says removal is paused (naming the folder), or that Chronoframe couldn't read your list or reach the folder. **Protected Folders** on the Deduplicate start screen shows the cause.
 
 **Solution:**
-- Choose **Show Protected Folders** under that line. It takes you to the Deduplicate start screen, the only place the list can be changed, and keeps your choices: fix the folder there, then choose **Resume**.
+- Choose **Show Protected Folders** under that line. It takes you to the Deduplicate start screen, the only place the list can be changed, and keeps your choices: fix the folder there, then choose **Return to Scan**.
 - This is on purpose, and nothing was changed. If Chronoframe can't be sure a protected folder is still where you left it, it pauses removal for every file, not only the files in that folder.
 - A row marked **Can't find this folder** means the folder was renamed, moved or deleted, or its drive isn't connected. Reconnect the drive or put the folder back, or choose **Remove** next to it.
 - A row marked **Can't check this folder** means Chronoframe couldn't look at it, for example because macOS denied access. Fix the access, or remove the entry.
