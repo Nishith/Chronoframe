@@ -1583,7 +1583,6 @@ private enum TransferExecutionStopSignal: Error {
 
 fileprivate enum TransferJobOutcome: Sendable {
     case prepared(temporaryPath: String, verifiedHash: String?)
-    case copied(destinationPath: String, size: Int64, modificationTime: TimeInterval, verifiedHash: String?)
     case failed(message: String, logMessage: String)
     case skipped(message: String, logMessage: String)
     case runFatal(NASRemoteCopyError)
@@ -2038,22 +2037,6 @@ private final class TransferExecutionContext {
                     return false
                 }
             }
-
-        case let .copied(destinationPath, size, modificationTime, verifiedHash):
-            try database.updateJobMutation(
-                sourcePath: job.sourcePath,
-                runID: runID,
-                intendedDestinationPath: destinationPath,
-                actualDestinationPath: destinationPath,
-                mutationState: .finalized
-            )
-            try database.updateJobStatus(sourcePath: job.sourcePath, status: .copied)
-            completedCopy = (
-                destinationPath: destinationPath,
-                actualSize: size,
-                actualModificationDate: modificationTime,
-                verifiedHash: verifiedHash
-            )
 
         case let .failed(message, logMessage):
             try? database.updateJobMutation(
