@@ -169,15 +169,6 @@ public struct CopyJobRecord: Equatable, Codable, Sendable {
         self.mutationState = mutationState
     }
 
-    public init(plannedTransfer: PlannedTransfer, status: CopyJobStatus = .pending) {
-        self.init(
-            sourcePath: plannedTransfer.sourcePath,
-            destinationPath: plannedTransfer.destinationPath,
-            identity: plannedTransfer.identity,
-            status: status
-        )
-    }
-
     public var identityString: String {
         identity.rawValue
     }
@@ -211,15 +202,6 @@ public struct QueuedCopyJob: Equatable, Codable, Sendable {
         self.intendedDestinationPath = intendedDestinationPath
         self.actualDestinationPath = actualDestinationPath
         self.mutationState = mutationState
-    }
-
-    public init(plannedTransfer: PlannedTransfer, status: CopyJobStatus = .pending) {
-        self.init(
-            sourcePath: plannedTransfer.sourcePath,
-            destinationPath: plannedTransfer.destinationPath,
-            hash: plannedTransfer.identity.rawValue,
-            status: status
-        )
     }
 
     public var parsedIdentity: FileIdentity? {

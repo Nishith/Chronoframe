@@ -74,25 +74,6 @@ final class ChronoframeCoreEngineDomainModelsTests: XCTestCase {
         XCTAssertEqual(raw.modificationTime, 11.0)
     }
 
-    func testCopyJobRecordBuildsFromPlannedTransfer() {
-        let planned = PlannedTransfer(
-            sourcePath: "/s",
-            destinationPath: "/d",
-            identity: FileIdentity(size: 3, digest: "hh"),
-            dateBucket: "2024/01/01",
-            isDuplicate: false
-        )
-        let job = CopyJobRecord(plannedTransfer: planned)
-        XCTAssertEqual(job.sourcePath, "/s")
-        XCTAssertEqual(job.destinationPath, "/d")
-        XCTAssertEqual(job.identity.rawValue, "3_hh")
-        XCTAssertEqual(job.status, .pending)
-        XCTAssertEqual(job.identityString, "3_hh")
-
-        let copied = CopyJobRecord(plannedTransfer: planned, status: .copied)
-        XCTAssertEqual(copied.status, .copied)
-    }
-
     func testQueuedCopyJobConvertsBetweenShapes() throws {
         let identity = FileIdentity(size: 10, digest: "aa")
         let job = CopyJobRecord(
@@ -110,20 +91,6 @@ final class ChronoframeCoreEngineDomainModelsTests: XCTestCase {
         XCTAssertEqual(queued.parsedIdentity, identity)
         let typed = try XCTUnwrap(queued.typedRecord)
         XCTAssertEqual(typed, job)
-
-        let planned = PlannedTransfer(
-            sourcePath: "/s2",
-            destinationPath: "/d2",
-            identity: FileIdentity(size: 5, digest: "bb"),
-            dateBucket: "2024/02",
-            isDuplicate: true
-        )
-        let fromPlanned = QueuedCopyJob(plannedTransfer: planned, status: .skipped)
-        XCTAssertEqual(fromPlanned.hash, "5_bb")
-        XCTAssertEqual(fromPlanned.status, .skipped)
-
-        let fromPlannedDefault = QueuedCopyJob(plannedTransfer: planned)
-        XCTAssertEqual(fromPlannedDefault.status, .pending)
     }
 
     func testQueuedCopyJobReportsNilForMalformedHash() {
