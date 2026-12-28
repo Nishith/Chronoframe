@@ -189,11 +189,6 @@ public enum MediaDiscovery {
             // trees (10k+ files) can pin hundreds of MB of otherwise-dead NSObjects.
             try autoreleasepool {
                 let name = child.lastPathComponent
-                if name.hasPrefix(".") {
-                    onExcluded?(RunExcludedItem(path: child.path, reason: .hidden))
-                    return
-                }
-
                 if MediaLibraryRules.shouldSkipDiscoveredFile(named: name) {
                     onExcluded?(RunExcludedItem(path: child.path, reason: .skipRule))
                     return
