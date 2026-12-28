@@ -49,6 +49,7 @@ enum VerifyCopy {
 
     static let noOpenChanges = "No changed or missing files are waiting for your review."
     static let storedCheckNote = "Check Now to compare the files again and list any changes."
+    static let storedCheckPartialNote = "Files the last check couldn't read aren't listed. Check Now to compare the files again and list any changes."
     static let awaitingReviewTemplate = "%@ are waiting for your review"
     static let awaitingReviewTemplateOne = "%@ is waiting for your review"
 
@@ -133,7 +134,7 @@ enum VerifyCopy {
         trackedTemplate, lastCheckedTemplate, nextCheckTemplate,
         unchangedTemplate, changedTemplate, missingOne, missingOther, couldNotCheckTemplate, notTrackedTemplate,
         markExpectedConfirmTemplate,
-        noOpenChanges, storedCheckNote, awaitingReviewTemplate, awaitingReviewTemplateOne,
+        noOpenChanges, storedCheckNote, storedCheckPartialNote, awaitingReviewTemplate, awaitingReviewTemplateOne,
         detailCorrupt, detailModified, detailMissing, detailUnreadable, detailDataless,
         detailChangedDuringScan, detailNew,
         notificationTitleKey, notificationBodyTemplate,
@@ -171,6 +172,11 @@ enum VerifyCopy {
             lines.append(AppLocalization.format(template, PluralPhrases.files(stored.awaitingReview)))
         }
         return lines.isEmpty ? [AppLocalization.string(noOpenChanges)] : lines
+    }
+
+    /// Under the stored lines. An undated-by-success check may have left files unread.
+    static func storedCheckNote(for stored: GuardianVerifyStoredCheck) -> String {
+        AppLocalization.string(stored.isCompleteCheckDate ? storedCheckNote : storedCheckPartialNote)
     }
 
     static func receiptMatches(_ count: Int) -> String {

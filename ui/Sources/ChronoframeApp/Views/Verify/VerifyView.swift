@@ -306,7 +306,7 @@ struct VerifyView: View {
                     .scaledFont(.body)
                     .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
             }
-            Text(LocalizedStringKey(VerifyCopy.storedCheckNote), bundle: .module)
+            Text(verbatim: VerifyCopy.storedCheckNote(for: stored))
                 .scaledFont(.label)
                 .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
         }

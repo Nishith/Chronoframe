@@ -89,7 +89,9 @@ final class GuardianVerifyRelaunchTests: XCTestCase {
 
         await store.loadLastCheck()
 
-        XCTAssertEqual(store.lastCheck, GuardianVerifyStoredCheck(checkedAt: t1, changed: 1, missing: 1, awaitingReview: 0))
+        XCTAssertEqual(store.lastCheck, GuardianVerifyStoredCheck(
+            checkedAt: t1, changed: 1, missing: 1, awaitingReview: 0, isCompleteCheckDate: false
+        ))
         XCTAssertNil(store.outcome, "nothing is rebuilt as if the folder had been checked")
         XCTAssertFalse(store.canStartTracking)
         XCTAssertEqual(try snapshot(of: libraryURL), library)
@@ -103,7 +105,9 @@ final class GuardianVerifyRelaunchTests: XCTestCase {
         let store = relaunchedStore()
         await store.loadLastCheck()
 
-        XCTAssertEqual(store.lastCheck, GuardianVerifyStoredCheck(checkedAt: t1, changed: 0, missing: 0, awaitingReview: 0))
+        XCTAssertEqual(store.lastCheck, GuardianVerifyStoredCheck(
+            checkedAt: t1, changed: 0, missing: 0, awaitingReview: 0, isCompleteCheckDate: false
+        ))
     }
 
     /// A folder nobody started tracking has no stored check to speak of, and looking
@@ -142,6 +146,31 @@ final class GuardianVerifyRelaunchTests: XCTestCase {
         XCTAssertEqual(try snapshot(of: stateURL), records)
     }
 
+    /// A check that couldn't read a folder says nothing about its files, so the
+    /// date shown is the last complete check's, or the note says what is left out.
+    func testRelaunchDoesNotPassAnIncompleteCheckOffAsTheLastCheck() async throws {
+        let sub = libraryURL.appendingPathComponent("sub", isDirectory: true)
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+        try Data("delta-bytes".utf8).write(to: sub.appendingPathComponent("d.jpg"))
+        try await checkAndTrack()
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: sub.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: sub.path) }
+        let partial = try await check(at: t1)
+        XCTAssertFalse(partial.summary.isComplete)
+
+        let unrecorded = relaunchedStore()
+        await unrecorded.loadLastCheck()
+        XCTAssertEqual(unrecorded.lastCheck?.checkedAt, t1)
+        XCTAssertEqual(unrecorded.lastCheck?.isCompleteCheckDate, false)
+
+        GuardianVerifyFileSchedulePersistence(stateDirectory: { [stateURL] _ in stateURL! })
+            .save(GuardianScheduleState(lastSucceededAt: t0), for: identity)
+        let recorded = relaunchedStore()
+        await recorded.loadLastCheck()
+        XCTAssertEqual(recorded.lastCheck?.checkedAt, t0)
+        XCTAssertEqual(recorded.lastCheck?.isCompleteCheckDate, true)
+    }
+
     /// Switching folders drops the previous folder's stored check.
     func testSwitchingFolderDropsTheStoredCheck() async throws {
         try await checkAndTrack()
@@ -171,6 +200,8 @@ final class GuardianVerifyRelaunchTests: XCTestCase {
             changeLog: GuardianVerifyChangeLog(),
             lastSucceededAt: nil
         )
-        XCTAssertEqual(stored, GuardianVerifyStoredCheck(checkedAt: t1, changed: 0, missing: 0, awaitingReview: 1))
+        XCTAssertEqual(stored, GuardianVerifyStoredCheck(
+            checkedAt: t1, changed: 0, missing: 0, awaitingReview: 1, isCompleteCheckDate: false
+        ))
     }
 }

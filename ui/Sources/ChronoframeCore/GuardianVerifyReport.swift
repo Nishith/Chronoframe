@@ -230,6 +230,9 @@ public enum GuardianVerifyReportBuilder {
 /// What Verify's records still say about the last check, for a launch before any new
 /// check. A check's full summary isn't stored, so this holds only the date and the
 /// changes still waiting for review.
+///
+/// The date is the last complete check's when one is recorded. Otherwise it may be
+/// that of a check that couldn't read everything.
 public struct GuardianVerifyStoredCheck: Equatable, Sendable {
     public let checkedAt: Date
     public let changed: Int
@@ -237,8 +240,11 @@ public struct GuardianVerifyStoredCheck: Equatable, Sendable {
     /// Waiting for review with no recorded finding: held back when tracking started,
     /// or the change log couldn't be read.
     public let awaitingReview: Int
+    /// False when `checkedAt` may belong to a check that couldn't read every file.
+    public let isCompleteCheckDate: Bool
 
-    public init(checkedAt: Date, changed: Int, missing: Int, awaitingReview: Int) {
+    public init(checkedAt: Date, changed: Int, missing: Int, awaitingReview: Int, isCompleteCheckDate: Bool = true) {
+        self.isCompleteCheckDate = isCompleteCheckDate
         self.checkedAt = checkedAt
         self.changed = changed
         self.missing = missing
@@ -256,7 +262,6 @@ public struct GuardianVerifyStoredCheck: Equatable, Sendable {
         var missing = 0
         var awaitingReview = 0
         var dates = entries.compactMap(\.lastVerifiedAt)
-        if let lastSucceededAt { dates.append(lastSucceededAt) }
         // The newest scan, from the records' own dates: the success date is
         // written a moment after the scan it describes.
         let newestScan = entries.compactMap(\.lastVerifiedAt).max()
@@ -277,8 +282,14 @@ public struct GuardianVerifyStoredCheck: Equatable, Sendable {
                 changed += 1
             }
         }
-        guard let checkedAt = dates.max() else { return nil }
-        self.init(checkedAt: checkedAt, changed: changed, missing: missing, awaitingReview: awaitingReview)
+        guard let checkedAt = lastSucceededAt ?? dates.max() else { return nil }
+        self.init(
+            checkedAt: checkedAt,
+            changed: changed,
+            missing: missing,
+            awaitingReview: awaitingReview,
+            isCompleteCheckDate: lastSucceededAt != nil
+        )
     }
 }
 

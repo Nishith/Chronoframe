@@ -35,6 +35,23 @@
         }
       }
     },
+    "Files the last check couldn't read aren't listed. Check Now to compare the files again and list any changes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Files the last check couldn't read aren't listed. Check Now to compare the files again and list any changes."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dateien, die bei der letzten Prüfung nicht gelesen werden konnten, sind nicht aufgeführt. Wähle „Jetzt prüfen“, um die Dateien erneut zu vergleichen und Änderungen aufzulisten."
+          }
+        }
+      }
+    },
     "Check Now to compare the files again and list any changes." : {
       "extractionState" : "manual",
       "localizations" : {

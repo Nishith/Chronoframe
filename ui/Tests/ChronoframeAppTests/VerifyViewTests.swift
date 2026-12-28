@@ -260,6 +260,22 @@ final class VerifyViewTests: XCTestCase {
         XCTAssertEqual(VerifyCopy.storedCheckLines(held), ["1 file is waiting for your review"])
     }
 
+    func testTheNoteSaysWhatAnIncompleteCheckLeavesOut() {
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let complete = GuardianVerifyStoredCheck(checkedAt: date, changed: 0, missing: 0, awaitingReview: 0)
+        XCTAssertEqual(
+            VerifyCopy.storedCheckNote(for: complete),
+            "Check Now to compare the files again and list any changes."
+        )
+        let partial = GuardianVerifyStoredCheck(
+            checkedAt: date, changed: 0, missing: 0, awaitingReview: 0, isCompleteCheckDate: false
+        )
+        XCTAssertEqual(
+            VerifyCopy.storedCheckNote(for: partial),
+            "Files the last check couldn't read aren't listed. Check Now to compare the files again and list any changes."
+        )
+    }
+
     /// The screen itself asks for the stored check when it appears.
     func testTheScreenLoadsTheStoredCheckWhenItAppears() async {
         let stored = GuardianVerifyStoredCheck(checkedAt: Date(timeIntervalSince1970: 1_800_000_000), changed: 0, missing: 0, awaitingReview: 0)
