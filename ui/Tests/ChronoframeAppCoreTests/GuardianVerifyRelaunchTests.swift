@@ -120,6 +120,28 @@ final class GuardianVerifyRelaunchTests: XCTestCase {
         XCTAssertNil(untracked.lastCheck)
     }
 
+    /// The manifest keeps a restored file pending (INV-23), but it isn't
+    /// waiting on the person: the last check found it matching again.
+    func testARestoredFileIsNotCountedAsWaiting() async throws {
+        try await checkAndTrack()
+        let file = libraryURL.appendingPathComponent("a.jpg")
+        try Data("alpha-BYTES".utf8).write(to: file)
+        _ = try await check(at: t1)
+        try Data("alpha-bytes".utf8).write(to: file)
+        _ = try await check(at: t1.addingTimeInterval(1000))
+        // The app records the success a moment after the check itself.
+        GuardianVerifyFileSchedulePersistence(stateDirectory: { [stateURL] _ in stateURL! })
+            .save(GuardianScheduleState(lastSucceededAt: t1.addingTimeInterval(1001)), for: identity)
+        let records = try snapshot(of: stateURL)
+
+        let store = relaunchedStore()
+        await store.loadLastCheck()
+
+        XCTAssertEqual(store.lastCheck?.awaitingReview, 0)
+        XCTAssertEqual(store.lastCheck?.changed, 0)
+        XCTAssertEqual(try snapshot(of: stateURL), records)
+    }
+
     /// Switching folders drops the previous folder's stored check.
     func testSwitchingFolderDropsTheStoredCheck() async throws {
         try await checkAndTrack()

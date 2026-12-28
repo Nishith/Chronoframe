@@ -257,9 +257,17 @@ public struct GuardianVerifyStoredCheck: Equatable, Sendable {
         var awaitingReview = 0
         var dates = entries.compactMap(\.lastVerifiedAt)
         if let lastSucceededAt { dates.append(lastSucceededAt) }
+        // The newest scan, from the records' own dates: the success date is
+        // written a moment after the scan it describes.
+        let newestScan = entries.compactMap(\.lastVerifiedAt).max()
         for entry in entries where entry.trustState == .changedPendingReview {
             guard let change = GuardianVerifyChangeLog.change(for: entry.relativePath, in: changeLog) else {
-                awaitingReview += 1
+                // Without a finding and matching at the newest scan: it was
+                // restored, so nothing waits. Entries held back when tracking
+                // started have never matched and still count.
+                if entry.lastVerifiedAt == nil || entry.lastVerifiedAt != newestScan {
+                    awaitingReview += 1
+                }
                 continue
             }
             dates.append(change.lastSeenAt)
