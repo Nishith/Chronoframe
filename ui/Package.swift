@@ -83,7 +83,7 @@ let package = Package(
             name: "ChronoframeAppCoreTests",
             dependencies: ["ChronoframeAppCore", "ChronoframeCore"],
             path: "Tests/ChronoframeAppCoreTests",
-            exclude: ["Fixtures", "mock_print.txt"]
+            exclude: ["mock_print.txt"]
         ),
         .testTarget(
             name: "ChronoframeAppTests",

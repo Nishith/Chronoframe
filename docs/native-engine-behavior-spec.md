@@ -194,8 +194,6 @@ this frozen contract but must not weaken it.
   - `execution_collision_receipt`
   - `execution_missing_source_abort`
   - `execution_verify_cleanup`
-- Resume fixture:
-  - `resume_pending_queue`
 - Swift tests remain the frozen reference surface for CLI flags, SQLite schema,
   retry behavior, abort thresholds, and artifact generation.
 
