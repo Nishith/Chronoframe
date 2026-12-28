@@ -1059,12 +1059,14 @@ public final class RunSessionStore: ObservableObject {
                 let sourcePath = lastPreflight?.resolvedSourcePath
                     ?? lastPreflight?.configuration.sourcePath
                     ?? ""
-                // Don't record drag-and-drop staging dirs: their paths are
-                // ephemeral (cleared on next launch) so "Use as source
-                // again" would be broken and the entry would look like gibberish.
-                // Several folders are staged together, so the folders behind
-                // the staging one are recorded instead (below).
-                if DroppedItemStager.isStagingPath(sourcePath) {
+                // Don't record staging dirs (drag-and-drop, Photos import):
+                // they are deleted afterwards, so "Use as source again" would
+                // be broken and the entry would look like gibberish. Several
+                // folders are staged together, so the folders behind the
+                // staging one are recorded instead (below); a Photos import has
+                // none, and its copies are only counted.
+                let isPhotosImport = requestedConfiguration?.sourceAssetIdentifiers.isEmpty == false
+                if isPhotosImport || DroppedItemStager.isStagingPath(sourcePath) {
                     stagedSources = requestedSourceFolders
                 } else {
                     historyStore.recordSuccessfulTransfer(

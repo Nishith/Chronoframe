@@ -63,6 +63,23 @@ final class StagedTransferHistoryTests: XCTestCase {
         XCTAssertEqual(harness.historyStore.reusableSources.map(\.sourcePath), [root.appendingPathComponent("Card").path])
     }
 
+    /// An Apple Photos import copies from a staging folder that is deleted
+    /// afterwards.
+    func testAPhotosImportIsCountedButItsStagingFolderIsNeverOffered() async throws {
+        let staging = try makeItem("photos_import_staging/\(UUID().uuidString)")
+        let photo = try makeItem("photos_import_staging/\(staging.lastPathComponent)/IMG_1.jpg")
+
+        let harness = try await finishedRun(
+            from: staging.path,
+            destination: try makeItem("Library").path,
+            copiedCount: 1,
+            assetIdentifiers: [photo.path: "asset-1"]
+        )
+
+        XCTAssertEqual(archivedCount(harness), 1)
+        XCTAssertEqual(harness.historyStore.reusableSources.map(\.sourcePath), [])
+    }
+
     // MARK: - Fixtures
 
     /// The number the sidebar and Run History show as archived.
@@ -101,13 +118,33 @@ final class StagedTransferHistoryTests: XCTestCase {
             )
         }
 
+        return try await finishedRun(
+            from: staged.path,
+            destination: destination.path,
+            copiedCount: copiedCount,
+            outcomeRecordPath: outcomeRecordPath
+        )
+    }
+
+    private func finishedRun(
+        from sourcePath: String,
+        destination: String,
+        copiedCount: Int,
+        outcomeRecordPath: String? = nil,
+        assetIdentifiers: [String: String] = [:]
+    ) async throws -> AppStateHarness {
         let harness = AppStateHarness()
-        let configuration = RunConfiguration(mode: .transfer, sourcePath: staged.path, destinationPath: destination.path)
+        let configuration = RunConfiguration(
+            mode: .transfer,
+            sourcePath: sourcePath,
+            destinationPath: destination,
+            sourceAssetIdentifiers: assetIdentifiers
+        )
         harness.engine.preflightResult = .success(
             RunPreflight(
                 configuration: configuration,
-                resolvedSourcePath: staged.path,
-                resolvedDestinationPath: destination.path
+                resolvedSourcePath: sourcePath,
+                resolvedDestinationPath: destination
             )
         )
         harness.engine.startMode = .events([
@@ -117,7 +154,7 @@ final class StagedTransferHistoryTests: XCTestCase {
                     title: "Done",
                     metrics: RunMetrics(plannedCount: copiedCount, copiedCount: copiedCount),
                     artifacts: RunArtifactPaths(
-                        destinationRoot: destination.path,
+                        destinationRoot: destination,
                         outcomeRecordPath: outcomeRecordPath
                     )
                 )
