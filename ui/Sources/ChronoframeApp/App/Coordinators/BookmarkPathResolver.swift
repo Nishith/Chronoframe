@@ -16,6 +16,29 @@ final class BookmarkPathResolver {
     /// restore; the superseded token stops access when it deinitializes.
     private var restoredPathAccess: SecurityScopedFolderAccess?
 
+    /// Saved paths of folders found in the Trash at launch or later, for the
+    /// one message that names them (chronoframe-planning#104).
+    private(set) var trashedFolderPaths: [String] = []
+
+    /// A bookmark follows its folder, so a saved folder that was thrown away
+    /// resolves inside the Trash. One already in the Trash when it was chosen
+    /// is left alone.
+    static func wasMovedToTrash(_ url: URL, savedAt bookmark: FolderBookmark) -> Bool {
+        func isInTrash(_ path: String) -> Bool {
+            URL(fileURLWithPath: path).pathComponents.contains { $0 == ".Trash" || $0 == ".Trashes" }
+        }
+        return isInTrash(url.path) && !isInTrash(bookmark.path)
+    }
+
+    /// Records a saved folder that is now in the Trash. False when it isn't.
+    func noteIfMovedToTrash(_ url: URL, savedAt bookmark: FolderBookmark) -> Bool {
+        guard Self.wasMovedToTrash(url, savedAt: bookmark) else { return false }
+        if !trashedFolderPaths.contains(bookmark.path) {
+            trashedFolderPaths.append(bookmark.path)
+        }
+        return true
+    }
+
     init(
         preferencesStore: PreferencesStore,
         folderAccessService: any FolderAccessServicing
@@ -102,6 +125,17 @@ final class BookmarkPathResolver {
             preferencesStore.lastManualDestinationPath = destinationPath
         }
 
+        // A thrown-away folder must not stay chosen: a copy could go to it.
+        if trashedFolderPaths.contains(setupStore.sourcePath) {
+            setupStore.sourcePath = ""
+            setupStore.sourceURL = nil
+            preferencesStore.lastManualSourcePath = ""
+        }
+        if trashedFolderPaths.contains(setupStore.destinationPath) {
+            setupStore.destinationPath = ""
+            preferencesStore.lastManualDestinationPath = ""
+        }
+
         retainScopedAccess(forProfileName: nil, mounting: mounting)
     }
 
@@ -119,6 +153,9 @@ final class BookmarkPathResolver {
 
         if let destinationPath = resolveBookmarkedPath(for: .destination, profileName: profileName, mounting: mounting) {
             setupStore.destinationPath = destinationPath
+        }
+        if trashedFolderPaths.contains(setupStore.destinationPath) {
+            setupStore.destinationPath = ""
         }
 
         retainScopedAccess(forProfileName: profileName, mounting: mounting)
@@ -170,6 +207,11 @@ final class BookmarkPathResolver {
             return nil
         }
 
+        if noteIfMovedToTrash(resolvedBookmark.url, savedAt: bookmark) {
+            preferencesStore.removeBookmark(for: key)
+            return nil
+        }
+
         if let refreshedBookmark = resolvedBookmark.refreshedBookmark {
             preferencesStore.storeBookmark(refreshedBookmark)
         }
@@ -191,6 +233,11 @@ final class BookmarkPathResolver {
             if !Self.shouldPreserveUnresolvedBookmark(bookmark) {
                 preferencesStore.removeBookmark(for: key)
             }
+            return nil
+        }
+
+        if noteIfMovedToTrash(resolvedBookmark.url, savedAt: bookmark) {
+            preferencesStore.removeBookmark(for: key)
             return nil
         }
 

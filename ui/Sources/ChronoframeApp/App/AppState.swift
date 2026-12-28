@@ -465,10 +465,23 @@ final class AppState: ObservableObject {
             setupCoordinator.bootstrap(restoreBookmarks: restoreBookmarksDuringBootstrap)
             restoreDeduplicateDestinationBookmark()
             restoreVerifyFolder(mounting: .never)
+            reportTrashedFolders()
             recoverInterruptedMutationsAfterBootstrap()
             self.photosImportStore.refreshResumableImport(destination: currentDestinationCapture())
         }
         self.menuBarManager = MenuBarStatusManager(appState: self)
+    }
+
+    private func reportTrashedFolders() {
+        let messages = bookmarkPathResolver.trashedFolderPaths.map { path in
+            AppLocalization.format(
+                "“%@” is in the Trash, so Chronoframe stopped using it. Put it back, then choose it again.",
+                URL(fileURLWithPath: path).lastPathComponent
+            )
+        }
+        if !messages.isEmpty {
+            transientErrorMessage = messages.joined(separator: "\n")
+        }
     }
 
     private func recoverInterruptedMutationsAfterBootstrap() {
@@ -479,6 +492,14 @@ final class AppState: ObservableObject {
         for path in paths {
             let scope = destinationSecurityScope(destinationRoot: path, mounting: .never)
             let root = URL(fileURLWithPath: path, isDirectory: true)
+            // Taking the lock creates the folder's log directory, so a folder
+            // that isn't there is left for a later pass, never created.
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: root.path, isDirectory: &isDirectory),
+                  isDirectory.boolValue else {
+                scope?.close()
+                continue
+            }
             do {
                 let lease = try DestinationOperationLock.acquire(
                     destinationRoot: root,
@@ -1454,6 +1475,12 @@ final class AppState: ObservableObject {
         // resolve, the same rule BookmarkPathResolver applies.
         let resolvedBookmark = folderAccessService.resolveBookmark(bookmark, mounting: .never)
         if resolvedBookmark == nil, BookmarkPathResolver.shouldPreserveUnresolvedBookmark(bookmark) {
+            return
+        }
+        if let url = resolvedBookmark?.url,
+           bookmarkPathResolver.noteIfMovedToTrash(url, savedAt: bookmark) {
+            preferencesStore.removeBookmark(for: Self.deduplicateDestinationBookmarkKey)
+            preferencesStore.lastDeduplicateDestinationPath = ""
             return
         }
         // FolderAccessService.resolveBookmark returns a fallback URL

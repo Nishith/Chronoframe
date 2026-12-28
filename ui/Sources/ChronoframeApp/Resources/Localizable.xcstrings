@@ -10674,6 +10674,23 @@
         }
       }
     },
+    "“%@” is in the Trash, so Chronoframe stopped using it. Put it back, then choose it again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” is in the Trash, so Chronoframe stopped using it. Put it back, then choose it again."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ liegt im Papierkorb, deshalb verwendet Chronoframe den Ordner nicht mehr. Lege ihn zurück und wähle ihn dann erneut aus."
+          }
+        }
+      }
+    },
     "Not checked" : {
       "extractionState" : "manual",
       "localizations" : {

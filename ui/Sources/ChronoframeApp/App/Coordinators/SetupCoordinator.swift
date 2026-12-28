@@ -522,7 +522,8 @@ final class SetupCoordinator {
             .map(\.key)
         return keys.compactMap { key in
             guard let bookmark = preferencesStore.bookmark(for: key) else { return nil }
-            guard let resolved = folderAccessService.resolveBookmark(bookmark, mounting: mounting) else {
+            guard let resolved = folderAccessService.resolveBookmark(bookmark, mounting: mounting),
+                  !BookmarkPathResolver.wasMovedToTrash(resolved.url, savedAt: bookmark) else {
                 return SavedSourceItem(bookmark: bookmark, url: nil)
             }
             if let refreshed = resolved.refreshedBookmark {
