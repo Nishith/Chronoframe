@@ -1215,12 +1215,6 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
         XCTAssertNil(executor.safeFileSize(atPath: temporaryDirectoryURL.appendingPathComponent("missing.bin").path))
     }
 
-    func testFlushDestinationUpdatesIgnoresEmptyBatches() throws {
-        let env = try makeEnvironment(jobCount: 0)
-        try TransferExecutor().flushDestinationUpdates([], database: env.database)
-        XCTAssertEqual(try env.database.loadRawCacheRecords(namespace: .destination), [])
-    }
-
     // MARK: - Verify cleanup
 
     /// When `verifyCopies` is true and the queued hash doesn't match the

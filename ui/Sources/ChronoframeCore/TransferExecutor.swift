@@ -924,17 +924,6 @@ public struct TransferExecutor: Sendable {
         }
     }
 
-    func flushDestinationUpdates(
-        _ updates: [RawFileCacheRecord],
-        database: OrganizerDatabase
-    ) throws {
-        guard !updates.isEmpty else {
-            return
-        }
-
-        try database.saveRawCacheRecords(updates)
-    }
-
     fileprivate func prepareCopy(
         job: QueuedCopyJob,
         verifyCopies: Bool,
@@ -2097,7 +2086,7 @@ private final class TransferExecutionContext {
             )
         )
         if destinationUpdates.count >= TransferExecutor.destinationCacheBatchSize {
-            try executor.flushDestinationUpdates(destinationUpdates, database: database)
+            try database.saveRawCacheRecords(destinationUpdates)
             destinationUpdates.removeAll(keepingCapacity: true)
         }
 
@@ -2118,7 +2107,7 @@ private final class TransferExecutionContext {
     }
 
     func finish(attemptedJobs: Int) throws -> TransferExecutionResult {
-        try executor.flushDestinationUpdates(destinationUpdates, database: database)
+        try database.saveRawCacheRecords(destinationUpdates)
         if appleDoubleCount > 0 {
             observer.onIssue(RunIssue(
                 severity: .info,
