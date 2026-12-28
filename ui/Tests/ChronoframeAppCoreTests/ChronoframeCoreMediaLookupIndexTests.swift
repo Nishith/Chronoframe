@@ -920,24 +920,6 @@ final class ChronoframeCoreMediaLookupIndexTests: XCTestCase {
         XCTAssertEqual(try index.search(MediaLookupQuery(nameContains: "caf\u{e9}")).count, 1)
     }
 
-    func testIndexWrittenBeforeNameNormalisationIsRebuilt() throws {
-        do {
-            let index = try makeIndex()
-            try index.ingest(record: record(items: [item("old.jpg")]), relativePath: "r.json", fileSize: 1)
-            XCTAssertTrue(index.isIndexed(destinationRoot: destinationA, relativePath: "r.json", fileSize: 1))
-        }
-        // Put the file back to what the first version of the index left behind.
-        rawExecute("PRAGMA user_version = 0;")
-
-        let reopened = try makeIndex()
-        XCTAssertFalse(reopened.isIndexed(destinationRoot: destinationA, relativePath: "r.json", fileSize: 1), "Marks are dropped so History reads the record again")
-        XCTAssertTrue(try reopened.search(MediaLookupQuery(nameContains: "old")).isEmpty)
-
-        try reopened.ingest(record: record(items: [item("old.jpg")]), relativePath: "r.json", fileSize: 1)
-        let current = try makeIndex()
-        XCTAssertEqual(names(try current.search(MediaLookupQuery(nameContains: "old"))), ["old.jpg"], "A current index is not dropped on reopening")
-    }
-
     // MARK: - Errors
 
     func testErrorsCarryNoSQLiteText() throws {

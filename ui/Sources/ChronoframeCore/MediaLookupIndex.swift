@@ -663,15 +663,7 @@ public final class MediaLookupIndex: @unchecked Sendable {
             "CREATE TABLE IF NOT EXISTS IndexedRecords (destination_root TEXT NOT NULL, relative_path TEXT NOT NULL, file_size INTEGER NOT NULL, PRIMARY KEY (destination_root, relative_path));",
         ]
         try inTransaction {
-            // Version 2 stores names Unicode-normalised (canonical composition,
-            // lowercase). Rows written by version 1 are not, so they are dropped
-            // with their indexed marks: the index is a cache, and History reads
-            // every record and receipt again the next time it loads.
             let version = try queryOne("PRAGMA user_version;", []) { Self.int64($0, 0) } ?? 0
-            if version < Self.schemaVersion {
-                try execute("DROP TABLE IF EXISTS Mappings;")
-                try execute("DROP TABLE IF EXISTS IndexedRecords;")
-            }
             for statement in statements {
                 try execute(statement)
             }
