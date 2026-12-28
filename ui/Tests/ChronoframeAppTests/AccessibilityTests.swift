@@ -183,10 +183,6 @@ final class AccessibilityTests: XCTestCase {
             AccessibleDesign.tintOverlayOpacity(style: .inner, contrast: .increased)
         )
         XCTAssertLessThan(
-            AccessibleDesign.tintOverlayOpacity(style: .hero, contrast: .standard),
-            AccessibleDesign.tintOverlayOpacity(style: .hero, contrast: .increased)
-        )
-        XCTAssertLessThan(
             AccessibleDesign.neutralOverlayOpacity(contrast: .standard),
             AccessibleDesign.neutralOverlayOpacity(contrast: .increased)
         )

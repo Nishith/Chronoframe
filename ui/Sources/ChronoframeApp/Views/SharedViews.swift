@@ -7,14 +7,10 @@ import AppKit
 
 /// Variant of the new Darkroom-language panel.
 enum DarkroomPanelVariant {
-    /// Sits directly on the window canvas; transparent, no chrome.
-    case canvas
     /// Vibrant panel with hairline border. The default.
     case panel
     /// Nested inset area: no background, just an indent.
     case inset
-    /// Quiet elevated popover-style (used sparingly).
-    case elevated
 }
 
 /// The new Darkroom panel. Replaces ``MeridianSurfaceCard``.
@@ -27,7 +23,6 @@ struct DarkroomPanel<Content: View>: View {
     let variant: DarkroomPanelVariant
     let content: Content
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     init(variant: DarkroomPanelVariant = .panel, @ViewBuilder content: () -> Content) {
         self.variant = variant
@@ -50,44 +45,38 @@ struct DarkroomPanel<Content: View>: View {
 
     private var cornerRadius: CGFloat {
         switch variant {
-        case .canvas, .inset:
+        case .inset:
             return 0
         case .panel:
             return DesignTokens.Corner.card
-        case .elevated:
-            return DesignTokens.Corner.hero
         }
     }
 
     private var padding: CGFloat {
         switch variant {
-        case .canvas, .inset:
+        case .inset:
             return 0
         case .panel:
             return DesignTokens.Layout.cardPadding
-        case .elevated:
-            return DesignTokens.Layout.heroPadding
         }
     }
 
     @ViewBuilder
     private var backgroundView: some View {
         switch variant {
-        case .canvas, .inset:
+        case .inset:
             Color.clear
         case .panel:
             DesignTokens.ColorSystem.panel
-        case .elevated:
-            DesignTokens.ColorSystem.elevated
         }
     }
 
     @ViewBuilder
     private func borderView(shape: RoundedRectangle) -> some View {
         switch variant {
-        case .canvas, .inset:
+        case .inset:
             EmptyView()
-        case .panel, .elevated:
+        case .panel:
             shape.strokeBorder(
                 AccessibleDesign.borderColor(
                     tint: nil,
@@ -103,15 +92,12 @@ struct DarkroomPanel<Content: View>: View {
 // MARK: - MeridianSurfaceCard (legacy — routed through DarkroomPanel)
 
 enum MeridianSurfaceCardStyle {
-    case hero
     case standard
     case inner
     case section
 
     var cornerRadius: CGFloat {
         switch self {
-        case .hero:
-            return DesignTokens.Corner.hero
         case .standard:
             return DesignTokens.Corner.card
         case .inner:
@@ -123,7 +109,7 @@ enum MeridianSurfaceCardStyle {
 
     var padding: CGFloat {
         switch self {
-        case .hero, .standard:
+        case .standard:
             return DesignTokens.Layout.cardPadding
         case .inner:
             return DesignTokens.Layout.compactPadding
@@ -141,7 +127,6 @@ struct MeridianSurfaceCard<Content: View>: View {
     let tint: SwiftUI.Color?
     let content: Content
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     init(
         style: MeridianSurfaceCardStyle = .standard,
@@ -175,16 +160,6 @@ struct MeridianSurfaceCard<Content: View>: View {
     @ViewBuilder
     private var backgroundView: some View {
         switch style {
-        case .hero:
-            Rectangle().fill(DesignTokens.ColorSystem.panel)
-                .overlay {
-                    if let tint {
-                        Rectangle().fill(tint.opacity(AccessibleDesign.tintOverlayOpacity(
-                            style: .hero,
-                            contrast: colorSchemeContrast
-                        )))
-                    }
-                }
         case .standard:
             Rectangle().fill(DesignTokens.ColorSystem.panel)
         case .inner:
@@ -225,8 +200,6 @@ enum AccessibleDesign {
 
     static func tintOverlayOpacity(style: MeridianSurfaceCardStyle, contrast: ColorSchemeContrast) -> Double {
         switch style {
-        case .hero:
-            return isIncreasedContrast(contrast) ? 0.12 : 0.06
         case .inner:
             return isIncreasedContrast(contrast) ? 0.12 : 0.05
         case .standard, .section:
