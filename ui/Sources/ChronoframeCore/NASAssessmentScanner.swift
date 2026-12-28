@@ -456,17 +456,9 @@ private final class NASScanSession: @unchecked Sendable {
         // Step 9.
         try store.finishScan(generation: generation, outcome: outcome, counts: counts, ledger: ledger, finishedAt: now())
         try store.pruneGenerations(keepingLatest: 2)
-        let summary = try store.scanSummary(generation: generation) ?? NASScanSummary(
-            generation: generation,
-            mode: .exactOnly,
-            startedAt: startedAt,
-            finishedAt: now(),
-            outcome: outcome,
-            counts: counts,
-            ledger: ledger,
-            exactGroupCount: 0,
-            redundantLogicalBytes: 0
-        )
+        guard let summary = try store.scanSummary(generation: generation) else {
+            throw NASAssessmentError.storeFailed(message: "The finished scan \(generation) is missing from the store.")
+        }
         continuation.yield(.finished(summary))
     }
 
