@@ -169,7 +169,7 @@ struct SetupSavedSetupSection: View {
                 }
 
                 if setupStore.usingProfile, let profile = setupStore.activeProfile {
-                    MeridianSurfaceCard(style: .inner, tint: DesignTokens.Color.sky) {
+                    MeridianSurfaceCard(style: .inner, tint: DesignTokens.ColorSystem.accentAction) {
                         VStack(alignment: .leading, spacing: 12) {
                             SummaryLine(title: "Selected", value: profile.name)
                             SummaryLine(title: "Folder to organize", value: profile.sourcePath)
@@ -706,7 +706,7 @@ struct SetupDropZone: View {
     @State private var isHovering = false
 
     var body: some View {
-        MeridianSurfaceCard(style: .inner, tint: isTargeted ? DesignTokens.Color.sky : DesignTokens.Color.cloud) {
+        MeridianSurfaceCard(style: .inner, tint: isTargeted ? DesignTokens.ColorSystem.accentAction : SwiftUI.Color.white.opacity(0.24)) {
             ZStack {
                 if !isActive {
                     DropZonePlaceholderFrames(emphasized: isHovering || isTargeted)
@@ -716,20 +716,20 @@ struct SetupDropZone: View {
                 VStack(spacing: 10) {
                     MeridianLeadIcon(
                         systemImage: isActive ? "photo.on.rectangle.angled" : "square.and.arrow.down.on.square",
-                        tint: isTargeted ? DesignTokens.Color.sky : DesignTokens.Color.inkMuted,
+                        tint: isTargeted ? DesignTokens.ColorSystem.accentAction : DesignTokens.ColorSystem.inkMuted,
                         isAccessibilityHidden: true
                     )
 
                     if isActive {
                         Text(verbatim: droppedSourceLabel ?? AppLocalization.string("Folders added"))
                             .font(.headline)
-                            .foregroundStyle(DesignTokens.Color.inkPrimary)
+                            .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
                             .lineLimit(1)
                             .truncationMode(.middle)
                     } else {
                         Text(LocalizedStringKey(isTargeted ? "Release to add" : "Drop folders here"), bundle: .module)
                             .font(.headline)
-                            .foregroundStyle(isTargeted ? DesignTokens.Color.sky : DesignTokens.Color.inkPrimary)
+                            .foregroundStyle(isTargeted ? DesignTokens.ColorSystem.accentAction : DesignTokens.ColorSystem.inkPrimary)
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -738,7 +738,7 @@ struct SetupDropZone: View {
             .overlay(
                 RoundedRectangle(cornerRadius: DesignTokens.Corner.innerCard, style: .continuous)
                     .strokeBorder(
-                        isTargeted ? DesignTokens.Color.sky : DesignTokens.Color.inkMuted.opacity(0.30),
+                        isTargeted ? DesignTokens.ColorSystem.accentAction : DesignTokens.ColorSystem.inkMuted.opacity(0.30),
                         style: StrokeStyle(lineWidth: 1, dash: [10, 6])
                     )
             )

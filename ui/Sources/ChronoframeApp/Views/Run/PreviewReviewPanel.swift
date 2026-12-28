@@ -26,7 +26,7 @@ struct PreviewReviewPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            MeridianSurfaceCard(style: .inner, tint: model.context.previewReviewIsStale ? DesignTokens.Color.warning : DesignTokens.Color.sky) {
+            MeridianSurfaceCard(style: .inner, tint: model.context.previewReviewIsStale ? DesignTokens.ColorSystem.statusWarning : DesignTokens.ColorSystem.accentAction) {
                 VStack(alignment: .leading, spacing: 12) {
                     ViewThatFits(in: .horizontal) {
                         HStack(alignment: .center, spacing: 12) {
@@ -259,7 +259,7 @@ private struct PreviewReviewRow: View {
     }
 
     var body: some View {
-        MeridianSurfaceCard(style: .inner, tint: isSelected ? DesignTokens.Color.sky : tint) {
+        MeridianSurfaceCard(style: .inner, tint: isSelected ? DesignTokens.ColorSystem.accentAction : tint) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top, spacing: 12) {
                     PreviewReviewThumbnail(path: item.sourcePath)
@@ -458,15 +458,15 @@ private struct PreviewReviewRow: View {
 
     private var tint: Color {
         if item.issues.contains(.hashError) {
-            return DesignTokens.Color.danger
+            return DesignTokens.ColorSystem.statusDanger
         }
         if item.needsAttention || item.status == .duplicate {
-            return DesignTokens.Color.warning
+            return DesignTokens.ColorSystem.statusWarning
         }
         if item.status == .alreadyInDestination {
-            return DesignTokens.Color.inkMuted
+            return DesignTokens.ColorSystem.inkMuted
         }
-        return DesignTokens.Status.ready
+        return DesignTokens.ColorSystem.statusReady
     }
 
     private var statusSymbol: String {

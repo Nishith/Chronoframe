@@ -139,16 +139,16 @@ struct HealthDashboardView: View {
     }
 
     private var badgeTint: Color {
-        if hasNoOrganizedHistory { return DesignTokens.Status.idle }
+        if hasNoOrganizedHistory { return DesignTokens.ColorSystem.statusIdle }
         switch healthStore.summary?.overallSeverity {
         case .good:
-            return DesignTokens.Status.ready
+            return DesignTokens.ColorSystem.statusReady
         case .critical:
-            return DesignTokens.Color.danger
+            return DesignTokens.ColorSystem.statusDanger
         case .attention:
-            return DesignTokens.Color.warning
+            return DesignTokens.ColorSystem.statusWarning
         case nil:
-            return DesignTokens.Color.sky
+            return DesignTokens.ColorSystem.accentAction
         }
     }
 
@@ -228,11 +228,11 @@ private struct HealthCardView: View {
     private var tint: Color {
         switch card.severity {
         case .good:
-            return DesignTokens.Status.ready
+            return DesignTokens.ColorSystem.statusReady
         case .attention:
-            return DesignTokens.Color.warning
+            return DesignTokens.ColorSystem.statusWarning
         case .critical:
-            return DesignTokens.Color.danger
+            return DesignTokens.ColorSystem.statusDanger
         }
     }
 

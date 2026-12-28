@@ -29,21 +29,21 @@ enum RunWorkspaceTone: String, Equatable {
     var color: SwiftUI.Color {
         switch self {
         case .idle:
-            return DesignTokens.Status.idle
+            return DesignTokens.ColorSystem.statusIdle
         case .ready:
-            return DesignTokens.Status.ready
+            return DesignTokens.ColorSystem.statusReady
         case .active:
-            return DesignTokens.Status.active
+            return DesignTokens.ColorSystem.statusActive
         case .success:
-            return DesignTokens.Status.success
+            return DesignTokens.ColorSystem.statusSuccess
         case .warning:
-            return DesignTokens.Color.warning
+            return DesignTokens.ColorSystem.statusWarning
         case .danger:
-            return DesignTokens.Color.danger
+            return DesignTokens.ColorSystem.statusDanger
         case .accent:
-            return DesignTokens.Color.sky
+            return DesignTokens.ColorSystem.accentAction
         case .muted:
-            return DesignTokens.Color.inkMuted
+            return DesignTokens.ColorSystem.inkMuted
         }
     }
 }

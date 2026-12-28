@@ -15,19 +15,19 @@ enum SetupScreenTone: String, Equatable {
     var color: SwiftUI.Color {
         switch self {
         case .idle:
-            return DesignTokens.Status.idle
+            return DesignTokens.ColorSystem.statusIdle
         case .ready:
-            return DesignTokens.Status.ready
+            return DesignTokens.ColorSystem.statusReady
         case .warning:
-            return DesignTokens.Status.warning
+            return DesignTokens.ColorSystem.statusWarning
         case .success:
-            return DesignTokens.Status.success
+            return DesignTokens.ColorSystem.statusSuccess
         case .sky:
-            return DesignTokens.Color.sky
+            return DesignTokens.ColorSystem.accentAction
         case .amber:
-            return DesignTokens.Color.amber
+            return DesignTokens.ColorSystem.accentWaypoint
         case .muted:
-            return DesignTokens.Color.inkMuted
+            return DesignTokens.ColorSystem.inkMuted
         }
     }
 }

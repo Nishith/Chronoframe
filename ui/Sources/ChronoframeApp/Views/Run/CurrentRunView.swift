@@ -223,7 +223,7 @@ private struct RunOutcomeSummaryCard: View {
                     summaryMetric("To Copy", value: model.outcomeMetrics.plannedCount.formatted(), tint: DesignTokens.ColorSystem.accentAction)
                     summaryMetric("Already There", value: model.outcomeMetrics.alreadyInDestinationCount.formatted(), tint: DesignTokens.ColorSystem.inkSecondary)
                     if model.outcomeMetrics.failedCount > 0 {
-                        summaryMetric("Not copied", value: model.outcomeMetrics.failedCount.formatted(), tint: DesignTokens.Color.danger)
+                        summaryMetric("Not copied", value: model.outcomeMetrics.failedCount.formatted(), tint: DesignTokens.ColorSystem.statusDanger)
                     }
                     summaryMetric("Problems", value: "\(model.problemCount)", tint: model.issueTone.color)
                 }

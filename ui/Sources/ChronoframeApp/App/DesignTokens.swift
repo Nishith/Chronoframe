@@ -7,12 +7,6 @@ import SwiftUI
 /// "Darkroom" design language: dark-first dynamic palette, SF Pro (not Rounded),
 /// hairline-and-vibrancy surfaces. The live app stays rooted in native macOS
 /// materials; these tokens provide semantic hierarchy and brand consistency.
-///
-/// Backward-compatibility notes:
-/// - The legacy token names (`Color.sky`, `.amber`, `.cloud`, `.inkPrimary`,
-///   etc.) are preserved as aliases that
-///   resolve to the new semantic palette, so existing call sites keep
-///   compiling. They will be migrated out during later phases.
 enum DesignTokens {
 
     // MARK: - Layout (unchanged)
@@ -136,8 +130,7 @@ enum DesignTokens {
 
     // MARK: - Color system (the new, dynamic, dark-first palette)
 
-    /// Semantic color system. New code should use these.
-    /// Legacy names under ``DesignTokens/Color`` resolve here for compatibility.
+    /// Semantic color system.
     enum ColorSystem {
 
         // Surfaces
@@ -282,33 +275,6 @@ enum DesignTokens {
             light: NSColor.white,
             dark: NSColor.white
         )
-    }
-
-    // MARK: - Legacy Color namespace (backward-compatible aliases)
-
-    /// Legacy token namespace. These resolve to ``ColorSystem`` equivalents.
-    /// New code should prefer ``ColorSystem``.
-    enum Color {
-        static let inkPrimary = ColorSystem.inkPrimary
-        static let inkMuted = ColorSystem.inkMuted
-
-        /// Was "bright blue"; now action indigo (primary actions, ready state).
-        static let sky = ColorSystem.accentAction
-        /// Was "soft gold"; now the waypoint amber itself.
-        static let amber = ColorSystem.accentWaypoint
-
-        static let warning = ColorSystem.statusWarning
-        static let danger = ColorSystem.statusDanger
-
-        static let cloud = SwiftUI.Color.white.opacity(0.24)
-    }
-
-    enum Status {
-        static let ready = ColorSystem.statusReady
-        static let active = ColorSystem.statusActive
-        static let success = ColorSystem.statusSuccess
-        static let warning = ColorSystem.statusWarning
-        static let idle = ColorSystem.statusIdle
     }
 
     // MARK: - Typography (SF Pro, not SF Rounded)

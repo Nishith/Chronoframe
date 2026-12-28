@@ -93,20 +93,6 @@ Rectangle()
     .fill(DesignTokens.ColorSystem.canvas)
 ```
 
-### For Legacy Code
-
-A backward-compatible `Color` namespace preserves old names:
-
-```swift
-// Old way (still works):
-Text("Done")
-    .foregroundStyle(DesignTokens.Color.warning)
-
-// New way (preferred):
-Text("Done")
-    .foregroundStyle(DesignTokens.ColorSystem.statusWarning)
-```
-
 ---
 
 ## Layout & Spacing
@@ -189,7 +175,7 @@ When you need a new color or value:
 
 1. **Determine if it's semantic.** Is it a status? A surface? An accent? Name it accordingly.
 
-2. **Add it to `ColorSystem` (not `Color`).** New tokens go in the semantic namespace:
+2. **Add it to `ColorSystem`.** New tokens go in the semantic namespace:
    ```swift
    static let myNewColor = dynamicColor(
        light: NSColor(srgbRed: 0.9, green: 0.8, blue: 0.7, alpha: 1),

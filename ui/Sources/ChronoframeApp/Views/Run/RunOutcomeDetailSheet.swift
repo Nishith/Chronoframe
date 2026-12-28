@@ -474,7 +474,7 @@ private struct RunOutcomeRowView: View {
         case .alreadyPresent, .skipped:
             return DesignTokens.ColorSystem.inkSecondary
         case .failed, .unreadable:
-            return DesignTokens.Color.danger
+            return DesignTokens.ColorSystem.statusDanger
         case .waiting:
             return DesignTokens.ColorSystem.inkMuted
         case .companionNotCopied, .unresolved:

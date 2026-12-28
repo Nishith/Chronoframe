@@ -317,11 +317,11 @@ struct RunPreviewSummarySection: View {
     let openReview: () -> Void
 
     var body: some View {
-        MeridianSurfaceCard(style: .section, tint: DesignTokens.Color.sky) {
+        MeridianSurfaceCard(style: .section, tint: DesignTokens.ColorSystem.accentAction) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("What will happen")
                     .scaledFont(.cardTitle)
-                    .foregroundStyle(DesignTokens.Color.inkPrimary)
+                    .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
 
                 if let accountingLine = model.accountingLine {
                     Text(verbatim: accountingLine)
@@ -550,14 +550,14 @@ struct RunArtifactsPanel: View {
     let appState: AppState
 
     var body: some View {
-        MeridianSurfaceCard(style: .inner, tint: DesignTokens.Color.amber) {
+        MeridianSurfaceCard(style: .inner, tint: DesignTokens.ColorSystem.accentWaypoint) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Reports and Logs")
                     .scaledFont(.cardTitle)
 
                 Text(model.destinationSummaryValue)
                     .font(.subheadline.monospaced())
-                    .foregroundStyle(model.destinationRoot == nil ? DesignTokens.ColorSystem.captionText : DesignTokens.Color.inkPrimary)
+                    .foregroundStyle(model.destinationRoot == nil ? DesignTokens.ColorSystem.captionText : DesignTokens.ColorSystem.inkPrimary)
                     .lineLimit(3)
                     .truncationMode(.middle)
 
@@ -717,7 +717,7 @@ struct RunConsolePanel: View {
     let model: RunWorkspaceModel
 
     var body: some View {
-        MeridianSurfaceCard(style: .inner, tint: DesignTokens.Color.inkMuted) {
+        MeridianSurfaceCard(style: .inner, tint: DesignTokens.ColorSystem.inkMuted) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Activity")
                     .scaledFont(.cardTitle)
