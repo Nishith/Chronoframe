@@ -172,8 +172,8 @@ final class DeduplicateReviewViewsTests: XCTestCase {
         strings += [
             DeduplicateView.trashCommitMessage(byteCount: 20_000_000_000, availableCapacity: 1_000),
             DeduplicateView.committingTitle(fileCount: 3),
-            DeduplicateView.commitFooterTitle(fileCount: 3, hardDelete: false),
-            DeduplicateView.commitFooterDetail(byteCount: 0, hardDelete: false),
+            DeduplicateView.commitFooterTitle(fileCount: 3),
+            DeduplicateView.commitFooterDetail(byteCount: 0),
         ]
         for cluster in fixtures {
             let member = try XCTUnwrap(cluster.members.first)

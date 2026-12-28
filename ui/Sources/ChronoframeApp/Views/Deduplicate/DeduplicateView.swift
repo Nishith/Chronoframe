@@ -530,7 +530,6 @@ struct DeduplicateView: View {
         let plan = sessionStore.reviewedDeletionPlan()
         let toDelete = plan.count
         let bytes = plan.totalBytes
-        let hardDelete = false
         let editedVersionsKept = plan.editedVariantsKeptCount
         let protectedKept = plan.protectedKeptCount
 
@@ -567,9 +566,9 @@ struct DeduplicateView: View {
             }
 
             ViewThatFits(in: .horizontal) {
-                commitFooterWide(toDelete: toDelete, bytes: bytes, hardDelete: hardDelete, editedVersionsKept: editedVersionsKept, protectedKept: protectedKept)
-                commitFooterMedium(toDelete: toDelete, bytes: bytes, hardDelete: hardDelete, editedVersionsKept: editedVersionsKept, protectedKept: protectedKept)
-                commitFooterCompact(toDelete: toDelete, bytes: bytes, hardDelete: hardDelete, editedVersionsKept: editedVersionsKept, protectedKept: protectedKept)
+                commitFooterWide(toDelete: toDelete, bytes: bytes, editedVersionsKept: editedVersionsKept, protectedKept: protectedKept)
+                commitFooterMedium(toDelete: toDelete, bytes: bytes, editedVersionsKept: editedVersionsKept, protectedKept: protectedKept)
+                commitFooterCompact(toDelete: toDelete, bytes: bytes, editedVersionsKept: editedVersionsKept, protectedKept: protectedKept)
             }
         }
         .accessibilityElement(children: .contain)
@@ -682,17 +681,17 @@ struct DeduplicateView: View {
             .volumeAvailableCapacityForImportantUsage
     }
 
-    private func commitFooterWide(toDelete: Int, bytes: Int64, hardDelete: Bool, editedVersionsKept: Int, protectedKept: Int) -> some View {
+    private func commitFooterWide(toDelete: Int, bytes: Int64, editedVersionsKept: Int, protectedKept: Int) -> some View {
         HStack(spacing: DesignTokens.Spacing.md) {
-            commitFooterStatus(toDelete: toDelete, bytes: bytes, hardDelete: hardDelete, editedVersionsKept: editedVersionsKept, protectedKept: protectedKept)
+            commitFooterStatus(toDelete: toDelete, bytes: bytes, editedVersionsKept: editedVersionsKept, protectedKept: protectedKept)
             Spacer()
             commitFooterButtons(toDelete: toDelete, density: .full)
         }
     }
 
-    private func commitFooterMedium(toDelete: Int, bytes: Int64, hardDelete: Bool, editedVersionsKept: Int, protectedKept: Int) -> some View {
+    private func commitFooterMedium(toDelete: Int, bytes: Int64, editedVersionsKept: Int, protectedKept: Int) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-            commitFooterStatus(toDelete: toDelete, bytes: bytes, hardDelete: hardDelete, editedVersionsKept: editedVersionsKept, protectedKept: protectedKept)
+            commitFooterStatus(toDelete: toDelete, bytes: bytes, editedVersionsKept: editedVersionsKept, protectedKept: protectedKept)
             HStack {
                 Spacer(minLength: 0)
                 commitFooterButtons(toDelete: toDelete, density: .full)
@@ -700,9 +699,9 @@ struct DeduplicateView: View {
         }
     }
 
-    private func commitFooterCompact(toDelete: Int, bytes: Int64, hardDelete: Bool, editedVersionsKept: Int, protectedKept: Int) -> some View {
+    private func commitFooterCompact(toDelete: Int, bytes: Int64, editedVersionsKept: Int, protectedKept: Int) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
-            commitFooterStatus(toDelete: toDelete, bytes: bytes, hardDelete: hardDelete, editedVersionsKept: editedVersionsKept, protectedKept: protectedKept)
+            commitFooterStatus(toDelete: toDelete, bytes: bytes, editedVersionsKept: editedVersionsKept, protectedKept: protectedKept)
             HStack(spacing: DesignTokens.Spacing.sm) {
                 Spacer(minLength: 0)
                 commitFooterButtons(toDelete: toDelete, density: .compact)
@@ -711,7 +710,7 @@ struct DeduplicateView: View {
     }
 
     @ViewBuilder
-    private func commitFooterStatus(toDelete: Int, bytes: Int64, hardDelete: Bool, editedVersionsKept: Int, protectedKept: Int) -> some View {
+    private func commitFooterStatus(toDelete: Int, bytes: Int64, editedVersionsKept: Int, protectedKept: Int) -> some View {
         let reviewedCount = sessionStore.reviewedClusters.count
         let suggestedCount = max(0, sessionStore.clusters.count - reviewedCount)
         // Beside a free-batch button the status counts that batch, not the whole reviewed plan.
@@ -720,8 +719,8 @@ struct DeduplicateView: View {
             reviewedBytes: bytes,
             freeBatch: freeBatchFooterOffer(toDelete: toDelete)?.batch
         )
-        let title = Self.commitFooterTitle(fileCount: counts.files, hardDelete: hardDelete)
-        let detail = Self.commitFooterDetail(byteCount: counts.bytes, hardDelete: hardDelete)
+        let title = Self.commitFooterTitle(fileCount: counts.files)
+        let detail = Self.commitFooterDetail(byteCount: counts.bytes)
         let reviewed = reviewedCount == 1
             ? String(localized: "1 group reviewed", bundle: .module)
             : String(localized: "\(reviewedCount) groups reviewed", bundle: .module)
@@ -1242,7 +1241,7 @@ extension DeduplicateView {
             : String(localized: "Moving files to Trash…", bundle: .module)
     }
 
-    static func commitFooterTitle(fileCount: Int, hardDelete: Bool) -> String {
+    static func commitFooterTitle(fileCount: Int) -> String {
         guard fileCount > 0 else {
             return String(localized: "Nothing will move to Trash yet", bundle: .module)
         }
@@ -1293,7 +1292,7 @@ extension DeduplicateView {
         return notes
     }
 
-    static func commitFooterDetail(byteCount: Int64, hardDelete: Bool) -> String {
+    static func commitFooterDetail(byteCount: Int64) -> String {
         guard byteCount > 0 else {
             // ByteCountFormatter renders 0 as the words "Zero KB" — guide the
             // user toward the next step instead of printing that.

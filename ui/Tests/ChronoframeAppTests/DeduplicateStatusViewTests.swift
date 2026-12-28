@@ -69,21 +69,17 @@ final class DeduplicateStatusViewTests: XCTestCase {
 
     func testCommitFooterCopyAlwaysUsesRecoverableTrashLanguage() {
         XCTAssertEqual(
-            DeduplicateView.commitFooterTitle(fileCount: 2, hardDelete: false),
+            DeduplicateView.commitFooterTitle(fileCount: 2),
             "2 files will be moved to Trash"
         )
         XCTAssertEqual(
-            DeduplicateView.commitFooterTitle(fileCount: 1, hardDelete: true),
+            DeduplicateView.commitFooterTitle(fileCount: 1),
             "1 file will be moved to Trash"
         )
 
-        let trashDetail = DeduplicateView.commitFooterDetail(byteCount: 1_048_576, hardDelete: false)
+        let trashDetail = DeduplicateView.commitFooterDetail(byteCount: 1_048_576)
         XCTAssertTrue(trashDetail.contains("recoverable"))
         XCTAssertFalse(trashDetail.contains("permanently"))
-
-        let hardDeleteDetail = DeduplicateView.commitFooterDetail(byteCount: 1_048_576, hardDelete: true)
-        XCTAssertTrue(hardDeleteDetail.contains("recoverable"))
-        XCTAssertFalse(hardDeleteDetail.contains("permanently"))
     }
 
     func testTrashConfirmationExplainsReclaimAndRestoreLimits() {
@@ -126,10 +122,10 @@ final class DeduplicateStatusViewTests: XCTestCase {
     /// ByteCountFormatter's "Zero KB recoverable").
     func testCommitFooterZeroStateGuidesInsteadOfPrintingZeroForms() {
         XCTAssertEqual(
-            DeduplicateView.commitFooterTitle(fileCount: 0, hardDelete: false),
+            DeduplicateView.commitFooterTitle(fileCount: 0),
             "Nothing will move to Trash yet"
         )
-        let zeroDetail = DeduplicateView.commitFooterDetail(byteCount: 0, hardDelete: false)
+        let zeroDetail = DeduplicateView.commitFooterDetail(byteCount: 0)
         XCTAssertFalse(zeroDetail.contains("Zero"))
         XCTAssertFalse(zeroDetail.contains("KB"))
         XCTAssertEqual(zeroDetail, "Accept a group's suggestion to select its extra copies.")
