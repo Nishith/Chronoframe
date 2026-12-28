@@ -16,13 +16,10 @@ enum MatchReasonFormatter {
 
     /// `cluster` makes the edited-variant wording media-aware ("same photo" /
     /// "same video"). It defaults to `nil` — when no cluster context is
-    /// available the noun falls back to the neutral "item". `videoEvidence`
-    /// replaces the vision-distance percentage with frame-agreement copy for
-    /// perceptual video clusters.
+    /// available the noun falls back to the neutral "item".
     static func summary(
         _ reason: MatchReason,
         in cluster: DuplicateCluster? = nil,
-        videoEvidence: VideoMatchEvidence? = nil,
         locale: Locale = .current
     ) -> String {
         switch reason.kind {
@@ -31,7 +28,7 @@ enum MatchReasonFormatter {
         case .burst:
             return burstSummary(reason, locale: locale)
         case .nearDuplicate:
-            return nearDuplicateSummary(reason, videoEvidence: videoEvidence, locale: locale)
+            return nearDuplicateSummary(reason, locale: locale)
         case .editedVariant:
             let noun = cluster.map(DeduplicateAccessibilityText.mediaNoun) ?? String(localized: "item", bundle: .module)
             return String(localized: "Edited version of the same \(String(noun))", bundle: .module)
@@ -58,9 +55,6 @@ enum MatchReasonFormatter {
             }
             return String(localized: "\(String(similarity)) similar burst", bundle: .module)
         case .nearDuplicate:
-            if let evidence = annotation.videoEvidence {
-                return videoFrameOneLiner(evidence)
-            }
             guard let similarity else { return unconfirmedSimilarityOneLiner }
             return String(localized: "\(String(similarity)) visually similar", bundle: .module)
         case .editedVariant:
@@ -121,10 +115,7 @@ enum MatchReasonFormatter {
         return parts.joined(separator: ", ").prefix(1).uppercased() + parts.joined(separator: ", ").dropFirst()
     }
 
-    private static func nearDuplicateSummary(_ reason: MatchReason, videoEvidence: VideoMatchEvidence?, locale: Locale) -> String {
-        if let evidence = videoEvidence {
-            return videoFrameSummary(evidence, locale: locale)
-        }
+    private static func nearDuplicateSummary(_ reason: MatchReason, locale: Locale) -> String {
         guard let pct = similarityPercentage(reason) else {
             if let delta = reason.timeDeltaSeconds {
                 return String(localized: "Possible visual match, taken \(String(formattedTimeDelta(delta, locale: locale))) apart — review to confirm", bundle: .module)
@@ -135,18 +126,6 @@ enum MatchReasonFormatter {
             return String(localized: "\(String(pct)) visually similar, taken \(String(formattedTimeDelta(delta, locale: locale))) apart", bundle: .module)
         }
         return String(localized: "\(String(pct)) visually similar", bundle: .module)
-    }
-
-    private static func videoFrameSummary(_ evidence: VideoMatchEvidence, locale: Locale) -> String {
-        let frames = String(localized: "\(String(evidence.agreeingSamples)) of \(String(evidence.usableSamples)) sample frames matched", bundle: .module)
-        if evidence.durationDeltaSeconds >= 0.1 {
-            return String(localized: "\(String(frames)) · \(String(secondsText(evidence.durationDeltaSeconds, fractionDigits: 1, locale: locale))) duration difference", bundle: .module)
-        }
-        return frames
-    }
-
-    private static func videoFrameOneLiner(_ evidence: VideoMatchEvidence) -> String {
-        String(localized: "\(String(evidence.agreeingSamples))/\(String(evidence.usableSamples)) frames match", bundle: .module)
     }
 
     /// dHash-only clusters reach the UI with no `averageVisionDistance`

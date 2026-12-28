@@ -195,15 +195,6 @@ final class MatchReasonFormatterBranchTests: XCTestCase {
             MatchReasonFormatter.videoEvidenceSummary(evidence, locale: german),
             "4 of 5 sampled frames agree. Video lengths differ by 1,5 seconds."
         )
-        let reason = MatchReason(kind: .nearDuplicate)
-        XCTAssertEqual(
-            MatchReasonFormatter.summary(reason, videoEvidence: evidence, locale: english),
-            "4 of 5 sample frames matched · 1.5s duration difference"
-        )
-        XCTAssertEqual(
-            MatchReasonFormatter.summary(reason, videoEvidence: evidence, locale: german),
-            "4 of 5 sample frames matched · 1,5s duration difference"
-        )
     }
 
     func testKeeperFactorDecimalsFollowTheLocale() {
