@@ -162,14 +162,18 @@ final class DeduplicatePairDetectorLivePhotoTests: XCTestCase {
     func testLivePhotoIdentifierReadsContentIdFromQuickTimeMovie() async throws {
         let url = temporaryDirectoryURL.appendingPathComponent("video.mov")
         try writeQuickTimeMovie(at: url, contentIdentifier: "live-id-abc")
-        let identifier = await DeduplicatePairDetector.livePhotoIdentifier(forMovieAt: url)
+        let identifier = await BoundedLivePhotoMetadataLoader()
+            .loadIdentifiers(for: [url])
+            .identifiersByPath[url.path]
         XCTAssertEqual(identifier, "live-id-abc")
     }
 
     func testLivePhotoIdentifierReturnsNilForMovieWithoutContentIdentifier() async throws {
         let url = temporaryDirectoryURL.appendingPathComponent("plain.mov")
         try writeQuickTimeMovie(at: url, contentIdentifier: nil)
-        let identifier = await DeduplicatePairDetector.livePhotoIdentifier(forMovieAt: url)
+        let identifier = await BoundedLivePhotoMetadataLoader()
+            .loadIdentifiers(for: [url])
+            .identifiersByPath[url.path]
         XCTAssertNil(identifier)
     }
 

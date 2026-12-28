@@ -387,12 +387,4 @@ public enum DeduplicatePairDetector {
         // Key "17" is Apple's documented Content Identifier slot.
         return makerApple["17"] as? String
     }
-
-    /// Read the Apple Content Identifier from a QuickTime movie's metadata.
-    /// Returns nil if the file is not the .mov half of a Live Photo.
-    public static func livePhotoIdentifier(forMovieAt url: URL) async -> String? {
-        await BoundedLivePhotoMetadataLoader()
-            .loadIdentifiers(for: [url])
-            .identifiersByPath[url.path]
-    }
 }
