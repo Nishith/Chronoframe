@@ -281,6 +281,8 @@ final class UnreachableSourceFolderTests: XCTestCase {
     func testSavingAProfileIsRefusedWhileAnUnreachableFolderIsListed() async throws {
         let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: true)
         await appState.removeSourceItem(harness.setupStore.sourceItems[1])
+        // Gamma's saved entry moved up a place, and it is still away.
+        harness.folderAccessService.bookmarkResolutionFailures.insert("manual.sourceItem.1")
 
         harness.setupStore.newProfileName = "Trip"
         appState.saveCurrentPathsAsProfile()
@@ -358,7 +360,50 @@ final class UnreachableSourceFolderTests: XCTestCase {
         XCTAssertTrue(appState.canStartRun)
     }
 
+    /// Adding a folder moves the unreachable entry to a later saved key. A
+    /// refreshed bookmark written when it returns must follow it there.
+    func testAReturningFolderNeverOverwritesAFolderAddedWhileItWasAway() async throws {
+        let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: true)
+        await appState.addSourceItems([try makeFolder("Delta")])
+
+        returnGamma(staleUnderKeys: ["manual.sourceItem.2", "manual.sourceItem.3"])
+        await appState.recheckSourceReachability()
+
+        XCTAssertEqual(savedFolderNames(), ["Alpha", "Beta", "Delta", "Gamma"])
+    }
+
+    func testAReturningFolderKeepsItsKeyAfterAnEntryBeforeItIsRemoved() async throws {
+        harness.folderAccessService.bookmarkResolutionFailures = ["manual.sourceItem.1"]
+        let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: true, expectedReachable: 1)
+        let beta = try XCTUnwrap(harness.setupStore.unreachableSources.first { $0.name == "Beta" })
+        await appState.removeUnreachableSource(beta)
+
+        returnGamma(staleUnderKeys: ["manual.sourceItem.1", "manual.sourceItem.2"])
+        await appState.recheckSourceReachability()
+
+        XCTAssertEqual(savedFolderNames(), ["Alpha", "Gamma"])
+    }
+
     // MARK: - Fixtures
+
+    /// Gamma resolves again, with a stale bookmark that gets rewritten.
+    private func returnGamma(staleUnderKeys keys: [String]) {
+        let gamma = root.appendingPathComponent("Gamma")
+        harness.folderAccessService.bookmarkResolutionFailures = []
+        for key in keys {
+            harness.folderAccessService.resolvedBookmarks[key] = ResolvedFolderBookmark(
+                url: gamma,
+                refreshedBookmark: FolderBookmark(key: key, path: gamma.path, data: Data([9]))
+            )
+        }
+    }
+
+    /// The names saved under the folder-list keys, in key order.
+    private func savedFolderNames() -> [String] {
+        harness.preferencesStore.bookmarkKeys(withPrefix: "manual.sourceItem.")
+            .sorted()
+            .compactMap { harness.preferencesStore.bookmark(for: $0).map { Self.name($0.path) } }
+    }
 
     private static func name(_ path: String) -> String {
         URL(fileURLWithPath: path).lastPathComponent

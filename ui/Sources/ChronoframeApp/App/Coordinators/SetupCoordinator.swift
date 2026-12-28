@@ -439,11 +439,17 @@ final class SetupCoordinator {
     private func persistSavedList(_ items: [URL]) async {
         await bookmarkPathResolver.persistSourceItemBookmarks(for: items)
         var paths = items.map(\.path)
+        var moved: [FolderBookmark] = []
         for bookmark in unreachableSavedItems {
             let key = bookmarkPathResolver.sourceItemBookmarkKey(index: paths.count)
-            preferencesStore.storeBookmark(FolderBookmark(key: key, path: bookmark.path, data: bookmark.data))
+            let entry = FolderBookmark(key: key, path: bookmark.path, data: bookmark.data)
+            preferencesStore.storeBookmark(entry)
+            moved.append(entry)
             paths.append(bookmark.path)
         }
+        // A bookmark refreshed when the folder returns is saved under its
+        // entry's key, so the entry must carry the key it has now.
+        unreachableSavedItems = moved
         preferencesStore.manualSourceItemPaths = paths
     }
 
@@ -631,9 +637,15 @@ final class SetupCoordinator {
         for key in keys {
             preferencesStore.removeBookmark(for: key)
         }
-        for (index, bookmark) in remaining.enumerated() {
+        let renumbered = remaining.enumerated().map { index, bookmark in
             let key = bookmarkPathResolver.sourceItemBookmarkKey(index: index)
-            preferencesStore.storeBookmark(FolderBookmark(key: key, path: bookmark.path, data: bookmark.data))
+            return FolderBookmark(key: key, path: bookmark.path, data: bookmark.data)
+        }
+        for bookmark in renumbered {
+            preferencesStore.storeBookmark(bookmark)
+        }
+        unreachableSavedItems = unreachableSavedItems.map { entry in
+            renumbered.first { $0.path == entry.path } ?? entry
         }
         preferencesStore.manualSourceItemPaths = preferencesStore.manualSourceItemPaths.filter { $0 != path }
         // The single-folder keys may still name it, or an older folder the list replaced.
