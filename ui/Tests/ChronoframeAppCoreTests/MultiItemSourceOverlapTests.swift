@@ -45,9 +45,10 @@ final class MultiItemSourceOverlapTests: XCTestCase {
 
     /// Stages the items with the real stager and returns the staging directory.
     private func stage(_ items: [URL]) throws -> URL {
-        let staged = try DroppedItemStager(stagingRoot: stagingRootURL).stage(urls: items)
-        XCTAssertFalse(staged.wasSingleFolder, "Two items must produce a manifest directory")
-        return staged.sourceDirectory
+        let stager = DroppedItemStager(stagingRoot: stagingRootURL)
+        let staged = try stager.stage(urls: items)
+        XCTAssertTrue(stager.isStagingPath(staged.path), "Two items must produce a manifest directory")
+        return staged
     }
 
     private func assertOverlapRejected(

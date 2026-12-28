@@ -1,26 +1,5 @@
 import Foundation
 
-/// Result of staging dropped items for use as a Chronoframe source.
-///
-/// - If the user dropped exactly one directory, we use it directly and no
-///   staging work is needed (`stagingDirectory == originalFolder`).
-/// - Otherwise we build a synthetic "source" directory with a private manifest
-///   of dropped items so discovery can safely resolve exactly those paths
-///   without enabling arbitrary symlink traversal.
-public struct StagedDrop: Equatable {
-    public var sourceDirectory: URL
-    public var wasSingleFolder: Bool
-    public var itemCount: Int
-    public var displayLabel: String
-
-    public init(sourceDirectory: URL, wasSingleFolder: Bool, itemCount: Int, displayLabel: String) {
-        self.sourceDirectory = sourceDirectory
-        self.wasSingleFolder = wasSingleFolder
-        self.itemCount = itemCount
-        self.displayLabel = displayLabel
-    }
-}
-
 public enum DroppedItemStagerError: Error, LocalizedError {
     case noItems
     case stagingFailed(String)
@@ -99,19 +78,13 @@ public struct DroppedItemStager {
     /// The caller is responsible for passing the result to `setupStore`
     /// (and optionally calling `cleanupAllStagingDirectories()` on app
     /// launch to reclaim disk space from previous sessions).
-    public func stage(urls: [URL], at date: Date = Date()) throws -> StagedDrop {
+    public func stage(urls: [URL], at date: Date = Date()) throws -> URL {
         let unique = dedupedResolved(urls: urls)
         guard !unique.isEmpty else { throw DroppedItemStagerError.noItems }
 
         // Single-folder drop: use it directly, no staging needed.
         if unique.count == 1, isDirectory(unique[0]) {
-            let folder = unique[0]
-            return StagedDrop(
-                sourceDirectory: folder,
-                wasSingleFolder: true,
-                itemCount: 1,
-                displayLabel: folder.path
-            )
+            return unique[0]
         }
 
         // Multi-item or file drop: build a fresh staging directory with a
@@ -127,14 +100,7 @@ public struct DroppedItemStager {
         let encoder = JSONEncoder()
         let data = try encoder.encode(manifest)
         try data.write(to: manifestURL, options: .atomic)
-
-        let label = humanLabel(itemCount: items.count, date: date)
-        return StagedDrop(
-            sourceDirectory: stagingDir,
-            wasSingleFolder: false,
-            itemCount: items.count,
-            displayLabel: label
-        )
+        return stagingDir
     }
 
     /// Removes *all* previous staging directories. Safe to call on app
@@ -222,17 +188,4 @@ public struct DroppedItemStager {
         return f
     }()
 
-    private static let humanDateFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateStyle = .medium
-        f.timeStyle = .short
-        return f
-    }()
-
-    private func humanLabel(itemCount: Int, date: Date) -> String {
-        let ds = Self.humanDateFormatter.string(from: date)
-        return itemCount == 1
-            ? CoreL10n.text("Drag-and-drop · \(itemCount) item · \(ds)")
-            : CoreL10n.text("Drag-and-drop · \(itemCount) items · \(ds)")
-    }
 }

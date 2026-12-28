@@ -393,17 +393,17 @@ final class SetupCoordinator {
                 }
             }
         } else {
-            let staged: StagedDrop
+            let stagedDirectory: URL
             do {
-                staged = try droppedItemStager.stage(urls: items)
+                stagedDirectory = try droppedItemStager.stage(urls: items)
             } catch {
                 setTransientErrorMessage(UserFacingErrorMessage.message(for: error, context: .droppedItems))
                 return false
             }
             removeStagingDirectory(previousStagingDirectory)
-            stagingDirectory = staged.sourceDirectory
-            setupStore.sourcePath = staged.sourceDirectory.path
-            setupStore.sourceURL = staged.sourceDirectory
+            stagingDirectory = stagedDirectory
+            setupStore.sourcePath = stagedDirectory.path
+            setupStore.sourceURL = stagedDirectory
             setupStore.droppedSourceLabel = SourceItemList.summaryLabel(count: items.count)
             setupStore.droppedSourceItemCount = items.count
             if persist {

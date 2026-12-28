@@ -24,6 +24,13 @@ final class DroppedItemStagerTests: XCTestCase {
         try super.tearDownWithError()
     }
 
+    /// How many dropped items the staging manifest in `directory` lists.
+    private func manifestItemCount(in directory: URL) throws -> Int {
+        let data = try Data(contentsOf: directory.appendingPathComponent(DroppedItemStager.manifestFilename))
+        let manifest = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        return try XCTUnwrap(manifest["items"] as? [Any]).count
+    }
+
     func testStageSingleFolderReturnsFolderWithoutCreatingStagingDirectory() throws {
         let folder = temporaryDirectory.appendingPathComponent("Camera Roll", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -31,14 +38,11 @@ final class DroppedItemStagerTests: XCTestCase {
         let stager = DroppedItemStager(stagingRoot: stagingRoot)
         let result = try stager.stage(urls: [folder])
 
-        XCTAssertEqual(result.sourceDirectory, folder.standardizedFileURL)
-        XCTAssertTrue(result.wasSingleFolder)
-        XCTAssertEqual(result.itemCount, 1)
-        XCTAssertEqual(result.displayLabel, folder.standardizedFileURL.path)
-        XCTAssertFalse(stager.isStagingPath(result.sourceDirectory.path))
+        XCTAssertEqual(result, folder.standardizedFileURL)
+        XCTAssertFalse(stager.isStagingPath(result.path))
     }
 
-    func testStageFilesCreatesManifestSourceAndHumanLabel() throws {
+    func testStageFilesCreatesManifestSource() throws {
         let firstFolder = temporaryDirectory.appendingPathComponent("A", isDirectory: true)
         let secondFolder = temporaryDirectory.appendingPathComponent("B", isDirectory: true)
         try FileManager.default.createDirectory(at: firstFolder, withIntermediateDirectories: true)
@@ -55,15 +59,13 @@ final class DroppedItemStagerTests: XCTestCase {
             at: date
         )
 
-        XCTAssertTrue(result.wasSingleFolder == false)
-        XCTAssertEqual(result.itemCount, 2)
-        XCTAssertTrue(stager.isStagingPath(result.sourceDirectory.path))
-        XCTAssertTrue(result.displayLabel.contains("2 items"))
+        XCTAssertTrue(stager.isStagingPath(result.path))
+        XCTAssertEqual(try manifestItemCount(in: result), 2)
 
-        let stagedNames = try FileManager.default.contentsOfDirectory(atPath: result.sourceDirectory.path).sorted()
+        let stagedNames = try FileManager.default.contentsOfDirectory(atPath: result.path).sorted()
         XCTAssertEqual(stagedNames, [DroppedItemStager.manifestFilename])
 
-        let discovered = try MediaDiscovery.discoverMediaFiles(at: result.sourceDirectory).sorted()
+        let discovered = try MediaDiscovery.discoverMediaFiles(at: result).sorted()
         XCTAssertEqual(discovered.map { URL(fileURLWithPath: $0).standardizedFileURL }, [
             firstPhoto.standardizedFileURL,
             secondPhoto.standardizedFileURL,
@@ -126,17 +128,15 @@ final class DroppedItemStagerTests: XCTestCase {
 
         // Dropping folder + file inside it (and subfolder inside it) collapses to single folder.
         let collapsed = try stager.stage(urls: [photoInside, trip, nested])
-        XCTAssertTrue(collapsed.wasSingleFolder)
-        XCTAssertEqual(collapsed.itemCount, 1)
-        XCTAssertEqual(collapsed.sourceDirectory, trip.resolvingSymlinksInPath().standardizedFileURL)
+        XCTAssertEqual(collapsed, trip.resolvingSymlinksInPath().standardizedFileURL)
 
         // Dropping folder + child file + sibling file keeps only [folder, sibling file].
         let sibling = temporaryDirectory.appendingPathComponent("IMG_20240502_120000.jpg")
         try Data("sibling".utf8).write(to: sibling)
         let staged = try stager.stage(urls: [trip, photoInside, sibling])
-        XCTAssertFalse(staged.wasSingleFolder)
-        XCTAssertEqual(staged.itemCount, 2)
-        let discovered = try MediaDiscovery.discoverMediaFiles(at: staged.sourceDirectory)
+        XCTAssertTrue(stager.isStagingPath(staged.path))
+        XCTAssertEqual(try manifestItemCount(in: staged), 2)
+        let discovered = try MediaDiscovery.discoverMediaFiles(at: staged)
         XCTAssertEqual(discovered.count, 2)
     }
 
@@ -159,10 +159,10 @@ final class DroppedItemStagerTests: XCTestCase {
 
         // The walk of Trip/ skips Foo.bundle and .hidden, so the explicitly
         // dropped files inside them must stay in the drop and be found.
-        XCTAssertFalse(staged.wasSingleFolder)
-        XCTAssertEqual(staged.itemCount, 3)
+        XCTAssertTrue(stager.isStagingPath(staged.path))
+        XCTAssertEqual(try manifestItemCount(in: staged), 3)
         let discovered = Set(
-            try MediaDiscovery.discoverMediaFiles(at: staged.sourceDirectory)
+            try MediaDiscovery.discoverMediaFiles(at: staged)
                 .map { URL(fileURLWithPath: $0).lastPathComponent }
         )
         XCTAssertEqual(discovered, [
@@ -185,9 +185,9 @@ final class DroppedItemStagerTests: XCTestCase {
 
         let stager = DroppedItemStager(stagingRoot: stagingRoot)
         let staged = try stager.stage(urls: [trip, photo2])
-        XCTAssertFalse(staged.wasSingleFolder)
-        XCTAssertEqual(staged.itemCount, 2)
-        let discovered = try MediaDiscovery.discoverMediaFiles(at: staged.sourceDirectory)
+        XCTAssertTrue(stager.isStagingPath(staged.path))
+        XCTAssertEqual(try manifestItemCount(in: staged), 2)
+        let discovered = try MediaDiscovery.discoverMediaFiles(at: staged)
         XCTAssertEqual(discovered.count, 2)
     }
 }
