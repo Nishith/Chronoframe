@@ -1,7 +1,5 @@
 import SwiftUI
-#if canImport(AppKit)
 import AppKit
-#endif
 #if canImport(ChronoframeAppCore)
 import ChronoframeAppCore
 #endif
@@ -9,7 +7,6 @@ import ChronoframeAppCore
 import ChronoframeCore
 #endif
 
-#if canImport(AppKit)
 private extension RunAnnouncementPlanner.Priority {
     /// Maps the planner's pure, AppKit-free priority to the platform
     /// announcement priority. Only `.high` interrupts the user; progress is
@@ -22,7 +19,6 @@ private extension RunAnnouncementPlanner.Priority {
         }
     }
 }
-#endif
 
 struct RunHeroSection: View {
     let model: RunWorkspaceModel
@@ -45,7 +41,6 @@ struct RunHeroSection: View {
         let previous = lastAnnouncementSnapshot ?? newSnapshot
         lastAnnouncementSnapshot = newSnapshot
         guard let announcement = RunAnnouncementPlanner.detailedAnnouncement(from: previous, to: newSnapshot) else { return }
-        #if canImport(AppKit)
         NSAccessibility.post(
             element: NSApp as Any,
             notification: .announcementRequested,
@@ -54,7 +49,6 @@ struct RunHeroSection: View {
                 .priority: announcement.priority.nsPriorityLevel.rawValue,
             ]
         )
-        #endif
     }
 
     var body: some View {
