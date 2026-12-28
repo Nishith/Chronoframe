@@ -150,6 +150,7 @@ final class AppStateHarness {
         restoreBookmarksDuringBootstrap: Bool = true,
         entitlementStore: EntitlementStore? = nil,
         volumeClassifier: NASVolumeClassifier = AppStateHarness.localClassifier,
+        droppedItemStager: DroppedItemStager = DroppedItemStager(),
         showSettingsWindowAction: @escaping @MainActor () -> Void = {}
     ) -> AppState {
         AppState(
@@ -171,6 +172,7 @@ final class AppStateHarness {
             folderAccessService: self.folderAccessService,
             finderService: self.finderService,
             profilesRepository: self.repository,
+            droppedItemStager: droppedItemStager,
             performInitialBootstrap: performInitialBootstrap,
             restoreBookmarksDuringBootstrap: restoreBookmarksDuringBootstrap,
             entitlementStore: entitlementStore,

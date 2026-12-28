@@ -636,6 +636,9 @@ final class UnreachableSourceFolderTests: XCTestCase {
         await probe.waitUntilAsked()
 
         await appState.recheckSourceReachability()
+        // From here only the older answer ("Alpha is gone"), if it were
+        // applied, would look Alpha up again and find its bookmark broken.
+        harness.folderAccessService.bookmarkResolutionFailures = ["manual.sourceItem.0"]
         await probe.answer(absent: "Alpha")
         await older.value
 
@@ -664,6 +667,8 @@ final class UnreachableSourceFolderTests: XCTestCase {
 
     private func holdFirstProbe(of appState: AppState) -> HeldProbe {
         let probe = HeldProbe(holding: harness.setupStore.sourceItems.count + harness.setupStore.unreachableSources.count)
+        // Only the test answers, however long the runner stalls.
+        appState.sourceProbeTimeout = .seconds(60)
         appState.sourcePresenceProbe = { path in await probe.isPresent(path) }
         return probe
     }

@@ -154,7 +154,7 @@ final class SavedSourceListTests: XCTestCase {
     func testAShareThatNeverAnswersDoesNotFreezeRemove() async throws {
         let folders = try ["Alpha", "Beta"].map(makeFolder)
         await appState.addSourceItems(folders)
-        appState.sourceProbeTimeout = .milliseconds(100)
+        appState.sourceProbeTimeout = .milliseconds(500)
         let gate = Gate()
         appState.sourcePresenceProbe = { path in
             guard path.hasSuffix("Beta") else { return FileManager.default.fileExists(atPath: path) }
@@ -163,14 +163,55 @@ final class SavedSourceListTests: XCTestCase {
         }
 
         let remove = Task { await appState.removeSourceItem(folders[0]) }
-        let removed = await waitForCondition { self.allNames() == ["Beta"] }
+        // Bounded waits: without the limit both would wait on the share for ever.
+        let removed = await waitForCondition(timeoutNanoseconds: 10_000_000_000) { self.allNames() == ["Beta"] }
         XCTAssertTrue(removed)
         XCTAssertEqual(unreachableNames(), ["Beta"], "No answer is shown as can't be reached")
-        await appState.startPreview()
+        let answered = expectation(description: "The preview was refused without the share answering")
+        let preview = Task {
+            await appState.startPreview()
+            answered.fulfill()
+        }
+        await fulfillment(of: [answered], timeout: 10)
         XCTAssertTrue(harness.engine.preflightConfigurations.isEmpty)
 
         await gate.open()
         await remove.value
+        await preview.value
+    }
+
+    // MARK: - What older builds left, and a list that can't be staged
+
+    /// An older build could leave another folder's bookmark under `manual.source`.
+    func testAnOlderFoldersBookmarkIsNotTakenForTheSavedFolder() async throws {
+        let old = try makeFolder("Old")
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "manual.source", path: old.path, data: Data(old.path.utf8))
+        )
+        harness.preferencesStore.lastManualSourcePath = try makeFolder("New").path
+
+        await relaunch()
+
+        XCTAssertEqual(listedNames(), ["New"])
+        XCTAssertTrue(unreachableNames().isEmpty)
+    }
+
+    func testAListThatCannotBeStagedKeepsEveryFolderListedAndBlocked() async throws {
+        await appState.addSourceItems(try ["Alpha", "Beta"].map(makeFolder))
+        // The staging root would be inside a file, so it can't be created.
+        let file = root.appendingPathComponent("file")
+        try Data().write(to: file)
+        harness = AppStateHarness(relaunching: harness)
+
+        appState = harness.makeAppState(
+            droppedItemStager: DroppedItemStager(stagingRoot: file.appendingPathComponent("drops"))
+        )
+
+        XCTAssertEqual(unreachableNames(), ["Alpha", "Beta"])
+        XCTAssertTrue(listedNames().isEmpty)
+        XCTAssertEqual(harness.preferencesStore.manualSourceItemPaths.map(Self.name), ["Alpha", "Beta"])
+        XCTAssertFalse(appState.canStartRun)
+        XCTAssertNotNil(appState.transientErrorMessage)
     }
 
     // MARK: - Inside a listed folder, but never read
