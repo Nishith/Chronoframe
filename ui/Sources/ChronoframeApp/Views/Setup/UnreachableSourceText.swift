@@ -13,6 +13,18 @@ enum UnreachableSourceText {
             : String(localized: "Can't be reached", bundle: .module)
     }
 
+    /// The launch message for a saved folder found in the Trash. A folder still
+    /// listed comes back by itself once it is put back; any other was dropped and
+    /// has to be chosen again.
+    static func trashedMessage(path: String, isListed: Bool) -> String {
+        AppLocalization.format(
+            isListed
+                ? "“%@” is in the Trash. Put it back and Chronoframe will use it again."
+                : "“%@” is in the Trash, so Chronoframe stopped using it. Put it back, then choose it again.",
+            URL(fileURLWithPath: path).lastPathComponent
+        )
+    }
+
     static func badge(_ folders: [UnreachableSourceFolder]) -> String {
         folders.count == 1
             ? String(localized: "Folder can't be reached", bundle: .module)

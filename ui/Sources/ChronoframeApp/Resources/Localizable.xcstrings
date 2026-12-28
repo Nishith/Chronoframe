@@ -1,6 +1,23 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "“%@” is in the Trash. Put it back and Chronoframe will use it again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” is in the Trash. Put it back and Chronoframe will use it again."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ liegt im Papierkorb. Lege den Ordner zurück, dann verwendet Chronoframe ihn wieder."
+          }
+        }
+      }
+    },
     "No changed or missing files are waiting for your review." : {
       "extractionState" : "manual",
       "localizations" : {

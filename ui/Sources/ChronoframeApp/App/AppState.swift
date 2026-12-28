@@ -491,11 +491,9 @@ final class AppState: ObservableObject {
     }
 
     private func reportTrashedFolders() {
+        let listed = Set(setupStore.unreachableSources.map(\.path))
         let messages = bookmarkPathResolver.takeTrashedFolderPaths().map { path in
-            AppLocalization.format(
-                "“%@” is in the Trash, so Chronoframe stopped using it. Put it back, then choose it again.",
-                URL(fileURLWithPath: path).lastPathComponent
-            )
+            UnreachableSourceText.trashedMessage(path: path, isListed: listed.contains(path))
         }
         if !messages.isEmpty {
             transientErrorMessage = messages.joined(separator: "\n")

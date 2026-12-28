@@ -102,15 +102,30 @@ final class UnreachableSourceFolderTests: XCTestCase {
         let folder = try XCTUnwrap(harness.setupStore.unreachableSources.first)
         XCTAssertTrue(folder.isInTrash)
         XCTAssertEqual(UnreachableSourceText.rowStatus(folder), "Can't be reached. It is in the Trash.")
+        // A listed folder only needs putting back, so it isn't told to be chosen again.
         XCTAssertEqual(
             appState.transientErrorMessage,
-            "“Gamma” is in the Trash, so Chronoframe stopped using it. Put it back, then choose it again."
+            "“Gamma” is in the Trash. Put it back and Chronoframe will use it again."
         )
         XCTAssertEqual(
             setupModel().readinessMessage,
             "“Gamma” is in the Trash. Put it back or remove it from the list to see a preview."
         )
         XCTAssertFalse(appState.canStartRun)
+
+        // And that is what happens.
+        harness.folderAccessService.resolvedBookmarks = [:]
+        await appState.recheckSourceReachability()
+        XCTAssertEqual(harness.setupStore.sourceItems.map(\.lastPathComponent), ["Alpha", "Beta", "Gamma"])
+        XCTAssertTrue(appState.canStartRun)
+    }
+
+    /// A folder that isn't kept in the list does have to be chosen again.
+    func testATrashedFolderThatIsNotListedAsksToBeChosenAgain() {
+        XCTAssertEqual(
+            UnreachableSourceText.trashedMessage(path: "/Users/someone/Library", isListed: false),
+            "“Library” is in the Trash, so Chronoframe stopped using it. Put it back, then choose it again."
+        )
     }
 
     func testReconnectingTheFolderUnblocks() async throws {
@@ -252,6 +267,7 @@ final class UnreachableSourceFolderTests: XCTestCase {
             "Reconnect or remove the folders that can't be reached",
             "Reconnect or remove the folder that can't be reached first",
             "“%@” is in the Trash. Put it back or remove it from the list to see a preview.",
+            "“%@” is in the Trash. Put it back and Chronoframe will use it again.",
             "“%@” can't be reached. Reconnect it or remove it from the list to see a preview.",
             "These folders can't be reached: %@. Reconnect them or remove them from the list to see a preview.",
         ] {
