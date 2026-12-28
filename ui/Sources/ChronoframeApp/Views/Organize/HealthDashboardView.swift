@@ -80,11 +80,8 @@ struct HealthDashboardView: View {
         .navigationTitle("Health")
         .task {
             // Only auto-refresh on first reach when there's no prior
-            // outcome to display. A previous refresh that failed should
-            // surface its error and let the user retry explicitly via
-            // the "Check Library" button, not silently re-fire on every
-            // navigation tap.
-            if healthStore.summary == nil && healthStore.errorMessage == nil {
+            // outcome to display, not on every navigation tap.
+            if healthStore.summary == nil {
                 await appState.refreshLibraryHealth()
             }
         }

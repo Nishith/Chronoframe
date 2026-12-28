@@ -8,7 +8,6 @@ import Combine
 public final class LibraryHealthStore: ObservableObject {
     @Published public private(set) var summary: LibraryHealthSummary?
     @Published public private(set) var isRefreshing = false
-    @Published public private(set) var errorMessage: String?
 
     private let scanner: LibraryHealthScanner
 
@@ -22,7 +21,6 @@ public final class LibraryHealthStore: ObservableObject {
         folderStructure: FolderStructure
     ) async {
         isRefreshing = true
-        errorMessage = nil
 
         let scanner = self.scanner
         let result = await Task.detached(priority: .userInitiated) {
