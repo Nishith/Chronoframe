@@ -49,8 +49,11 @@ public final class RunLogStore: ObservableObject {
     private var headIndex = 0
     private var nextIdentifier = 0
     private var bufferedByteCount = 0
+    /// Totals for the run, not for the lines kept: a long run drops its oldest
+    /// lines, and Problems must still count them (chronoframe-planning#101).
     private var warningCountValue = 0
     private var errorCountValue = 0
+    private var keptInfoCount = 0
 
     public init(capacity: Int = 2_000) {
         self.capacity = max(PreferencesStore.minimumLogCapacity, min(PreferencesStore.maximumLogCapacity, capacity))
@@ -73,7 +76,7 @@ public final class RunLogStore: ObservableObject {
     }
 
     public var infoCount: Int {
-        max(0, visibleCount - warningCountValue - errorCountValue)
+        keptInfoCount
     }
 
     public func clear() {
@@ -86,6 +89,7 @@ public final class RunLogStore: ObservableObject {
         bufferedByteCount = 0
         warningCountValue = 0
         errorCountValue = 0
+        keptInfoCount = 0
         announceNow()
     }
 
@@ -125,7 +129,7 @@ public final class RunLogStore: ObservableObject {
 
         switch severity {
         case .info:
-            break
+            keptInfoCount += 1
         case .warning:
             warningCountValue += 1
         case .error:
@@ -170,13 +174,8 @@ public final class RunLogStore: ObservableObject {
             let removedEntry = storage[headIndex]
             bufferedByteCount -= removedEntry.byteCount
 
-            switch removedEntry.severity {
-            case .info:
-                break
-            case .warning:
-                warningCountValue = max(0, warningCountValue - 1)
-            case .error:
-                errorCountValue = max(0, errorCountValue - 1)
+            if case .info = removedEntry.severity {
+                keptInfoCount -= 1
             }
 
             headIndex += 1

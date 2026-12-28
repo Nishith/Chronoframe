@@ -72,20 +72,28 @@ final class RunLogStoreTests: XCTestCase {
         XCTAssertTrue(store.lines[0].contains("Permission denied"), store.lines[0])
     }
 
-    func testSeverityCountersStayAccurateAfterOldLinesTrim() {
-        let store = RunLogStore(capacity: PreferencesStore.minimumLogCapacity)
+    /// chronoframe-planning#101: Problems is a total for the run, so dropping an
+    /// old line from the log doesn't take it off the count.
+    func testSeverityCountersCountTheWholeRunAfterOldLinesTrim() {
+        let capacity = PreferencesStore.minimumLogCapacity
+        let store = RunLogStore(capacity: capacity)
 
-        for index in 0..<PreferencesStore.minimumLogCapacity {
+        store.append(issue: RunIssue(severity: .info, message: "Undo started"))
+        for index in 0..<capacity {
             store.append(issue: RunIssue(severity: .warning, message: "warning \(index)"))
         }
-        for index in 0..<PreferencesStore.minimumLogCapacity {
+        for index in 0..<capacity {
             store.append(issue: RunIssue(severity: .error, message: "error \(index)"))
         }
 
-        XCTAssertEqual(store.lines.count, PreferencesStore.minimumLogCapacity)
+        XCTAssertEqual(store.lines.count, capacity, "The log itself stays within its limit")
+        XCTAssertEqual(store.warningCount, capacity)
+        XCTAssertEqual(store.errorCount, capacity)
+        XCTAssertEqual(store.infoCount, 0, "Info lines are counted as kept")
+
+        store.clear()
         XCTAssertEqual(store.warningCount, 0)
-        XCTAssertEqual(store.errorCount, PreferencesStore.minimumLogCapacity)
-        XCTAssertEqual(store.infoCount, 0)
+        XCTAssertEqual(store.errorCount, 0)
     }
 
     func testByteBudgetAlsoTrimsOversizedBuffers() {

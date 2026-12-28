@@ -643,12 +643,21 @@ struct RunIssuesPanel: View {
                 }
             }
 
+            if let note = model.unlistedProblemsNote {
+                Text(note)
+                    .font(.caption)
+                    .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
+            }
+
             if model.issueEntries.isEmpty {
-                EmptyStateView(
-                    title: "No Problems",
-                    message: "Warnings and errors will be listed here.",
-                    systemImage: "checkmark.shield"
-                )
+                // "No Problems" would contradict a count above zero.
+                if model.unlistedProblemsNote == nil {
+                    EmptyStateView(
+                        title: "No Problems",
+                        message: "Warnings and errors will be listed here.",
+                        systemImage: "checkmark.shield"
+                    )
+                }
             } else {
                 issueActionGuide
 

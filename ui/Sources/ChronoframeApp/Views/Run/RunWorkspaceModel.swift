@@ -1047,6 +1047,21 @@ struct RunWorkspaceModel {
             }
     }
 
+    /// Set when the log no longer holds every warning and error that was
+    /// counted, so the Problems list is shorter than its total.
+    var unlistedProblemsNote: String? {
+        let listed = issueEntries.count
+        guard context.warningCount + context.errorCount > listed else { return nil }
+        switch listed {
+        case 0:
+            return String(localized: "The warnings and errors are too far back in this run to list here.", bundle: .module)
+        case 1:
+            return String(localized: "Only the latest warning or error is listed here.", bundle: .module)
+        default:
+            return String(localized: "Only the latest \(String(listed)) warnings and errors are listed here.", bundle: .module)
+        }
+    }
+
     var issueWorkspaceSummary: String {
         issueEntries.isEmpty
             ? String(localized: "No warnings or errors have been reported yet. If something changes, this view will pull the important problems out of the full activity log.", bundle: .module)

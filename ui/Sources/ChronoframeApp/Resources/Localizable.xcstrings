@@ -10623,6 +10623,57 @@
         }
       }
     },
+    "Only the latest %@ warnings and errors are listed here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only the latest %@ warnings and errors are listed here."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hier sind nur die letzten %@ Warnungen und Fehler aufgeführt."
+          }
+        }
+      }
+    },
+    "Only the latest warning or error is listed here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only the latest warning or error is listed here."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hier ist nur die letzte Warnung oder der letzte Fehler aufgeführt."
+          }
+        }
+      }
+    },
+    "The warnings and errors are too far back in this run to list here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The warnings and errors are too far back in this run to list here."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Warnungen und Fehler liegen in diesem Durchlauf zu weit zurück, um sie hier aufzuführen."
+          }
+        }
+      }
+    },
     "Not checked" : {
       "extractionState" : "manual",
       "localizations" : {
