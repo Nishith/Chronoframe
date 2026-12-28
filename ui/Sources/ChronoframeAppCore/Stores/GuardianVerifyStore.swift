@@ -432,7 +432,8 @@ public final class GuardianVerifyStore: ObservableObject {
         let ancestor = "/" + components[0..<count].joined(separator: "/")
         var buffer = [CChar](repeating: 0, count: Int(PATH_MAX) + 1)
         guard realpath(ancestor, &buffer) != nil else { return nil }
-        var resolved = URL(fileURLWithPath: GuardianMultiRootLock.canonicalPath(URL(fileURLWithPath: String(cString: buffer))))
+        let realPath = buffer.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
+        var resolved = URL(fileURLWithPath: GuardianMultiRootLock.canonicalPath(URL(fileURLWithPath: realPath)))
         for component in components[count...] {
             resolved.appendPathComponent(component)
         }
