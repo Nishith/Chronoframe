@@ -617,6 +617,57 @@ final class DeduplicateTests: XCTestCase {
         XCTAssertEqual(clusters.first?.suggestedKeeperIDs, ["/dest/a.jpg"])
     }
 
+    /// chronoframe-planning#102: the groups come from a dictionary, whose order
+    /// changes between launches. The list must not.
+    func testExactDuplicateGroupsAreOrderedByCaptureDateThenPath() {
+        let base = Date(timeIntervalSinceReferenceDate: 0)
+        var byIdentity: [FileIdentity: [PhotoCandidate]] = [:]
+        var expected: [String] = []
+        for index in 0..<50 {
+            // Two groups share each date, so the path decides between them.
+            let date = base.addingTimeInterval(TimeInterval(index / 2))
+            let first = String(format: "/dest/%03d.jpg", index)
+            byIdentity[FileIdentity(size: 100, digest: "digest-\(index)")] = [
+                candidate(path: first + ".copy.jpg", captureDate: date),
+                candidate(path: first, captureDate: date),
+            ]
+            expected.append(first)
+        }
+
+        let clusters = DuplicateClusterer.exactDuplicateClusters(candidatesByIdentity: byIdentity)
+
+        XCTAssertEqual(clusters.map { $0.members[0].path }, expected)
+    }
+
+    func testNearDuplicateGroupsWithOneDateKeepTheSameOrderForAnyInputOrder() {
+        let date = Date(timeIntervalSinceReferenceDate: 0)
+        let candidates = (0..<12).flatMap { group -> [PhotoCandidate] in
+            // Hashes far enough apart that only the two of a pair match.
+            let hash = UInt64(0xFF) << UInt64((group % 8) * 8) ^ (group >= 8 ? UInt64.max : 0)
+            return ["a", "b"].map {
+                candidate(
+                    path: String(format: "/dest/%02d-%@.jpg", group, $0),
+                    captureDate: date,
+                    dhash: hash,
+                    featurePrintData: Data([UInt8(group)])
+                )
+            }
+        }
+        let config = DeduplicateConfiguration(destinationPath: "/dest", timeWindowSeconds: 30, dhashHammingThreshold: 2)
+
+        func order(_ input: [PhotoCandidate]) -> [[String]] {
+            DuplicateClusterer.cluster(
+                candidates: input,
+                configuration: config,
+                featurePrintDistance: { lhs, rhs in lhs == rhs ? 0.01 : 100 }
+            ).map { $0.members.map(\.path) }
+        }
+
+        let forward = order(candidates)
+        XCTAssertEqual(forward.count, 12)
+        XCTAssertEqual(order(candidates.reversed()), forward)
+    }
+
     func testKeeperSuggestionReturnsOnlyOneKeeperForNearTie() {
         let members = [
             candidate(path: "/dest/a.jpg", qualityScore: 0.90),
