@@ -127,6 +127,10 @@ final class AppState: ObservableObject {
         isRunActive: { [weak self] in
             guard let self else { return false }
             return self.runSessionStore.isRunning || self.runSessionStore.isCancelling
+        },
+        isImportPending: { [weak self] in
+            guard let self else { return false }
+            return self.hasActiveWatchedImport || self.hasActivePhotosImport
         }
     )
     private lazy var runCoordinator = RunCoordinator(

@@ -244,6 +244,50 @@ actor Gate {
     }
 }
 
+/// Holds every question about one folder until the test answers it.
+actor SlowFolder {
+    private let name: String
+    private(set) var asked = 0
+    private var held: [CheckedContinuation<Void, Never>] = []
+    private var isAwake = false
+
+    init(_ name: String) {
+        self.name = name
+    }
+
+    func isPresent(_ path: String) async -> Bool {
+        if URL(fileURLWithPath: path).lastPathComponent == name {
+            asked += 1
+            if !isAwake {
+                await withCheckedContinuation { held.append($0) }
+            }
+        }
+        return FileManager.default.fileExists(atPath: path)
+    }
+
+    /// Fails, rather than hanging, when the question never comes.
+    func waitUntilAsked(times: Int, file: StaticString = #filePath, line: UInt = #line) async {
+        for _ in 0..<500 where asked < times {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        if asked < times {
+            XCTFail("\(name) was asked about \(asked) times, not \(times)", file: file, line: line)
+        }
+    }
+
+    /// Answers the questions held now; later ones are held again.
+    func answer() {
+        for question in held { question.resume() }
+        held = []
+    }
+
+    /// Answers them, and every later one at once.
+    func wake() {
+        isAwake = true
+        answer()
+    }
+}
+
 /// The one gate before a preview or copy, and edits that were waiting on it
 /// (chronoframe-planning#127).
 @MainActor
@@ -601,6 +645,75 @@ final class SourceGateTests: XCTestCase {
         XCTAssertEqual(harness.preferencesStore.manualSourceItemPaths.count, 3, "Nothing was removed")
     }
 
+    // MARK: - A share that is only slow
+
+    func testALateAnswerClearsTheBlockByItself() async throws {
+        let appState = try await launch()
+        let share = await checkSlowFolder("Beta", of: appState)
+
+        await share.wake()
+
+        let cleared = await waitForCondition(timeoutNanoseconds: 5_000_000_000) {
+            self.harness.setupStore.unreachableSources.isEmpty
+        }
+        XCTAssertTrue(cleared, "Nothing else has to happen")
+        XCTAssertEqual(harness.setupStore.sourceItems.map(\.lastPathComponent), ["Alpha", "Beta"])
+        XCTAssertTrue(appState.canStartRun)
+    }
+
+    /// One more look per question, not one after another for as long as the
+    /// share stays slow.
+    func testAShareThatStaysSlowIsLookedAtOnlyOnceMore() async throws {
+        let appState = try await launch()
+        let share = await checkSlowFolder("Beta", of: appState)
+
+        await share.answer()
+        await share.waitUntilAsked(times: 2)
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        await share.answer()
+        try await Task.sleep(nanoseconds: 300_000_000)
+
+        let asked = await share.asked
+        XCTAssertEqual(asked, 2)
+        XCTAssertEqual(harness.setupStore.unreachableSources.map(\.name), ["Beta"])
+        await share.answer()
+    }
+
+    func testALateAnswerChangesNothingDuringARun() async throws {
+        let appState = try await launch()
+        let share = await checkSlowFolder("Beta", of: appState)
+        await startARun()
+
+        await share.answer()
+        try await Task.sleep(nanoseconds: 300_000_000)
+
+        XCTAssertEqual(harness.setupStore.unreachableSources.map(\.name), ["Beta"])
+        let asked = await share.asked
+        XCTAssertEqual(asked, 1)
+    }
+
+    /// An import keeps its own preview.
+    func testALateAnswerLeavesAPendingImportAlone() async throws {
+        let watched = try makeFolder("Watched")
+        let source = WatchedSource(path: watched.path, label: "watched")
+        let store = WatchedSourcesStore()
+        store.insert(source)
+        store.setAvailability(id: source.id, .available)
+        harness.preferencesStore.storeBookmark(FolderBookmark(
+            key: SourceWatchCoordinator.bookmarkKey(for: source.id), path: watched.path, data: Data(watched.path.utf8)
+        ))
+        let appState = try await launch(watchedSourcesStore: store)
+        let share = await checkSlowFolder("Beta", of: appState)
+        await appState.reviewAndImportWatchedSource(id: source.id)
+        XCTAssertTrue(appState.hasActiveWatchedImport, "Setup for the test")
+
+        await share.answer()
+        try await Task.sleep(nanoseconds: 300_000_000)
+
+        XCTAssertEqual(harness.setupStore.unreachableSources.map(\.name), ["Beta"])
+        XCTAssertTrue(appState.hasActiveWatchedImport)
+    }
+
     // MARK: - Fixtures
 
     /// Alpha and Beta saved (plus `extra`), a destination, then a launch.
@@ -660,6 +773,27 @@ final class SourceGateTests: XCTestCase {
         await appState.startPreview()
         let finished = await waitForCondition { self.harness.runSessionStore.status == .dryRunFinished }
         XCTAssertTrue(finished)
+    }
+
+    /// Looks at the folders while `name` takes longer than the limit to
+    /// answer, so it ends up listed as unreachable.
+    private func checkSlowFolder(_ name: String, of appState: AppState) async -> SlowFolder {
+        let share = SlowFolder(name)
+        appState.sourceProbeTimeout = .milliseconds(500)
+        appState.sourcePresenceProbe = { path in await share.isPresent(path) }
+        await appState.recheckSourceReachability()
+        XCTAssertEqual(harness.setupStore.unreachableSources.map(\.name), [name], "Setup for the test")
+        return share
+    }
+
+    private func startARun() async {
+        harness.engine.startMode = .pending
+        let configuration = RunConfiguration(mode: .transfer, sourcePath: "/tmp/a", destinationPath: "/tmp/b")
+        harness.engine.preflightResult = .success(
+            RunPreflight(configuration: configuration, resolvedSourcePath: "/tmp/a", resolvedDestinationPath: "/tmp/b")
+        )
+        await harness.runSessionStore.requestRun(mode: .transfer, configuration: configuration)
+        XCTAssertTrue(harness.runSessionStore.isRunning, "Setup for the test")
     }
 
     private func holdFirstProbe(of appState: AppState) -> HeldProbe {

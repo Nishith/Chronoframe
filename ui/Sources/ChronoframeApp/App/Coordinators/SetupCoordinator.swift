@@ -15,6 +15,7 @@ final class SetupCoordinator {
     private let navigate: @MainActor (AppRoute) -> Void
     private let setTransientErrorMessage: @MainActor (String?) -> Void
     private let isRunActive: @MainActor () -> Bool
+    private let isImportPending: @MainActor () -> Bool
     /// The staging directory this coordinator built for the current folder
     /// list, so it can be removed when the list is rebuilt or shrinks.
     private var stagingDirectory: URL?
@@ -44,6 +45,8 @@ final class SetupCoordinator {
     /// overrides a later one.
     private var probeCount = 0
     private var appliedProbe = 0
+    /// Paths whose answer is overdue and still awaited.
+    private var overduePaths: Set<String> = []
     /// The folder-list edit in flight. Each edit waits for it, so it reads the
     /// list only after the previous edit has been applied and saved.
     private var listEditTail: Task<Void, Never>?
@@ -58,7 +61,8 @@ final class SetupCoordinator {
         bookmarkPathResolver: BookmarkPathResolver,
         navigate: @escaping @MainActor (AppRoute) -> Void,
         setTransientErrorMessage: @escaping @MainActor (String?) -> Void,
-        isRunActive: @escaping @MainActor () -> Bool = { false }
+        isRunActive: @escaping @MainActor () -> Bool = { false },
+        isImportPending: @escaping @MainActor () -> Bool = { false }
     ) {
         self.preferencesStore = preferencesStore
         self.setupStore = setupStore
@@ -70,6 +74,7 @@ final class SetupCoordinator {
         self.navigate = navigate
         self.setTransientErrorMessage = setTransientErrorMessage
         self.isRunActive = isRunActive
+        self.isImportPending = isImportPending
     }
 
     private func canMutateSetupDuringSession() -> Bool {
@@ -661,10 +666,13 @@ final class SetupCoordinator {
     ///
     /// The disk is asked before the list is touched, so a slow answer holds up
     /// neither the window nor other edits. `stillWanted` is asked when it arrives.
-    func recheckSourceReachability(onlyIf stillWanted: @escaping @MainActor () -> Bool = { true }) async {
+    func recheckSourceReachability(
+        onlyIf stillWanted: @escaping @MainActor () -> Bool = { true },
+        awaitingLateAnswers: Bool = true
+    ) async {
         guard canMutateSetupDuringSession(), !setupStore.usingProfile else { return }
         await listEditTail?.value
-        let presence = await probeSources()
+        let presence = await probeSources(awaitingLateAnswers: awaitingLateAnswers)
         await serializedListEdit {
             guard stillWanted() else { return }
             self.applySourceReachability(presence)
@@ -683,21 +691,42 @@ final class SetupCoordinator {
         let answers: [UUID: Bool?]
     }
 
-    private func ask(about path: String) async -> Bool? {
+    /// Whether `path` is on disk, or nil when no answer comes within the limit.
+    private func ask(about path: String, awaitingLateAnswer: Bool = true) async -> Bool? {
         let probe = sourcePresenceProbe
-        return await SourcePresenceCheck.answer(within: sourceProbeTimeout) { await probe(path) }
+        let pending = Task.detached(priority: .userInitiated) { await probe(path) }
+        let answer = await SourcePresenceCheck.answer(within: sourceProbeTimeout) { await pending.value }
+        if answer == nil, awaitingLateAnswer {
+            recheck(whenAnswered: pending, about: path)
+        }
+        return answer
     }
 
-    private func probeSources() async -> SourcePresence {
+    /// A folder that is only slow mustn't stay blocked: once its answer is in,
+    /// the folders are looked at once more. That look doesn't wait for late
+    /// answers itself, so a share that stays slow isn't asked without end.
+    private func recheck(whenAnswered pending: Task<Bool, Never>, about path: String) {
+        guard overduePaths.insert(path).inserted else { return }
+        Task { @MainActor [weak self] in
+            _ = await pending.value
+            guard let self else { return }
+            self.overduePaths.remove(path)
+            guard !self.isImportPending() else { return }
+            await self.recheckSourceReachability(
+                onlyIf: { [weak self] in self?.isImportPending() == false },
+                awaitingLateAnswers: false
+            )
+        }
+    }
+
+    private func probeSources(awaitingLateAnswers: Bool = true) async -> SourcePresence {
         probeCount += 1
         let order = probeCount
-        let probe = sourcePresenceProbe
-        let timeout = sourceProbeTimeout
         let asked = sources.map { (id: $0.id, path: $0.path) }
         let answers = await withTaskGroup(of: (UUID, Bool?).self) { group in
             for entry in asked {
                 group.addTask {
-                    (entry.id, await SourcePresenceCheck.answer(within: timeout) { await probe(entry.path) })
+                    (entry.id, await self.ask(about: entry.path, awaitingLateAnswer: awaitingLateAnswers))
                 }
             }
             var answers: [UUID: Bool?] = [:]
