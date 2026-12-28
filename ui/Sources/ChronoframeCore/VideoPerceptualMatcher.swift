@@ -360,7 +360,7 @@ public enum VideoPerceptualMatcher {
 
     // MARK: - Helpers
 
-    static func aspectCompatible(
+    public static func aspectCompatible(
         _ a: VideoPerceptualFeatures,
         _ b: VideoPerceptualFeatures,
         tolerance: Double

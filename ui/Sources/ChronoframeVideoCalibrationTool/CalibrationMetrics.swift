@@ -40,6 +40,15 @@ enum CalibrationMetrics {
         return map
     }
 
+    private static func isPredictedMatch(
+        _ pathA: String,
+        _ pathB: String,
+        _ predictedClusterByPath: [String: Int]
+    ) -> Bool {
+        guard let a = predictedClusterByPath[pathA], let b = predictedClusterByPath[pathB] else { return false }
+        return a == b
+    }
+
     static func pairScore(
         manifest: CalibrationManifest,
         predictedClusterByPath: [String: Int]
@@ -48,12 +57,7 @@ enum CalibrationMetrics {
         for pair in manifest.truthPairs() {
             let pathA = manifest.items[pair.i].path
             let pathB = manifest.items[pair.j].path
-            let predictedMatch: Bool
-            if let a = predictedClusterByPath[pathA], let b = predictedClusterByPath[pathB] {
-                predictedMatch = a == b
-            } else {
-                predictedMatch = false
-            }
+            let predictedMatch = isPredictedMatch(pathA, pathB, predictedClusterByPath)
             switch (pair.isMatch, predictedMatch) {
             case (true, true): score.truePositives += 1
             case (false, true): score.falsePositives += 1
@@ -85,17 +89,13 @@ enum CalibrationMetrics {
         return total == 0 ? 1 : Double(survived) / Double(total)
     }
 
-    /// Replicates the matcher's prune (the matcher's own helper is internal):
-    /// aspect gate + duration window.
+    /// The matcher's prune: aspect gate + duration window.
     static func survivesPrune(
         _ a: VideoPerceptualFeatures,
         _ b: VideoPerceptualFeatures,
         configuration: VideoPerceptualMatchConfiguration
     ) -> Bool {
-        let la = a.aspectRatio
-        let lb = b.aspectRatio
-        guard la > 0, lb > 0 else { return false }
-        let aspectOK = abs(la - lb) / max(la, lb) <= configuration.aspectRatioTolerance
+        let aspectOK = VideoPerceptualMatcher.aspectCompatible(a, b, tolerance: configuration.aspectRatioTolerance)
         let durationOK = abs(a.durationSeconds - b.durationSeconds) <= configuration.durationToleranceSeconds
         return aspectOK && durationOK
     }
@@ -135,12 +135,7 @@ enum CalibrationMetrics {
         for pair in manifest.truthPairs() where pair.isMatch {
             let pathA = manifest.items[pair.i].path
             let pathB = manifest.items[pair.j].path
-            let predictedMatch: Bool
-            if let a = predictedClusterByPath[pathA], let b = predictedClusterByPath[pathB] {
-                predictedMatch = a == b
-            } else {
-                predictedMatch = false
-            }
+            let predictedMatch = isPredictedMatch(pathA, pathB, predictedClusterByPath)
             for className in Set([manifest.items[pair.i].class, manifest.items[pair.j].class].compactMap { $0 }) {
                 total[className, default: 0] += 1
                 if predictedMatch { matched[className, default: 0] += 1 }
