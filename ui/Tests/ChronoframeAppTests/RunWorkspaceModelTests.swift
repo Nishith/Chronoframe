@@ -453,7 +453,7 @@ final class RunWorkspaceModelTests: XCTestCase {
 
         let many = model(warnings: 10_100, lines: two)
         XCTAssertEqual(many.problemCount, 10_100)
-        XCTAssertEqual(many.tabTitle(.issues), "Problems (10100)")
+        XCTAssertEqual(many.tabTitle(.issues), "Problems (10,100)")
         XCTAssertEqual(many.unlistedProblemsNote, "Only the latest 2 warnings and errors are listed here.")
 
         XCTAssertEqual(
@@ -466,6 +466,32 @@ final class RunWorkspaceModelTests: XCTestCase {
         )
         XCTAssertNil(model(warnings: 1, errors: 1, lines: two).unlistedProblemsNote)
         XCTAssertNil(model(warnings: 0, lines: []).unlistedProblemsNote)
+    }
+
+    // MARK: - Grouping separators (chronoframe-planning#133)
+
+    func testProblemAndWarningCountsAreGrouped() {
+        let model = RunWorkspaceModel(
+            context: RunWorkspaceContext(
+                status: .reverted, currentMode: .revert, currentTaskTitle: "", currentPhase: nil,
+                progress: 1, metrics: RunMetrics(), summary: nil, lastErrorMessage: nil,
+                warningCount: 10_100, errorCount: 1_200, issueCount: 2_300, logEntries: [],
+                historyDestinationRoot: "", currentSourceRoot: "", canStartRun: false,
+                previewReviewSummary: PreviewReviewSummary(needsAttentionCount: 1_500)
+            )
+        )
+
+        XCTAssertEqual(model.issueSummaryValue, "10,100 warnings, 1,200 errors, 1,100 other problems")
+        XCTAssertEqual(model.tabTitle(.issues), "Problems (12,400)")
+        XCTAssertEqual(model.tabTitle(.review), "Review (1,500)")
+        XCTAssertEqual(model.warningCountText, "10,100")
+        XCTAssertEqual(model.errorCountText, "1,200")
+        XCTAssertEqual(model.problemCountText, "12,400")
+
+        let german = Locale(identifier: "de_DE")
+        XCTAssertEqual(RunWorkspaceModel.countText(10_100, locale: german), "10.100")
+        XCTAssertEqual(RunWorkspaceModel.countText(10_100, locale: Locale(identifier: "en_US")), "10,100")
+        XCTAssertEqual(RunWorkspaceModel.countText(999, locale: german), "999")
     }
 
     // MARK: - isBlankIdle (design-critique fix #7)

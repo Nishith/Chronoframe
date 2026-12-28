@@ -433,7 +433,7 @@ struct RunTickerSection: View {
             ),
             TickerRow.Entry(
                 id: "issues",
-                value: "\(model.problemCount)",
+                value: model.problemCountText,
                 label: "problems",
                 tone: model.context.errorCount > 0 || model.context.issueCount > 0
                     ? .danger
@@ -554,9 +554,9 @@ struct RunSnapshotPanel: View {
                 SummaryLine(title: "Status", value: model.heroState.badgeTitle)
                 SummaryLine(title: "Speed", value: model.speedSummaryValue)
                 SummaryLine(title: "ETA", value: model.etaSummaryValue)
-                SummaryLine(title: "Warnings", value: "\(model.context.warningCount)", valueColor: model.warningTone.color)
-                SummaryLine(title: "Errors", value: "\(model.context.errorCount)", valueColor: model.errorTone.color)
-                SummaryLine(title: "Problems", value: "\(model.problemCount)", valueColor: model.issueTone.color)
+                SummaryLine(title: "Warnings", value: model.warningCountText, valueColor: model.warningTone.color)
+                SummaryLine(title: "Errors", value: model.errorCountText, valueColor: model.errorTone.color)
+                SummaryLine(title: "Problems", value: model.problemCountText, valueColor: model.issueTone.color)
             }
         }
     }
@@ -637,9 +637,9 @@ struct RunIssuesPanel: View {
                     Text("Problems")
                         .scaledFont(.cardTitle)
 
-                    SummaryLine(title: "Warnings", value: "\(model.context.warningCount)", valueColor: model.warningTone.color)
-                    SummaryLine(title: "Errors", value: "\(model.context.errorCount)", valueColor: model.errorTone.color)
-                    SummaryLine(title: "Problems", value: "\(model.problemCount)", valueColor: model.issueTone.color)
+                    SummaryLine(title: "Warnings", value: model.warningCountText, valueColor: model.warningTone.color)
+                    SummaryLine(title: "Errors", value: model.errorCountText, valueColor: model.errorTone.color)
+                    SummaryLine(title: "Problems", value: model.problemCountText, valueColor: model.issueTone.color)
                 }
             }
 

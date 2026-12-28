@@ -230,7 +230,7 @@ private struct RunOutcomeSummaryCard: View {
                                 summaryMetric("Not copied", value: model.outcomeMetrics.failedCount.formatted(), tint: DesignTokens.Color.danger)
                             }
                         }
-                        summaryMetric("Problems", value: "\(model.problemCount)", tint: model.issueTone.color)
+                        summaryMetric("Problems", value: model.problemCountText, tint: model.issueTone.color)
                     }
                 }
 

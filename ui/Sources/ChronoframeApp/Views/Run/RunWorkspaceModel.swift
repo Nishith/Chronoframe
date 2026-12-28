@@ -715,6 +715,16 @@ struct RunWorkspaceModel {
         context.warningCount + max(context.errorCount, context.issueCount)
     }
 
+    /// Every count on the Run screen is written in full with the locale's
+    /// grouping separator, like the ticker (chronoframe-planning#133).
+    static func countText(_ value: Int, locale: Locale = .current) -> String {
+        value.formatted(.number.locale(locale))
+    }
+
+    var warningCountText: String { Self.countText(context.warningCount) }
+    var errorCountText: String { Self.countText(context.errorCount) }
+    var problemCountText: String { Self.countText(problemCount) }
+
     var issueSummaryValue: String {
         let warningCount = context.warningCount
         let errorCount = context.errorCount
@@ -728,17 +738,17 @@ struct RunWorkspaceModel {
         if warningCount > 0 {
             parts.append(warningCount == 1
                 ? String(localized: "1 warning", bundle: .module)
-                : String(localized: "\(String(warningCount)) warnings", bundle: .module))
+                : String(localized: "\(String(Self.countText(warningCount))) warnings", bundle: .module))
         }
         if errorCount > 0 {
             parts.append(errorCount == 1
                 ? String(localized: "1 error", bundle: .module)
-                : String(localized: "\(String(errorCount)) errors", bundle: .module))
+                : String(localized: "\(String(Self.countText(errorCount))) errors", bundle: .module))
         }
         if issueCount > 0 {
             parts.append(issueCount == 1
                 ? String(localized: "1 other problem", bundle: .module)
-                : String(localized: "\(String(issueCount)) other problems", bundle: .module))
+                : String(localized: "\(String(Self.countText(issueCount))) other problems", bundle: .module))
         }
         return parts.joined(separator: ", ")
     }
@@ -1101,7 +1111,7 @@ struct RunWorkspaceModel {
         case 1:
             return String(localized: "Only the latest warning or error is listed here.", bundle: .module)
         default:
-            return String(localized: "Only the latest \(String(listed)) warnings and errors are listed here.", bundle: .module)
+            return String(localized: "Only the latest \(String(Self.countText(listed))) warnings and errors are listed here.", bundle: .module)
         }
     }
 
@@ -1129,10 +1139,10 @@ struct RunWorkspaceModel {
             return String(localized: "Overview", bundle: .module)
         case .review:
             let count = context.previewReviewSummary.needsAttentionCount
-            return count > 0 ? String(localized: "Review (\(String(count)))", bundle: .module) : String(localized: "Review", bundle: .module)
+            return count > 0 ? String(localized: "Review (\(String(Self.countText(count))))", bundle: .module) : String(localized: "Review", bundle: .module)
         case .issues:
             let count = problemCount
-            return count > 0 ? String(localized: "Problems (\(String(count)))", bundle: .module) : String(localized: "Problems", bundle: .module)
+            return count > 0 ? String(localized: "Problems (\(String(Self.countText(count))))", bundle: .module) : String(localized: "Problems", bundle: .module)
         case .console:
             return String(localized: "Activity", bundle: .module)
         }
