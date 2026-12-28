@@ -445,7 +445,7 @@ The NAS Library workspace isn't available in release builds yet. The copy rules,
 
 **Problem:** `ChronoframeCLI` refuses network destinations before it scans, locks, or writes anything. This includes a named `--profile` whose destination is on a network share, even if `--dest` is local, and `--revert` for a receipt in a network destination. It exits with code 2.
 
-**Solution:** Run the organize or revert from the Chronoframe app. Using a NAS as the **source** with a local destination still works in the command line.
+**Solution:** Run the organize or undo from the Chronoframe app. Using a NAS as the **source** with a local destination still works in the command line.
 
 ---
 
