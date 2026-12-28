@@ -476,17 +476,17 @@ public struct TransferExecutor: Sendable {
         let headerSchemaVersion = (header["schemaVersion"] as? Int) ?? 2
         out += "  \"schemaVersion\" : \(headerSchemaVersion),\n"
         if let runID = header["runID"] as? String {
-            out += "  \"runID\" : \(jsonStringEscape(runID)),\n"
+            out += "  \"runID\" : \((try? jsonString(runID)) ?? "\"\""),\n"
         }
         out += "  \"operation\" : \"organize\",\n"
         out += "  \"status\" : \"ABORTED\",\n"
         if let timestamp = header["timestamp"] as? String {
-            out += "  \"timestamp\" : \(jsonStringEscape(timestamp)),\n"
+            out += "  \"timestamp\" : \((try? jsonString(timestamp)) ?? "\"\""),\n"
         }
         if let startedAt = header["startedAt"] as? String {
-            out += "  \"startedAt\" : \(jsonStringEscape(startedAt)),\n"
+            out += "  \"startedAt\" : \((try? jsonString(startedAt)) ?? "\"\""),\n"
         }
-        out += "  \"recoveredAt\" : \(jsonStringEscape(ISO8601DateFormatter().string(from: Date()))),\n"
+        out += "  \"recoveredAt\" : \((try? jsonString(ISO8601DateFormatter().string(from: Date()))) ?? "\"\""),\n"
         out += "  \"abortReason\" : \"Chronoframe was interrupted before this run finished. The transfers below completed and are revertable.\",\n"
         out += "  \"transfers\" : [\n"
         out += sanitizedSpoolBody(spoolBody)
@@ -528,16 +528,6 @@ public struct TransferExecutor: Sendable {
                 return "    " + trimmed
             }
             .joined(separator: ",\n")
-    }
-
-    private func jsonStringEscape(_ value: String) -> String {
-        guard let data = try? JSONSerialization.data(
-            withJSONObject: value,
-            options: [.fragmentsAllowed]
-        ) else {
-            return "\"\""
-        }
-        return String(data: data, encoding: .utf8) ?? "\"\""
     }
 
     func execute(
@@ -1565,6 +1555,11 @@ public struct TransferExecutor: Sendable {
     }
 }
 
+private func jsonString(_ value: String) throws -> String {
+    let data = try JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed])
+    return String(data: data, encoding: .utf8) ?? "\"\""
+}
+
 private enum TransferExecutionStopSignal: Error {
     case stopRequested
 }
@@ -1738,18 +1733,18 @@ final class StreamingAuditReceiptWriter {
         do {
             try receiptHandle.write(contentsOf: Data("{\n".utf8))
             try receiptHandle.write(contentsOf: Data("  \"schemaVersion\" : 3,\n".utf8))
-            try receiptHandle.write(contentsOf: Data("  \"runID\" : \(try Self.jsonString(runID.uuidString)),\n".utf8))
+            try receiptHandle.write(contentsOf: Data("  \"runID\" : \(try jsonString(runID.uuidString)),\n".utf8))
             try receiptHandle.write(contentsOf: Data("  \"operation\" : \"organize\",\n".utf8))
-            try receiptHandle.write(contentsOf: Data("  \"status\" : \(try Self.jsonString(status)),\n".utf8))
-            try receiptHandle.write(contentsOf: Data("  \"timestamp\" : \(try Self.jsonString(timestampString)),\n".utf8))
-            try receiptHandle.write(contentsOf: Data("  \"startedAt\" : \(try Self.jsonString(timestampString)),\n".utf8))
-            try receiptHandle.write(contentsOf: Data("  \"finishedAt\" : \(try Self.jsonString(ISO8601DateFormatter().string(from: Date()))),\n".utf8))
+            try receiptHandle.write(contentsOf: Data("  \"status\" : \(try jsonString(status)),\n".utf8))
+            try receiptHandle.write(contentsOf: Data("  \"timestamp\" : \(try jsonString(timestampString)),\n".utf8))
+            try receiptHandle.write(contentsOf: Data("  \"startedAt\" : \(try jsonString(timestampString)),\n".utf8))
+            try receiptHandle.write(contentsOf: Data("  \"finishedAt\" : \(try jsonString(ISO8601DateFormatter().string(from: Date()))),\n".utf8))
             try receiptHandle.write(contentsOf: Data("  \"attempted_jobs\" : \(attemptedJobs),\n".utf8))
             try receiptHandle.write(contentsOf: Data("  \"failed_jobs\" : \(failedCount),\n".utf8))
             try receiptHandle.write(contentsOf: Data("  \"total_jobs\" : \(transferCount),\n".utf8))
             try receiptHandle.write(contentsOf: Data("  \"verification\" : { \"enabled\" : \(verifyCopies ? "true" : "false") },\n".utf8))
             if let abortReason {
-                try receiptHandle.write(contentsOf: Data("  \"abortReason\" : \(try Self.jsonString(abortReason)),\n".utf8))
+                try receiptHandle.write(contentsOf: Data("  \"abortReason\" : \(try jsonString(abortReason)),\n".utf8))
             }
             try receiptHandle.write(contentsOf: Data("  \"transfers\" : [\n".utf8))
             try pipeTransferSpool(into: receiptHandle)
@@ -1809,11 +1804,6 @@ final class StreamingAuditReceiptWriter {
             }
             try receiptHandle.write(contentsOf: chunk)
         }
-    }
-
-    private static func jsonString(_ value: String) throws -> String {
-        let data = try JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed])
-        return String(data: data, encoding: .utf8) ?? "\"\""
     }
 }
 
