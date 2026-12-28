@@ -27,8 +27,20 @@ enum UITestAppStateFactory {
         }
     }
 
+    /// Unit tests build this state too, with `CFFIXED_USER_HOME` set. cfprefsd does not read it,
+    /// so only a suite named with a temporary path stays out of the real ~/Library/Preferences then.
+    /// (A path under the isolated home's `Library/Preferences` is written to the real one anyway.)
+    static func defaultsSuiteName(
+        for scenario: UITestScenario,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> String {
+        let name = "Chronoframe-UITest-\(scenario.rawValue)"
+        guard environment["CFFIXED_USER_HOME"] != nil else { return name }
+        return NSTemporaryDirectory() + name
+    }
+
     static func make(scenario: UITestScenario) -> AppState {
-        let suiteName = "Chronoframe-UITest-\(scenario.rawValue)"
+        let suiteName = defaultsSuiteName(for: scenario)
         let defaults = UserDefaults(suiteName: suiteName) ?? .standard
         defaults.removePersistentDomain(forName: suiteName)
 

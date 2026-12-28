@@ -195,6 +195,29 @@ final class AppStateTests: XCTestCase {
     }
 
     @MainActor
+    func testUITestDefaultsSuiteIsATemporaryFileDuringUnitTests() throws {
+        let name = "Chronoframe-UITest-\(UITestScenario.setupReady.rawValue)"
+        // UI tests run the app without CFFIXED_USER_HOME and keep the plain suite name.
+        XCTAssertEqual(UITestAppStateFactory.defaultsSuiteName(for: .setupReady, environment: [:]), name)
+
+        let isolated = UITestAppStateFactory.defaultsSuiteName(
+            for: .setupReady,
+            environment: ["CFFIXED_USER_HOME": "/unused"]
+        )
+        XCTAssertEqual(isolated, NSTemporaryDirectory() + name)
+
+        // And the preferences really are written there, not to ~/Library/Preferences.
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: isolated))
+        defaults.set(true, forKey: "written")
+        defaults.synchronize()
+        let written = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in FileManager.default.fileExists(atPath: isolated + ".plist") },
+            object: nil
+        )
+        wait(for: [written], timeout: 10)
+    }
+
+    @MainActor
     func testUITestAppStateFactorySeedsHistoryAndProfilesScenarios() {
         let historyState = UITestAppStateFactory.make(scenario: .historyPopulated)
 
@@ -2662,7 +2685,7 @@ final class AppStateTests: XCTestCase {
             }
         }
         engine.summary = DeduplicateSummary(scanSnapshot: DeduplicateScanSnapshot(identitiesByPath: identities))
-        let suiteName = "AppStateTests-dedupe-\(UUID().uuidString)"
+        let suiteName = temporaryDefaultsSuiteName("AppStateTests-dedupe")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("AppStateTests-dedupe-\(UUID().uuidString)", isDirectory: true)

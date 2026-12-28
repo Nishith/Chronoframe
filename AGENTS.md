@@ -138,7 +138,7 @@ Pending work is tracked as issues in the private repository `Nishith/chronoframe
 
 ## Commands
 
-All commands run from the repo root. `script/swift_local.sh` sets the isolated `HOME` and module cache that CI uses; prefer it over hand-written environment prefixes.
+All commands run from the repo root. `script/swift_local.sh` sets the isolated `HOME` and module cache that CI uses; prefer it over hand-written environment prefixes. Its test runs, and the CI scripts, also set `CFFIXED_USER_HOME` to that home, because Foundation ignores `HOME` for Application Support and Caches (`TestHomeIsolationTests` fails otherwise). Preferences ignore both, so tests name `UserDefaults` suites with `temporaryDefaultsSuiteName(_:)`.
 
 ```bash
 script/swift_local.sh suite                 # authoritative unit-test lane: fresh-process XCTest shards, as CI runs it

@@ -178,7 +178,7 @@ final class EntitlementStoreTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
-        suiteName = "EntitlementStoreTests-\(UUID().uuidString)"
+        suiteName = temporaryDefaultsSuiteName("EntitlementStoreTests")
         defaults = UserDefaults(suiteName: suiteName)
         defaults.removePersistentDomain(forName: suiteName)
     }

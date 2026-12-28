@@ -248,7 +248,7 @@ final class DeduplicateReviewViewsTests: XCTestCase {
         let engine = MockDeduplicateEngine()
         engine.clustersToEmit = clusters
         engine.summary = DeduplicateSummary(scanSnapshot: DeduplicateScanSnapshot(identitiesByPath: identities))
-        let suiteName = "DeduplicateReviewViewsTests-\(UUID().uuidString)"
+        let suiteName = temporaryDefaultsSuiteName("DeduplicateReviewViewsTests")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defaults.removePersistentDomain(forName: suiteName)
         let snapshotDirectory = FileManager.default.temporaryDirectory

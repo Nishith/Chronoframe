@@ -43,6 +43,13 @@ func waitForCondition(
     return condition()
 }
 
+/// A `UserDefaults` suite name that keeps its file in the temporary directory. A suite named
+/// without a path is written to the developer's real ~/Library/Preferences, even with
+/// `CFFIXED_USER_HOME` set, because cfprefsd does not read it.
+func temporaryDefaultsSuiteName(_ prefix: String) -> String {
+    NSTemporaryDirectory() + "\(prefix)-\(UUID().uuidString)"
+}
+
 @MainActor
 final class AppStateHarness {
     let suiteName: String
@@ -72,7 +79,7 @@ final class AppStateHarness {
             .appendingPathComponent("appstate-harness-photos-\(UUID().uuidString)", isDirectory: true)
         guardianStateParent = FileManager.default.temporaryDirectory
             .appendingPathComponent("appstate-harness-guardian-\(UUID().uuidString)", isDirectory: true)
-        suiteName = previous?.suiteName ?? "AppStateTests-\(UUID().uuidString)"
+        suiteName = previous?.suiteName ?? temporaryDefaultsSuiteName("AppStateTests")
         defaults = UserDefaults(suiteName: suiteName)!
         if previous == nil {
             defaults.removePersistentDomain(forName: suiteName)

@@ -77,7 +77,7 @@ final class DeduplicateReviewPersistenceTests: XCTestCase {
         snapshotStore: InMemoryDeduplicateReviewSnapshotStore,
         debounce: UInt64
     ) -> DeduplicateSessionStore {
-        let suiteName = "DeduplicateReviewPersistenceTests-\(UUID().uuidString)"
+        let suiteName = temporaryDefaultsSuiteName("DeduplicateReviewPersistenceTests")
         let defaults = UserDefaults(suiteName: suiteName) ?? .standard
         defaults.removePersistentDomain(forName: suiteName)
         addTeardownBlock { defaults.removePersistentDomain(forName: suiteName) }

@@ -166,7 +166,7 @@ final class DeduplicateSessionStoreTests: XCTestCase {
 
     override func setUp() {
         super.setUp()
-        suiteName = "DeduplicateSessionStoreTests-\(UUID().uuidString)"
+        suiteName = temporaryDefaultsSuiteName("DeduplicateSessionStoreTests")
         defaults = UserDefaults(suiteName: suiteName)
         defaults.removePersistentDomain(forName: suiteName)
     }
@@ -1467,7 +1467,7 @@ final class DeduplicateSessionStoreTests: XCTestCase {
         engine: MockDeduplicateEngine,
         snapshotStore: InMemoryDeduplicateReviewSnapshotStore = InMemoryDeduplicateReviewSnapshotStore()
     ) -> DeduplicateSessionStore {
-        let suiteName = "DeduplicateSessionStoreTests-\(UUID().uuidString)"
+        let suiteName = temporaryDefaultsSuiteName("DeduplicateSessionStoreTests")
         let isolatedDefaults = UserDefaults(suiteName: suiteName) ?? .standard
         isolatedDefaults.removePersistentDomain(forName: suiteName)
         addTeardownBlock { isolatedDefaults.removePersistentDomain(forName: suiteName) }

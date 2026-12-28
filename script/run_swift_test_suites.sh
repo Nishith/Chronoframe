@@ -12,12 +12,14 @@ elif [[ $# -gt 0 ]]; then
 fi
 
 export HOME="$ROOT_DIR/.tmp/home"
+# Foundation ignores HOME for its folder URLs and honors this, so tests stay out of the real home.
+export CFFIXED_USER_HOME="$HOME"
 export XDG_CACHE_HOME="$ROOT_DIR/.tmp/home/Library/Caches"
 export CLANG_MODULE_CACHE_PATH="$ROOT_DIR/.tmp/modulecache"
 export SWIFTPM_MODULECACHE_OVERRIDE="$ROOT_DIR/.tmp/modulecache"
 
 cd "$ROOT_DIR"
-mkdir -p "$XDG_CACHE_HOME" "$CLANG_MODULE_CACHE_PATH" .tmp
+mkdir -p "$XDG_CACHE_HOME" "$CLANG_MODULE_CACHE_PATH" .tmp "$HOME/Library/Application Support"
 
 # Build once, up front, with the flags the suites run with. `swift test list` accepts
 # `--enable-code-coverage` but builds without instrumentation, so letting it do the build

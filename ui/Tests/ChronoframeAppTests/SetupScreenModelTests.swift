@@ -30,7 +30,7 @@ final class SetupScreenModelTests: XCTestCase {
 
     @MainActor
     private func makePreferences() -> PreferencesStore {
-        let name = "SetupScreenModelTests-\(UUID().uuidString)"
+        let name = temporaryDefaultsSuiteName("SetupScreenModelTests")
         suiteNames.append(name)
         return PreferencesStore(defaults: UserDefaults(suiteName: name)!)
     }

@@ -65,7 +65,7 @@ final class DeduplicateProtectedReviewTests: XCTestCase {
         engine.summary = DeduplicateSummary(scanSnapshot: DeduplicateScanSnapshot(
             identitiesByPath: identities, sidecarOwners: sidecarOwners
         ))
-        let suiteName = "DeduplicateProtectedReviewTests-\(UUID().uuidString)"
+        let suiteName = temporaryDefaultsSuiteName("DeduplicateProtectedReviewTests")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defaults.removePersistentDomain(forName: suiteName)
         let snapshotDirectory = FileManager.default.temporaryDirectory

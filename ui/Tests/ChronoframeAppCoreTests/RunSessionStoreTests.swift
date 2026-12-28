@@ -1588,7 +1588,7 @@ final class RunSessionStoreTests: XCTestCase {
     /// emits — the cross-host `flock` limitation applies to these paths too.
     @MainActor
     func testRevertOnRemoteDestinationEmitsNetworkWarning() async throws {
-        let suite = "RunSessionStoreNetworkWarn-\(UUID().uuidString)"
+        let suite = temporaryDefaultsSuiteName("RunSessionStoreNetworkWarn")
         let defaults = UserDefaults(suiteName: suite)!
         addTeardownBlock { UserDefaults().removePersistentDomain(forName: suite) }
 
