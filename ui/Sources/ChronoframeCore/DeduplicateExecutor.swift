@@ -903,23 +903,14 @@ public final class DeduplicateExecutor: @unchecked Sendable {
         Dictionary(uniqueKeysWithValues: entries.map { entry in
             (
                 entry.item.path,
-                restoreItem(
+                restoreItemAttempt(
                     from: entry.url,
                     to: URL(fileURLWithPath: entry.item.path),
                     fileOperations: fileOperations,
                     context: "quarantine recovery"
-                )
+                ).message
             )
         })
-    }
-
-    static func restoreItem(
-        from source: URL,
-        to original: URL,
-        fileOperations: any DeduplicateFileOperations,
-        context: String
-    ) -> String {
-        restoreItemAttempt(from: source, to: original, fileOperations: fileOperations, context: context).message
     }
 
     static func restoreItemAttempt(
