@@ -21,8 +21,6 @@ enum Motion {
         static let reveal: Double = 0.60
         /// Completion "developing wash" sweep.
         static let wash: Double = 1.50
-        /// Per-frame copy pulse.
-        static let pulse: Double = 0.20
     }
 
     // MARK: - Animations
@@ -40,11 +38,6 @@ enum Motion {
 
     /// The completion "developing wash" sweep animation.
     static let wash = Animation.easeInOut(duration: Duration.wash)
-
-    /// Per-cell stagger for contact-sheet reveals (40ms per cell).
-    static func staggered(cellIndex: Int, base: Double = 0.04) -> Animation {
-        reveal.delay(base * Double(cellIndex))
-    }
 
     // MARK: - Reduce-motion resolution
 

@@ -309,11 +309,6 @@ final class RunCoordinator {
         activeWatchedImportContext = nil
     }
 
-    /// Clears a pending Photos import and deletes its staging directory.
-    func invalidatePhotosImportContext() {
-        discardPhotosImportContext()
-    }
-
     /// Drops the pending Photos context and cleans up its staging directory so
     /// abandoned exports never accumulate on disk.
     private func discardPhotosImportContext() {

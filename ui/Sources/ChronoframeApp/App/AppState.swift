@@ -1876,16 +1876,8 @@ final class AppState: ObservableObject {
         await sourceWatchCoordinator.start()
     }
 
-    func stopWatchingSources() {
-        sourceWatchCoordinator.stop()
-    }
-
     func addWatchedSourceFolder() async {
         await sourceWatchCoordinator.addSourceFolder()
-    }
-
-    func addWatchedSource(url: URL) async {
-        await sourceWatchCoordinator.addSource(url: url)
     }
 
     func removeWatchedSource(id: UUID) {
