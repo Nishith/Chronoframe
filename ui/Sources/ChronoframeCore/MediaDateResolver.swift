@@ -421,10 +421,6 @@ public struct FileDateResolver: Sendable {
         self.scanDateProvider = scanDateProvider
     }
 
-    public func resolveDate(for path: String) -> Date? {
-        resolveResolvedDate(for: path).date
-    }
-
     public func resolveResolvedDate(for path: String, isCancelled: @escaping @Sendable () -> Bool = { false }) -> ResolvedMediaDate {
         resolveResolvedDate(for: path, precomputedPhotoMetadataDate: nil, shouldReadPhotoMetadata: true, isCancelled: isCancelled)
     }
@@ -442,14 +438,6 @@ public struct FileDateResolver: Sendable {
             precomputedPhotoMetadataDate: precomputedPhotoMetadataDate,
             shouldReadPhotoMetadata: !(metadataReader is NativeMediaMetadataDateReader)
         ).date
-    }
-
-    func resolveResolvedDate(for path: String, precomputedPhotoMetadataDate: Date?) -> ResolvedMediaDate {
-        resolveResolvedDate(
-            for: path,
-            precomputedPhotoMetadataDate: precomputedPhotoMetadataDate,
-            shouldReadPhotoMetadata: !(metadataReader is NativeMediaMetadataDateReader)
-        )
     }
 
     private func resolveResolvedDate(

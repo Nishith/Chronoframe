@@ -339,7 +339,7 @@ final class ChronoframeCoreMediaDateTests: XCTestCase {
         )
         let resolver = FileDateResolver(metadataReader: reader)
 
-        XCTAssertEqual(dayString(resolver.resolveDate(for: "/photos/IMG_20210501_120000.jpg")), "2023-06-15")
+        XCTAssertEqual(dayString(resolver.resolveResolvedDate(for: "/photos/IMG_20210501_120000.jpg").date), "2023-06-15")
         XCTAssertEqual(reader.photoMetadataCallCount, 1)
     }
 
@@ -382,7 +382,7 @@ final class ChronoframeCoreMediaDateTests: XCTestCase {
         )
         let resolver = FileDateResolver(metadataReader: reader)
 
-        XCTAssertEqual(dayString(resolver.resolveDate(for: "/photos/IMG_20210501_120000.jpg")), "2021-05-01")
+        XCTAssertEqual(dayString(resolver.resolveResolvedDate(for: "/photos/IMG_20210501_120000.jpg").date), "2021-05-01")
         XCTAssertEqual(reader.creationDateCallCount, 0)
     }
 
@@ -394,7 +394,7 @@ final class ChronoframeCoreMediaDateTests: XCTestCase {
         )
         let resolver = FileDateResolver(metadataReader: reader)
 
-        XCTAssertEqual(dayString(resolver.resolveDate(for: "/photos/random_name.jpg")), "2020-06-15")
+        XCTAssertEqual(dayString(resolver.resolveResolvedDate(for: "/photos/random_name.jpg").date), "2020-06-15")
         XCTAssertEqual(reader.creationDateCallCount, 1)
     }
 
@@ -406,7 +406,7 @@ final class ChronoframeCoreMediaDateTests: XCTestCase {
         )
         let resolver = FileDateResolver(metadataReader: reader)
 
-        XCTAssertEqual(dayString(resolver.resolveDate(for: "/photos/random_name.jpg")), "2024-01-01")
+        XCTAssertEqual(dayString(resolver.resolveResolvedDate(for: "/photos/random_name.jpg").date), "2024-01-01")
         XCTAssertEqual(reader.creationDateCallCount, 1)
         XCTAssertEqual(reader.modificationDateCallCount, 1)
     }
@@ -419,7 +419,7 @@ final class ChronoframeCoreMediaDateTests: XCTestCase {
         )
         let resolver = FileDateResolver(metadataReader: reader)
 
-        XCTAssertEqual(dayString(resolver.resolveDate(for: "/videos/IMG_20230615_120000.mov")), "2023-06-15")
+        XCTAssertEqual(dayString(resolver.resolveResolvedDate(for: "/videos/IMG_20230615_120000.mov").date), "2023-06-15")
         XCTAssertEqual(reader.photoMetadataCallCount, 0)
     }
 
@@ -433,7 +433,7 @@ final class ChronoframeCoreMediaDateTests: XCTestCase {
             modificationDate: nil
         )
         let resolver = FileDateResolver(metadataReader: reader)
-        let result = resolver.resolveDate(for: "/photos/DSC_4321.jpg")
+        let result = resolver.resolveResolvedDate(for: "/photos/DSC_4321.jpg").date
 
         XCTAssertNil(result, "Expected nil when no date source is available")
         XCTAssertEqual(DateClassification.bucket(for: result), "Unknown_Date")
@@ -447,7 +447,7 @@ final class ChronoframeCoreMediaDateTests: XCTestCase {
             modificationDate: makeDate("1899-12-31")
         )
         let resolver = FileDateResolver(metadataReader: reader)
-        let result = resolver.resolveDate(for: "/photos/no_date.jpg")
+        let result = resolver.resolveResolvedDate(for: "/photos/no_date.jpg").date
 
         XCTAssertNil(result)
         XCTAssertEqual(DateClassification.bucket(for: result), "Unknown_Date")
@@ -458,23 +458,23 @@ final class ChronoframeCoreMediaDateTests: XCTestCase {
     func testFileDateResolverFullFallbackOrderForPhoto() {
         // 1. EXIF beats filename.
         let r1 = StubMetadataReader(photoDate: makeDate("2022-03-01"), creationDate: makeDate("2020-01-01"), modificationDate: makeDate("2019-01-01"))
-        XCTAssertEqual(dayString(FileDateResolver(metadataReader: r1).resolveDate(for: "/photos/IMG_20210101_120000.jpg")), "2022-03-01")
+        XCTAssertEqual(dayString(FileDateResolver(metadataReader: r1).resolveResolvedDate(for: "/photos/IMG_20210101_120000.jpg").date), "2022-03-01")
 
         // 2. No EXIF → filename wins over creation date.
         let r2 = StubMetadataReader(photoDate: nil, creationDate: makeDate("2020-01-01"), modificationDate: makeDate("2019-01-01"))
-        XCTAssertEqual(dayString(FileDateResolver(metadataReader: r2).resolveDate(for: "/photos/IMG_20210101_120000.jpg")), "2021-01-01")
+        XCTAssertEqual(dayString(FileDateResolver(metadataReader: r2).resolveResolvedDate(for: "/photos/IMG_20210101_120000.jpg").date), "2021-01-01")
 
         // 3. No EXIF, no filename date → creation date.
         let r3 = StubMetadataReader(photoDate: nil, creationDate: makeDate("2020-01-01"), modificationDate: makeDate("2019-01-01"))
-        XCTAssertEqual(dayString(FileDateResolver(metadataReader: r3).resolveDate(for: "/photos/DSC_4321.jpg")), "2020-01-01")
+        XCTAssertEqual(dayString(FileDateResolver(metadataReader: r3).resolveResolvedDate(for: "/photos/DSC_4321.jpg").date), "2020-01-01")
 
         // 4. No EXIF, no filename, pre-archival creation → mtime.
         let r4 = StubMetadataReader(photoDate: nil, creationDate: makeDate("1899-12-31"), modificationDate: makeDate("2019-06-15"))
-        XCTAssertEqual(dayString(FileDateResolver(metadataReader: r4).resolveDate(for: "/photos/DSC_4321.jpg")), "2019-06-15")
+        XCTAssertEqual(dayString(FileDateResolver(metadataReader: r4).resolveResolvedDate(for: "/photos/DSC_4321.jpg").date), "2019-06-15")
 
         // 5. All unavailable/pre-archival → nil → Unknown_Date.
         let r5 = StubMetadataReader(photoDate: nil, creationDate: makeDate("1899-12-31"), modificationDate: makeDate("1899-12-31"))
-        XCTAssertNil(FileDateResolver(metadataReader: r5).resolveDate(for: "/photos/DSC_4321.jpg"))
+        XCTAssertNil(FileDateResolver(metadataReader: r5).resolveResolvedDate(for: "/photos/DSC_4321.jpg").date)
     }
 
     /// Video files should NOT consult EXIF metadata (expensive + unreliable for video).
@@ -485,7 +485,7 @@ final class ChronoframeCoreMediaDateTests: XCTestCase {
             modificationDate: makeDate("2021-01-01")
         )
         let resolver = FileDateResolver(metadataReader: reader)
-        _ = resolver.resolveDate(for: "/videos/clip.mp4")
+        _ = resolver.resolveResolvedDate(for: "/videos/clip.mp4").date
 
         XCTAssertEqual(reader.photoMetadataCallCount, 0, "EXIF lookup must not be invoked for .mp4 files")
     }

@@ -167,19 +167,17 @@ final class MediaDateResolverNativeReaderTests: XCTestCase {
         XCTAssertNil(FilenameDateParser.parse(from: "IMG_240315_120000.jpg"))
     }
 
-    // MARK: - resolveResolvedDate two-arg overload
+    // MARK: - resolveDate with a precomputed metadata date
 
-    func testResolveResolvedDateTwoArgOverloadUsesPrecomputedHighConfidenceDate() {
+    func testResolveDateUsesPrecomputedPhotoMetadataDate() {
         let reader = StubReader(photoDate: nil, creationDate: nil, modificationDate: nil)
         let resolver = FileDateResolver(metadataReader: reader)
         let precomputed = Date(timeIntervalSince1970: 1_700_000_000)
-        let resolved = resolver.resolveResolvedDate(
+        let resolved = resolver.resolveDate(
             for: "/tmp/anything.jpg",
             precomputedPhotoMetadataDate: precomputed
         )
-        XCTAssertEqual(resolved.date, precomputed)
-        XCTAssertEqual(resolved.source, .photoMetadata)
-        XCTAssertEqual(resolved.confidence, .high)
+        XCTAssertEqual(resolved, precomputed)
     }
 }
 
