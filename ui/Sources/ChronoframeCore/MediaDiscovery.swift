@@ -336,7 +336,7 @@ public enum MediaDiscovery {
     }
     #endif
 
-    private static func isICloudDataless(_ url: URL) -> Bool {
+    static func isICloudDataless(_ url: URL) -> Bool {
         #if DEBUG
         return isICloudDatalessProvider(url)
         #else
