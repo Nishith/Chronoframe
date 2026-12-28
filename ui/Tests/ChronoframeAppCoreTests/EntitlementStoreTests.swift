@@ -1484,24 +1484,4 @@ final class EntitlementStoreTests: XCTestCase {
         XCTAssertEqual(storeKit.ownedCallCount, 1)
         XCTAssertEqual(sleeper.pendingCount, 0)
     }
-
-    // MARK: Unrestricted channel
-
-    /// The CLI and Developer ID builds run unrestricted by explicit choice.
-    @MainActor
-    func testUnrestrictedClientResolvesUnlocked() async {
-        let clockValue = now
-        let store = EntitlementStore(
-            storeKit: FakeStoreKitClient(),
-            appTransactionClient: UnrestrictedAppTransactionClient(),
-            policy: GrandfatherPolicy(cutover: cutover),
-            unlockProductID: ChronoframeUnlock.productID,
-            defaults: defaults,
-            clock: { clockValue }
-        )
-
-        await store.refresh()
-
-        XCTAssertEqual(store.state, .unlocked(reason: .legacyPurchase))
-    }
 }

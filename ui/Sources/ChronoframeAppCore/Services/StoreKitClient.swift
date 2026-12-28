@@ -219,31 +219,3 @@ public struct LiveAppTransactionClient: AppTransactionClient {
 }
 
 #endif
-
-// MARK: - Unrestricted client
-
-/// Resolves to unlocked without contacting StoreKit.
-///
-/// Used by the CLI and the Developer ID build, both of which are explicitly
-/// unrestricted channels. It exists as a named type rather than a default
-/// argument so every unrestricted channel is a visible, greppable decision at
-/// its composition root — a default would let a future constructor ship a
-/// licensing bypass silently.
-public struct UnrestrictedAppTransactionClient: AppTransactionClient {
-    private let originalPurchaseDate: Date
-
-    public init(originalPurchaseDate: Date = Date(timeIntervalSince1970: 0)) {
-        self.originalPurchaseDate = originalPurchaseDate
-    }
-
-    public func appTransaction() async -> Result<AppTransactionInfo, EntitlementLookupFailure> {
-        .success(
-            AppTransactionInfo(
-                originalPurchaseDate: originalPurchaseDate,
-                originalAppVersion: "0",
-                appTransactionID: nil,
-                revocationDate: nil
-            )
-        )
-    }
-}
