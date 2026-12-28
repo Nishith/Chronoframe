@@ -1211,13 +1211,6 @@ struct DeduplicateView: View {
         }
         return parts.joined(separator: " ")
     }
-
-    private var byteCountFormatter: ByteCountFormatter {
-        let formatter = ByteCountFormatter()
-        formatter.allowedUnits = [.useMB, .useGB]
-        formatter.countStyle = .file
-        return formatter
-    }
 }
 
 struct DeduplicateStatusCopy: Equatable {
@@ -1407,20 +1400,6 @@ enum CommitFooterButtonDensity {
         switch self {
         case .full: return String(localized: "Accept Identical Copies", bundle: .module)
         case .compact: return String(localized: "Accept Identical", bundle: .module)
-        }
-    }
-
-    var changeFolderTitle: String {
-        switch self {
-        case .full: return String(localized: "Change Folder", bundle: .module)
-        case .compact: return String(localized: "Folder", bundle: .module)
-        }
-    }
-
-    var settingsTitle: String {
-        switch self {
-        case .full: return String(localized: "Adjust Settings", bundle: .module)
-        case .compact: return String(localized: "Settings", bundle: .module)
         }
     }
 
