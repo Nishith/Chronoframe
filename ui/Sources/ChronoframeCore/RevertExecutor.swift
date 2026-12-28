@@ -597,16 +597,26 @@ public struct RevertExecutor: Sendable {
     /// stopping below the destination root. `rmdir` fails on a folder that holds
     /// anything at all, hidden files included, so nothing is ever removed with
     /// its contents. A link anywhere below the root leaves every folder in
-    /// place: it is neither removed nor followed. Failures are ignored.
+    /// place, even one that leads back to the root: it is neither removed nor
+    /// followed. A path holding `..` is left alone. Failures are ignored.
     private func removeEmptiedFolders(from folder: URL, boundaryPath: String) {
-        var candidates: [String] = []
-        var current = folder
-        while SafePathContainment.resolvedPath(for: current, treatAsDirectory: true)
-            .hasPrefix(boundaryPath + "/") {
+        let components = folder.pathComponents
+        guard !components.contains("..") else { return }
+        // `folder` and each folder above it, deepest first, spelled as the
+        // receipt has them. A fixed list, so the walk always ends.
+        let chain = (1...components.count).reversed().map {
+            NSString.path(withComponents: Array(components.prefix($0)))
+        }
+        // The highest one that is the destination root. The root may itself be a
+        // link; a lower one that only resolves to it is a link to check.
+        guard let root = chain.lastIndex(where: {
+            SafePathContainment.resolvedPath(for: URL(fileURLWithPath: $0, isDirectory: true), treatAsDirectory: true)
+                == boundaryPath
+        }) else { return }
+        let candidates = chain[..<root]
+        for path in candidates {
             var info = stat()
-            guard lstat(current.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR else { return }
-            candidates.append(current.path)
-            current.deleteLastPathComponent()
+            guard lstat(path, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR else { return }
         }
         for path in candidates {
             guard rmdir(path) == 0 else { return }

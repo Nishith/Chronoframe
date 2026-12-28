@@ -526,6 +526,54 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
     }
 
     // AGENTS-INVARIANT: 8
+    func testRevertRemovesNoFolderByWayOfALinkBackToTheDestination() throws {
+        let library = try makeLibrary()
+        try FileManager.default.createSymbolicLink(
+            at: library.appendingPathComponent("loop"), withDestinationURL: library
+        )
+        let linkedLibrary = temporaryDirectoryURL.appendingPathComponent("linked-library")
+        try FileManager.default.createSymbolicLink(at: linkedLibrary, withDestinationURL: library)
+
+        for boundary in [library, linkedLibrary] {
+            let result = revert([try copied("loop/2024/03/c.jpg", under: boundary)], boundary: boundary)
+
+            XCTAssertEqual(result.revertedCount, 1)
+            XCTAssertTrue(exists("2024/03", under: library), "Nothing is removed by way of a link")
+            XCTAssertTrue(isLink("loop", under: library))
+        }
+    }
+
+    /// A receipt path that goes up through `..` must not send the folder
+    /// cleanup walking forever while the destination lock is held.
+    // AGENTS-INVARIANT: 8
+    func testRevertOfAPathThroughDotDotReturnsAndRemovesNoFolder() throws {
+        let library = try makeLibrary()
+        try FileManager.default.createDirectory(
+            at: library.appendingPathComponent("x/y"), withIntermediateDirectories: true
+        )
+        let file = try copied("x/b/c.jpg", under: library)
+        let transfers = [
+            RevertReceiptTransfer(source: file.source, dest: library.path + "/x/y/../b/c.jpg", hash: file.hash)
+        ]
+
+        // Off the test thread, so a cleanup that never ends fails instead of hanging.
+        let outcome = Box<RevertExecutionResult?>(nil)
+        let returned = expectation(description: "undo returns")
+        DispatchQueue.global().async {
+            outcome.set(RevertExecutor().revert(
+                receipt: RevertReceipt(transfers: transfers), destinationBoundary: library
+            ))
+            returned.fulfill()
+        }
+        wait(for: [returned], timeout: 10)
+
+        XCTAssertEqual(outcome.value?.revertedCount, 1)
+        XCTAssertFalse(exists("x/b/c.jpg", under: library))
+        XCTAssertTrue(exists("x/b", under: library))
+        XCTAssertTrue(exists("x/y", under: library))
+    }
+
+    // AGENTS-INVARIANT: 8
     func testRevertLeavesFoldersOutsideTheDestinationAlone() throws {
         let library = try makeLibrary()
         let sibling = temporaryDirectoryURL.appendingPathComponent("library-2", isDirectory: true)
