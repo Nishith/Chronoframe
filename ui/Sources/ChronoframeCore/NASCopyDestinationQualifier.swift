@@ -31,9 +31,6 @@ public struct NASCopyDestinationQualifier: Sendable {
         throw NASRemoteCopyError.verificationRequired(destinationPath: destinationRoot.path)
     }
 
-    /// Same set as `NASProbe.renameUnsupportedCodes`.
-    private static let unsupportedCodes: [Int32] = [ENOTSUP, EINVAL, ENOSYS]
-
     /// Content of the probe file the second rename tries to install over the first.
     private static let replacementProbeBytes: [UInt8] = Array("chronoframe-no-replace-probe".utf8)
 
@@ -79,7 +76,7 @@ public struct NASCopyDestinationQualifier: Sendable {
             )
             return
         }
-        if Self.unsupportedCodes.contains(code) {
+        if NASProbe.renameUnsupportedCodes.contains(code) {
             throw NASCopyDestinationRefusal.noAtomicNoReplace(path: destinationRoot.path, errorCode: code)
         }
         throw Self.posixError(code)

@@ -280,7 +280,7 @@ public struct NASProbe: Sendable {
 
     // MARK: P03, P04
 
-    private static let renameUnsupportedCodes: [Int32] = [ENOTSUP, EINVAL, ENOSYS]
+    static let renameUnsupportedCodes: [Int32] = [ENOTSUP, EINVAL, ENOSYS]
 
     private func renameExclusive(from source: URL, to destination: URL) -> (succeeded: Bool, errorCode: Int32) {
         let result = source.path.withCString { sourcePointer in
