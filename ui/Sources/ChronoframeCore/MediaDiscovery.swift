@@ -1,15 +1,5 @@
 import Foundation
 
-public struct MediaDiscoveryEntry: Equatable, Sendable {
-    public var path: String
-    public var isDirectory: Bool
-
-    public init(path: String, isDirectory: Bool) {
-        self.path = path
-        self.isDirectory = isDirectory
-    }
-}
-
 /// Result of reading a staged source's drop manifest without enumerating it.
 /// Declared at file scope because `MediaDiscovery` already has a private
 /// nested type of this name.
@@ -167,15 +157,6 @@ public enum MediaDiscovery {
         case absent
     }
 
-    public static func walkEntries(
-        at rootURL: URL,
-        isCancelled: @Sendable () -> Bool = { false }
-    ) throws -> [MediaDiscoveryEntry] {
-        var entries: [MediaDiscoveryEntry] = []
-        try walkEntries(directoryURL: rootURL, isCancelled: isCancelled, entries: &entries)
-        return entries
-    }
-
     private static func walk(
         directoryURL: URL,
         isCancelled: @Sendable () -> Bool,
@@ -223,33 +204,6 @@ public enum MediaDiscovery {
         for child in partition.directories {
             try throwIfCancelled(isCancelled)
             try walk(directoryURL: child, isCancelled: isCancelled, onDirectoryIssue: onDirectoryIssue, onExcluded: onExcluded, visitFilePath: visitFilePath, visitCompanionPath: visitCompanionPath, visitTakeoutCandidatePath: visitTakeoutCandidatePath)
-        }
-    }
-
-    private static func walkEntries(
-        directoryURL: URL,
-        isCancelled: @Sendable () -> Bool,
-        entries: inout [MediaDiscoveryEntry]
-    ) throws {
-        try throwIfCancelled(isCancelled)
-        let children = try sortedChildren(of: directoryURL, onDirectoryIssue: nil)
-        for child in children {
-            try throwIfCancelled(isCancelled)
-            let name = child.lastPathComponent
-            if name.hasPrefix(".") {
-                continue
-            }
-
-            let resourceValues = try child.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey])
-            if resourceValues.isSymbolicLink == true || resourceValues.isPackage == true {
-                continue
-            }
-            let isDirectory = resourceValues.isDirectory == true
-            entries.append(MediaDiscoveryEntry(path: child.path, isDirectory: isDirectory))
-
-            if isDirectory {
-                try walkEntries(directoryURL: child, isCancelled: isCancelled, entries: &entries)
-            }
         }
     }
 
@@ -324,14 +278,6 @@ public enum MediaDiscovery {
             $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending
         }
         return (directories.sorted(by: sorter), files.sorted(by: sorter))
-    }
-
-    private static func sortedChildren(
-        of directoryURL: URL,
-        onDirectoryIssue: (@Sendable (DirectoryIssue) -> Void)?
-    ) throws -> [URL] {
-        let partition = try partitionedChildren(of: directoryURL, onDirectoryIssue: onDirectoryIssue)
-        return partition.directories + partition.files
     }
 
     /// Returns true when `url` should NOT participate in drop-manifest

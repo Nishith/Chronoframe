@@ -72,9 +72,6 @@ final class CoveragePushTests: XCTestCase {
         XCTAssertThrowsError(try MediaDiscovery.discoverMediaFiles(at: url, isCancelled: { true })) { error in
             XCTAssertTrue(error is CancellationError)
         }
-        XCTAssertThrowsError(try MediaDiscovery.walkEntries(at: url, isCancelled: { true })) { error in
-            XCTAssertTrue(error is CancellationError)
-        }
         
         // Test default closures
         let tempEmptyDir = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("Empty-\(UUID().uuidString)")
@@ -83,7 +80,6 @@ final class CoveragePushTests: XCTestCase {
         
         // This exercises the { false } default parameter for isCancelled
         _ = try? MediaDiscovery.discoverMediaFiles(at: tempEmptyDir)
-        _ = try? MediaDiscovery.walkEntries(at: tempEmptyDir)
     }
     
     func testCopyPlanBuilderHistogramEdgeCases() {

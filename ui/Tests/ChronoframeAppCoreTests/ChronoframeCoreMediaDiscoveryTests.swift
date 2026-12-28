@@ -50,24 +50,6 @@ final class ChronoframeCoreMediaDiscoveryTests: XCTestCase {
         XCTAssertEqual(normalize(discovered), ["visible/IMG_20240101_010101.jpg"])
     }
 
-    func testWalkEntriesIncludesVisibleDirectoriesInDeterministicOrder() throws {
-        try writeFile("b-dir/IMG_20240102_111111.jpg")
-        try writeFile("a-dir/nested/VID_20240101_010101.mov")
-
-        let entries = try MediaDiscovery.walkEntries(at: temporaryDirectoryURL)
-
-        XCTAssertEqual(
-            entries.map { "\(normalize($0.path)):\($0.isDirectory ? "dir" : "file")" },
-            [
-                "a-dir:dir",
-                "a-dir/nested:dir",
-                "a-dir/nested/VID_20240101_010101.mov:file",
-                "b-dir:dir",
-                "b-dir/IMG_20240102_111111.jpg:file",
-            ]
-        )
-    }
-
     func testDirectoryIssueInitializerKeepsPathAndMessage() {
         let issue = MediaDiscovery.DirectoryIssue(path: "/photos/raw", message: "Skipped unreadable folder")
 
@@ -219,33 +201,6 @@ final class ChronoframeCoreMediaDiscoveryTests: XCTestCase {
         XCTAssertEqual(collected.values.count, 1)
         XCTAssertEqual(collected.values[0].path, manifestURL.path)
         XCTAssertTrue(collected.values[0].message.contains("Drop manifest could not be read"))
-    }
-
-    func testWalkEntriesThrowsCancellationErrorWhenCancelled() throws {
-        try writeFile("file.jpg")
-        XCTAssertThrowsError(
-            try MediaDiscovery.walkEntries(at: temporaryDirectoryURL, isCancelled: { true })
-        ) { error in
-            XCTAssertTrue(error is CancellationError)
-        }
-    }
-
-    func testWalkEntriesSkipsSymbolicLinksAndPackages() throws {
-        try writeFile("visible.jpg")
-
-        let packageURL = temporaryDirectoryURL.appendingPathComponent("MyPackage.photoslibrary", isDirectory: true)
-        try FileManager.default.createDirectory(at: packageURL, withIntermediateDirectories: true)
-        try Data("package-file".utf8).write(to: packageURL.appendingPathComponent("file.jpg"))
-
-        let symlinkURL = temporaryDirectoryURL.appendingPathComponent("MySymlink.jpg")
-        try FileManager.default.createSymbolicLink(at: symlinkURL, withDestinationURL: temporaryDirectoryURL.appendingPathComponent("visible.jpg"))
-
-        let entries = try MediaDiscovery.walkEntries(at: temporaryDirectoryURL)
-
-        XCTAssertEqual(
-            entries.map { "\(normalize($0.path)):\($0.isDirectory ? "dir" : "file")" },
-            ["visible.jpg:file"]
-        )
     }
 
     // MARK: - Exclusion reporting (FAA C-02)

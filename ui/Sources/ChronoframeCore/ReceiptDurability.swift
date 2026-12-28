@@ -136,7 +136,7 @@ public enum ReceiptDurability {
 
         try flushFileDescriptor(fd, for: URL(fileURLWithPath: path))
     }
-    
+
     public static func fsyncDirectory(atPath path: String) throws {
         let fd = path.withCString { pointer in
             open(pointer, O_RDONLY | O_CLOEXEC)
