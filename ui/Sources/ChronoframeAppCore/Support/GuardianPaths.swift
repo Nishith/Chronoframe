@@ -35,13 +35,6 @@ public enum GuardianPaths {
         stateDirectory(for: identity).appendingPathComponent("verify_changes.json")
     }
 
-    /// The lock-file location for a read-only library root. It lives in the
-    /// library's Guardian state directory (Application Support), so acquiring the
-    /// lock never writes into the library itself.
-    public static func libraryLockFileURL(for identity: GuardianLibraryIdentity) -> URL {
-        stateDirectory(for: identity).appendingPathComponent("library.lock")
-    }
-
     /// Ensure the per-library state directory exists.
     public static func ensureStateDirectory(for identity: GuardianLibraryIdentity) throws {
         try FileManager.default.createDirectory(

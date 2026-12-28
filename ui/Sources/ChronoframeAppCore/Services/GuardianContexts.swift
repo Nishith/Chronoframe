@@ -65,9 +65,4 @@ public struct GuardianRestoreContext: Equatable, Sendable {
         self.plan = plan
         self.selectedPaths = selectedPaths
     }
-
-    /// The restorable actions the user actually selected, in plan order.
-    public var selectedActions: [GuardianRestoreAction] {
-        plan.restorable.filter { selectedPaths.contains($0.relativePath) }
-    }
 }

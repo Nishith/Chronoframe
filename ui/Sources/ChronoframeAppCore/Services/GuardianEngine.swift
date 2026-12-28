@@ -12,9 +12,8 @@ import Foundation
 // is the concrete implementation; `MockGuardianEngine` (in the test target) is the
 // double.
 //
-// Two small protocols keep AppCore free of any dependency on the App target while
-// still letting the App own security-scoped bookmarks and user notifications:
-// `GuardianBookmarkResolving` and `GuardianNotifying` are implemented in
+// The `GuardianNotifying` protocol keeps AppCore free of any dependency on the App
+// target while still letting the App own user notifications; it is implemented in
 // `ChronoframeApp`.
 
 /// The result of one integrity scan: the immutable report plus the identity it was
@@ -50,16 +49,6 @@ public enum GuardianEngineError: LocalizedError {
             )
         }
     }
-}
-
-/// Resolve Guardian's security-scoped bookmarks. Implemented in the App target so
-/// AppCore never depends on `ChronoframeApp`.
-public protocol GuardianBookmarkResolving: Sendable {
-    /// Resolve a stored bookmark to a URL and start accessing it. Returns nil if it
-    /// no longer resolves (drive detached, folder deleted, permission lost).
-    func resolveAndBeginAccess(_ bookmark: FolderBookmark) -> URL?
-    /// Balance a successful `resolveAndBeginAccess`.
-    func endAccess(_ url: URL)
 }
 
 /// Deliver Guardian's user-facing notifications (e.g. bit rot found). Implemented
