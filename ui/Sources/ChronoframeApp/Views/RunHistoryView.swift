@@ -44,23 +44,7 @@ enum HistoryFilter: String, CaseIterable, Identifiable {
         case .logs:
             return entry.kind == .runLog || entry.kind == .queueDatabase
         case .other:
-            return !(matchesCategory(.reports, entry) || matchesCategory(.receipts, entry) || matchesCategory(.logs, entry))
-        }
-    }
-
-    private func matchesCategory(_ category: HistoryFilter, _ entry: RunHistoryEntry) -> Bool {
-        switch category {
-        case .all, .other:
-            return false
-        case .reports:
-            return entry.kind == .dryRunReport || entry.kind == .csvArtifact || entry.kind == .runOutcome
-        case .receipts:
-            return entry.kind == .auditReceipt
-                || entry.kind == .dedupeAuditReceipt
-                || entry.kind == .reorganizeAuditReceipt
-                || entry.kind == .jsonArtifact
-        case .logs:
-            return entry.kind == .runLog || entry.kind == .queueDatabase
+            return !(Self.reports.matches(entry) || Self.receipts.matches(entry) || Self.logs.matches(entry))
         }
     }
 }
@@ -418,23 +402,10 @@ struct RunHistoryView: View {
         if let key = selectedTimelineMonth {
             let matchingBucket = timelineBuckets.first { $0.key == key }
             let count = matchingBucket?.plannedCount ?? 0
-            return PluralPhrases.timelineSelectedValue(month: formatMonthYear(key), countPhrase: PluralPhrases.copies(count), monthCount: timelineBuckets.count)
+            return PluralPhrases.timelineSelectedValue(month: RunTimelineView.formatMonthYear(key), countPhrase: PluralPhrases.copies(count), monthCount: timelineBuckets.count)
         }
         let total = timelineBuckets.reduce(0) { $0 + $1.plannedCount }
         return PluralPhrases.timelineUnselectedValue(countPhrase: PluralPhrases.copies(total), monthCount: timelineBuckets.count)
-    }
-
-    private func formatMonthYear(_ key: String) -> String {
-        guard key != "Unknown", key.count >= 7 else {
-            return key == "Unknown" ? String(localized: "Unknown Date", bundle: .module) : key
-        }
-        let yearPart = key.prefix(4)
-        let monthPart = key.dropFirst(5).prefix(2)
-        guard let month = Int(monthPart), (1...12).contains(month) else {
-            return key
-        }
-        let monthName = DateFormatter().monthSymbols[month - 1]
-        return "\(monthName) \(yearPart)"
     }
 
     /// Looks the sentence up as a `%@` template and fills the folder name in

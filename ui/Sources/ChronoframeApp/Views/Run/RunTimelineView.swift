@@ -169,7 +169,7 @@ struct RunTimelineView: View {
 
     static func formatMonthYear(_ key: String) -> String {
         guard key != "Unknown", key.count >= 7 else {
-            return key == "Unknown" ? "Unknown Date" : key
+            return key == "Unknown" ? String(localized: "Unknown Date", bundle: .module) : key
         }
         let yearPart = key.prefix(4)
         let monthPart = key.dropFirst(5).prefix(2)
@@ -338,7 +338,7 @@ private struct GhostTimelineBars: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let heights: [CGFloat] = {
-        var rng = SeededTimelineRNG(seed: 0x4368726F6E6F31)
+        var rng = SeededRandomNumberGenerator(seed: 0x4368726F6E6F31)
         return (0..<36).map { _ in CGFloat.random(in: 0.18...0.95, using: &rng) }
     }()
 
@@ -367,19 +367,6 @@ private struct GhostTimelineBars: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-    }
-}
-
-/// Tiny splitmix-style RNG so the ghost-bar silhouette is stable across redraws.
-private struct SeededTimelineRNG: RandomNumberGenerator {
-    private var state: UInt64
-    init(seed: UInt64) { self.state = seed }
-    mutating func next() -> UInt64 {
-        state &+= 0x9E37_79B9_7F4A_7C15
-        var z = state
-        z = (z ^ (z &>> 30)) &* 0xBF58_476D_1CE4_E5B9
-        z = (z ^ (z &>> 27)) &* 0x94D0_49BB_1331_11EB
-        return z ^ (z &>> 31)
     }
 }
 

@@ -438,8 +438,8 @@ private struct ArchiveCanvasGrain: View {
 }
 
 /// Splitmix64-based deterministic RNG — small, dependency-free, good enough
-/// for static grain placement.
-private struct SeededRandomNumberGenerator: RandomNumberGenerator {
+/// for static grain and ghost-bar placement.
+struct SeededRandomNumberGenerator: RandomNumberGenerator {
     private var state: UInt64
     init(seed: UInt64) { self.state = seed }
     mutating func next() -> UInt64 {
