@@ -395,6 +395,28 @@ final class DeduplicateStatusViewTests: XCTestCase {
         )
     }
 
+    /// The decision bar sits between the preview and the strip, so the strip's maximum
+    /// has to leave room for it as well as for the preview.
+    func testStripAtItsMaximumStillLeavesThePreviewBesideTheDecisionBar() {
+        for barHeight: CGFloat in [0, 48, 96] {
+            let paneHeight: CGFloat = 560
+            let shared = DeduplicateDetailPreviewLayout.heightSharedWithPreview(
+                paneHeight: paneHeight,
+                decisionBarHeight: barHeight
+            )
+            let strip = DeduplicateDetailPreviewLayout.clampedThumbnailStripHeight(1_000, availableHeight: shared)
+            let preview = paneHeight - barHeight - DeduplicateDetailPreviewLayout.resizeHandleHeight - strip
+            XCTAssertGreaterThanOrEqual(
+                preview + 0.5,
+                DeduplicateDetailPreviewLayout.minimumPreviewHeight,
+                "Decision bar of \(barHeight) points"
+            )
+        }
+        XCTAssertEqual(
+            DeduplicateDetailPreviewLayout.heightSharedWithPreview(paneHeight: 40, decisionBarHeight: 96), 0
+        )
+    }
+
     func testDetailPreviewThumbnailSizeGrowsWithStripHeight() {
         let compact = DeduplicateDetailPreviewLayout.thumbnailSize(forStripHeight: 126)
         let expanded = DeduplicateDetailPreviewLayout.thumbnailSize(forStripHeight: 260)

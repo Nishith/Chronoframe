@@ -25,6 +25,8 @@ struct ClusterDetailPane: View {
     /// Protects a folder from the review (`AppState.addProtectedFolder`). Nil hides the shortcut.
     var onProtectFolder: ((URL) -> Void)? = nil
     @State private var thumbnailStripHeight = DeduplicateDetailPreviewLayout.defaultThumbnailStripHeight
+    /// Measured: it has one or two rows, and a protected file adds another.
+    @State private var decisionBarHeight: CGFloat = 0
     @State private var dragStartThumbnailStripHeight: CGFloat?
     @State private var showingReasonDetail = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -86,9 +88,13 @@ struct ClusterDetailPane: View {
         let review = DeduplicateProtectedReview(cluster: cluster, store: sessionStore)
 
         GeometryReader { geometry in
+            let sharedHeight = DeduplicateDetailPreviewLayout.heightSharedWithPreview(
+                paneHeight: geometry.size.height,
+                decisionBarHeight: focused == nil ? 0 : decisionBarHeight
+            )
             let stripHeight = DeduplicateDetailPreviewLayout.clampedThumbnailStripHeight(
                 thumbnailStripHeight,
-                availableHeight: geometry.size.height
+                availableHeight: sharedHeight
             )
             let isWideLayout = geometry.size.width >= 450
             VStack(spacing: 0) {
@@ -114,19 +120,20 @@ struct ClusterDetailPane: View {
                 if let focused {
                     decisionBar(for: focused, cluster: cluster, review: review)
                         .layoutPriority(1)
+                        .onGeometryChange(for: CGFloat.self, of: \.size.height) { decisionBarHeight = $0 }
                 }
 
                 PreviewResizeHandle(
                     dragChanged: { translation in
-                        resizeThumbnailStrip(by: translation, availableHeight: geometry.size.height)
+                        resizeThumbnailStrip(by: translation, availableHeight: sharedHeight)
                     },
                     dragEnded: { translation in
-                        finishResizingThumbnailStrip(by: translation, availableHeight: geometry.size.height)
+                        finishResizingThumbnailStrip(by: translation, availableHeight: sharedHeight)
                     },
                     adjust: { delta in
                         thumbnailStripHeight = DeduplicateDetailPreviewLayout.clampedThumbnailStripHeight(
                             stripHeight + delta,
-                            availableHeight: geometry.size.height
+                            availableHeight: sharedHeight
                         )
                     }
                 )
@@ -1018,6 +1025,11 @@ enum DeduplicateDetailPreviewLayout {
         return max(minimumCompactPreviewHeight, min(height - inset, max(200, height * 0.6)))
     }
     private static let thumbnailVerticalChrome: CGFloat = 38
+
+    /// What the preview and the thumbnail strip share once the decision bar has its height.
+    static func heightSharedWithPreview(paneHeight: CGFloat, decisionBarHeight: CGFloat) -> CGFloat {
+        max(0, paneHeight - decisionBarHeight)
+    }
 
     static func thumbnailStripHeightBounds(forAvailableHeight availableHeight: CGFloat) -> ClosedRange<CGFloat> {
         let usableHeight = max(0, availableHeight - resizeHandleHeight)
