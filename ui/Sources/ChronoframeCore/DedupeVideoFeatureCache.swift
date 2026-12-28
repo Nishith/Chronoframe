@@ -106,10 +106,6 @@ extension OrganizerDatabase {
             );
             """
         )
-        // Additive migration for caches created by the exact/perceptual MVP.
-        // Duplicate-column errors simply mean the cache is already current.
-        try? execute("ALTER TABLE DedupeVideoFeatures ADD COLUMN estimated_data_rate REAL NOT NULL DEFAULT 0;")
-        try? execute("ALTER TABLE DedupeVideoFeatures ADD COLUMN metadata_completeness INTEGER NOT NULL DEFAULT 0;")
     }
 
     public func loadDedupeVideoFeatureRecords() throws -> [String: DedupeVideoFeatureRecord] {
