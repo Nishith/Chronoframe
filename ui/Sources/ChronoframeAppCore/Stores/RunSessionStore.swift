@@ -75,6 +75,10 @@ public final class RunSessionStore: ObservableObject {
     /// getting ready has no `lastPreflight`, and the Run screen still has to
     /// show which folders it was about (Nishith/chronoframe-planning#81).
     @Published public private(set) var requestedConfiguration: RunConfiguration?
+    /// The folders behind a staged source, read when the run is requested: the
+    /// staging folder is deleted as soon as the list changes. Empty for a plain
+    /// folder (chronoframe-planning#86).
+    @Published public private(set) var requestedSourceFolders: [String] = []
     @Published public private(set) var lastErrorMessage: String?
     /// Set instead of left to `lastErrorMessage` alone when a run was refused
     /// rather than broken.
@@ -143,6 +147,7 @@ public final class RunSessionStore: ObservableObject {
         let summary: RunSummary?
         let prompt: RunPrompt?
         let lastPreflight: RunPreflight?
+        let requestedSourceFolders: [String]
         let lastErrorMessage: String?
         let latestPreviewReviewPath: String?
         let currentFileURL: URL?
@@ -246,6 +251,7 @@ public final class RunSessionStore: ObservableObject {
         resetSessionState(mode: mode)
         previewBeforeCopyRequest = finishedPreview
         requestedConfiguration = configuration
+        requestedSourceFolders = Self.stagedSourceFolders(at: configuration.sourcePath)
         // Finding #7: capture the epoch AFTER resetSessionState bumps it. If a
         // newer run starts (or the user cancels) while we await preflight, the
         // epoch advances and this completion is stale — its security scope has
@@ -674,6 +680,7 @@ public final class RunSessionStore: ObservableObject {
         prompt = nil
         lastPreflight = nil
         requestedConfiguration = nil
+        requestedSourceFolders = []
         lastErrorMessage = nil
         lastRefusal = nil
         latestPreviewReviewPath = nil
@@ -1321,6 +1328,13 @@ public final class RunSessionStore: ObservableObject {
         restoreFinishedPreview(snapshot)
     }
 
+    private static func stagedSourceFolders(at sourcePath: String) -> [String] {
+        guard DroppedItemStager.isStagingPath(sourcePath),
+              case let .items(paths) = MediaDiscovery.dropManifestLookup(inSourceRoot: sourcePath)
+        else { return [] }
+        return paths
+    }
+
     private func finishedPreviewSnapshot() -> FinishedPreviewSnapshot {
         FinishedPreviewSnapshot(
             currentMode: currentMode,
@@ -1332,6 +1346,7 @@ public final class RunSessionStore: ObservableObject {
             summary: summary,
             prompt: prompt,
             lastPreflight: lastPreflight,
+            requestedSourceFolders: requestedSourceFolders,
             lastErrorMessage: lastErrorMessage,
             latestPreviewReviewPath: latestPreviewReviewPath,
             currentFileURL: currentFileURL,
@@ -1350,6 +1365,7 @@ public final class RunSessionStore: ObservableObject {
         summary = snapshot.summary
         prompt = snapshot.prompt
         lastPreflight = snapshot.lastPreflight
+        requestedSourceFolders = snapshot.requestedSourceFolders
         lastErrorMessage = snapshot.lastErrorMessage
         latestPreviewReviewPath = snapshot.latestPreviewReviewPath
         currentFileURL = snapshot.currentFileURL

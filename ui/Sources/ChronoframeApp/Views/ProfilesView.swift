@@ -105,7 +105,10 @@ struct ProfilesView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 0) {
-                    currentPathRow(label: "Folder to organize", value: setupStore.sourcePath)
+                    currentPathRow(label: "Folder to organize", value: SourceFolderText.text(
+                        sourcePath: setupStore.sourcePath,
+                        folders: setupStore.sourceItems.map(\.path)
+                    ))
                     Rectangle()
                         .fill(DesignTokens.ColorSystem.hairline)
                         .frame(height: 0.5)

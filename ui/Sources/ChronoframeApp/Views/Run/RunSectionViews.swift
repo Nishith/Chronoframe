@@ -85,6 +85,7 @@ struct RunHeroSection: View {
                     Spacer()
                     LocalSafetyIndicator(
                         sourcePath: model.sourceRoot ?? "",
+                        sourceLabel: model.sourceSummaryValue,
                         destinationPath: model.destinationRoot ?? "",
                         deduplicatePath: appState.deduplicateDestinationPath
                     )

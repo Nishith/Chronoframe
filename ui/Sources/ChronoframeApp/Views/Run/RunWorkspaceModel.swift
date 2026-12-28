@@ -119,6 +119,8 @@ struct RunWorkspaceContext {
     var logEntries: [RunWorkspaceLogLine]
     var historyDestinationRoot: String
     var currentSourceRoot: String
+    /// The folders behind a staged source; empty for a plain folder.
+    var sourceFolders: [String]
     /// Destination the run was asked for, used when it ended before the engine
     /// resolved one (#81).
     var requestedDestinationRoot: String
@@ -166,7 +168,8 @@ struct RunWorkspaceContext {
         photosEditedVersionCounts: PhotosImportEditedVersionCounts? = nil,
         organizeAllowanceRemaining: Int? = nil,
         usedFreeTestBatch: Bool = false,
-        requestedDestinationRoot: String = ""
+        requestedDestinationRoot: String = "",
+        sourceFolders: [String] = []
     ) {
         self.status = status
         self.currentMode = currentMode
@@ -182,6 +185,7 @@ struct RunWorkspaceContext {
         self.logEntries = logEntries
         self.historyDestinationRoot = historyDestinationRoot
         self.currentSourceRoot = currentSourceRoot
+        self.sourceFolders = sourceFolders
         self.canStartRun = canStartRun
         self.previewReviewIsStale = previewReviewIsStale
         self.previewReviewSummary = previewReviewSummary
@@ -250,7 +254,8 @@ struct RunWorkspaceModel {
                 photosEditedVersionCounts: photosEditedVersionCounts,
                 organizeAllowanceRemaining: organizeAllowanceRemaining,
                 usedFreeTestBatch: runSessionStore.runUsedFreeTestBatch,
-                requestedDestinationRoot: runSessionStore.requestedConfiguration?.destinationPath ?? ""
+                requestedDestinationRoot: runSessionStore.requestedConfiguration?.destinationPath ?? "",
+                sourceFolders: runSessionStore.requestedSourceFolders
             )
         )
     }
@@ -610,7 +615,8 @@ struct RunWorkspaceModel {
     }
 
     var sourceSummaryValue: String {
-        sourceRoot ?? String(localized: "Your folders will appear here once you choose them.", bundle: .module)
+        sourceRoot.map { SourceFolderText.text(sourcePath: $0, folders: context.sourceFolders) }
+            ?? String(localized: "Your folders will appear here once you choose them.", bundle: .module)
     }
 
     /// The one number "Problems" means everywhere (ticker, tab, tile, summary
