@@ -714,6 +714,109 @@ final class SourceGateTests: XCTestCase {
         XCTAssertTrue(appState.hasActiveWatchedImport)
     }
 
+    // MARK: - The profile changed while an edit waited
+
+    func testAnAddMadeOnAProfileDoesNotReplaceTheListOnceTheProfileIsCleared() async throws {
+        let appState = try await launchOnAProfile()
+        let delta = try makeFolder("Delta")
+        let probe = holdProbe(of: appState, count: 1)
+        let add = Task { await appState.addSourceItems([delta]) }
+        await probe.waitUntilAsked()
+
+        appState.clearSelectedProfile()
+        await probe.answer(absent: nil)
+        await add.value
+
+        XCTAssertFalse(harness.setupStore.usingProfile)
+        XCTAssertEqual(harness.setupStore.sourceItems.map(\.lastPathComponent), ["Alpha", "Beta"])
+        XCTAssertEqual(savedNames(), ["Alpha", "Beta"])
+    }
+
+    func testAnAddMadeOnOneProfileIsNotAppliedToAnother() async throws {
+        let appState = try await launchOnAProfile()
+        let delta = try makeFolder("Delta")
+        let probe = holdProbe(of: appState, count: 1)
+        let add = Task { await appState.addSourceItems([delta]) }
+        await probe.waitUntilAsked()
+
+        appState.useProfile(named: "work")
+        await probe.answer(absent: nil)
+        await add.value
+
+        XCTAssertEqual(harness.setupStore.selectedProfileName, "work")
+        XCTAssertEqual(harness.setupStore.sourcePath, root.appendingPathComponent("Work").path)
+        XCTAssertEqual(harness.setupStore.destinationPath, root.appendingPathComponent("Work Library").path)
+        XCTAssertEqual(savedNames(), ["Alpha", "Beta"])
+    }
+
+    /// The second add waits its turn behind the first.
+    func testAQueuedAddMadeOnOneProfileIsNotAppliedToAnother() async throws {
+        let appState = try await launchOnAProfile()
+        let delta = try makeFolder("Delta")
+        let epsilon = try makeFolder("Epsilon")
+        let probe = holdProbe(of: appState, count: 1)
+        let first = Task { await appState.addSourceItems([delta]) }
+        await probe.waitUntilAsked()
+        let second = Task { await appState.addSourceItems([epsilon]) }
+        try await Task.sleep(nanoseconds: 100_000_000)
+
+        appState.useProfile(named: "work")
+        await probe.answer(absent: nil)
+        await first.value
+        await second.value
+
+        XCTAssertEqual(harness.setupStore.selectedProfileName, "work")
+        XCTAssertEqual(savedNames(), ["Alpha", "Beta"])
+    }
+
+    /// Two adds in a row on a profile both count: the first leaves it.
+    func testAQueuedAddFollowsTheOneThatLeftTheProfile() async throws {
+        let appState = try await launchOnAProfile()
+        let delta = try makeFolder("Delta")
+        let epsilon = try makeFolder("Epsilon")
+        let probe = holdProbe(of: appState, count: 1)
+        let first = Task { await appState.addSourceItems([delta]) }
+        await probe.waitUntilAsked()
+        let second = Task { await appState.addSourceItems([epsilon]) }
+        try await Task.sleep(nanoseconds: 100_000_000)
+
+        await probe.answer(absent: nil)
+        await first.value
+        await second.value
+
+        XCTAssertEqual(savedNames(), ["Travel", "Delta", "Epsilon"])
+    }
+
+    func testARemoveMadeOnAProfileDoesNotEmptyTheListOnceTheProfileIsCleared() async throws {
+        let appState = try await launchOnAProfile()
+        let shown = URL(fileURLWithPath: harness.setupStore.sourcePath)
+        let probe = holdProbe(of: appState, count: 1)
+        let remove = Task { await appState.removeSourceItem(shown) }
+        await probe.waitUntilAsked()
+
+        appState.clearSelectedProfile()
+        await probe.answer(absent: nil)
+        await remove.value
+
+        XCTAssertEqual(harness.setupStore.sourceItems.map(\.lastPathComponent), ["Alpha", "Beta"])
+        XCTAssertEqual(savedNames(), ["Alpha", "Beta"])
+    }
+
+    func testADestinationChosenOnAProfileIsNotAppliedOnceTheProfileIsCleared() async throws {
+        let appState = try await launchOnAProfile()
+        let other = try makeFolder("Other Library")
+        let probe = holdProbe(of: appState, count: 1)
+        let choose = Task { await appState.selectDestinationFolder(other) }
+        await probe.waitUntilAsked()
+
+        appState.clearSelectedProfile()
+        await probe.answer(absent: nil)
+        await choose.value
+
+        XCTAssertEqual(savedNames(), ["Alpha", "Beta"])
+        XCTAssertEqual(harness.setupStore.destinationPath, root.appendingPathComponent("Library").path)
+    }
+
     // MARK: - Fixtures
 
     /// Alpha and Beta saved (plus `extra`), a destination, then a launch.
@@ -796,10 +899,35 @@ final class SourceGateTests: XCTestCase {
         XCTAssertTrue(harness.runSessionStore.isRunning, "Setup for the test")
     }
 
-    private func holdFirstProbe(of appState: AppState) -> HeldProbe {
-        let probe = HeldProbe(holding: harness.setupStore.sourceItems.count + harness.setupStore.unreachableSources.count)
+    /// Alpha and Beta saved, with the profile "travel" selected over them;
+    /// "work" is there to switch to.
+    private func launchOnAProfile() async throws -> AppState {
+        let appState = try await launch()
+        harness.repository.profiles = [
+            Profile(name: "travel", sourcePath: try makeFolder("Travel").path,
+                    destinationPath: try makeFolder("Travel Library").path),
+            Profile(name: "work", sourcePath: try makeFolder("Work").path,
+                    destinationPath: try makeFolder("Work Library").path),
+        ]
+        appState.refreshProfiles()
+        appState.useProfile(named: "travel")
+        XCTAssertTrue(harness.setupStore.usingProfile, "Setup for the test")
+        return appState
+    }
+
+    private func savedNames() -> [String] {
+        harness.preferencesStore.manualSourceItemPaths.map { URL(fileURLWithPath: $0).lastPathComponent }
+    }
+
+    private func holdProbe(of appState: AppState, count: Int) -> HeldProbe {
+        let probe = HeldProbe(holding: count)
+        appState.sourceProbeTimeout = .seconds(60)
         appState.sourcePresenceProbe = { path in await probe.isPresent(path) }
         return probe
+    }
+
+    private func holdFirstProbe(of appState: AppState) -> HeldProbe {
+        holdProbe(of: appState, count: harness.setupStore.sourceItems.count + harness.setupStore.unreachableSources.count)
     }
 
     private func makeFolder(_ name: String) throws -> URL {

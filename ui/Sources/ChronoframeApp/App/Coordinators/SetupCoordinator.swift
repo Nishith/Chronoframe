@@ -50,6 +50,9 @@ final class SetupCoordinator {
     /// The folder-list edit in flight. Each edit waits for it, so it reads the
     /// list only after the previous edit has been applied and saved.
     private var listEditTail: Task<Void, Never>?
+    /// Counts the times the person picked or left a profile. An edit still
+    /// waiting its turn was asked for what Setup showed before that.
+    private var profileChoices = 0
 
     init(
         preferencesStore: PreferencesStore,
@@ -152,11 +155,17 @@ final class SetupCoordinator {
     /// doesn't leave the store half-switched.
     private func addSourceItemsReportingApplied(_ urls: [URL]) async -> Bool {
         guard !urls.isEmpty, canMutateSetupDuringSession() else { return false }
-        return await serializedListEdit { await self.addSourceItemsNow(urls) }
+        let choice = profileChoices
+        return await serializedListEdit {
+            guard choice == self.profileChoices else { return false }
+            return await self.addSourceItemsNow(urls)
+        }
     }
 
     private func addSourceItemsNow(_ urls: [URL]) async -> Bool {
         guard canMutateSetupDuringSession() else { return false }
+        // The profile Setup shows now ("" for none): the edit is for that one.
+        let profile = setupStore.selectedProfileName
         // Set aside a folder that has gone before the list is saved again.
         await recheckSourcesNow()
 
@@ -166,7 +175,7 @@ final class SetupCoordinator {
         var accessed: [URL] = []
         defer { for url in accessed { url.stopAccessingSecurityScopedResource() } }
 
-        let leavingProfile = setupStore.usingProfile
+        let leavingProfile = !profile.isEmpty
         let before = leavingProfile ? await profileSources() : sources
         var next = before
         var rejections: [String] = []
@@ -217,11 +226,11 @@ final class SetupCoordinator {
             || (leavingProfile && rejections.isEmpty)
         guard changed || next != before, canMutateSetupDuringSession() else { return false }
         guard leavingProfile else {
-            return commit(next) && changed
+            return commit(next, from: profile) && changed
         }
         guard changed else { return false }
-        adoptProfileDestination()
-        return commit(next, leavingProfile: true)
+        adoptProfileDestination(from: profile)
+        return commit(next, from: profile)
     }
 
     private static func isExistingFile(_ url: URL) -> Bool {
@@ -231,15 +240,17 @@ final class SetupCoordinator {
 
     func removeSourceItem(_ url: URL) async {
         guard canMutateSetupDuringSession() else { return }
+        let choice = profileChoices
         await serializedListEdit {
-            guard self.canMutateSetupDuringSession() else { return }
+            guard self.canMutateSetupDuringSession(), choice == self.profileChoices else { return }
             let path = url.resolvingSymlinksInPath().standardizedFileURL.path
             if self.setupStore.usingProfile {
+                let profile = self.setupStore.selectedProfileName
                 let before = await self.profileSources()
                 let next = before.filter { $0.path != path && $0.path != url.path }
                 guard next != before, self.canMutateSetupDuringSession() else { return }
-                self.adoptProfileDestination()
-                self.commit(next, leavingProfile: true)
+                self.adoptProfileDestination(from: profile)
+                self.commit(next, from: profile)
                 return
             }
             // By identity: the recheck may find the folder gone or moved.
@@ -268,8 +279,10 @@ final class SetupCoordinator {
     /// after any list edit in flight. It is looked up like a saved folder, so
     /// one that can't be opened is listed as such.
     func replaceSources(withPath path: String) async {
+        let choice = profileChoices
         await serializedListEdit {
-            guard self.canMutateSetupDuringSession() else { return }
+            guard self.canMutateSetupDuringSession(), choice == self.profileChoices else { return }
+            let profile = self.setupStore.selectedProfileName
             let url = URL(fileURLWithPath: path)
             var bookmark = self.records.storedBookmark(forPath: path)
             if bookmark == nil {
@@ -284,11 +297,8 @@ final class SetupCoordinator {
             if let isThere = answer {
                 source = self.lookUp(source, mounting: .allowed, isThere: isThere)
             }
-            let leavingProfile = self.setupStore.usingProfile
-            if leavingProfile {
-                self.adoptProfileDestination()
-            }
-            self.commit([source], leavingProfile: leavingProfile)
+            self.adoptProfileDestination(from: profile)
+            self.commit([source], from: profile)
         }
     }
 
@@ -300,10 +310,9 @@ final class SetupCoordinator {
     /// bookmark is copied when it describes it. Runs before the list is
     /// applied: applying re-retains scope from the manual bookmarks and drops
     /// the profile's.
-    private func adoptProfileDestination() {
-        let name = setupStore.selectedProfileName
+    private func adoptProfileDestination(from name: String) {
         let path = setupStore.destinationPath
-        guard setupStore.usingProfile, !name.isEmpty, !path.isEmpty else { return }
+        guard !name.isEmpty, setupStore.selectedProfileName == name, !path.isEmpty else { return }
         preferencesStore.lastManualDestinationPath = path
         let manualKey = bookmarkPathResolver.bookmarkKey(for: .destination, profileName: nil)
         let profileKey = bookmarkPathResolver.bookmarkKey(for: .destination, profileName: name)
@@ -323,17 +332,18 @@ final class SetupCoordinator {
     /// Symmetric to `adoptProfileDestination`: choosing a manual destination
     /// while a profile is active leaves profile mode while preserving the
     /// profile's source folder and bookmark as the manual source.
-    private func adoptProfileSource() async {
-        guard setupStore.usingProfile else { return }
+    /// False when the profile changed, or a run started, while its folder was
+    /// being looked at.
+    private func adoptProfileSource(from profile: String) async -> Bool {
         let next = await profileSources()
-        guard canMutateSetupDuringSession() else { return }
+        guard canMutateSetupDuringSession(), setupStore.selectedProfileName == profile else { return false }
         if next.isEmpty {
             // A profile with no folder of its own brings the manual list back.
             setupStore.clearProfileSelection()
             restoreSources(mounting: .never)
-        } else {
-            commit(next, leavingProfile: true)
+            return true
         }
+        return commit(next, from: profile)
     }
 
     /// The folder Setup shows while a profile is active, as a list to edit.
@@ -356,11 +366,16 @@ final class SetupCoordinator {
 
     func selectSourceFolder(_ url: URL) async {
         guard canMutateSetupDuringSession() else { return }
-        await serializedListEdit { await self.selectSourceFolderNow(url) }
+        let choice = profileChoices
+        await serializedListEdit {
+            guard choice == self.profileChoices else { return }
+            await self.selectSourceFolderNow(url)
+        }
     }
 
     private func selectSourceFolderNow(_ url: URL) async {
         guard canMutateSetupDuringSession() else { return }
+        let profile = setupStore.selectedProfileName
         // Hold security-scoped access across the off-main validation and
         // bookmark creation below, then release on return. (Open-panel URLs are
         // already granted via Powerbox, so this is a harmless no-op for them.)
@@ -386,16 +401,13 @@ final class SetupCoordinator {
             ?? FolderBookmark(key: "", path: chosen.path, data: Data())
 
         guard canMutateSetupDuringSession() else { return }
-        let leavingProfile = setupStore.usingProfile
-        if leavingProfile {
-            adoptProfileDestination()
-        }
+        adoptProfileDestination(from: profile)
         // An explicit replacement: it also ends the list's unreachable entries.
         let source = SavedSource(
             bookmark: FolderBookmark(key: bookmark.key, path: chosen.path, data: bookmark.data),
             state: .listed(chosen, isFile: false)
         )
-        commit([source], leavingProfile: leavingProfile)
+        commit([source], from: profile)
     }
 
     // MARK: - The one list
@@ -406,15 +418,17 @@ final class SetupCoordinator {
     }
 
     /// The one way to change the list after launch: decides what may run, shows
-    /// it, then saves it. False when nothing was changed.
+    /// it, then saves it. False when nothing was changed. `profile` is the one
+    /// selected when the edit began ("" for none); committing leaves it.
     @discardableResult
-    private func commit(_ next: [SavedSource], leavingProfile: Bool = false) -> Bool {
+    private func commit(_ next: [SavedSource], from profile: String) -> Bool {
         // Asked here, after every wait an edit made: a run may have started, or
-        // a profile may have been selected, whose folder Setup now shows.
-        guard canMutateSetupDuringSession(), leavingProfile || !setupStore.usingProfile else { return false }
+        // another profile (or none) may be selected, whose folders Setup now
+        // shows.
+        guard canMutateSetupDuringSession(), setupStore.selectedProfileName == profile else { return false }
         let settled = settle(next)
         guard show(settled) else { return false }
-        if leavingProfile {
+        if !profile.isEmpty {
             setupStore.clearProfileSelection()
             preferencesStore.lastSelectedProfileName = ""
         }
@@ -655,7 +669,7 @@ final class SetupCoordinator {
 
     private func removeSource(withID id: UUID) {
         guard sources.contains(where: { $0.id == id }) else { return }
-        commit(sources.filter { $0.id != id })
+        commit(sources.filter { $0.id != id }, from: "")
     }
 
     // MARK: - Checking the disk
@@ -806,6 +820,7 @@ final class SetupCoordinator {
 
     func selectDestinationFolder(_ url: URL) async {
         guard canMutateSetupDuringSession() else { return }
+        let profile = setupStore.selectedProfileName
         let didAccess = url.startAccessingSecurityScopedResource()
         defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
 
@@ -816,15 +831,14 @@ final class SetupCoordinator {
 
         // Check the folders the run would use. While a profile is active the
         // store's list is the hidden manual one, not what Setup shows.
-        guard canMutateSetupDuringSession() else { return }
+        guard canMutateSetupDuringSession(), setupStore.selectedProfileName == profile else { return }
         if let conflict = listShown().firstConflict(withDestination: url.path) {
             setTransientErrorMessage(conflict.localizedDescription)
             return
         }
 
-        if setupStore.usingProfile {
-            await adoptProfileSource()
-            guard canMutateSetupDuringSession() else { return }
+        if !profile.isEmpty {
+            guard await adoptProfileSource(from: profile) else { return }
             setupStore.clearProfileSelection()
         }
         setupStore.destinationPath = url.path
@@ -841,6 +855,7 @@ final class SetupCoordinator {
 
     func useProfile(named name: String) {
         guard canMutateSetupDuringSession() else { return }
+        profileChoices += 1
         setupStore.selectProfile(named: name)
         preferencesStore.lastSelectedProfileName = setupStore.selectedProfileName
 
@@ -854,6 +869,7 @@ final class SetupCoordinator {
 
     func clearSelectedProfile() {
         guard canMutateSetupDuringSession() else { return }
+        profileChoices += 1
         setupStore.clearProfileSelection()
         preferencesStore.lastSelectedProfileName = ""
         restoreManualSetup()
