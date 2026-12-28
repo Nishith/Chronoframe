@@ -7,7 +7,6 @@ import Foundation
 enum DedupeDecisionGlyph: Equatable {
     case keep
     case delete
-    case undecided
     /// A file in a protected folder: it is always kept, and the lock says why.
     case `protected`
 
@@ -16,7 +15,6 @@ enum DedupeDecisionGlyph: Equatable {
         switch self {
         case .keep: return "checkmark.circle.fill"
         case .delete: return "trash.circle.fill"
-        case .undecided: return "circle"
         case .protected: return "lock.fill"
         }
     }
@@ -26,11 +24,10 @@ enum DedupeDecisionGlyph: Equatable {
         switch self {
         case .keep: return "Keep"
         case .delete: return "Delete"
-        case .undecided: return "Not yet decided"
         case .protected: return "Protected"
         }
     }
 
     /// All cases, for total-mapping tests.
-    static let all: [DedupeDecisionGlyph] = [.keep, .delete, .undecided, .protected]
+    static let all: [DedupeDecisionGlyph] = [.keep, .delete, .protected]
 }

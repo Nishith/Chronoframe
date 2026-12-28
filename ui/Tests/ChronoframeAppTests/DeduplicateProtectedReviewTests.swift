@@ -86,15 +86,12 @@ final class DeduplicateProtectedReviewTests: XCTestCase {
         let review = DeduplicateProtectedReview(cluster: groupA, store: store)
 
         XCTAssertTrue(review.isProtected(protectedA))
-        XCTAssertEqual(review.glyph(for: protectedA, decision: .keep), .protected)
         XCTAssertEqual(DedupeDecisionGlyph.protected.symbolName, "lock.fill")
         XCTAssertEqual(DedupeDecisionGlyph.protected.label, "Protected")
         XCTAssertFalse(review.offersDelete(for: protectedA), "Delete is disabled for a protected member")
 
-        // A member outside the folder is untouched: normal glyph, Delete available.
+        // A member outside the folder is untouched: Delete available.
         XCTAssertFalse(review.isProtected(keeperA))
-        XCTAssertEqual(review.glyph(for: keeperA, decision: .keep), .keep)
-        XCTAssertEqual(review.glyph(for: keeperA, decision: .delete), .delete)
         XCTAssertTrue(review.offersDelete(for: keeperA))
 
         // Setting Delete on the protected member through the store changes nothing.
@@ -140,7 +137,6 @@ final class DeduplicateProtectedReviewTests: XCTestCase {
         let review = DeduplicateProtectedReview(cluster: group, store: store)
 
         XCTAssertTrue(review.isProtected(still), "The review follows the planner, which keeps this still")
-        XCTAssertEqual(review.glyph(for: still, decision: .keep), .protected)
         XCTAssertFalse(review.offersDelete(for: still))
         XCTAssertEqual(review.decisionChoices(for: still), [.keep])
         XCTAssertEqual(review.effectiveDecision(for: still, in: group, decisions: store.decisions), .keep)
@@ -360,7 +356,6 @@ final class DeduplicateProtectedReviewTests: XCTestCase {
         XCTAssertEqual(afterBuild, groupA.members.count)
         _ = review.isProtected(protectedA)
         _ = review.effectiveDecision(for: protectedA, in: groupA, decisions: store.decisions)
-        _ = review.glyph(for: keeperA, decision: .keep)
         XCTAssertEqual(asked.count, afterBuild, "Reading rows after the build asks nothing more of the store")
     }
 }

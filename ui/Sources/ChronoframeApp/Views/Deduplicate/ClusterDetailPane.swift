@@ -1198,11 +1198,6 @@ struct DeduplicateProtectedReview {
         isProtected(member) ? .keep : decisions.effectiveDecision(for: member, in: cluster)
     }
 
-    func glyph(for member: PhotoCandidate, decision: DedupeDecision) -> DedupeDecisionGlyph {
-        if isProtected(member) { return .protected }
-        return decision == .keep ? .keep : .delete
-    }
-
     /// False for a protected member: its Delete choice is disabled.
     func offersDelete(for member: PhotoCandidate) -> Bool {
         !isProtected(member)
