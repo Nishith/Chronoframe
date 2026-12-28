@@ -316,7 +316,9 @@ struct RunProgressSurface: View {
         VStack(alignment: .leading, spacing: 6) {
             SummaryLine(title: "Files", value: model.fileProgressSummaryValue)
             SummaryLine(title: "Data", value: model.byteProgressSummaryValue)
-            SummaryLine(title: "Rate", value: model.throughputSummaryValue)
+            if let rate = model.throughputSummaryValue {
+                SummaryLine(title: "Rate", value: rate)
+            }
         }
     }
 }

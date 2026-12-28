@@ -372,13 +372,38 @@ final class RunWorkspaceModelTests: XCTestCase {
         XCTAssertEqual(busy.tabTitle(.issues), "Problems (3)")
     }
 
-    func testThroughputSaysDoneWhenFinishedAndStartingOtherwise() {
+    func testThroughputSaysDoneWhenFinishedAndStartingOnlyBeforeTheRunEnds() {
         for status in [RunStatus.finished, .nothingToCopy, .reverted, .reorganized] {
             XCTAssertEqual(heroModel(status: status).throughputSummaryValue, "Done", "\(status)")
         }
-        for status in [RunStatus.running, .preflighting, .idle, .dryRunFinished, .failed, .cancelled] {
+        for status in [RunStatus.running, .preflighting] {
             XCTAssertEqual(heroModel(status: status).throughputSummaryValue, "Starting…", "\(status)")
         }
+        // Nothing measures the whole run, so an ended one shows no rate rather
+        // than claiming it is starting (chronoframe-planning#134).
+        for status in [RunStatus.idle, .dryRunFinished, .failed, .cancelled, .revertEmpty, .nothingToReorganize] {
+            XCTAssertNil(heroModel(status: status).throughputSummaryValue, "\(status)")
+        }
+    }
+
+    /// Every file was copied and the engine was still writing the receipt: the
+    /// Rate line read "Starting…" at 100% (chronoframe-planning#134).
+    func testThroughputSaysFinishingOnceEveryFileHasBeenCopied() {
+        func rate(progress: Double) -> String? {
+            RunWorkspaceModel(
+                context: RunWorkspaceContext(
+                    status: .running, currentMode: .transfer, currentTaskTitle: "", currentPhase: .copy,
+                    progress: progress,
+                    metrics: RunMetrics(plannedCount: 10_100, copiedCount: progress > 0 ? 10_100 : 0),
+                    summary: nil, lastErrorMessage: nil,
+                    warningCount: 0, errorCount: 0, issueCount: 0, logEntries: [],
+                    historyDestinationRoot: "", currentSourceRoot: "", canStartRun: false
+                )
+            ).throughputSummaryValue
+        }
+
+        XCTAssertEqual(rate(progress: 1), "Finishing…")
+        XCTAssertEqual(rate(progress: 0), "Starting…")
     }
 
     func testOutcomeSummaryMessagesMatchContract() {

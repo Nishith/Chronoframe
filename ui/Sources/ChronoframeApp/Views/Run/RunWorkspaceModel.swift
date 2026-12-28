@@ -815,7 +815,9 @@ struct RunWorkspaceModel {
         return String(localized: "\(String(formattedBytes(context.metrics.bytesCopied))) of \(String(formattedBytes(context.metrics.bytesTotal)))", bundle: .module)
     }
 
-    var throughputSummaryValue: String {
+    /// Value of the "Rate" line, or nil when there is nothing true to say:
+    /// no average is kept for a run that has ended (chronoframe-planning#134).
+    var throughputSummaryValue: String? {
         let speed = speedSummaryValue
         let eta = etaSummaryValue
         if speed == "—", eta == "—" {
@@ -828,8 +830,13 @@ struct RunWorkspaceModel {
                 return String(localized: "Needs attention", bundle: .module)
             case .finished, .nothingToCopy, .reverted, .reorganized:
                 return String(localized: "Done", bundle: .module)
-            default:
+            case .running where context.currentPhase == .copy && context.progress >= 1:
+                // Every file is done; the receipt is still being written.
+                return String(localized: "Finishing…", bundle: .module)
+            case .running, .preflighting:
                 return String(localized: "Starting…", bundle: .module)
+            case .idle, .dryRunFinished, .revertEmpty, .nothingToReorganize, .cancelled, .failed:
+                return nil
             }
         }
         if eta == "—" {
