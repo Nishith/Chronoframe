@@ -162,7 +162,10 @@ struct PreviewReviewPanel: View {
         } label: {
             Label("Fix Camera Clock…", systemImage: "clock.arrow.2.circlepath")
         }
-        .disabled(store.items.isEmpty || store.isLoading || appState.batchClockContext == nil)
+        .disabled(
+            store.items.isEmpty || store.isLoading || store.isBatchWorkPending
+                || store.rowsAreOutOfDate || appState.batchClockContext == nil
+        )
         .accessibilityIdentifier(AccessibilityIdentifiers.previewReviewFixClock)
 
         if store.lastBatch != nil {
@@ -180,7 +183,7 @@ struct PreviewReviewPanel: View {
         } label: {
             Label("Accept Visible Events", systemImage: "text.badge.checkmark")
         }
-        .disabled(!store.filteredItems.contains { $0.eventSuggestion?.suggestedName != nil })
+        .disabled(store.rowsAreOutOfDate || !store.filteredItems.contains { $0.eventSuggestion?.suggestedName != nil })
     }
 
     private func undoLastBatch() async {
@@ -214,12 +217,22 @@ struct PreviewReviewPanel: View {
     }
 
     private var headerMessage: String {
-        if store.isStale {
+        Self.headerMessage(
+            rowsAreOutOfDate: store.rowsAreOutOfDate,
+            isStale: store.isStale,
+            needsAttentionCount: store.summary.needsAttentionCount
+        )
+    }
+
+    static func headerMessage(rowsAreOutOfDate: Bool, isStale: Bool, needsAttentionCount: Int) -> String {
+        if rowsAreOutOfDate {
+            return String(localized: "The dates shown may be out of date. Rebuild the preview to keep editing.", bundle: .module)
+        }
+        if isStale {
             return String(localized: "Your changes are saved. Rebuild the preview before copying.", bundle: .module)
         }
-        let summary = store.summary
-        if summary.needsAttentionCount > 0 {
-            return PluralPhrases.itemsNeedAttention(summary.needsAttentionCount)
+        if needsAttentionCount > 0 {
+            return PluralPhrases.itemsNeedAttention(needsAttentionCount)
         }
         return String(localized: "The plan is ready to inspect. Originals stay untouched.", bundle: .module)
     }
@@ -308,6 +321,7 @@ private struct PreviewReviewRow: View {
                         editorControls
                     }
                 }
+                .disabled(store.rowsAreOutOfDate)
             }
         }
         // Resync @State after Save. SwiftUI initialises @State only on

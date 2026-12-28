@@ -6449,6 +6449,23 @@
         }
       }
     },
+    "The dates shown may be out of date. Rebuild the preview to keep editing." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die angezeigten Aufnahmedaten sind möglicherweise veraltet. Erstelle die Vorschau neu, um weiterzuarbeiten."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The dates shown may be out of date. Rebuild the preview to keep editing."
+          }
+        }
+      }
+    },
     "The drive or folder can't be reached, so nothing was removed. Reconnect the drive or put the folder back, then choose Undo again." : {
       "extractionState" : "manual",
       "localizations" : {

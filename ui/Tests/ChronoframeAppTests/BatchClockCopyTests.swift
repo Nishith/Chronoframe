@@ -32,6 +32,18 @@ final class BatchClockCopyTests: XCTestCase {
         )
     }
 
+    // AGENTS-INVARIANT: 36
+    func testReviewHeaderSaysToRebuildWhenTheRowsAreOutOfDate() {
+        XCTAssertEqual(
+            PreviewReviewPanel.headerMessage(rowsAreOutOfDate: true, isStale: true, needsAttentionCount: 3),
+            "The dates shown may be out of date. Rebuild the preview to keep editing."
+        )
+        XCTAssertEqual(
+            PreviewReviewPanel.headerMessage(rowsAreOutOfDate: false, isStale: true, needsAttentionCount: 3),
+            "Your changes are saved. Rebuild the preview before copying."
+        )
+    }
+
     func testEverySkipReasonHasATitle() {
         // The switch has no default: a new reason stops compiling here until it gets a title.
         func expected(_ reason: BatchClockSkipReason) -> String {

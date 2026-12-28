@@ -3181,6 +3181,23 @@
         }
       }
     },
+    "The dates shown may be out of date, so nothing was changed. Rebuild the preview, then fix the camera clock.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die angezeigten Aufnahmedaten sind möglicherweise veraltet, daher wurde nichts geändert. Erstelle die Vorschau neu und korrigiere dann die Kamerauhr."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The dates shown may be out of date, so nothing was changed. Rebuild the preview, then fix the camera clock."
+          }
+        }
+      }
+    },
     "The NAS became unavailable while Chronoframe was reading this file.": {
       "extractionState": "manual",
       "localizations": {
