@@ -20,14 +20,12 @@
   --waypoint: #ff8a3d;   /* brand amber "waypoint" */
   --action: #5753d9;     /* primary CTA indigo */
   --success: #34c759;
-  --warning: #ffd60a;
 
   --hairline: rgba(255, 255, 255, 0.10);
   --hairline-strong: rgba(255, 255, 255, 0.16);
 
   /* Layout */
   --max-width: 1080px;
-  --radius-hero: 20px;
   --radius-card: 14px;
   --radius-inner: 10px;
 
@@ -168,15 +166,6 @@ img { max-width: 100%; }
 .price-note { margin: 20px 0 0; font-size: 14px; font-weight: 600; color: var(--ink-secondary); }
 .note { margin-top: 8px; font-size: 13px; color: var(--ink-muted); }
 
-/* Assurance chips under the hero copy */
-.assurance {
-  list-style: none; padding: 0; margin: 0 auto 30px;
-  display: flex; flex-wrap: wrap; gap: 8px 22px; justify-content: center;
-  color: var(--ink-secondary); font-size: 14px;
-}
-.assurance li { display: inline-flex; align-items: center; gap: 8px; }
-.assurance li::before { content: "\2713"; color: var(--success); font-weight: 700; }
-
 /* ---- Generic sections --------------------------------------------------- */
 main > section { padding: 64px 0; border-top: 1px solid var(--hairline); }
 main > section:first-child { border-top: none; }
@@ -220,26 +209,6 @@ figure.shot figcaption {
 }
 figure.shot figcaption strong { color: var(--ink-primary); display: block; margin-bottom: 2px; }
 
-.shot-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-top: 44px; }
-
-/* ---- Dual-pitch feature panels (Organize / Deduplicate) ---------------- */
-.pitch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
-.pitch article {
-  background: var(--panel); border: 1px solid var(--hairline);
-  border-radius: var(--radius-card); overflow: hidden;
-  display: flex; flex-direction: column;
-}
-.pitch img {
-  display: block; width: 100%; height: auto;
-  aspect-ratio: 16 / 9; object-fit: contain;
-  background: var(--elevated);
-  border-bottom: 1px solid var(--hairline);
-}
-.pitch .body { padding: 28px; }
-.pitch h3 { font-size: var(--step-h3); margin: 0 0 8px; }
-.pitch .kicker { color: var(--waypoint); font-weight: 700; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; margin: 0 0 10px; }
-.pitch p { margin: 0; color: var(--ink-secondary); }
-
 /* ---- Feature walkthrough (alternating rows) ---------------------------- */
 .walkthrough { display: grid; gap: 56px; }
 .step-row {
@@ -278,10 +247,6 @@ figure.shot figcaption strong { color: var(--ink-primary); display: block; margi
 .maker-note { max-width: 720px; margin: 0 auto; }
 .maker-note .sig { color: var(--ink-primary); font-weight: 600; }
 
-/* ---- Requirement pills -------------------------------------------------- */
-.pills { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
-.pill { background: var(--panel); border: 1px solid var(--hairline); border-radius: 999px; padding: 8px 18px; font-size: 14px; color: var(--ink-secondary); }
-
 /* ---- FAQ ---------------------------------------------------------------- */
 .faq { max-width: 760px; margin: 0 auto; }
 .faq details {
@@ -312,10 +277,6 @@ figure.shot figcaption strong { color: var(--ink-primary); display: block; margi
 .prose ul { padding-left: 22px; }
 .prose li { margin: 6px 0; }
 .prose code { background: var(--elevated); padding: 2px 6px; border-radius: 5px; font-size: 0.92em; color: var(--ink-primary); }
-.prose .qa { border-top: 1px solid var(--hairline); padding: 20px 0; }
-.prose .qa:first-of-type { border-top: none; }
-.prose .qa .q { color: var(--ink-primary); font-weight: 600; margin: 0 0 6px; }
-.prose .qa .a { margin: 0; }
 
 .page-head { padding: 64px 0 8px; }
 .page-head h1 { font-size: clamp(30px, 4.4vw, 46px); margin: 10px 0 12px; }
@@ -339,8 +300,6 @@ figure.shot figcaption strong { color: var(--ink-primary); display: block; margi
   display: flex; flex-wrap: wrap; gap: 12px 20px; justify-content: space-between; align-items: center;
   border-top: 1px solid var(--hairline); padding-top: 24px;
 }
-.footer-bottom .footer-links { display: flex; gap: 20px; flex-wrap: wrap; }
-.footer-bottom .footer-links a { color: var(--ink-secondary); }
 
 .back { display: inline-block; margin-bottom: 20px; color: var(--ink-secondary); font-size: 15px; }
 
@@ -358,7 +317,7 @@ figure.shot figcaption strong { color: var(--ink-primary); display: block; margi
   .container { padding: 0 20px; }
   .hero { padding: 72px 0 56px; }
   main > section { padding: 52px 0; }
-  .grid-2, .grid-3, .shot-pair, .pitch, .guarantees, .steps { grid-template-columns: 1fr; }
+  .grid-2, .grid-3, .guarantees, .steps { grid-template-columns: 1fr; }
   .footer-nav { grid-template-columns: repeat(2, auto); }
   .hero .cta-row .btn, .hero .cta-row .appstore-badge { width: 100%; }
   .closing .cta-row { flex-direction: column; }
@@ -379,7 +338,6 @@ button { font: inherit; }
 .nav-links a { min-height: 44px; display: inline-flex; align-items: center; padding: 8px 10px; }
 .nav-download { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 16px; border-radius: 9px; background: var(--waypoint); color: #161618; font-size: 14px; font-weight: 700; }
 .nav-download:hover { background: #ffa566; text-decoration: none; }
-.home .btn-primary { background: var(--waypoint); color: #161618; }
 .home .btn-primary:hover { background: #ffa566; filter: none; }
 .home-hero { padding: 64px 0 48px; }
 .home-hero::before { background: none; }
@@ -387,9 +345,6 @@ button { font: inherit; }
 .home-hero h1 span { color: var(--waypoint); }
 .home-hero .lede { max-width: 54ch; font-size: clamp(17px, 1.8vw, 20px); margin-bottom: 24px; }
 .home-hero .price-note { margin: 14px 0; }
-.home-hero .assurance { margin-bottom: 36px; font-size: 13px; }
-.home-hero .assurance li::before { content: none; }
-.home-hero .assurance li + li { border-left: 1px solid var(--hairline-strong); padding-left: 22px; }
 .demo { text-align: left; }
 .demo-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 0 0 14px; }
 .demo-heading h2 { font-size: 17px; letter-spacing: -.01em; margin: 0; }
@@ -411,12 +366,6 @@ button { font: inherit; }
 .section-head .eyebrow { color: var(--waypoint); font-size: var(--step-eyebrow); }
 .home .section-head { max-width: 60ch; margin-bottom: 36px; }
 .home .section-head h2 { margin: 12px 0 16px; letter-spacing: -.035em; }
-.home .pitch { gap: 28px; }
-.home .pitch h3 { font-size: clamp(23px, 2.4vw, 28px); letter-spacing: -.025em; margin-bottom: 16px; }
-.home .pitch .body { padding: 28px; }
-.home .pitch p { font-size: 16px; }
-.home .pitch .kicker { font-size: 12px; margin-bottom: 12px; }
-.home .pitch .benefit-note { margin: 16px 0 20px; font-size: 14px; }
 .text-link { display: inline-block; padding: 8px 0; min-height: 44px; font-weight: 600; font-size: 15px; }
 .start-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 40px; }
 .start-steps li { border-top: 1px solid var(--hairline-strong); padding-top: 20px; }
@@ -471,8 +420,6 @@ button { font: inherit; }
   .home-hero h1 { font-size: clamp(35px, 8.5vw, 50px); }
   .home-hero .lede { line-height: 1.6; }
   .home-hero .cta-row { gap: 10px; }
-  .home-hero .assurance { gap: 6px 14px; margin-bottom: 28px; font-size: 12px; }
-  .home-hero .assurance li + li { padding-left: 0; border-left: 0; }
   .demo-heading { display: block; }
   .demo-heading h2 { font-size: 16px; margin-bottom: 4px; }
   .demo-film { border-radius: 10px; }
@@ -480,7 +427,6 @@ button { font: inherit; }
   .demo-chapters { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 2px; }
   .demo-chapters button { padding: 10px 8px; }
   .home main > section:not(:first-child) { padding: 52px 0; }
-  .home .pitch .body { padding: 24px; }
   .start-steps, .trust-layout, .purchase-layout { grid-template-columns: 1fr; gap: 28px; }
   .start-steps h3 { margin-top: 8px; }
   .purchase-card { padding: 28px 22px; }
