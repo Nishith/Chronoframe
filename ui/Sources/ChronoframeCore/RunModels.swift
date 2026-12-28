@@ -81,35 +81,6 @@ public enum RunStatus: String, Codable, Sendable {
     case revertEmpty
     case reorganized
     case nothingToReorganize
-
-    public init(backendStatus: String?) {
-        switch backendStatus {
-        case "dry_run_finished":
-            self = .dryRunFinished
-        case "finished":
-            self = .finished
-        case "nothing_to_copy":
-            self = .nothingToCopy
-        case "cancelled":
-            self = .cancelled
-        case "running":
-            self = .running
-        case "preflighting":
-            self = .preflighting
-        case "reverted":
-            self = .reverted
-        case "revert_empty":
-            self = .revertEmpty
-        case "reorganized":
-            self = .reorganized
-        case "nothing_to_reorganize":
-            self = .nothingToReorganize
-        case "idle", nil:
-            self = .idle
-        default:
-            self = .failed
-        }
-    }
 }
 
 public enum RunSeverity: String, Codable, Sendable {

@@ -2,14 +2,7 @@ import XCTest
 @testable import ChronoframeCore
 
 final class ChronoframeCoreModelTests: XCTestCase {
-    func testRunStatusMappingAndIssueRenderingRemainStable() {
-        XCTAssertEqual(RunStatus(backendStatus: "dry_run_finished"), .dryRunFinished)
-        XCTAssertEqual(RunStatus(backendStatus: "finished"), .finished)
-        XCTAssertEqual(RunStatus(backendStatus: "nothing_to_copy"), .nothingToCopy)
-        XCTAssertEqual(RunStatus(backendStatus: "cancelled"), .cancelled)
-        XCTAssertEqual(RunStatus(backendStatus: "idle"), .idle)
-        XCTAssertEqual(RunStatus(backendStatus: "mystery"), .failed)
-
+    func testIssueRenderingRemainsStable() {
         XCTAssertEqual(RunIssue(severity: .info, message: "Started").renderedLine, "ℹ Started")
         XCTAssertEqual(RunIssue(severity: .warning, message: "Slow disk").renderedLine, "⚠ Slow disk")
         XCTAssertEqual(RunIssue(severity: .error, message: "Copy failed").renderedLine, "ERROR: Copy failed")
