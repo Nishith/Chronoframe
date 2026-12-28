@@ -6,6 +6,8 @@ Feature notes for coding agents, moved out of `AGENTS.md` so they load only when
 
 Run cancellation stays busy ("Stopping…") until the engine finishes and finalizes its receipt. Keep the stream consumer, security scope and destination lease alive; final counts/outcomes come from the execution result, including a successful completion already committed before the cancel click. Undo Reorganize runs directly through `ReorganizeExecutor.revert`, so `RunSessionStore` supplies its own per-operation cancellation flag and reports cancellation only when the executor stops before processing all items. Never publish a cancelled summary from the last progress sample or close import staging while workers are stopping.
 
+Undo checks that the folder holding the copies can be reached before it takes the destination lock (`UndoDestinationUnreachableError`, for Organize, layout and Deduplicate undo). The receipt lives in that folder, so the executors' "couldn't be checked" counts never apply to an unplugged drive, and the lock would recreate a missing folder. An undo that removed nothing never reads as "Undo complete": `RunWorkspaceModel.undoProblem` drives the hero, summary, timeline and VoiceOver wording.
+
 ## Sandbox and folder access
 
 `ui/Packaging/Chronoframe.entitlements` enables the App Sandbox with user-selected read/write file access and security-scoped bookmarks for Developer ID distribution. Organize and dedupe rely on stored folder bookmarks; keep scoped access lifecycle changes synchronized across both flows so one mutating path is not sandbox-ready while another is not.

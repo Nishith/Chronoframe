@@ -703,6 +703,12 @@ struct RunIssuesPanel: View {
                 AppLocalization.string("Your originals are not changed while you resolve these problems.", bundle: bundle),
             ]
         }
+        if stopReason == .undoDestinationUnreachable {
+            return [
+                AppLocalization.string("Reconnect the drive or put the folder back, then choose Undo again.", bundle: bundle),
+                AppLocalization.string("Your originals are not changed while you resolve these problems.", bundle: bundle),
+            ]
+        }
         let text = entries.map(\.text).joined(separator: "\n").lowercased()
         var fixes: [String] = []
         if text.contains("permission") || text.contains("access") || text.contains("bookmark") {
@@ -817,7 +823,8 @@ extension RunAnnouncementPlanner.Snapshot {
             nothingCopiedNeedsAttention: model.hasOutcomeIssues || model.context.usedFreeTestBatch,
             nothingToCopyIsNotUpToDate: model.nothingToCopyIsNotUpToDate,
             revertedCount: model.outcomeMetrics.revertedCount,
-            unavailableCount: model.outcomeMetrics.unavailableCount
+            unavailableCount: model.outcomeMetrics.unavailableCount,
+            undoProblem: model.undoProblem
         )
     }
 }

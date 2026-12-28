@@ -6449,6 +6449,159 @@
         }
       }
     },
+    "The drive or folder can't be reached, so nothing was removed. Reconnect the drive or put the folder back, then choose Undo again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Laufwerk oder der Ordner ist nicht erreichbar, daher wurde nichts entfernt. Verbinde das Laufwerk erneut oder lege den Ordner zurück und wähle noch einmal „Rückgängig“."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The drive or folder can't be reached, so nothing was removed. Reconnect the drive or put the folder back, then choose Undo again."
+          }
+        }
+      }
+    },
+    "The drive or folder can't be reached, so nothing was moved. Reconnect the drive or put the folder back, then choose Undo again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Laufwerk oder der Ordner ist nicht erreichbar, daher wurde nichts verschoben. Verbinde das Laufwerk erneut oder lege den Ordner zurück und wähle noch einmal „Rückgängig“."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The drive or folder can't be reached, so nothing was moved. Reconnect the drive or put the folder back, then choose Undo again."
+          }
+        }
+      }
+    },
+    "The drive or folder can't be reached, so nothing was restored. Reconnect the drive or put the folder back, then choose Undo again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Laufwerk oder der Ordner ist nicht erreichbar, daher wurde nichts wiederhergestellt. Verbinde das Laufwerk erneut oder lege den Ordner zurück und wähle noch einmal „Rückgängig“."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The drive or folder can't be reached, so nothing was restored. Reconnect the drive or put the folder back, then choose Undo again."
+          }
+        }
+      }
+    },
+    "Nothing was removed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wurde nichts entfernt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing was removed"
+          }
+        }
+      }
+    },
+    "No copies were removed. They were changed after the copy, or the folder was renamed or moved. If you renamed or moved it, change it back and choose Undo again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wurden keine Kopien entfernt. Sie wurden nach dem Kopieren geändert, oder der Ordner wurde umbenannt oder verschoben. Falls du ihn umbenannt oder verschoben hast, mach das rückgängig und wähle noch einmal „Rückgängig“."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No copies were removed. They were changed after the copy, or the folder was renamed or moved. If you renamed or moved it, change it back and choose Undo again."
+          }
+        }
+      }
+    },
+    "The copies in that receipt are no longer there, so there was nothing to remove." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Kopien in diesem Beleg sind nicht mehr vorhanden, daher gab es nichts zu entfernen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The copies in that receipt are no longer there, so there was nothing to remove."
+          }
+        }
+      }
+    },
+    "Undo not finished. The drive or folder can't be reached, so nothing was changed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rückgängigmachen nicht abgeschlossen. Das Laufwerk oder der Ordner ist nicht erreichbar, daher wurde nichts geändert."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo not finished. The drive or folder can't be reached, so nothing was changed."
+          }
+        }
+      }
+    },
+    "Nothing was removed. The copies were changed, or the folder was renamed or moved." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wurde nichts entfernt. Die Kopien wurden geändert, oder der Ordner wurde umbenannt oder verschoben."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing was removed. The copies were changed, or the folder was renamed or moved."
+          }
+        }
+      }
+    },
+    "Reconnect the drive or put the folder back, then choose Undo again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbinde das Laufwerk erneut oder lege den Ordner zurück und wähle noch einmal „Rückgängig“."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnect the drive or put the folder back, then choose Undo again."
+          }
+        }
+      }
+    },
     "Undo not finished" : {
       "extractionState" : "manual",
       "localizations" : {

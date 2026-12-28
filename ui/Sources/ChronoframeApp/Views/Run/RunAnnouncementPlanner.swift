@@ -32,6 +32,8 @@ enum RunAnnouncementPlanner {
         /// checked because the drive or folder could not be reached.
         var revertedCount: Int
         var unavailableCount: Int
+        /// Set when an undo removed nothing, so it is never announced as complete.
+        var undoProblem: RunUndoProblem?
 
         init(
             status: RunStatus,
@@ -42,7 +44,8 @@ enum RunAnnouncementPlanner {
             nothingCopiedNeedsAttention: Bool = false,
             nothingToCopyIsNotUpToDate: Bool = false,
             revertedCount: Int = 0,
-            unavailableCount: Int = 0
+            unavailableCount: Int = 0,
+            undoProblem: RunUndoProblem? = nil
         ) {
             self.status = status
             self.phase = phase
@@ -53,6 +56,7 @@ enum RunAnnouncementPlanner {
             self.nothingToCopyIsNotUpToDate = nothingToCopyIsNotUpToDate
             self.revertedCount = revertedCount
             self.unavailableCount = unavailableCount
+            self.undoProblem = undoProblem
         }
     }
 
@@ -110,6 +114,17 @@ enum RunAnnouncementPlanner {
             if new.status == .reverted, new.unavailableCount > 0 {
                 // Never announce completion for copies that could not be checked.
                 let text = String(localized: "Undo not finished. Some copies could not be checked. Nothing there was removed.", bundle: .module)
+                return Announcement(message: text, priority: .high)
+            }
+            if let problem = new.undoProblem {
+                let text = switch problem {
+                case .destinationUnreachable:
+                    String(localized: "Undo not finished. The drive or folder can't be reached, so nothing was changed.", bundle: .module)
+                case .nothingRemoved:
+                    String(localized: "Nothing was removed. The copies were changed, or the folder was renamed or moved.", bundle: .module)
+                case .alreadyGone:
+                    String(localized: "Nothing to undo.", bundle: .module)
+                }
                 return Announcement(message: text, priority: .high)
             }
             return Announcement(message: message, priority: .high)

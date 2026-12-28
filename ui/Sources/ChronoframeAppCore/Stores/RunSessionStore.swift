@@ -334,6 +334,7 @@ public final class RunSessionStore: ObservableObject {
         }
         resetSessionState(mode: .revert)
         do {
+            try UndoDestinationUnreachableError.check(destinationRoot: destinationRoot, operation: .removeCopies)
             let root = URL(fileURLWithPath: destinationRoot, isDirectory: true)
             directOperationLease = try DestinationOperationLock.acquire(
                 destinationRoot: root,
@@ -342,7 +343,7 @@ public final class RunSessionStore: ObservableObject {
             )
             _ = DestinationRecovery.recoverAndReconcile(destinationRoot: root)
         } catch {
-            handleFailure(error: error)
+            handleUndoStartFailure(error, destinationRoot: destinationRoot)
             return
         }
         self.securityScope = securityScope
@@ -452,6 +453,7 @@ public final class RunSessionStore: ObservableObject {
         resetSessionState(mode: .reorganize)
         requestedConfiguration = RunConfiguration(mode: .reorganize, sourcePath: "", destinationPath: destinationRoot)
         do {
+            try UndoDestinationUnreachableError.check(destinationRoot: destinationRoot, operation: .undoLayoutChange)
             let root = URL(fileURLWithPath: destinationRoot, isDirectory: true)
             directOperationLease = try DestinationOperationLock.acquire(
                 destinationRoot: root,
@@ -464,7 +466,7 @@ public final class RunSessionStore: ObservableObject {
             // (INV-19); a refusal releases it through handleFailure.
             try engine.copyDestinationQualifier.check(destinationRoot: root)
         } catch {
-            handleFailure(error: error)
+            handleUndoStartFailure(error, destinationRoot: destinationRoot)
             return
         }
         self.securityScope = securityScope
@@ -1296,6 +1298,17 @@ public final class RunSessionStore: ObservableObject {
         #else
         return nil
         #endif
+    }
+
+    /// An undo whose folder can't be reached is explained on its own, and its
+    /// result still names that folder (chronoframe-planning#93).
+    private func handleUndoStartFailure(_ error: Error, destinationRoot: String) {
+        guard let unreachable = error as? UndoDestinationUnreachableError else {
+            handleFailure(error: error)
+            return
+        }
+        artifacts = RunArtifactPaths(destinationRoot: destinationRoot)
+        handleFailure(message: unreachable.localizedDescription, stopReason: .undoDestinationUnreachable)
     }
 
     private func handleFailure(error: Error) {
