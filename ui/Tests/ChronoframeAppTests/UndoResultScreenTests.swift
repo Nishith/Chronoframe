@@ -129,6 +129,18 @@ final class UndoResultScreenTests: XCTestCase {
         XCTAssertEqual(result.outcomeSummaryMessage, "Removed 400 copies.")
     }
 
+    func testAnUnfinishedUndoSaysWhatItDidRemove() {
+        let unchecked = "2 copies could not be checked because the drive or folder can't be reached. Nothing there was removed. Reconnect it and choose Undo again."
+
+        let some = model(metrics: RunMetrics(revertedCount: 4, unavailableCount: 2))
+        XCTAssertEqual(some.heroState.message, "Removed 4 copies. " + unchecked)
+        XCTAssertEqual(some.outcomeSummaryMessage, "Removed 4 copies. " + unchecked)
+
+        let none = model(metrics: RunMetrics(unavailableCount: 2))
+        XCTAssertEqual(none.heroState.message, unchecked)
+        XCTAssertEqual(none.outcomeSummaryMessage, unchecked)
+    }
+
     func testAnUndoHidesTheCopyTiles() {
         XCTAssertFalse(model(metrics: RunMetrics(revertedCount: 4)).showsCopyTiles)
         XCTAssertFalse(model(status: .running).showsCopyTiles)

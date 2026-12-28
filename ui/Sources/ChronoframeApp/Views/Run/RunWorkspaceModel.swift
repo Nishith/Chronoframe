@@ -330,6 +330,14 @@ struct RunWorkspaceModel {
         return removed + " " + PluralPhrases.copiesKeptByUndo(metrics.skippedCount)
     }
 
+    /// An undo that must be repeated still says what it did remove.
+    private var undoUnfinishedMessage: String {
+        let metrics = outcomeMetrics
+        let unchecked = PluralPhrases.copiesCouldNotBeChecked(metrics.unavailableCount)
+        guard metrics.revertedCount > 0 else { return unchecked }
+        return PluralPhrases.copiesRemoved(metrics.revertedCount) + " " + unchecked
+    }
+
     var hasOutcomeIssues: Bool {
         outcomeMetrics.failedCount > 0 || outcomeMetrics.errorCount > 0
             || outcomeMetrics.hashErrorCount > 0 || context.issueCount > 0
@@ -592,7 +600,7 @@ struct RunWorkspaceModel {
             // the message never says they were removed (D-FAA-113, D-FAA-197).
             return RunHeroState(
                 title: String(localized: "Undo not finished", bundle: .module),
-                message: PluralPhrases.copiesCouldNotBeChecked(outcomeMetrics.unavailableCount),
+                message: undoUnfinishedMessage,
                 badgeTitle: String(localized: "Needs attention", bundle: .module),
                 badgeSymbol: "exclamationmark.triangle.fill",
                 heroSymbol: "exclamationmark.triangle.fill",
@@ -1005,7 +1013,7 @@ struct RunWorkspaceModel {
         case .nothingToCopy:
             return String(localized: "Nothing needed copying.", bundle: .module)
         case .reverted where outcomeMetrics.unavailableCount > 0:
-            return PluralPhrases.copiesCouldNotBeChecked(outcomeMetrics.unavailableCount)
+            return undoUnfinishedMessage
         case .reverted where undoProblem == .nothingRemoved:
             return nothingRemovedMessage
         case .reverted where undoProblem == .alreadyGone:

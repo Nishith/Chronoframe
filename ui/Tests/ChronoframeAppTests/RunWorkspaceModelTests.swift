@@ -1127,11 +1127,11 @@ final class RunWorkspaceModelTests: XCTestCase {
             outcomeRecordPath: nil
         )
         let sentence = "3 copies could not be checked because the drive or folder can't be reached. Nothing there was removed. Reconnect it and choose Undo again."
-        XCTAssertEqual(some.outcomeSummaryMessage, sentence)
+        XCTAssertEqual(some.outcomeSummaryMessage, "Removed 4 copies. " + sentence)
         // An undo that must be repeated is not complete (D-FAA-197), and the
         // message must not claim everything in the receipt was removed.
         XCTAssertEqual(some.heroState.title, "Undo not finished")
-        XCTAssertEqual(some.heroState.message, sentence)
+        XCTAssertEqual(some.heroState.message, "Removed 4 copies. " + sentence)
 
         let one = outcomeModel(
             status: .reverted,
@@ -1140,7 +1140,7 @@ final class RunWorkspaceModelTests: XCTestCase {
         )
         XCTAssertEqual(
             one.outcomeSummaryMessage,
-            "1 copy could not be checked because the drive or folder can't be reached. Nothing there was removed. Reconnect it and choose Undo again."
+            "Removed 4 copies. 1 copy could not be checked because the drive or folder can't be reached. Nothing there was removed. Reconnect it and choose Undo again."
         )
 
         // Nothing unavailable: the undo says what it removed.
