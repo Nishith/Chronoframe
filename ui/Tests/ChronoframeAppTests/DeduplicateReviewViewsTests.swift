@@ -293,6 +293,18 @@ final class DeduplicateReviewViewsTests: XCTestCase {
         XCTAssertEqual(scope(.identical), [identical.id])
     }
 
+    func testQuickReviewReclaimableCountsOnlyAcceptedGroups() async throws {
+        let first = laneCluster("first", lane: .nearlyIdentical)
+        let second = laneCluster("second", lane: .nearlyIdentical, deletes: 2)
+        let store = try await scannedStore([first, second])
+
+        XCTAssertEqual(QuickReviewScope.reclaimableBytes(in: store), 0, "Nothing accepted, nothing to reclaim")
+
+        store.acceptSuggestionsForCluster(first)
+        XCTAssertEqual(QuickReviewScope.reclaimableBytes(in: store), 100)
+        XCTAssertEqual(QuickReviewScope.reclaimableBytes(in: store), store.reviewedDeletionPlan().totalBytes)
+    }
+
     func testAcceptTheRestOnlyForNearlyIdenticalAfterFirstGroup() {
         XCTAssertNil(QuickReviewScope.acceptTheRestCount(lane: .nearlyIdentical, currentIndex: 0, remainingInLane: 5),
                      "Not before the person has passed a group")
