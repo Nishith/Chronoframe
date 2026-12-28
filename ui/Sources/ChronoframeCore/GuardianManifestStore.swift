@@ -133,13 +133,6 @@ public final class GuardianManifestStore: @unchecked Sendable {
         }
     }
 
-    public func libraryIdentity() throws -> GuardianLibraryIdentity {
-        GuardianLibraryIdentity(
-            libraryUUID: (try metaValue(forKey: "library_uuid")) ?? "",
-            volumeIdentifier: try metaValue(forKey: "volume_identifier")
-        )
-    }
-
     // MARK: - Entries
 
     /// Insert or replace the given entries in one transaction.
@@ -182,29 +175,6 @@ public final class GuardianManifestStore: @unchecked Sendable {
                 } else {
                     sqlite3_bind_null(statement, 8)
                 }
-                guard sqlite3_step(statement) == SQLITE_DONE else {
-                    throw GuardianManifestStoreError.stepFailed(lastErrorMessage())
-                }
-            }
-            try execute("COMMIT;")
-        } catch {
-            try? execute("ROLLBACK;")
-            throw error
-        }
-    }
-
-    /// Remove entries by canonical relative path (used only for explicit,
-    /// acknowledged deletions — the scan path never deletes rows on its own).
-    public func delete(relativePaths: [String]) throws {
-        guard !relativePaths.isEmpty else { return }
-        try execute("BEGIN IMMEDIATE TRANSACTION;")
-        do {
-            let statement = try prepare("DELETE FROM ManifestEntries WHERE relative_path = ?;")
-            defer { sqlite3_finalize(statement) }
-            for path in relativePaths {
-                sqlite3_reset(statement)
-                sqlite3_clear_bindings(statement)
-                bindText(statement, 1, path)
                 guard sqlite3_step(statement) == SQLITE_DONE else {
                     throw GuardianManifestStoreError.stepFailed(lastErrorMessage())
                 }

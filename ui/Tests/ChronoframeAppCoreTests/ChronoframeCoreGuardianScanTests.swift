@@ -256,10 +256,15 @@ final class ChronoframeCoreGuardianScanTests: XCTestCase {
         let keyed = try store.loadKeyed()
         XCTAssertEqual(keyed["a.jpg"]?.digest, "good")
         XCTAssertEqual(keyed["a.jpg"]?.trustState, .trusted)
-        XCTAssertEqual(try store.libraryIdentity().libraryUUID, "lib-uuid")
 
-        try store.delete(relativePaths: ["a.jpg"])
-        XCTAssertTrue(try store.loadKeyed().isEmpty)
+        var handle: OpaquePointer?
+        XCTAssertEqual(sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READWRITE, nil), SQLITE_OK)
+        defer { sqlite3_close(handle) }
+        var statement: OpaquePointer?
+        XCTAssertEqual(sqlite3_prepare_v2(handle, "SELECT value FROM Meta WHERE key='library_uuid';", -1, &statement, nil), SQLITE_OK)
+        defer { sqlite3_finalize(statement) }
+        XCTAssertEqual(sqlite3_step(statement), SQLITE_ROW)
+        XCTAssertEqual(sqlite3_column_text(statement, 0).map { String(cString: $0) }, "lib-uuid")
     }
 
     func testManifestStoreRejectsIncompatibleDigestAlgorithm() throws {
