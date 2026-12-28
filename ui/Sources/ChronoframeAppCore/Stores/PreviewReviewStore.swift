@@ -308,7 +308,7 @@ public final class PreviewReviewStore: ObservableObject {
         pickedDay: Date,
         eventName: String?
     ) async {
-        let current = items.first(where: { $0.sourcePath == item.sourcePath }) ?? item
+        guard let current = await rowAfterBatchWrites(for: item) else { return }
         let shownDay = current.resolvedDate.map {
             ReviewDateDay.utcMidnight(
                 of: $0,
@@ -332,7 +332,7 @@ public final class PreviewReviewStore: ObservableObject {
         let holdsUnacceptedSuggestion = current.acceptedEventName == nil
             && ReviewOverride.normalizedEventName(eventName)
                 == ReviewOverride.normalizedEventName(current.eventSuggestion?.suggestedName)
-        await saveOverride(for: item, captureDate: captureDate, eventName: holdsUnacceptedSuggestion ? nil : eventName)
+        await saveOverride(for: current, captureDate: captureDate, eventName: holdsUnacceptedSuggestion ? nil : eventName)
     }
 
     public func saveOverride(
@@ -341,7 +341,7 @@ public final class PreviewReviewStore: ObservableObject {
         eventName: String?,
         actionName: String = "Edit Review Item"
     ) async {
-        guard !rowsAreOutOfDate else { return }
+        guard await rowAfterBatchWrites(for: item) != nil else { return }
         guard let identityRawValue = item.identityRawValue,
               let identity = FileIdentity(rawValue: identityRawValue),
               let destinationRoot else {
@@ -407,8 +407,7 @@ public final class PreviewReviewStore: ObservableObject {
     /// the warning is cleared: the date, its source, and the planned
     /// destination stay as they are.
     public func keepCurrentDate(for item: PreviewReviewItem) async {
-        guard !rowsAreOutOfDate,
-              let previous = items.first(where: { $0.sourcePath == item.sourcePath }),
+        guard let previous = await rowAfterBatchWrites(for: item),
               previous.issues.contains(.conflictingDates) else {
             return
         }
@@ -447,15 +446,30 @@ public final class PreviewReviewStore: ObservableObject {
     }
 
     public func acceptSuggestion(for item: PreviewReviewItem) async {
-        guard let suggestedName = item.eventSuggestion?.suggestedName else {
+        guard let current = await rowAfterBatchWrites(for: item),
+              let suggestedName = current.eventSuggestion?.suggestedName else {
             return
         }
         await saveOverride(
-            for: item,
-            captureDate: item.dateSource == .userOverride ? item.resolvedDate : nil,
+            for: current,
+            captureDate: current.dateSource == .userOverride ? current.resolvedDate : nil,
             eventName: suggestedName,
             actionName: CoreL10n.text("Accept Event Name")
         )
+    }
+
+    /// Where every row edit starts. Waits for queued camera-clock writes, so the
+    /// edit is made from the row as it is saved and not as it was before them,
+    /// then returns that row. Nil when no edit may be made: the rows are out of
+    /// date, or another preview was loaded during the wait.
+    private func rowAfterBatchWrites(for item: PreviewReviewItem) async -> PreviewReviewItem? {
+        let artifact = artifactPath
+        let destination = destinationRoot
+        while isBatchWorkPending {
+            await drainPendingPersists()
+        }
+        guard !rowsAreOutOfDate, artifact == artifactPath, destination == destinationRoot else { return nil }
+        return items.first(where: { $0.sourcePath == item.sourcePath }) ?? item
     }
 
     // MARK: - Undo / Redo
@@ -626,31 +640,27 @@ public final class PreviewReviewStore: ObservableObject {
         defer { undoingBatchIDs.remove(targetID) }
         batchNotice = nil
         beginPendingWrite()
-        let result = await enqueueBatchWork(destinationRoot: destinationRoot) { database in
-            (targetID, try database.undoReviewOverrideBatch(id: targetID, undoneAt: Date()))
-        }.value
-        switch result {
-        case .failure(let error):
-            endPendingWrite(succeeded: false)
-            batchMessage = Self.undoFailureMessage(for: error)
-            return nil
-        case .success(let output):
-            let (batchID, undone) = output.value
-            // The Edit menu must not offer to undo (or later redo) this batch again.
-            if let target = batchUndoTargets.removeValue(forKey: batchID) {
-                undoManager?.removeAllActions(withTarget: target)
+        // The store follows in the completion, so a row edit waiting on the queue
+        // never runs between the database undo and the rows.
+        let pending = enqueueBatchWork(
+            destinationRoot: destinationRoot,
+            completion: { [weak self] result in
+                guard let self else { return }
+                if case .success = result {
+                    // The Edit menu must not offer to undo (or later redo) this batch again.
+                    if let target = self.batchUndoTargets.removeValue(forKey: targetID) {
+                        self.undoManager?.removeAllActions(withTarget: target)
+                    }
+                    self.batchMessage = nil
+                }
+                self.finishUndo(result, batchID: targetID, destinationRoot: destinationRoot)
+            },
+            work: { database in
+                try database.undoReviewOverrideBatch(id: targetID, undoneAt: Date())
             }
-            if self.destinationRoot == destinationRoot {
-                followUndo(undone, batchID: batchID)
-                batchNotice = .undone(undone)
-            }
-            endPendingWrite(succeeded: true)
-            batchMessage = nil
-            if self.destinationRoot == destinationRoot, let ledger = output.ledger {
-                lastBatch = ledger.first
-            }
-            return undone
-        }
+        )
+        await persistQueue?.value
+        return try? await pending.value.get().value
     }
 
     /// Updates the loaded items for a batch that was written, keeps the pre-batch
@@ -767,28 +777,41 @@ public final class PreviewReviewStore: ObservableObject {
         let artifactAtStart = artifactPath
 
         beginPendingWrite()
-        let pending = enqueueBatchWork(destinationRoot: destinationRoot) { database in
-            let record = try database.applyReviewOverrideBatch(
-                id: batchID,
-                kind: kind,
-                detail: detail,
-                createdAt: createdAt,
-                entries: entries
-            )
-            try? database.pruneReviewOverrideBatches(keepNewest: PreviewReviewStore.retainedBatchCount)
-            return record
-        }
+        let landed = LandedApply()
+        enqueueBatchWork(
+            destinationRoot: destinationRoot,
+            completion: { [weak self] outcome in
+                landed.result = self?.finishApply(
+                    outcome,
+                    entries: entries,
+                    rows: rows,
+                    destinationRoot: destinationRoot,
+                    artifactAtStart: artifactAtStart
+                )
+            },
+            work: { database in
+                let record = try database.applyReviewOverrideBatch(
+                    id: batchID,
+                    kind: kind,
+                    detail: detail,
+                    createdAt: createdAt,
+                    entries: entries
+                )
+                try? database.pruneReviewOverrideBatches(keepNewest: PreviewReviewStore.retainedBatchCount)
+                return record
+            }
+        )
+        let queued = persistQueue
 
-        return { [weak self] in
-            let outcome = await pending.value
-            return self?.finishApply(
-                outcome,
-                entries: entries,
-                rows: rows,
-                destinationRoot: destinationRoot,
-                artifactAtStart: artifactAtStart
-            )
+        return {
+            await queued?.value
+            return landed.result
         }
+    }
+
+    /// Carries what an apply's completion did back to the caller awaiting it.
+    private final class LandedApply {
+        var result: BatchClockApplyResult?
     }
 
     private func finishApply(

@@ -1003,6 +1003,209 @@ final class PreviewReviewBatchTests: XCTestCase {
         XCTAssertFalse(store.rowsAreOutOfDate)
     }
 
+    // AGENTS-INVARIANT: 36
+    func testAcceptVisibleEventsDoesNotWriteBackDatesUndoneWhileItRuns() async throws {
+        let store = try await makeLoadedStore(itemsWithSuggestions(3))
+        store.filter = .all
+        _ = try await apply(store, .shift(seconds: 7_200))
+
+        let lock = try lockDatabase()
+        let accepting = Task { await store.acceptVisibleSuggestions() }
+        await waitUntil { store.hasPendingWrites }
+        let undoing = Task { await store.undoLastBatch() }
+        await waitUntil { store.isBatchWorkPending }
+        unlockDatabase(lock)
+        await accepting.value
+        _ = await undoing.value
+        await store.drainPendingPersists()
+
+        let saved = try withDatabase { try $0.loadReviewOverrides() }
+        XCTAssertEqual(saved.filter { $0.captureDate != nil }.count, 0, "the undone dates were written back")
+        XCTAssertEqual(saved.compactMap(\.eventName), ["Trip", "Trip", "Trip"])
+        XCTAssertEqual(store.items.map(\.dateSource), [.photoMetadata, .photoMetadata, .photoMetadata])
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testAcceptVisibleEventsKeepsACorrectionAppliedWhileItRuns() async throws {
+        let store = try await makeLoadedStore(itemsWithSuggestions(3))
+        store.filter = .all
+        let batchPreview = preview(store, .shift(seconds: 7_200))
+
+        let lock = try lockExistingDatabase()
+        let accepting = Task { await store.acceptVisibleSuggestions() }
+        await waitUntil { store.hasPendingWrites }
+        let applying = Task { await store.applyBatch(batchPreview, correction: .shift(seconds: 7_200)) }
+        await waitUntil { store.isBatchWorkPending }
+        unlockDatabase(lock)
+        await accepting.value
+        _ = await applying.value
+        await store.drainPendingPersists()
+
+        for row in store.items {
+            XCTAssertEqual(row.dateSource, .userOverride)
+            let saved = try savedOverride(row)
+            XCTAssertEqual(saved?.captureDate, row.resolvedDate, "the correction was erased from the database")
+            XCTAssertEqual(saved?.bucketTimeZoneOffsetSeconds, 19_800)
+            XCTAssertEqual(saved?.eventName, "Trip")
+        }
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testAcceptEventDuringAnUndoUsesTheUndoneRow() async throws {
+        let items = itemsWithSuggestions(2)
+        let store = try await makeLoadedStore(items)
+        _ = try await apply(store, .shift(seconds: 7_200))
+        let corrected = store.items[0]
+
+        let lock = try lockDatabase()
+        let undoing = Task { await store.undoLastBatch() }
+        await waitUntil { store.isBatchWorkPending }
+        let accepting = Task { await store.acceptSuggestion(for: corrected) }
+        await settle()
+        unlockDatabase(lock)
+        _ = await undoing.value
+        await accepting.value
+        await store.drainPendingPersists()
+
+        XCTAssertNil(try savedOverride(items[0])?.captureDate, "the undone date was written back")
+        XCTAssertEqual(try savedOverride(items[0])?.eventName, "Trip")
+        XCTAssertEqual(store.items[0].dateSource, .photoMetadata)
+        XCTAssertEqual(store.items[0].resolvedDate, items[0].resolvedDate)
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testRowSaveDuringAnUndoDoesNotWriteTheUndoneDateBack() async throws {
+        let items = makeItems(2)
+        let store = try await makeLoadedStore(items)
+        _ = try await apply(store, .shift(seconds: 7_200))
+        let corrected = store.items[0]
+
+        let lock = try lockDatabase()
+        let undoing = Task { await store.undoLastBatch() }
+        await waitUntil { store.isBatchWorkPending }
+        let saving = Task { await store.saveRowEdit(for: corrected, pickedDay: self.baseDate, eventName: "Beach") }
+        await settle()
+        unlockDatabase(lock)
+        _ = await undoing.value
+        await saving.value
+        await store.drainPendingPersists()
+
+        let saved = try savedOverride(items[0])
+        XCTAssertNotEqual(saved?.captureDate, corrected.resolvedDate, "the undone date was written back")
+        // What Save does on an uncorrected row: it writes the picked day.
+        XCTAssertEqual(saved?.captureDate, ReviewDateDay.utcMidnight(of: baseDate, in: TimeZone(secondsFromGMT: 0)!))
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testKeepThisDateDuringACorrectionDoesNotEraseIt() async throws {
+        var items = makeItems(2)
+        items[0].issues = [.conflictingDates]
+        items[0].alternativeDate = DateReviewAlternative(date: baseDate, source: .filename)
+        let store = try await makeLoadedStore(items)
+        let batchPreview = preview(store, .shift(seconds: 7_200))
+        let conflicting = store.items[0]
+
+        let lock = try lockExistingDatabase()
+        let applying = Task { await store.applyBatch(batchPreview, correction: .shift(seconds: 7_200)) }
+        await waitUntil { store.isBatchWorkPending }
+        let keeping = Task { await store.keepCurrentDate(for: conflicting) }
+        await settle()
+        unlockDatabase(lock)
+        _ = await applying.value
+        await keeping.value
+        await store.drainPendingPersists()
+
+        XCTAssertEqual(try savedOverride(items[0])?.captureDate, store.items[0].resolvedDate)
+        XCTAssertEqual(try savedOverride(items[0])?.bucketTimeZoneOffsetSeconds, 19_800)
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testSavingACorrectedDateWhileTheCorrectionIsBeingWrittenKeepsItsOffset() async throws {
+        let items = makeItems(2)
+        let store = try await makeLoadedStore(items)
+        let batchPreview = preview(store, .shift(seconds: 7_200))
+        let newDate = try XCTUnwrap(items[0].resolvedDate).addingTimeInterval(7_200)
+
+        let lock = try lockExistingDatabase()
+        let applying = Task { await store.applyBatch(batchPreview, correction: .shift(seconds: 7_200)) }
+        await waitUntil { store.isBatchWorkPending }
+        let saving = Task { await store.saveOverride(for: items[0], captureDate: newDate, eventName: "Beach") }
+        await settle()
+        unlockDatabase(lock)
+        _ = await applying.value
+        await saving.value
+        await store.drainPendingPersists()
+
+        XCTAssertEqual(try savedOverride(items[0])?.bucketTimeZoneOffsetSeconds, 19_800)
+        XCTAssertEqual(store.items[0].bucketTimeZoneOffsetSeconds, 19_800)
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testARowEditStillWaitingWhenAnotherPreviewLoadsIsDropped() async throws {
+        let items = makeItems(2)
+        let store = try await makeLoadedStore(items)
+        let batchPreview = preview(store, .shift(seconds: 7_200))
+        let otherRoot = tempDir.appendingPathComponent("other", isDirectory: true)
+        try FileManager.default.createDirectory(at: otherRoot, withIntermediateDirectories: true)
+        let otherArtifact = otherRoot.appendingPathComponent("preview_review_other.jsonl")
+        try FileManager.default.copyItem(at: artifactURL, to: otherArtifact)
+
+        let lock = try lockExistingDatabase()
+        let applying = Task { await store.applyBatch(batchPreview, correction: .shift(seconds: 7_200)) }
+        await waitUntil { store.isBatchWorkPending }
+        let saving = Task { await store.saveOverride(for: items[0], captureDate: self.baseDate, eventName: nil) }
+        await settle()
+        let loading = Task { await store.load(artifactPath: otherArtifact.path, destinationRoot: otherRoot.path) }
+        await waitUntil { store.destinationRoot == otherRoot.path }
+        unlockDatabase(lock)
+        _ = await applying.value
+        await saving.value
+        await loading.value
+        await store.drainPendingPersists()
+
+        XCTAssertFalse(
+            FileManager.default.fileExists(
+                atPath: otherRoot.appendingPathComponent(EngineArtifactLayout.chronoframeDefault.queueDatabaseFilename).path
+            ),
+            "an edit made on one preview was written to another destination"
+        )
+        XCTAssertEqual(store.items, items)
+    }
+
+    /// Creates the database first: the store cannot open a locked file that has
+    /// no tables yet, so its write would fail instead of waiting.
+    private func lockExistingDatabase() throws -> OpaquePointer {
+        try withDatabase { _ in }
+        return try lockDatabase()
+    }
+
+    private func itemsWithSuggestions(_ count: Int) -> [PreviewReviewItem] {
+        var items = makeItems(count)
+        for index in items.indices {
+            items[index].eventSuggestion = EventSuggestion(
+                groupID: "g", suggestedName: "Trip", source: .sourceFolder, confidence: .high
+            )
+        }
+        return items
+    }
+
+    private func waitUntil(
+        _ condition: @MainActor () -> Bool,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async {
+        for _ in 0..<1_000 {
+            if condition() { break }
+            try? await Task.sleep(nanoseconds: 2_000_000)
+        }
+        XCTAssertTrue(condition(), "timed out", file: file, line: line)
+    }
+
+    /// Lets a task just created run up to its first wait.
+    private func settle() async {
+        try? await Task.sleep(nanoseconds: 50_000_000)
+    }
+
     /// Holds the database's write lock, so a queued batch write waits until it is released.
     private func lockDatabase() throws -> OpaquePointer {
         var handle: OpaquePointer?

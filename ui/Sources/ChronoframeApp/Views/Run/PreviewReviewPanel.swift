@@ -179,6 +179,12 @@ struct PreviewReviewPanel: View {
         .disabled(store.rowsAreOutOfDate || !store.filteredItems.contains { $0.eventSuggestion?.suggestedName != nil })
     }
 
+    /// The row editors wait while a camera-clock write is queued: the rows do not
+    /// show its result yet.
+    static func rowEditorsAreDisabled(rowsAreOutOfDate: Bool, isBatchWorkPending: Bool) -> Bool {
+        rowsAreOutOfDate || isBatchWorkPending
+    }
+
     /// Resolves the text-field value for a row from the store's current item so
     /// undoing an accepted event name clears the editor instead of keeping stale
     /// `@State` text (CF-54).
@@ -304,7 +310,10 @@ private struct PreviewReviewRow: View {
                         editorControls
                     }
                 }
-                .disabled(store.rowsAreOutOfDate)
+                .disabled(PreviewReviewPanel.rowEditorsAreDisabled(
+                    rowsAreOutOfDate: store.rowsAreOutOfDate,
+                    isBatchWorkPending: store.isBatchWorkPending
+                ))
             }
         }
         // Resync @State after Save. SwiftUI initialises @State only on

@@ -52,6 +52,13 @@ final class BatchClockCopyTests: XCTestCase {
         )
     }
 
+    // AGENTS-INVARIANT: 36
+    func testRowEditorsAreOffWhileACorrectionIsBeingWrittenOrTheRowsAreOutOfDate() {
+        XCTAssertFalse(PreviewReviewPanel.rowEditorsAreDisabled(rowsAreOutOfDate: false, isBatchWorkPending: false))
+        XCTAssertTrue(PreviewReviewPanel.rowEditorsAreDisabled(rowsAreOutOfDate: false, isBatchWorkPending: true))
+        XCTAssertTrue(PreviewReviewPanel.rowEditorsAreDisabled(rowsAreOutOfDate: true, isBatchWorkPending: false))
+    }
+
     func testEverySkipReasonHasATitle() {
         // The switch has no default: a new reason stops compiling here until it gets a title.
         func expected(_ reason: BatchClockSkipReason) -> String {
