@@ -36,6 +36,22 @@ final class SetupCoordinatorTests: XCTestCase {
         XCTAssertEqual(harness.historyStore.destinationRoot, destinationURL.path)
     }
 
+    /// chronoframe-planning#91: a first-time user often has no destination
+    /// folder yet, so only that panel offers New Folder.
+    @MainActor
+    func testOnlyTheDestinationPanelOffersNewFolder() async throws {
+        let fixture = try SetupCoordinatorFixture()
+        defer { fixture.tearDown() }
+        let service = fixture.harness.folderAccessService
+
+        await fixture.coordinator.chooseSourceFolder()
+        _ = await fixture.coordinator.chooseSourceFolder(openingAt: nil)
+        XCTAssertEqual(service.destinationPanelPrompts, [])
+
+        await fixture.coordinator.chooseDestinationFolder()
+        XCTAssertEqual(service.destinationPanelPrompts, ["Choose Destination Folder"])
+    }
+
     @MainActor
     func testChooseSourceFolderOpeningAtSelectsThatFolder() async throws {
         let fixture = try SetupCoordinatorFixture()

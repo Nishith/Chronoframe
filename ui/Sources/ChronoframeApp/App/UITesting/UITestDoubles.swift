@@ -201,6 +201,14 @@ final class MockFolderAccessService: FolderAccessServicing {
         return nextChosenFolder
     }
 
+    /// The prompt of every request for the destination panel, the one with a New Folder button.
+    var destinationPanelPrompts: [String] = []
+
+    func chooseDestinationFolder(startingAt path: String?, prompt: String) -> URL? {
+        destinationPanelPrompts.append(prompt)
+        return chooseFolder(startingAt: path, prompt: prompt)
+    }
+
     /// Every `chooseFolder(openingAt:prompt:)` request, in call order.
     var openingAtCalls: [(directory: URL, prompt: String)] = []
 

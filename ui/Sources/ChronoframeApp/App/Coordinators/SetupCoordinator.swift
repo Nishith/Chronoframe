@@ -565,7 +565,7 @@ final class SetupCoordinator {
 
     func chooseDestinationFolder() async {
         guard canMutateSetupDuringSession() else { return }
-        guard let url = folderAccessService.chooseFolder(
+        guard let url = folderAccessService.chooseDestinationFolder(
             startingAt: setupStore.destinationPath,
             prompt: "Choose Destination Folder"
         ) else {
