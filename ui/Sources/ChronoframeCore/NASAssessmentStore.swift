@@ -453,12 +453,6 @@ public final class NASAssessmentStore: @unchecked Sendable {
             for statement in statements {
                 try execute(statement)
             }
-            // Schema 2 added Items.onDiskRelativePath. Databases created at schema 1 keep every row
-            // and get the nullable column (NULL = the NFC path is the on-disk path).
-            let itemColumns = try query("PRAGMA table_info(Items);", []) { Self.text($0, 1) ?? "" }
-            if !itemColumns.contains("onDiskRelativePath") {
-                try execute("ALTER TABLE Items ADD COLUMN onDiskRelativePath TEXT;")
-            }
             try run("INSERT OR REPLACE INTO Meta (key, value) VALUES ('schemaVersion', '2');", [])
         }
     }

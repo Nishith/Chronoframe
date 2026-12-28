@@ -210,36 +210,14 @@ final class ChronoframeCoreNASAssessmentStoreTests: XCTestCase {
         XCTAssertNil(reloaded["z/b.jpg"]?.onDiskRelativePath)
     }
 
-    func testSchemaOneDatabaseGainsTheOnDiskColumnWithoutLosingData() throws {
-        let first = try makeStore()
-        let generation = try first.beginScan(mode: .exactOnly, startedAt: Date())
-        try first.recordItems([
-            item("a/1.jpg", size: 100, digest: "d", state: .hashed),
-            item("a/2.jpg", size: 100, digest: "d", state: .hashed),
-        ], generation: generation)
-        first.close()
-
-        // Put the file back into its schema-1 shape: no on-disk column, version 1.
-        var handle: OpaquePointer?
-        XCTAssertEqual(sqlite3_open_v2(storeURL.path, &handle, SQLITE_OPEN_READWRITE, nil), SQLITE_OK)
-        XCTAssertEqual(sqlite3_exec(handle, "ALTER TABLE Items DROP COLUMN onDiskRelativePath; UPDATE Meta SET value='1' WHERE key='schemaVersion';", nil, nil, nil), SQLITE_OK)
-        sqlite3_close(handle)
-        XCTAssertFalse(rawStrings("SELECT name FROM pragma_table_info('Items');").contains("onDiskRelativePath"))
-
-        let migrated = try makeStore()
-        defer { migrated.close() }
-        XCTAssertTrue(rawStrings("SELECT name FROM pragma_table_info('Items');").contains("onDiskRelativePath"))
-        XCTAssertEqual(rawStrings("SELECT value FROM Meta WHERE key='schemaVersion';"), ["2"])
-        let group = try XCTUnwrap(try migrated.exactGroups(generation: generation).first)
-        XCTAssertEqual(group.memberRelativePaths, ["a/1.jpg", "a/2.jpg"])
-        XCTAssertTrue(group.memberOnDiskPaths.isEmpty, "Rows from before the column fall back to the NFC path.")
-
-        // New writes after migration persist the on-disk path.
-        let next = try migrated.beginScan(mode: .exactOnly, startedAt: Date())
+    func testRecordedOnDiskPathFillsExactGroupMembers() throws {
+        let store = try makeStore()
+        defer { store.close() }
+        let next = try store.beginScan(mode: .exactOnly, startedAt: Date())
         var row = item("b/1.jpg", size: 1, digest: "e", state: .hashed)
         row.onDiskRelativePath = "b/1\u{301}.jpg"
-        try migrated.recordItems([row, item("b/2.jpg", size: 1, digest: "e", state: .hashed)], generation: next)
-        XCTAssertEqual(try migrated.exactGroups(generation: next).first?.memberOnDiskPaths.count, 1)
+        try store.recordItems([row, item("b/2.jpg", size: 1, digest: "e", state: .hashed)], generation: next)
+        XCTAssertEqual(try store.exactGroups(generation: next).first?.memberOnDiskPaths.count, 1)
     }
 
     func testUnresolvedItemsNeverJoinGroups() throws {
