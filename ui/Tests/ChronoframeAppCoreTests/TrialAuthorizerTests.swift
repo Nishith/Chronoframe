@@ -311,7 +311,7 @@ private final class ExplodingAuthorizerLedger: TrialLedger, @unchecked Sendable 
 
     func balance(accountKey: String) throws -> TrialBalance {
         markTouched()
-        return .unspent()
+        return TrialBalance(caps: .standard, usage: .none)
     }
 
     func reserve(
@@ -334,7 +334,7 @@ private final class ExplodingAuthorizerLedger: TrialLedger, @unchecked Sendable 
 
 /// A ledger whose writes fail, standing in for a disk that has gone away.
 private struct ThrowingReserveLedger: TrialLedger {
-    func balance(accountKey: String) throws -> TrialBalance { .unspent() }
+    func balance(accountKey: String) throws -> TrialBalance { TrialBalance(caps: .standard, usage: .none) }
     func reserve(
         runID: UUID, accountKey: String, meter: TrialMeter,
         count: Int, destinationRoot: String?

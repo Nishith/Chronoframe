@@ -141,17 +141,6 @@ public enum GuardianVerifyBaseline {
         }
     }
 
-    /// Path → identity from usable Organize receipts, keyed like the manifest, for a
-    /// receipt whose recorded root is the library's current path.
-    /// A `dest` outside the root, a `hash` that does not parse as `FileIdentity`, or a
-    /// path that two receipts map to different identities is dropped (fail closed).
-    public static func receiptProvenance(
-        receipts: [RevertReceipt],
-        libraryRoot: URL
-    ) -> [String: FileIdentity] {
-        resolveReceiptProvenance(receipts: receipts, libraryRoot: libraryRoot, libraryPaths: []).identities
-    }
-
     /// Why provenance can't be trusted to be complete (see `requiresRefusal`).
     public enum ProvenanceRefusal: Equatable, Sendable {
         /// Receipts have usable transfers, but none of them can be placed under the
@@ -168,7 +157,11 @@ public enum GuardianVerifyBaseline {
         public var requiresRefusal: Bool { reason != nil }
     }
 
-    /// `receiptProvenance`, also for a folder that is no longer at the path its receipts
+    /// Path → identity from usable Organize receipts, keyed like the manifest.
+    /// A `dest` outside the root, a `hash` that does not parse as `FileIdentity`, or a
+    /// path that two receipts map to different identities is dropped (fail closed).
+    ///
+    /// This also covers a folder that is no longer at the path its receipts
     /// recorded (renamed, moved, remounted as `/Volumes/Photos 1`, a different case or a
     /// symlink).
     ///

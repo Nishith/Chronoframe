@@ -79,11 +79,6 @@ public struct TrialBalance: Sendable, Equatable {
         self.usage = usage
     }
 
-    /// A fresh, wholly unspent balance.
-    public static func unspent(caps: TrialAllowanceCaps = .standard) -> TrialBalance {
-        TrialBalance(caps: caps, usage: .none)
-    }
-
     /// A balance with nothing left on either meter.
     ///
     /// This is the fail-closed reading used when the ledger cannot be read: an

@@ -40,16 +40,4 @@ public enum PhotosAuthorizationStatus: String, Equatable, Sendable, CaseIterable
     public var canPromptForAccess: Bool {
         self == .notDetermined
     }
-
-    /// True when changing this state requires leaving the app (System
-    /// Settings) or is not user-changeable at all — the in-app prompt
-    /// will not help.
-    public var isBlocked: Bool {
-        switch self {
-        case .denied, .restricted:
-            return true
-        case .notDetermined, .authorized, .limited:
-            return false
-        }
-    }
 }

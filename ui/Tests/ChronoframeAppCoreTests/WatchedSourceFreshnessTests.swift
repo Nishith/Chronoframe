@@ -163,17 +163,20 @@ final class WatchedSourceFreshnessTests: XCTestCase {
         let oldStamp = stamp(mtime: Int64(990) * 1_000_000_000)
         let freshStamp = stamp(mtime: Int64(999) * 1_000_000_000)
 
-        let estimate = WatchedSourceFreshness.pendingEstimate(
-            current: [
+        let settled = WatchedSourceFreshness.settledEntries(
+            [
                 "acknowledged.jpg": oldStamp,
                 "new-settled.jpg": oldStamp,
                 "new-settling.jpg": freshStamp
             ],
-            acknowledged: ["acknowledged.jpg": oldStamp],
             now: now,
             settlingWindow: 5.0
         )
-        XCTAssertEqual(estimate, 1, "Only the settled unacknowledged file counts")
+        let pending = WatchedSourceFreshness.pendingRelativePaths(
+            current: settled,
+            acknowledged: ["acknowledged.jpg": oldStamp]
+        )
+        XCTAssertEqual(pending.count, 1, "Only the settled unacknowledged file counts")
     }
 
     // MARK: - Scan behavior

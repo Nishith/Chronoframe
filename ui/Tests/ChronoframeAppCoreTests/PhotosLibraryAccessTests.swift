@@ -21,22 +21,6 @@ final class PhotosAuthorizationStatusTests: XCTestCase {
         }
     }
 
-    func testIsBlockedForDeniedAndRestrictedOnly() {
-        XCTAssertTrue(PhotosAuthorizationStatus.denied.isBlocked)
-        XCTAssertTrue(PhotosAuthorizationStatus.restricted.isBlocked)
-        XCTAssertFalse(PhotosAuthorizationStatus.notDetermined.isBlocked)
-        XCTAssertFalse(PhotosAuthorizationStatus.authorized.isBlocked)
-        XCTAssertFalse(PhotosAuthorizationStatus.limited.isBlocked)
-    }
-
-    func testReadingAndBlockedArePartitioned() {
-        // A status is never both readable and blocked; notDetermined is
-        // neither (it is promptable).
-        for status in PhotosAuthorizationStatus.allCases {
-            XCTAssertFalse(status.allowsReading && status.isBlocked, "\(status) cannot be both readable and blocked")
-        }
-    }
-
     func testAllCasesCovered() {
         XCTAssertEqual(Set(PhotosAuthorizationStatus.allCases), [
             .notDetermined, .denied, .restricted, .authorized, .limited,

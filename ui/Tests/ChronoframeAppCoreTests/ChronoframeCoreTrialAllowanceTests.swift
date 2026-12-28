@@ -56,8 +56,8 @@ final class ChronoframeCoreTrialAllowanceTests: XCTestCase {
     }
 
     func testUnspentAndExhaustedBalances() {
-        XCTAssertEqual(TrialBalance.unspent(caps: caps).remaining(for: .organize), 500)
-        XCTAssertEqual(TrialBalance.unspent(caps: caps).remaining(for: .dedupe), 100)
+        XCTAssertEqual(TrialBalance(caps: caps, usage: .none).remaining(for: .organize), 500)
+        XCTAssertEqual(TrialBalance(caps: caps, usage: .none).remaining(for: .dedupe), 100)
         XCTAssertEqual(TrialBalance.exhausted(caps: caps).remaining(for: .organize), 0)
         XCTAssertEqual(TrialBalance.exhausted(caps: caps).remaining(for: .dedupe), 0)
     }

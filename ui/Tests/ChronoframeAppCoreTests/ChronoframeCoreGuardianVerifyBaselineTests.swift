@@ -387,7 +387,7 @@ final class ChronoframeCoreGuardianVerifyBaselineTests: XCTestCase {
     // AGENTS-INVARIANT: 33
     func testReceiptProvenanceUsesReceiptsThatListVerifiedTransfersOnly() {
         let root = libraryRoot.path
-        let provenance = GuardianVerifyBaseline.receiptProvenance(
+        let provenance = GuardianVerifyBaseline.resolveReceiptProvenance(
             receipts: [
                 receipt(status: "COMPLETED", transfers: [("\(root)/2024/a.jpg", "10_aaa")]),
                 // A stopped or crash-recovered run lists the transfers that finished.
@@ -397,8 +397,9 @@ final class ChronoframeCoreGuardianVerifyBaselineTests: XCTestCase {
                 receipt(status: "CANCELLED", transfers: [("\(root)/2024/d.jpg", "13_ddd")]),
                 receipt(status: "PENDING", transfers: [("\(root)/2024/e.jpg", "14_eee")]),
             ],
-            libraryRoot: libraryRoot
-        )
+            libraryRoot: libraryRoot,
+            libraryPaths: []
+        ).identities
         XCTAssertEqual(provenance, [
             "2024/a.jpg": FileIdentity(size: 10, digest: "aaa"),
             "2024/b.jpg": FileIdentity(size: 11, digest: "bbb"),
@@ -408,7 +409,7 @@ final class ChronoframeCoreGuardianVerifyBaselineTests: XCTestCase {
 
     func testReceiptProvenanceDropsDestOutsideRoot() {
         let root = libraryRoot.path
-        let provenance = GuardianVerifyBaseline.receiptProvenance(
+        let provenance = GuardianVerifyBaseline.resolveReceiptProvenance(
             receipts: [
                 receipt(transfers: [
                     ("\(root)/in.jpg", "10_aaa"),
@@ -419,14 +420,15 @@ final class ChronoframeCoreGuardianVerifyBaselineTests: XCTestCase {
                     ("\(root)", "10_fff"),
                 ]),
             ],
-            libraryRoot: libraryRoot
-        )
+            libraryRoot: libraryRoot,
+            libraryPaths: []
+        ).identities
         XCTAssertEqual(Set(provenance.keys), ["in.jpg"])
     }
 
     func testReceiptProvenanceDropsConflictingIdentities() {
         let root = libraryRoot.path
-        let provenance = GuardianVerifyBaseline.receiptProvenance(
+        let provenance = GuardianVerifyBaseline.resolveReceiptProvenance(
             receipts: [
                 receipt(transfers: [
                     ("\(root)/agree.jpg", "10_aaa"),
@@ -441,8 +443,9 @@ final class ChronoframeCoreGuardianVerifyBaselineTests: XCTestCase {
                 // A third receipt that agrees with one side must not revive a conflict.
                 receipt(transfers: [("\(root)/conflict.jpg", "10_aaa")]),
             ],
-            libraryRoot: libraryRoot
-        )
+            libraryRoot: libraryRoot,
+            libraryPaths: []
+        ).identities
         XCTAssertEqual(provenance, ["agree.jpg": FileIdentity(size: 10, digest: "aaa")])
     }
 
@@ -520,10 +523,11 @@ final class ChronoframeCoreGuardianVerifyBaselineTests: XCTestCase {
     func testReceiptProvenanceKeysAreNFC() {
         let decomposed = "caf\u{0065}\u{0301}.jpg"
         let composed = "caf\u{00E9}.jpg"
-        let provenance = GuardianVerifyBaseline.receiptProvenance(
+        let provenance = GuardianVerifyBaseline.resolveReceiptProvenance(
             receipts: [receipt(transfers: [("\(libraryRoot.path)/\(decomposed)", "10_aaa")])],
-            libraryRoot: libraryRoot
-        )
+            libraryRoot: libraryRoot,
+            libraryPaths: []
+        ).identities
         XCTAssertEqual(provenance.count, 1)
         let key = provenance.keys.first
         XCTAssertEqual(key?.unicodeScalars.map(\.value), composed.unicodeScalars.map(\.value))

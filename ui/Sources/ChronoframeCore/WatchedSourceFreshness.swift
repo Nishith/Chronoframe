@@ -190,18 +190,6 @@ public enum WatchedSourceFreshness {
         return TimeInterval(remainingNs) / 1_000_000_000
     }
 
-    /// Convenience: the pending estimate a complete scan produces, after
-    /// the settling-window holdout.
-    public static func pendingEstimate(
-        current: [String: WatchedFileStamp],
-        acknowledged: [String: WatchedFileStamp],
-        now: Date,
-        settlingWindow: TimeInterval = WatchedSourceFreshness.defaultSettlingWindow
-    ) -> Int {
-        let settled = settledEntries(current, now: now, settlingWindow: settlingWindow)
-        return pendingRelativePaths(current: settled, acknowledged: acknowledged).count
-    }
-
     /// lstat-based stamp; nil when the path vanished or cannot be
     /// stat'ed (the caller skips it and a later scan reconciles). Public
     /// so the watch coordinator's incremental dirty-path check uses the
