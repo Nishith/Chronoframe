@@ -88,24 +88,24 @@ struct GuidedSetupView: View {
                     Button {
                         chooseSource(place)
                     } label: {
-                        // A symbol and a chevron: on the macOS 26 SDK a plain
-                        // full-width bordered button is a flat grey capsule that
-                        // reads as disabled (chronoframe-planning#71).
+                        // A card, a symbol and a chevron: on the macOS 26 SDK a
+                        // plain full-width bordered button is a flat grey capsule
+                        // that reads as disabled (chronoframe-planning#71).
                         HStack(spacing: 10) {
                             Image(systemName: GuidedSourcePlace.symbolName(for: place))
+                                .foregroundStyle(DesignTokens.ColorSystem.accentAction)
                                 .frame(width: 20)
                                 .accessibilityHidden(true)
                             placeLabel(place)
                             Spacer(minLength: 8)
                             Image(systemName: "chevron.right")
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
                                 .accessibilityHidden(true)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.large)
+                    .buttonStyle(ChoiceCardButtonStyle())
                     .disabled(isChoosingSource)
                     .accessibilityIdentifier(AccessibilityIdentifiers.Guided.source(place))
                 }

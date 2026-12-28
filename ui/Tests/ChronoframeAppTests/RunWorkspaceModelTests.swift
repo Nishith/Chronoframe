@@ -434,6 +434,39 @@ final class RunWorkspaceModelTests: XCTestCase {
         XCTAssertEqual(now("Copying files..."), "Copying files...")
     }
 
+    // MARK: - More problems than the log keeps (chronoframe-planning#101)
+
+    func testProblemsTabSaysWhenItCannotListEveryProblem() {
+        func model(warnings: Int, errors: Int = 0, lines: [String]) -> RunWorkspaceModel {
+            RunWorkspaceModel(
+                context: RunWorkspaceContext(
+                    status: .reverted, currentMode: nil, currentTaskTitle: "", currentPhase: nil,
+                    progress: 1, metrics: RunMetrics(), summary: nil, lastErrorMessage: nil,
+                    warningCount: warnings, errorCount: errors, issueCount: 0,
+                    logEntries: lines.enumerated().map { RunWorkspaceLogLine(id: $0.offset, text: $0.element) },
+                    historyDestinationRoot: "", currentSourceRoot: "", canStartRun: false
+                )
+            )
+        }
+        let two = ["WARNING: one", "ERROR: two", "Undo complete"]
+
+        let many = model(warnings: 10_100, lines: two)
+        XCTAssertEqual(many.problemCount, 10_100)
+        XCTAssertEqual(many.tabTitle(.issues), "Problems (10100)")
+        XCTAssertEqual(many.unlistedProblemsNote, "Only the latest 2 warnings and errors are listed here.")
+
+        XCTAssertEqual(
+            model(warnings: 5, lines: ["WARNING: one"]).unlistedProblemsNote,
+            "Only the latest warning or error is listed here."
+        )
+        XCTAssertEqual(
+            model(warnings: 5, lines: ["Undo complete"]).unlistedProblemsNote,
+            "The warnings and errors are too far back in this run to list here."
+        )
+        XCTAssertNil(model(warnings: 1, errors: 1, lines: two).unlistedProblemsNote)
+        XCTAssertNil(model(warnings: 0, lines: []).unlistedProblemsNote)
+    }
+
     // MARK: - isBlankIdle (design-critique fix #7)
 
     func testIsBlankIdleRequiresBothIdleStatusAndZeroDiscoveredFiles() {

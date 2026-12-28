@@ -55,7 +55,9 @@ extension AppState {
         else { return }
         let url: URL
         let bookmarkResolved: Bool
-        if let resolved = folderAccessService.resolveBookmark(bookmark, mounting: mounting) {
+        // A folder now in the Trash reads as unavailable, not as the folder to check.
+        if let resolved = folderAccessService.resolveBookmark(bookmark, mounting: mounting),
+           !BookmarkPathResolver.wasMovedToTrash(resolved.url, savedAt: bookmark) {
             if let refreshed = resolved.refreshedBookmark {
                 preferencesStore.storeBookmark(refreshed)
             }

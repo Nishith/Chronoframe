@@ -106,6 +106,9 @@ public protocol FolderAccessServicing: AnyObject, Sendable {
     /// start path (the NAS reconnect probe) can ask for the panel to open on a network
     /// volume instead of falling back to home.
     @MainActor func chooseFolder(startingAt path: String?, prompt: String, allowNetworkStart: Bool) -> URL?
+    /// Like `chooseFolder(startingAt:prompt:)`, with a New Folder button: a new library often
+    /// has no folder yet, while a source always exists already (chronoframe-planning#91).
+    @MainActor func chooseDestinationFolder(startingAt path: String?, prompt: String) -> URL?
     /// One panel, several folders. Returns an empty array when the user cancels.
     @MainActor func chooseFolders(startingAt path: String?, prompt: String) -> [URL]
     /// Opens the panel inside `directory` itself (not at its parent). Falls back to the usual
@@ -128,6 +131,10 @@ public protocol FolderAccessServicing: AnyObject, Sendable {
 
 public extension FolderAccessServicing {
     @MainActor func chooseFolder(startingAt path: String?, prompt: String, allowNetworkStart: Bool) -> URL? {
+        chooseFolder(startingAt: path, prompt: prompt)
+    }
+
+    @MainActor func chooseDestinationFolder(startingAt path: String?, prompt: String) -> URL? {
         chooseFolder(startingAt: path, prompt: prompt)
     }
 
@@ -157,9 +164,23 @@ public final class FolderAccessService: FolderAccessServicing {
     }
 
     public func chooseFolder(startingAt path: String?, prompt: String, allowNetworkStart: Bool) -> URL? {
+        chooseFolder(startingAt: path, prompt: prompt, allowNetworkStart: allowNetworkStart, canCreateDirectories: false)
+    }
+
+    public func chooseDestinationFolder(startingAt path: String?, prompt: String) -> URL? {
+        chooseFolder(startingAt: path, prompt: prompt, allowNetworkStart: false, canCreateDirectories: true)
+    }
+
+    private func chooseFolder(
+        startingAt path: String?,
+        prompt: String,
+        allowNetworkStart: Bool,
+        canCreateDirectories: Bool
+    ) -> URL? {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
+        panel.canCreateDirectories = canCreateDirectories
         panel.allowsMultipleSelection = false
         panel.prompt = CoreL10n.text(String.LocalizationValue(prompt))
         panel.directoryURL = Self.initialPanelDirectoryURL(startingAt: path, allowNetworkStart: allowNetworkStart)

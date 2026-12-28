@@ -186,7 +186,7 @@ final class SetupCoordinator {
         guard canMutateSetupDuringSession() else { return }
         await serializedListEdit {
             guard self.canMutateSetupDuringSession() else { return }
-            let before = self.currentSourceItemList()
+            let before = self.shownSourceItemList()
             var list = before
             list.remove(url)
             guard list != before else { return }
@@ -356,6 +356,17 @@ final class SetupCoordinator {
         return list
     }
 
+    /// The list a remove button acts on: `currentSourceItemList()`, or the one
+    /// plain folder still shown when it can't be reached. Adding a folder checks
+    /// that it is on disk, which would make an unreachable one impossible to
+    /// remove (chronoframe-planning#85).
+    private func shownSourceItemList() -> SourceItemList {
+        let list = currentSourceItemList()
+        let path = setupStore.sourcePath
+        guard list.items.isEmpty, !path.isEmpty, !droppedItemStager.isStagingPath(path) else { return list }
+        return SourceItemList(items: [URL(fileURLWithPath: path)])
+    }
+
     /// `persist: false` is for rebuilding the list at launch from what is
     /// already saved: it stages and shows the list but writes no bookmarks or
     /// paths, so entries that could not be reached this session stay saved.
@@ -511,7 +522,8 @@ final class SetupCoordinator {
             .map(\.key)
         return keys.compactMap { key in
             guard let bookmark = preferencesStore.bookmark(for: key) else { return nil }
-            guard let resolved = folderAccessService.resolveBookmark(bookmark, mounting: mounting) else {
+            guard let resolved = folderAccessService.resolveBookmark(bookmark, mounting: mounting),
+                  !BookmarkPathResolver.wasMovedToTrash(resolved.url, savedAt: bookmark) else {
                 return SavedSourceItem(bookmark: bookmark, url: nil)
             }
             if let refreshed = resolved.refreshedBookmark {
@@ -554,7 +566,7 @@ final class SetupCoordinator {
 
     func chooseDestinationFolder() async {
         guard canMutateSetupDuringSession() else { return }
-        guard let url = folderAccessService.chooseFolder(
+        guard let url = folderAccessService.chooseDestinationFolder(
             startingAt: setupStore.destinationPath,
             prompt: "Choose Destination Folder"
         ) else {

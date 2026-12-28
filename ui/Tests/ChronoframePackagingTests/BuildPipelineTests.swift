@@ -60,6 +60,16 @@ final class BuildPipelineTests: XCTestCase {
         """.write(to: fakeXcodebuildURL, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fakeXcodebuildURL.path)
 
+        // The script quits a running Chronoframe before it builds. A stand-in keeps
+        // a test run from quitting the real app, perhaps mid-copy (chronoframe-planning#92).
+        let pkillLogURL = fakeBinURL.appendingPathComponent("pkill.log")
+        let fakePkillURL = fakeBinURL.appendingPathComponent("pkill")
+        try """
+        #!/bin/sh
+        echo "$@" >> '\(pkillLogURL.path)'
+        """.write(to: fakePkillURL, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fakePkillURL.path)
+
         let result = run(
             "/bin/bash",
             arguments: ["build.sh"],
@@ -68,6 +78,7 @@ final class BuildPipelineTests: XCTestCase {
         )
 
         XCTAssertNotEqual(result.returnCode, 0)
+        XCTAssertEqual(try? String(contentsOf: pkillLogURL, encoding: .utf8), "-x Chronoframe\n")
         XCTAssertTrue(FileManager.default.fileExists(atPath: logURL.path), logURL.path)
         XCTAssertTrue((result.standardOutput + result.standardError).contains("xcodebuild.log"))
         let log = try String(contentsOf: logURL, encoding: .utf8)

@@ -85,6 +85,7 @@ struct RunHeroSection: View {
                     Spacer()
                     LocalSafetyIndicator(
                         sourcePath: model.sourceRoot ?? "",
+                        sourceLabel: model.sourceSummaryValue,
                         destinationPath: model.destinationRoot ?? "",
                         deduplicatePath: appState.deduplicateDestinationPath
                     )
@@ -92,7 +93,9 @@ struct RunHeroSection: View {
 
                 SummaryLine(title: "Now", value: model.nowSummaryValue)
                 SummaryLine(title: "Problems", value: model.issueSummaryValue, valueColor: model.issueTone.color)
-                SummaryLine(title: "From", value: model.sourceSummaryValue)
+                if model.showsSourceLine {
+                    SummaryLine(title: "From", value: model.sourceSummaryValue)
+                }
                 SummaryLine(title: "To", value: model.destinationSummaryValue)
             }
         } actions: {
@@ -640,12 +643,21 @@ struct RunIssuesPanel: View {
                 }
             }
 
+            if let note = model.unlistedProblemsNote {
+                Text(note)
+                    .font(.caption)
+                    .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
+            }
+
             if model.issueEntries.isEmpty {
-                EmptyStateView(
-                    title: "No Problems",
-                    message: "Warnings and errors will be listed here.",
-                    systemImage: "checkmark.shield"
-                )
+                // "No Problems" would contradict a count above zero.
+                if model.unlistedProblemsNote == nil {
+                    EmptyStateView(
+                        title: "No Problems",
+                        message: "Warnings and errors will be listed here.",
+                        systemImage: "checkmark.shield"
+                    )
+                }
             } else {
                 issueActionGuide
 
@@ -699,6 +711,12 @@ struct RunIssuesPanel: View {
         if stopReason == .destinationRefused {
             return [
                 AppLocalization.string("Choose a destination on this Mac or an attached drive, then preview again.", bundle: bundle),
+                AppLocalization.string("Your originals are not changed while you resolve these problems.", bundle: bundle),
+            ]
+        }
+        if stopReason == .undoDestinationUnreachable {
+            return [
+                AppLocalization.string("Reconnect the drive or put the folder back, then choose Undo again.", bundle: bundle),
                 AppLocalization.string("Your originals are not changed while you resolve these problems.", bundle: bundle),
             ]
         }
@@ -816,7 +834,8 @@ extension RunAnnouncementPlanner.Snapshot {
             nothingCopiedNeedsAttention: model.hasOutcomeIssues || model.context.usedFreeTestBatch,
             nothingToCopyIsNotUpToDate: model.nothingToCopyIsNotUpToDate,
             revertedCount: model.outcomeMetrics.revertedCount,
-            unavailableCount: model.outcomeMetrics.unavailableCount
+            unavailableCount: model.outcomeMetrics.unavailableCount,
+            undoProblem: model.undoProblem
         )
     }
 }

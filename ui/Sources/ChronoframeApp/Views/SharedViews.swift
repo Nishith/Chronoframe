@@ -1003,11 +1003,14 @@ struct TrustProofModel {
 struct LocalSafetyIndicator: View {
     @State private var showPopover = false
     let sourcePath: String
+    let sourceLabel: String
     let destinationPath: String
     let deduplicatePath: String
 
-    init(sourcePath: String, destinationPath: String, deduplicatePath: String = "") {
+    /// `sourceLabel` is shown instead of the path when several folders are staged together.
+    init(sourcePath: String, sourceLabel: String = "", destinationPath: String, deduplicatePath: String = "") {
         self.sourcePath = sourcePath
+        self.sourceLabel = sourceLabel
         self.destinationPath = destinationPath
         self.deduplicatePath = deduplicatePath.isEmpty ? destinationPath : deduplicatePath
     }
@@ -1030,13 +1033,14 @@ struct LocalSafetyIndicator: View {
         .accessibilityLabel("Local-only processing verified")
         .accessibilityHint("Opens detailed security sandbox status")
         .popover(isPresented: $showPopover, arrowEdge: .bottom) {
-            SandboxDetailPopover(sourcePath: sourcePath, destinationPath: destinationPath, deduplicatePath: deduplicatePath)
+            SandboxDetailPopover(sourcePath: sourcePath, sourceLabel: sourceLabel, destinationPath: destinationPath, deduplicatePath: deduplicatePath)
         }
     }
 }
 
 struct SandboxDetailPopover: View {
     let sourcePath: String
+    let sourceLabel: String
     let destinationPath: String
     let deduplicatePath: String
 
@@ -1168,6 +1172,10 @@ struct SandboxDetailPopover: View {
                     Text("Not selected")
                         .font(.caption)
                         .foregroundStyle(DesignTokens.ColorSystem.inkMuted)
+                } else if SourceFolderText.isStaged(path) {
+                    Text(verbatim: sourceLabel.isEmpty ? AppLocalization.string("Folders added") : sourceLabel)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
                 } else {
                     Text(URL(fileURLWithPath: path).lastPathComponent)
                         .font(.system(size: 11, weight: .medium))

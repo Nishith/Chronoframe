@@ -16,6 +16,43 @@ final class BookmarkPathResolver {
     /// restore; the superseded token stops access when it deinitializes.
     private var restoredPathAccess: SecurityScopedFolderAccess?
 
+    /// Saved paths of folders found in the Trash during the current restore
+    /// pass, for the one message that names them (chronoframe-planning#104).
+    private(set) var trashedFolderPaths: [String] = []
+
+    /// Consumes and returns the saved paths of folders found in the Trash so
+    /// older launch warnings never linger after folders are restored.
+    func takeTrashedFolderPaths() -> [String] {
+        let paths = trashedFolderPaths
+        trashedFolderPaths = []
+        return paths
+    }
+
+    private enum BookmarkResolution {
+        case resolved(URL)
+        case movedToTrash
+        case unresolved
+    }
+
+    /// A bookmark follows its folder, so a saved folder that was thrown away
+    /// resolves inside the Trash. One already in the Trash when it was chosen
+    /// is left alone.
+    static func wasMovedToTrash(_ url: URL, savedAt bookmark: FolderBookmark) -> Bool {
+        func isInTrash(_ path: String) -> Bool {
+            URL(fileURLWithPath: path).pathComponents.contains { $0 == ".Trash" || $0 == ".Trashes" }
+        }
+        return isInTrash(url.path) && !isInTrash(bookmark.path)
+    }
+
+    /// Records a saved folder that is now in the Trash. False when it isn't.
+    func noteIfMovedToTrash(_ url: URL, savedAt bookmark: FolderBookmark) -> Bool {
+        guard Self.wasMovedToTrash(url, savedAt: bookmark) else { return false }
+        if !trashedFolderPaths.contains(bookmark.path) {
+            trashedFolderPaths.append(bookmark.path)
+        }
+        return true
+    }
+
     init(
         preferencesStore: PreferencesStore,
         folderAccessService: any FolderAccessServicing
@@ -40,6 +77,9 @@ final class BookmarkPathResolver {
     /// Writes bookmarks for `urls` under indexes 0..<n and removes every other
     /// `manual.sourceItem.*` key, so a shorter list leaves nothing behind.
     func persistSourceItemBookmarks(for urls: [URL]) async {
+        for url in urls {
+            trashedFolderPaths.removeAll { $0 == url.path }
+        }
         let service = folderAccessService
         for (index, url) in urls.enumerated() {
             let key = sourceItemBookmarkKey(index: index)
@@ -71,6 +111,7 @@ final class BookmarkPathResolver {
     }
 
     func persistBookmark(for url: URL, role: FolderRole, profileName: String?) async {
+        trashedFolderPaths.removeAll { $0 == url.path }
         let key = bookmarkKey(for: role, profileName: profileName)
         let service = folderAccessService
         let bookmark = await Task.detached(priority: .userInitiated) {
@@ -91,15 +132,30 @@ final class BookmarkPathResolver {
         setupStore.destinationPath = preferencesStore.lastManualDestinationPath
         setupStore.sourceURL = preferencesStore.lastManualSourcePath.isEmpty ? nil : URL(fileURLWithPath: preferencesStore.lastManualSourcePath)
 
-        if let sourceURL = resolveBookmarkedURL(for: .source, profileName: nil, mounting: mounting) {
+        switch resolveBookmarkOutcome(for: .source, profileName: nil, mounting: mounting) {
+        case let .resolved(sourceURL):
             setupStore.sourcePath = sourceURL.path
             setupStore.sourceURL = sourceURL
             preferencesStore.lastManualSourcePath = sourceURL.path
+        case .movedToTrash:
+            // A thrown-away folder must not stay chosen: a copy could read from it.
+            setupStore.sourcePath = ""
+            setupStore.sourceURL = nil
+            preferencesStore.lastManualSourcePath = ""
+        case .unresolved:
+            break
         }
 
-        if let destinationPath = resolveBookmarkedPath(for: .destination, profileName: nil, mounting: mounting) {
-            setupStore.destinationPath = destinationPath
-            preferencesStore.lastManualDestinationPath = destinationPath
+        switch resolveBookmarkOutcome(for: .destination, profileName: nil, mounting: mounting) {
+        case let .resolved(destinationURL):
+            setupStore.destinationPath = destinationURL.path
+            preferencesStore.lastManualDestinationPath = destinationURL.path
+        case .movedToTrash:
+            // A thrown-away folder must not stay chosen: a copy could go to it.
+            setupStore.destinationPath = ""
+            preferencesStore.lastManualDestinationPath = ""
+        case .unresolved:
+            break
         }
 
         retainScopedAccess(forProfileName: nil, mounting: mounting)
@@ -107,18 +163,27 @@ final class BookmarkPathResolver {
 
     func restoreProfilePaths(named profileName: String, into setupStore: SetupStore, mounting: BookmarkMounting = .allowed) {
         setupStore.sourceURL = nil
-        if let sourceURL = resolveBookmarkedURL(for: .source, profileName: profileName, mounting: mounting) {
+        switch resolveBookmarkOutcome(for: .source, profileName: profileName, mounting: mounting) {
+        case let .resolved(sourceURL):
             setupStore.sourcePath = sourceURL.path
             setupStore.sourceURL = sourceURL
-        } else {
+        case .movedToTrash:
+            setupStore.sourcePath = ""
+            setupStore.sourceURL = nil
+        case .unresolved:
             if let profile = setupStore.profiles.first(where: { $0.name == profileName }) {
                 setupStore.sourcePath = profile.sourcePath
                 setupStore.sourceURL = profile.sourcePath.isEmpty ? nil : URL(fileURLWithPath: profile.sourcePath)
             }
         }
 
-        if let destinationPath = resolveBookmarkedPath(for: .destination, profileName: profileName, mounting: mounting) {
-            setupStore.destinationPath = destinationPath
+        switch resolveBookmarkOutcome(for: .destination, profileName: profileName, mounting: mounting) {
+        case let .resolved(destinationURL):
+            setupStore.destinationPath = destinationURL.path
+        case .movedToTrash:
+            setupStore.destinationPath = ""
+        case .unresolved:
+            break
         }
 
         retainScopedAccess(forProfileName: profileName, mounting: mounting)
@@ -159,28 +224,24 @@ final class BookmarkPathResolver {
     }
 
     func resolveBookmarkedURL(for role: FolderRole, profileName: String?, mounting: BookmarkMounting = .allowed) -> URL? {
-        let key = bookmarkKey(for: role, profileName: profileName)
-        guard let bookmark = preferencesStore.bookmark(for: key) else {
+        guard case let .resolved(url) = resolveBookmarkOutcome(for: role, profileName: profileName, mounting: mounting) else {
             return nil
         }
-        guard let resolvedBookmark = folderAccessService.resolveBookmark(bookmark, mounting: mounting) else {
-            if !Self.shouldPreserveUnresolvedBookmark(bookmark) {
-                preferencesStore.removeBookmark(for: key)
-            }
-            return nil
-        }
-
-        if let refreshedBookmark = resolvedBookmark.refreshedBookmark {
-            preferencesStore.storeBookmark(refreshedBookmark)
-        }
-
-        return resolvedBookmark.url
+        return url
     }
 
     func resolveBookmarkedPath(for role: FolderRole, profileName: String?, mounting: BookmarkMounting = .allowed) -> String? {
+        resolveBookmarkedURL(for: role, profileName: profileName, mounting: mounting)?.path
+    }
+
+    private func resolveBookmarkOutcome(
+        for role: FolderRole,
+        profileName: String?,
+        mounting: BookmarkMounting
+    ) -> BookmarkResolution {
         let key = bookmarkKey(for: role, profileName: profileName)
         guard let bookmark = preferencesStore.bookmark(for: key) else {
-            return nil
+            return .unresolved
         }
         // Phase 1 finding #5: when the cached bookmark no longer
         // resolves (app re-installed, sandbox metadata wiped, local folder
@@ -191,13 +252,18 @@ final class BookmarkPathResolver {
             if !Self.shouldPreserveUnresolvedBookmark(bookmark) {
                 preferencesStore.removeBookmark(for: key)
             }
-            return nil
+            return .unresolved
+        }
+
+        if noteIfMovedToTrash(resolvedBookmark.url, savedAt: bookmark) {
+            preferencesStore.removeBookmark(for: key)
+            return .movedToTrash
         }
 
         if let refreshedBookmark = resolvedBookmark.refreshedBookmark {
             preferencesStore.storeBookmark(refreshedBookmark)
         }
 
-        return resolvedBookmark.url.path
+        return .resolved(resolvedBookmark.url)
     }
 }

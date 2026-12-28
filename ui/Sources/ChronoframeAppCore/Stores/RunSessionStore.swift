@@ -75,6 +75,10 @@ public final class RunSessionStore: ObservableObject {
     /// getting ready has no `lastPreflight`, and the Run screen still has to
     /// show which folders it was about (Nishith/chronoframe-planning#81).
     @Published public private(set) var requestedConfiguration: RunConfiguration?
+    /// The folders behind a staged source, read when the run is requested: the
+    /// staging folder is deleted as soon as the list changes. Empty for a plain
+    /// folder (chronoframe-planning#86).
+    @Published public private(set) var requestedSourceFolders: [String] = []
     @Published public private(set) var lastErrorMessage: String?
     /// Set instead of left to `lastErrorMessage` alone when a run was refused
     /// rather than broken.
@@ -143,6 +147,7 @@ public final class RunSessionStore: ObservableObject {
         let summary: RunSummary?
         let prompt: RunPrompt?
         let lastPreflight: RunPreflight?
+        let requestedSourceFolders: [String]
         let lastErrorMessage: String?
         let latestPreviewReviewPath: String?
         let currentFileURL: URL?
@@ -167,6 +172,17 @@ public final class RunSessionStore: ObservableObject {
     private var copySpeedLastSampleDate = Date()
     private var copySpeedLastBytes = 0
     private var currentPhaseStartDate: Date?
+    /// Progress is published at most this often. Every update redraws the Run
+    /// screen, and thousands of small files finish faster than it can redraw,
+    /// which left the screen minutes behind the copy (chronoframe-planning#87).
+    private static let progressPublishInterval: Duration = .milliseconds(100)
+    private var lastProgressPublish: ContinuousClock.Instant?
+    /// The newest progress not shown yet. Counts are running totals, so an
+    /// older one is safe to drop.
+    private var pendingProgress: RunEvent?
+    /// Errors logged since the last publish, not yet in `metrics`.
+    private var pendingErrorCount = 0
+    private var progressFlushTask: Task<Void, Never>?
     /// Monotonic token used to drop events from cancelled or replaced
     /// stream tasks. A long-running engine task may yield one more event
     /// after `cancel()` is called but before its `for try await` loop
@@ -246,6 +262,7 @@ public final class RunSessionStore: ObservableObject {
         resetSessionState(mode: mode)
         previewBeforeCopyRequest = finishedPreview
         requestedConfiguration = configuration
+        requestedSourceFolders = Self.stagedSourceFolders(at: configuration.sourcePath)
         // Finding #7: capture the epoch AFTER resetSessionState bumps it. If a
         // newer run starts (or the user cancels) while we await preflight, the
         // epoch advances and this completion is stale — its security scope has
@@ -318,7 +335,9 @@ public final class RunSessionStore: ObservableObject {
             return
         }
         resetSessionState(mode: .revert)
+        self.securityScope = securityScope
         do {
+            try UndoDestinationUnreachableError.check(destinationRoot: destinationRoot, operation: .removeCopies)
             let root = URL(fileURLWithPath: destinationRoot, isDirectory: true)
             directOperationLease = try DestinationOperationLock.acquire(
                 destinationRoot: root,
@@ -327,10 +346,9 @@ public final class RunSessionStore: ObservableObject {
             )
             _ = DestinationRecovery.recoverAndReconcile(destinationRoot: root)
         } catch {
-            handleFailure(error: error)
+            handleUndoStartFailure(error, destinationRoot: destinationRoot)
             return
         }
-        self.securityScope = securityScope
         status = .running
         currentTaskTitle = CoreL10n.text("Undoing…")
         artifacts = RunArtifactPaths(
@@ -378,6 +396,7 @@ public final class RunSessionStore: ObservableObject {
             return
         }
         resetSessionState(mode: .reorganize)
+        self.securityScope = securityScope
         requestedConfiguration = RunConfiguration(mode: .reorganize, sourcePath: "", destinationPath: destinationRoot)
         do {
             let root = URL(fileURLWithPath: destinationRoot, isDirectory: true)
@@ -395,7 +414,6 @@ public final class RunSessionStore: ObservableObject {
             handleFailure(error: error)
             return
         }
-        self.securityScope = securityScope
         status = .running
         currentTaskTitle = CoreL10n.text("Reorganizing…")
         artifacts = RunArtifactPaths(destinationRoot: destinationRoot)
@@ -435,8 +453,10 @@ public final class RunSessionStore: ObservableObject {
             return
         }
         resetSessionState(mode: .reorganize)
+        self.securityScope = securityScope
         requestedConfiguration = RunConfiguration(mode: .reorganize, sourcePath: "", destinationPath: destinationRoot)
         do {
+            try UndoDestinationUnreachableError.check(destinationRoot: destinationRoot, operation: .undoLayoutChange)
             let root = URL(fileURLWithPath: destinationRoot, isDirectory: true)
             directOperationLease = try DestinationOperationLock.acquire(
                 destinationRoot: root,
@@ -449,10 +469,9 @@ public final class RunSessionStore: ObservableObject {
             // (INV-19); a refusal releases it through handleFailure.
             try engine.copyDestinationQualifier.check(destinationRoot: root)
         } catch {
-            handleFailure(error: error)
+            handleUndoStartFailure(error, destinationRoot: destinationRoot)
             return
         }
-        self.securityScope = securityScope
         status = .running
         currentTaskTitle = CoreL10n.text("Undoing the layout change…")
         artifacts = RunArtifactPaths(
@@ -624,6 +643,8 @@ public final class RunSessionStore: ObservableObject {
         directOperationCancellation = nil
         streamTask?.cancel()
         streamTask = nil
+        discardPendingProgress()
+        lastProgressPublish = nil
         currentRunEpoch &+= 1
 
         // Phase 1: a pending confirm-prompt was previously left in
@@ -653,6 +674,8 @@ public final class RunSessionStore: ObservableObject {
         }
         streamTask?.cancel()
         streamTask = nil
+        discardPendingProgress()
+        lastProgressPublish = nil
         currentRunEpoch &+= 1
         currentRunToken = UUID()
         preparedRun?.lease.release()
@@ -674,6 +697,7 @@ public final class RunSessionStore: ObservableObject {
         prompt = nil
         lastPreflight = nil
         requestedConfiguration = nil
+        requestedSourceFolders = []
         lastErrorMessage = nil
         lastRefusal = nil
         latestPreviewReviewPath = nil
@@ -760,7 +784,63 @@ public final class RunSessionStore: ObservableObject {
         consume(.issue(RunIssue(severity: .warning, message: message)))
     }
 
+    /// Merges bursts of progress and of issues; every other event is applied at
+    /// once and in order, after what came before it. An undo that keeps every
+    /// file reports both for each one, so an issue must not force the progress
+    /// before it onto the screen (chronoframe-planning#95).
     private func consume(_ event: RunEvent) {
+        switch event {
+        case .phaseProgress:
+            pendingProgress = event
+            publishPendingSoon()
+        case let .issue(issue):
+            logStore.append(issue: issue)
+            guard issue.severity == .error else { return }
+            pendingErrorCount += 1
+            publishPendingSoon()
+        default:
+            flushPendingProgress()
+            if case .phaseStarted = event { lastProgressPublish = nil }
+            apply(event)
+        }
+    }
+
+    private func publishPendingSoon() {
+        guard progressFlushTask == nil else { return }
+        guard let lastProgressPublish else {
+            flushPendingProgress()
+            return
+        }
+        let nextPublish = lastProgressPublish + Self.progressPublishInterval
+        guard nextPublish > .now else {
+            flushPendingProgress()
+            return
+        }
+        progressFlushTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(until: nextPublish, clock: .continuous)
+            guard !Task.isCancelled else { return }
+            self?.flushPendingProgress()
+        }
+    }
+
+    private func flushPendingProgress() {
+        let event = pendingProgress
+        let errors = pendingErrorCount
+        guard event != nil || errors > 0 else { return }
+        discardPendingProgress()
+        lastProgressPublish = .now
+        if errors > 0 { metrics.errorCount += errors }
+        if let event { apply(event) }
+    }
+
+    private func discardPendingProgress() {
+        progressFlushTask?.cancel()
+        progressFlushTask = nil
+        pendingProgress = nil
+        pendingErrorCount = 0
+    }
+
+    private func apply(_ event: RunEvent) {
         // Buffered progress still updates counts while stopping, but must not
         // replace the stopping title with an apparently active phase.
         defer {
@@ -918,11 +998,8 @@ public final class RunSessionStore: ObservableObject {
         case let .dateHistogram(buckets):
             metrics.dateHistogram = buckets
 
-        case let .issue(issue):
-            if issue.severity == .error {
-                metrics.errorCount += 1
-            }
-            logStore.append(issue: issue)
+        case .issue:
+            break // Logged and counted in `consume`.
 
         case let .prompt(message):
             prompt = RunPrompt(
@@ -958,7 +1035,8 @@ public final class RunSessionStore: ObservableObject {
                 metrics: finalMetrics,
                 artifacts: summary.artifacts,
                 failureMessage: summary.failureMessage,
-                copiedBatchSourcePaths: summary.copiedBatchSourcePaths
+                copiedBatchSourcePaths: summary.copiedBatchSourcePaths,
+                stopReason: summary.stopReason
             )
             metrics = finalMetrics
             artifacts = summary.artifacts
@@ -1013,6 +1091,7 @@ public final class RunSessionStore: ObservableObject {
     /// closed rather than hanging in `.running` with an open security scope.
     private func finishCancelledStreamIfNeeded() {
         guard status == .running else { return }
+        flushPendingProgress()
         if isCancelling {
             consume(.complete(RunSummary(
                 status: .cancelled,
@@ -1238,6 +1317,17 @@ public final class RunSessionStore: ObservableObject {
         #endif
     }
 
+    /// An undo whose folder can't be reached is explained on its own, and its
+    /// result still names that folder (chronoframe-planning#93).
+    private func handleUndoStartFailure(_ error: Error, destinationRoot: String) {
+        guard let unreachable = error as? UndoDestinationUnreachableError else {
+            handleFailure(error: error)
+            return
+        }
+        artifacts = RunArtifactPaths(destinationRoot: destinationRoot)
+        handleFailure(message: unreachable.localizedDescription, stopReason: .undoDestinationUnreachable)
+    }
+
     private func handleFailure(error: Error) {
         let message = UserFacingErrorMessage.message(for: error, context: .run)
         if let trialError = error as? TrialAuthorizationError {
@@ -1321,6 +1411,13 @@ public final class RunSessionStore: ObservableObject {
         restoreFinishedPreview(snapshot)
     }
 
+    private static func stagedSourceFolders(at sourcePath: String) -> [String] {
+        guard DroppedItemStager.isStagingPath(sourcePath),
+              case let .items(paths) = MediaDiscovery.dropManifestLookup(inSourceRoot: sourcePath)
+        else { return [] }
+        return paths
+    }
+
     private func finishedPreviewSnapshot() -> FinishedPreviewSnapshot {
         FinishedPreviewSnapshot(
             currentMode: currentMode,
@@ -1332,6 +1429,7 @@ public final class RunSessionStore: ObservableObject {
             summary: summary,
             prompt: prompt,
             lastPreflight: lastPreflight,
+            requestedSourceFolders: requestedSourceFolders,
             lastErrorMessage: lastErrorMessage,
             latestPreviewReviewPath: latestPreviewReviewPath,
             currentFileURL: currentFileURL,
@@ -1350,6 +1448,7 @@ public final class RunSessionStore: ObservableObject {
         summary = snapshot.summary
         prompt = snapshot.prompt
         lastPreflight = snapshot.lastPreflight
+        requestedSourceFolders = snapshot.requestedSourceFolders
         lastErrorMessage = snapshot.lastErrorMessage
         latestPreviewReviewPath = snapshot.latestPreviewReviewPath
         currentFileURL = snapshot.currentFileURL
@@ -1360,6 +1459,7 @@ public final class RunSessionStore: ObservableObject {
     }
 
     private func handleFailure(message: String, logMessage: String? = nil, stopReason: RunStopReason? = nil) {
+        flushPendingProgress()
         isCancelling = false
         prompt = nil
         directOperationCancellation = nil

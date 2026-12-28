@@ -195,6 +195,8 @@ public enum UserFacingErrorMessage {
             return error.errorDescription
         case let error as RevertExecutorError:
             return error.errorDescription
+        case let error as UndoDestinationUnreachableError:
+            return error.errorDescription
         case let error as ReorganizeExecutorError:
             return error.errorDescription
         case let error as OrganizerDatabaseError:

@@ -34,9 +34,7 @@ public enum DuplicateClusterer {
             return candidate.path < partner
         }
 
-        let sorted = primaries.sorted { lhs, rhs in
-            (lhs.captureDate ?? .distantPast) < (rhs.captureDate ?? .distantPast)
-        }
+        let sorted = primaries.sorted(by: isListedBefore)
         guard sorted.count > 1 else { return [] }
 
         var unionFind = UnionFind(count: sorted.count)
@@ -148,7 +146,7 @@ public enum DuplicateClusterer {
             let bytes = bytesIfPruned(members: members, keeperIDs: Set(suggested))
             var cluster = DuplicateCluster(
                 kind: kind,
-                members: members.sorted { ($0.captureDate ?? .distantPast) < ($1.captureDate ?? .distantPast) },
+                members: members.sorted(by: isListedBefore),
                 suggestedKeeperIDs: suggested,
                 bytesIfPruned: bytes
             )
@@ -160,7 +158,7 @@ public enum DuplicateClusterer {
             clusters.append(cluster)
         }
 
-        return clusters.sorted { ($0.members.first?.captureDate ?? .distantPast) < ($1.members.first?.captureDate ?? .distantPast) }
+        return clusters.sorted(by: isListedBefore)
     }
 
     /// Build clusters for byte-identical files using the existing file
@@ -170,7 +168,7 @@ public enum DuplicateClusterer {
         candidatesByIdentity: [FileIdentity: [PhotoCandidate]],
         folderPriority: [String: Int] = [:]
     ) -> [DuplicateCluster] {
-        candidatesByIdentity.values.compactMap { members -> DuplicateCluster? in
+        let clusters = candidatesByIdentity.values.compactMap { members -> DuplicateCluster? in
             guard members.count > 1 else { return nil }
             let suggested = suggestKeeperIDs(for: members, folderPriority: folderPriority)
             var cluster = DuplicateCluster(
@@ -185,6 +183,27 @@ public enum DuplicateClusterer {
                 keeperReason: ClusterAnnotator.buildKeeperReason(cluster: cluster)
             )
             return cluster
+        }
+        // A dictionary's order changes between launches (chronoframe-planning#102).
+        return clusters.sorted(by: isListedBefore)
+    }
+
+    /// Capture date, then path, so that the order is the same after every scan.
+    private static func isListedBefore(_ lhs: PhotoCandidate, _ rhs: PhotoCandidate) -> Bool {
+        let lhsDate = lhs.captureDate ?? .distantPast
+        let rhsDate = rhs.captureDate ?? .distantPast
+        if lhsDate != rhsDate { return lhsDate < rhsDate }
+        return lhs.path < rhs.path
+    }
+
+    private static func isListedBefore(_ lhs: DuplicateCluster, _ rhs: DuplicateCluster) -> Bool {
+        switch (lhs.members.first, rhs.members.first) {
+        case let (lhsFirst?, rhsFirst?):
+            return isListedBefore(lhsFirst, rhsFirst)
+        case (nil, _?):
+            return true
+        default:
+            return false
         }
     }
 

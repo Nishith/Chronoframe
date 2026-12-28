@@ -36,6 +36,22 @@ final class SetupCoordinatorTests: XCTestCase {
         XCTAssertEqual(harness.historyStore.destinationRoot, destinationURL.path)
     }
 
+    /// chronoframe-planning#91: a first-time user often has no destination
+    /// folder yet, so only that panel offers New Folder.
+    @MainActor
+    func testOnlyTheDestinationPanelOffersNewFolder() async throws {
+        let fixture = try SetupCoordinatorFixture()
+        defer { fixture.tearDown() }
+        let service = fixture.harness.folderAccessService
+
+        await fixture.coordinator.chooseSourceFolder()
+        _ = await fixture.coordinator.chooseSourceFolder(openingAt: nil)
+        XCTAssertEqual(service.destinationPanelPrompts, [])
+
+        await fixture.coordinator.chooseDestinationFolder()
+        XCTAssertEqual(service.destinationPanelPrompts, ["Choose Destination Folder"])
+    }
+
     @MainActor
     func testChooseSourceFolderOpeningAtSelectsThatFolder() async throws {
         let fixture = try SetupCoordinatorFixture()
@@ -356,6 +372,53 @@ final class SetupCoordinatorTests: XCTestCase {
         XCTAssertNil(preferences.bookmark(for: "manual.source"))
         XCTAssertTrue(preferences.bookmarkKeys(withPrefix: "manual.sourceItem.").isEmpty)
         XCTAssertEqual(preferences.manualSourceItemPaths, [])
+    }
+
+    /// chronoframe-planning#85: the one saved folder is on a drive that is not
+    /// connected. The row is shown, so its remove button has to work.
+    @MainActor
+    func testRemovingTheOnlyFolderWorksWhenItCannotBeReached() async throws {
+        let fixture = try SetupCoordinatorFixture()
+        defer { fixture.tearDown() }
+        let folder = try fixture.makeFolder("Alpha")
+        let preferences = fixture.harness.preferencesStore
+
+        await fixture.coordinator.addSourceItems([folder])
+        try FileManager.default.removeItem(at: folder)
+
+        let relaunched = fixture.relaunch()
+        relaunched.coordinator.bootstrap()
+        XCTAssertEqual(relaunched.setupStore.sourcePath, folder.path, "The unreachable folder is still shown")
+
+        await relaunched.coordinator.removeSourceItem(folder)
+
+        XCTAssertEqual(relaunched.setupStore.sourcePath, "")
+        XCTAssertTrue(relaunched.setupStore.sourceItems.isEmpty)
+        XCTAssertEqual(preferences.lastManualSourcePath, "")
+        XCTAssertNil(preferences.bookmark(for: "manual.source"))
+        XCTAssertEqual(preferences.manualSourceItemPaths, [])
+
+        let again = fixture.relaunch()
+        again.coordinator.bootstrap()
+        XCTAssertEqual(again.setupStore.sourcePath, "", "A removed folder must not come back")
+    }
+
+    @MainActor
+    func testRemovingAnotherFolderKeepsTheUnreachableOne() async throws {
+        let fixture = try SetupCoordinatorFixture()
+        defer { fixture.tearDown() }
+        let folder = try fixture.makeFolder("Alpha")
+        let other = try fixture.makeFolder("Beta")
+
+        await fixture.coordinator.addSourceItems([folder])
+        try FileManager.default.removeItem(at: folder)
+        let relaunched = fixture.relaunch()
+        relaunched.coordinator.bootstrap()
+
+        await relaunched.coordinator.removeSourceItem(other)
+
+        XCTAssertEqual(relaunched.setupStore.sourcePath, folder.path)
+        XCTAssertEqual(fixture.harness.preferencesStore.lastManualSourcePath, folder.path)
     }
 
     @MainActor

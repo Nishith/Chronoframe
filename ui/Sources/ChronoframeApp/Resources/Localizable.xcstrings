@@ -6449,6 +6449,227 @@
         }
       }
     },
+    "The drive or folder can't be reached, so nothing was removed. Reconnect the drive or put the folder back, then choose Undo again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Laufwerk oder der Ordner ist nicht erreichbar, daher wurde nichts entfernt. Verbinde das Laufwerk erneut oder lege den Ordner zurück und wähle noch einmal „Rückgängig“."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The drive or folder can't be reached, so nothing was removed. Reconnect the drive or put the folder back, then choose Undo again."
+          }
+        }
+      }
+    },
+    "The drive or folder can't be reached, so nothing was moved. Reconnect the drive or put the folder back, then choose Undo again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Laufwerk oder der Ordner ist nicht erreichbar, daher wurde nichts verschoben. Verbinde das Laufwerk erneut oder lege den Ordner zurück und wähle noch einmal „Rückgängig“."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The drive or folder can't be reached, so nothing was moved. Reconnect the drive or put the folder back, then choose Undo again."
+          }
+        }
+      }
+    },
+    "The drive or folder can't be reached, so nothing was restored. Reconnect the drive or put the folder back, then choose Undo again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Laufwerk oder der Ordner ist nicht erreichbar, daher wurde nichts wiederhergestellt. Verbinde das Laufwerk erneut oder lege den Ordner zurück und wähle noch einmal „Rückgängig“."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The drive or folder can't be reached, so nothing was restored. Reconnect the drive or put the folder back, then choose Undo again."
+          }
+        }
+      }
+    },
+    "Nothing was removed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wurde nichts entfernt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing was removed"
+          }
+        }
+      }
+    },
+    "No copies were removed. They were changed after the copy, or the folder was renamed or moved. If you renamed or moved it, change it back and choose Undo again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wurden keine Kopien entfernt. Sie wurden nach dem Kopieren geändert, oder der Ordner wurde umbenannt oder verschoben. Falls du ihn umbenannt oder verschoben hast, mach das rückgängig und wähle noch einmal „Rückgängig“."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No copies were removed. They were changed after the copy, or the folder was renamed or moved. If you renamed or moved it, change it back and choose Undo again."
+          }
+        }
+      }
+    },
+    "The copies in that receipt are no longer there, so there was nothing to remove." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Kopien in diesem Beleg sind nicht mehr vorhanden, daher gab es nichts zu entfernen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The copies in that receipt are no longer there, so there was nothing to remove."
+          }
+        }
+      }
+    },
+    "Undo not finished. The drive or folder can't be reached, so nothing was changed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rückgängigmachen nicht abgeschlossen. Das Laufwerk oder der Ordner ist nicht erreichbar, daher wurde nichts geändert."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo not finished. The drive or folder can't be reached, so nothing was changed."
+          }
+        }
+      }
+    },
+    "Nothing was removed. The copies were changed, or the folder was renamed or moved." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wurde nichts entfernt. Die Kopien wurden geändert, oder der Ordner wurde umbenannt oder verschoben."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing was removed. The copies were changed, or the folder was renamed or moved."
+          }
+        }
+      }
+    },
+    "Reconnect the drive or put the folder back, then choose Undo again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbinde das Laufwerk erneut oder lege den Ordner zurück und wähle noch einmal „Rückgängig“."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnect the drive or put the folder back, then choose Undo again."
+          }
+        }
+      }
+    },
+    "Undoing the copy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopie wird rückgängig gemacht"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undoing the copy"
+          }
+        }
+      }
+    },
+    "Undoing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird rückgängig gemacht"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undoing"
+          }
+        }
+      }
+    },
+    "Moving files" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dateien werden verschoben"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moving files"
+          }
+        }
+      }
+    },
+    "You can keep using your Mac. Your originals are not changed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du kannst deinen Mac weiter benutzen. Deine Originale werden nicht verändert."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can keep using your Mac. Your originals are not changed."
+          }
+        }
+      }
+    },
     "Undo not finished" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -10398,6 +10619,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bisher wurden keine Warnungen oder Fehler gemeldet. Falls sich etwas ändert, zeigt diese Ansicht die wichtigen Probleme aus dem vollständigen Aktivitätsprotokoll an."
+          }
+        }
+      }
+    },
+    "Only the latest %@ warnings and errors are listed here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only the latest %@ warnings and errors are listed here."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hier sind nur die letzten %@ Warnungen und Fehler aufgeführt."
+          }
+        }
+      }
+    },
+    "Only the latest warning or error is listed here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only the latest warning or error is listed here."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hier ist nur die letzte Warnung oder der letzte Fehler aufgeführt."
+          }
+        }
+      }
+    },
+    "The warnings and errors are too far back in this run to list here." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The warnings and errors are too far back in this run to list here."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Warnungen und Fehler liegen in diesem Durchlauf zu weit zurück, um sie hier aufzuführen."
+          }
+        }
+      }
+    },
+    "“%@” is in the Trash, so Chronoframe stopped using it. Put it back, then choose it again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” is in the Trash, so Chronoframe stopped using it. Put it back, then choose it again."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ liegt im Papierkorb, deshalb verwendet Chronoframe den Ordner nicht mehr. Lege ihn zurück und wähle ihn dann erneut aus."
           }
         }
       }
