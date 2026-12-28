@@ -150,17 +150,6 @@ struct ContactSheetView: View {
             .motion(.easeOut(duration: Motion.Duration.reveal).delay(0.04 * Double(index)), value: thumb != nil)
     }
 
-    private var accessibilityLabelText: String {
-        if sourcePath.isEmpty {
-            return String(localized: "Contact sheet preview — no source selected.", bundle: .module)
-        }
-        if loader.didFinishLoading && loader.loadedThumbnailCount == 0 {
-            return String(localized: "Contact sheet preview — \(ContactSheetLayout.emptyResultMessage(foundMediaCount: loader.foundMediaCount))", bundle: .module)
-        }
-        let visible = min(loader.loadedThumbnailCount, displayedTileCount)
-        return PluralPhrases.contactSheetShowing(visible)
-    }
-
     private var shouldShowHeroCell: Bool {
         !sourcePath.isEmpty
     }

@@ -84,14 +84,6 @@ enum PluralPhrases {
         )
     }
 
-    // MARK: Contact sheet
-
-    static func contactSheetShowing(_ visible: Int, bundle: Bundle = .module) -> String {
-        visible == 1
-            ? String(localized: "Contact sheet showing 1 preview frame from the source.", bundle: bundle)
-            : String(localized: "Contact sheet showing \(String(visible.formatted())) preview frames from the source.", bundle: bundle)
-    }
-
     // MARK: Deduplicate
 
     static func groupsWillBeProcessed(_ count: Int, bundle: Bundle = .module) -> String {

@@ -65,13 +65,7 @@ final class PluralPhraseTests: XCTestCase {
         )
     }
 
-    // MARK: Contact sheet, dedupe, triage
-
-    func testContactSheetLabel() {
-        XCTAssertEqual(PluralPhrases.contactSheetShowing(1), "Contact sheet showing 1 preview frame from the source.")
-        XCTAssertEqual(PluralPhrases.contactSheetShowing(0), "Contact sheet showing 0 preview frames from the source.")
-        XCTAssertEqual(PluralPhrases.contactSheetShowing(9), "Contact sheet showing 9 preview frames from the source.")
-    }
+    // MARK: Dedupe, triage
 
     func testTrustProofGroupSentences() {
         XCTAssertEqual(PluralPhrases.groupsWillBeProcessed(1), "1 group will be processed.")
@@ -240,10 +234,6 @@ final class PluralPhraseTests: XCTestCase {
         XCTAssertEqual(
             PluralPhrases.timelineUnselectedValue(countPhrase: PluralPhrases.copies(2, bundle: de), monthCount: 3, bundle: de),
             "Zeitleiste mit 2 Kopien in 3 Monaten. Keine Auswahl."
-        )
-        XCTAssertEqual(
-            PluralPhrases.contactSheetShowing(1, bundle: de),
-            "Kontaktbogen mit 1 Vorschaubild aus der Quelle."
         )
         XCTAssertEqual(PluralPhrases.groupsWillBeProcessed(1, bundle: de), "1 Gruppe wird bearbeitet.")
         XCTAssertEqual(PluralPhrases.groupsWillBeProcessed(3, bundle: de), "3 Gruppen werden bearbeitet.")
