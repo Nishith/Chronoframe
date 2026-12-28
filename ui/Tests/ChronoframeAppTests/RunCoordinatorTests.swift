@@ -96,7 +96,7 @@ final class RunCoordinatorTests: XCTestCase {
         XCTAssertEqual(route, .organize(.run))
         XCTAssertEqual(harness.runSessionStore.prompt?.kind, .resumePendingJobs)
 
-        coordinator.confirmRunPrompt()
+        harness.runSessionStore.confirmPrompt()
         let finished = await waitForCondition { harness.runSessionStore.summary?.status == .finished }
         XCTAssertTrue(finished)
         XCTAssertEqual(harness.engine.resumeConfigurations.count, 1)
@@ -114,7 +114,7 @@ final class RunCoordinatorTests: XCTestCase {
 
         await coordinator.startTransfer()
         XCTAssertEqual(harness.runSessionStore.prompt?.kind, .confirmTransfer)
-        coordinator.dismissRunPrompt()
+        harness.runSessionStore.dismissPrompt()
         XCTAssertNil(harness.runSessionStore.prompt)
         XCTAssertEqual(harness.runSessionStore.status, .idle)
     }
@@ -218,7 +218,7 @@ final class RunCoordinatorTests: XCTestCase {
 
         await coordinator.startTransfer()
         XCTAssertEqual(harness.runSessionStore.prompt?.kind, .confirmTransfer)
-        coordinator.confirmRunPrompt()
+        harness.runSessionStore.confirmPrompt()
         let finished = await waitForCondition { harness.runSessionStore.summary?.status == .finished }
         XCTAssertTrue(finished)
 
@@ -406,7 +406,7 @@ final class RunCoordinatorTests: XCTestCase {
 
         await coordinator.startTransfer()
         XCTAssertEqual(harness.runSessionStore.prompt?.kind, .confirmTransfer)
-        coordinator.confirmRunPrompt()
+        harness.runSessionStore.confirmPrompt()
         let finished = await waitForCondition { harness.runSessionStore.summary?.status == .finished }
         XCTAssertTrue(finished)
 
@@ -564,7 +564,7 @@ final class RunCoordinatorTests: XCTestCase {
             ))
         ])
         await coordinator.startTransfer()
-        coordinator.confirmRunPrompt()
+        harness.runSessionStore.confirmPrompt()
         _ = await waitForCondition { harness.runSessionStore.summary?.status == .finished }
         _ = await waitForCondition { coordinator.lastTransferOrigin != nil }
     }

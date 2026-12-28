@@ -322,22 +322,6 @@ final class RunCoordinator {
         URL(fileURLWithPath: a).standardizedFileURL.path == URL(fileURLWithPath: b).standardizedFileURL.path
     }
 
-    func confirmRunPrompt() {
-        runSessionStore.confirmPrompt()
-    }
-
-    func confirmRunPromptStartFresh() {
-        runSessionStore.confirmPromptStartFresh()
-    }
-
-    func dismissRunPrompt() {
-        runSessionStore.dismissPrompt()
-    }
-
-    func cancelRun() {
-        runSessionStore.cancelCurrentRun()
-    }
-
     func openDestination() {
         // A run that failed while getting ready has a summary with no destination.
         // Open the folder the Run screen shows (`RunWorkspaceModel.destinationRoot`).

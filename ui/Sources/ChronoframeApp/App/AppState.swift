@@ -808,15 +808,15 @@ final class AppState: ObservableObject {
     }
 
     func confirmRunPrompt() {
-        runCoordinator.confirmRunPrompt()
+        runSessionStore.confirmPrompt()
     }
 
     func confirmRunPromptStartFresh() {
-        runCoordinator.confirmRunPromptStartFresh()
+        runSessionStore.confirmPromptStartFresh()
     }
 
     func dismissRunPrompt() {
-        runCoordinator.dismissRunPrompt()
+        runSessionStore.dismissPrompt()
     }
 
     /// Recompute the trial status shown in Settings (free-trial step 5, T14).
@@ -1032,9 +1032,9 @@ final class AppState: ObservableObject {
     func cancelRun() {
         switch selection {
         case .organize:
-            runCoordinator.cancelRun()
+            runSessionStore.cancelCurrentRun()
         case .photos:
-            runCoordinator.cancelRun()
+            runSessionStore.cancelCurrentRun()
         case .deduplicate:
             deduplicateSessionStore.cancel()
         case .verify:
@@ -1042,14 +1042,14 @@ final class AppState: ObservableObject {
         case .guardian:
             guardianStore.cancelScan()
         case .profiles:
-            runCoordinator.cancelRun()
+            runSessionStore.cancelCurrentRun()
         case .nasLibrary:
             nasWorkspaceStore.stop()
         }
     }
 
     func cancelOrganizeRun() {
-        runCoordinator.cancelRun()
+        runSessionStore.cancelCurrentRun()
     }
 
     func cancelDeduplicateRun() {
