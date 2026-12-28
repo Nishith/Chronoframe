@@ -24,6 +24,19 @@ struct DeduplicateRecentFolderBookmarks {
         )
     }
 
+    func forget(folderPath: String) {
+        preferencesStore.removeBookmark(for: Self.key(for: folderPath))
+    }
+
+    /// Whether two paths name the same place, however they are spelled.
+    static func isSameLocation(_ lhs: String, _ rhs: String) -> Bool {
+        func canonical(_ path: String) -> String {
+            URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
+                .precomposedStringWithCanonicalMapping
+        }
+        return canonical(lhs) == canonical(rhs)
+    }
+
     /// Bookmarks the folder whose run was just recorded, while the app can still
     /// reach it, and drops the bookmarks of entries the list no longer holds.
     func remember(folderPath: String, keeping records: [DeduplicateFolderHistoryRecord]) {

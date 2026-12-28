@@ -10997,6 +10997,23 @@
         }
       }
     },
+    "“%@” was moved or renamed and is now at %@. Chronoframe is using it there." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” was moved or renamed and is now at %@. Chronoframe is using it there."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ wurde verschoben oder umbenannt und befindet sich jetzt unter %@. Chronoframe verwendet den Ordner dort."
+          }
+        }
+      }
+    },
     "“%@” is in the Trash, so Chronoframe stopped using it. Put it back, then choose it again." : {
       "extractionState" : "manual",
       "localizations" : {

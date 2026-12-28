@@ -971,6 +971,42 @@ final class AppStateTests: XCTestCase {
         XCTAssertTrue(harness.folderAccessService.openingAtCalls.isEmpty)
     }
 
+    /// A bookmark follows a renamed folder. Using it where it is now is fine;
+    /// doing that without saying so is not.
+    @MainActor
+    func testUseSaysAFolderWasRenamedAndRecordsItsNewPath() throws {
+        let moved = try makeTemporaryFolder("Photos Old")
+        let oldPath = moved.deletingLastPathComponent().appendingPathComponent("Photos").path
+        let harness = AppStateHarness()
+        let history = UserDefaultsDeduplicateRunHistoryStore(defaults: harness.defaults)
+        _ = history.recordRun(
+            destinationPath: oldPath,
+            summary: DeduplicateCommitSummary(
+                deletedCount: 1, failedCount: 0, bytesReclaimed: 1, receiptPath: nil, hardDelete: false
+            ),
+            completedAt: Date()
+        )
+        let store = DeduplicateSessionStore(engine: harness.deduplicateEngine, runHistoryStore: history)
+        let oldKey = DeduplicateRecentFolderBookmarks.key(for: oldPath)
+        harness.preferencesStore.storeBookmark(FolderBookmark(key: oldKey, path: oldPath, data: Data([0x01])))
+        harness.folderAccessService.resolvedBookmarks[oldKey] = ResolvedFolderBookmark(url: moved)
+        let appState = harness.makeAppState(deduplicateSessionStore: store, performInitialBootstrap: false)
+
+        appState.useDeduplicateHistoryFolder(historyRecord(oldPath))
+
+        XCTAssertEqual(appState.deduplicateDestinationPath, moved.path)
+        XCTAssertEqual(
+            appState.transientErrorMessage,
+            "“Photos” was moved or renamed and is now at \(moved.path). Chronoframe is using it there."
+        )
+        XCTAssertEqual(store.runHistory.map(\.folderPath), [moved.path], "The old row is replaced")
+        XCTAssertEqual(history.load(), store.runHistory)
+        XCTAssertNil(harness.preferencesStore.bookmark(for: oldKey))
+        XCTAssertNotNil(
+            harness.preferencesStore.bookmark(for: DeduplicateRecentFolderBookmarks.key(for: moved.path))
+        )
+    }
+
     @MainActor
     func testRecentFolderBookmarksFollowTheListsCap() {
         let harness = AppStateHarness()

@@ -59,6 +59,11 @@ public final class DeduplicateSessionStore: ObservableObject {
     /// Called when a cleanup is added to the recent folders, while the folder's
     /// security scope is still open.
     public var onRunRecorded: (@MainActor (_ folderPath: String, _ records: [DeduplicateFolderHistoryRecord]) -> Void)?
+
+    /// A recent folder was opened where it was moved or renamed to.
+    public func moveRunHistoryFolder(from oldPath: String, to newPath: String) {
+        runHistory = runHistoryStore.moveRecord(from: oldPath, to: newPath)
+    }
     @Published public private(set) var lastErrorMessage: String?
     @Published public private(set) var issues: [DeduplicateIssue] = []
     @Published public private(set) var preparedCommitPlan: DeduplicationPlan?
@@ -1468,6 +1473,9 @@ public protocol DeduplicateRunHistoryStoring: AnyObject {
         summary: DeduplicateCommitSummary,
         completedAt: Date
     ) -> [DeduplicateFolderHistoryRecord]
+    /// The folder at `oldPath` is now at `newPath`: its row follows, and joins
+    /// a row already there.
+    func moveRecord(from oldPath: String, to newPath: String) -> [DeduplicateFolderHistoryRecord]
 }
 
 public final class UserDefaultsDeduplicateRunHistoryStore: DeduplicateRunHistoryStoring {
@@ -1519,6 +1527,27 @@ public final class UserDefaultsDeduplicateRunHistoryStore: DeduplicateRunHistory
         )
         records.insert(updated, at: 0)
         records = Array(records.prefix(limit))
+        persist(records)
+        return records
+    }
+
+    public func moveRecord(from oldPath: String, to newPath: String) -> [DeduplicateFolderHistoryRecord] {
+        var records = load()
+        guard oldPath != newPath, var moved = records.first(where: { $0.folderPath == oldPath }) else {
+            return records
+        }
+        moved.folderPath = newPath
+        if let existing = records.first(where: { $0.folderPath == newPath }) {
+            let other = moved
+            if existing.lastRunAt > moved.lastRunAt { moved = existing }
+            moved.runCount = existing.runCount + other.runCount
+            moved.totalDeletedCount = existing.totalDeletedCount + other.totalDeletedCount
+            moved.totalFailedCount = existing.totalFailedCount + other.totalFailedCount
+            moved.totalBytesReclaimed = existing.totalBytesReclaimed + other.totalBytesReclaimed
+        }
+        records.removeAll { $0.folderPath == oldPath || $0.folderPath == newPath }
+        records.append(moved)
+        records.sort { $0.lastRunAt > $1.lastRunAt }
         persist(records)
         return records
     }

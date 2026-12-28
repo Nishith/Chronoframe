@@ -1215,9 +1215,22 @@ final class AppState: ObservableObject {
             let bookmark = try folderAccessService.makeBookmark(for: url, key: Self.deduplicateDestinationBookmarkKey)
             preferencesStore.storeBookmark(bookmark)
             preferencesStore.lastDeduplicateDestinationPath = url.path
-            recentDeduplicateBookmarks.store(bookmark, forFolder: path)
+            // The bookmark follows its folder, so the row can name a path the folder has left.
+            let wasMoved = !DeduplicateRecentFolderBookmarks.isSameLocation(path, url.path)
+            if wasMoved {
+                recentDeduplicateBookmarks.forget(folderPath: path)
+                deduplicateSessionStore.moveRunHistoryFolder(from: record.folderPath, to: url.path)
+            }
+            recentDeduplicateBookmarks.store(bookmark, forFolder: wasMoved ? url.path : path)
             resetDeduplicate()
             refreshDeduplicateFolderRules()
+            if wasMoved {
+                transientErrorMessage = AppLocalization.format(
+                    "“%@” was moved or renamed and is now at %@. Chronoframe is using it there.",
+                    URL(fileURLWithPath: path).lastPathComponent,
+                    url.path
+                )
+            }
         } catch {
             transientErrorMessage = UserFacingErrorMessage.message(for: error, context: .setup)
         }
