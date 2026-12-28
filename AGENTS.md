@@ -164,6 +164,7 @@ German localization check:
 ```bash
 xcodebuild -project ui/Chronoframe.xcodeproj -scheme Chronoframe -configuration Debug -derivedDataPath .tmp/ChronoframeDerivedData -destination "platform=macOS,arch=arm64" CODE_SIGNING_ALLOWED=NO SWIFT_EMIT_LOC_STRINGS=YES build
 python3 script/check_german_localization.py --baseline-ref origin/main --stringsdata-directory .tmp/ChronoframeDerivedData/Build/Intermediates.noindex/Chronoframe.build/Debug/ChronoframeApp.build/Objects-normal/arm64
+# for an intended English change, add to the line above: --allow-source-change 'KEY'
 ```
 
 Git pre-commit hook: `git config core.hooksPath script/git-hooks` once per clone. It runs the sub-second guards (staged whitespace, invariant tags, raw animations, `await` in `XCTAssert`, UI-test membership, Photos read-only, test dirs, Verify isolation, recovery helper) on every commit, whichever agent or person makes it. Slow checks stay in CI.
@@ -213,7 +214,7 @@ Do not put non-Swift files (Markdown notes, agent files) inside `ui/Sources/**`:
 
 ### Localization
 
-German ships in both catalogs. Look up a template with `%@` first (`AppLocalization.format`) and fill it in afterwards; never look up an interpolated sentence. Baseline catalog keys must be preserved (the check script fails if one disappears), so retire a key by leaving it in place. A punctuation-only key (a lone em dash) breaks the SwiftPM build only.
+German ships in both catalogs. Look up a template with `%@` first (`AppLocalization.format`) and fill it in afterwards; never look up an interpolated sentence. Baseline catalog keys must be preserved (the check script fails if one disappears), so retire a key by leaving it in place. A punctuation-only key (a lone em dash) breaks the SwiftPM build only. The check's baseline mode fails on any change to an existing entry other than German; when an English value or other metadata is meant to change, name each such key with `--allow-source-change KEY` (repeatable) or `--allow-source-change-file PATH` (one key per line). A listed key that did not change fails, and a removed key always fails (`python3 script/test_german_localization_check.py` covers this).
 
 - App copy lives in `ChronoframeApp/Resources/Localizable.xcstrings`; AppCore uses `LocalizableCore.xcstrings` through `CoreL10n.text`, which explicitly selects that table and its resource bundle. German is covered in both catalogs, including shared native Core model display keys consumed by App views. Keep user paths, names, persisted identifiers and protocol/diagnostic prefixes verbatim.
 - SwiftUI literals localize automatically, but `String` values and AppKit controls do not. Use localized construction for dynamic sentences, complete singular/plural phrases, and explicit app-bundle lookups for model-supplied static keys. Do not assemble English plural suffixes. `AppLocalization.string` resolves app-authored dynamic keys; never apply it to arbitrary user content.

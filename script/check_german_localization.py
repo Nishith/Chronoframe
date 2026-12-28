@@ -11,7 +11,19 @@ from pathlib import Path
 parser = argparse.ArgumentParser(description="Compile German catalogs and verify translation coverage and format arguments.")
 parser.add_argument("--baseline-ref", help="Optional Git ref against which original keys, metadata and other locales must be preserved")
 parser.add_argument("--stringsdata-directory", type=Path, help="Optional Xcode arm64 compiler extraction directory")
+parser.add_argument("--allow-source-change", action="append", default=[], metavar="KEY",
+                    help="With --baseline-ref: a key whose non-German content is meant to differ from the baseline. Repeatable")
+parser.add_argument("--allow-source-change-file", type=Path, metavar="PATH",
+                    help="With --baseline-ref: a file of such keys, one per line")
 args = parser.parse_args()
+allowed = set(args.allow_source_change)
+if args.allow_source_change_file:
+    # Read before the chdir below, so a relative path means what the caller typed.
+    # Lines are taken whole: a key may start or end with a space.
+    allowed.update(line for line in args.allow_source_change_file.read_text(encoding="utf-8").split("\n") if line.strip())
+if allowed and not args.baseline_ref:
+    parser.error("--allow-source-change needs --baseline-ref")
+accepted = set()
 os.chdir(Path(__file__).resolve().parents[1])
 outputs = tempfile.TemporaryDirectory(prefix="chronoframe-german-")
 
@@ -37,13 +49,18 @@ for kind, relative, table in [
     catalogs[kind] = strings
     if args.baseline_ref:
         previous = json.loads(subprocess.check_output(['git', 'show', f'{args.baseline_ref}:{path}']))['strings']
-        assert previous.keys() <= strings.keys()
+        assert previous.keys() <= strings.keys(), ('Removed keys', sorted(previous.keys() - strings.keys()))
         for key, entry in previous.items():
             before, after = copy.deepcopy(entry), copy.deepcopy(strings[key])
             for item in [before, after]:
                 item.get('localizations', {}).pop('de', None)
                 if item.get('localizations') == {}:
                     item.pop('localizations')
+            if before != after and key in allowed:
+                accepted.add(key)
+                german = 'changed too' if entry.get('localizations', {}).get('de') != strings[key].get('localizations', {}).get('de') else 'unchanged, check that it still fits'
+                print(f'{kind}: accepted allowed source change (German {german}): {key!r}')
+                continue
             assert before == after, ('Changed original metadata or another language', key)
     output = Path(outputs.name) / kind
     output.mkdir()
@@ -65,6 +82,7 @@ for kind, relative, table in [
     if args.baseline_ref:
         print(f'{kind}: original metadata and other locales preserved against {args.baseline_ref}')
 
+assert allowed <= accepted, ('Allowed keys with no source change against the baseline; drop them', sorted(allowed - accepted))
 if args.stringsdata_directory is None:
     print('Compiler coverage not checked; pass --stringsdata-directory after building with SWIFT_EMIT_LOC_STRINGS=YES')
     raise SystemExit(0)
