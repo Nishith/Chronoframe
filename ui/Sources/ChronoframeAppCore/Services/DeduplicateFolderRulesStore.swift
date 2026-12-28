@@ -162,7 +162,7 @@ public struct DeduplicateFolderRulesFileStore: DeduplicateFolderRulesStoring {
         }
         guard
             let data = try? Data(contentsOf: url),
-            let rules = try? Self.makeDecoder().decode(DeduplicateFolderRules.self, from: data),
+            let rules = try? DeduplicateStateFile.makeDecoder().decode(DeduplicateFolderRules.self, from: data),
             rules.version == DeduplicateFolderRules.version
         else {
             return .unreadable
@@ -172,7 +172,7 @@ public struct DeduplicateFolderRulesFileStore: DeduplicateFolderRulesStoring {
 
     private func write(_ rules: DeduplicateFolderRules, to url: URL) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let data = try Self.makeEncoder().encode(rules)
+        let data = try DeduplicateStateFile.makeEncoder().encode(rules)
         try data.write(to: url, options: .atomic)
     }
 
@@ -193,21 +193,6 @@ public struct DeduplicateFolderRulesFileStore: DeduplicateFolderRulesStoring {
     }
 
     private func pathFileURL(forFolderPath folderPath: String) -> URL {
-        directory
-            .appendingPathComponent(DeduplicateReviewKeys.folderKey(for: folderPath))
-            .appendingPathExtension("json")
-    }
-
-    private static func makeEncoder() -> JSONEncoder {
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
-        return encoder
-    }
-
-    private static func makeDecoder() -> JSONDecoder {
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return decoder
+        DeduplicateStateFile.url(in: directory, forFolderPath: folderPath)
     }
 }

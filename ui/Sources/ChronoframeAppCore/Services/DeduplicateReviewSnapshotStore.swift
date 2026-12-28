@@ -41,7 +41,7 @@ public struct DeduplicateReviewFileSnapshotStore: DeduplicateReviewSnapshotStori
     public func load(folderPath: String) -> DeduplicateReviewSnapshot? {
         guard
             let data = try? Data(contentsOf: fileURL(forFolderPath: folderPath)),
-            let snapshot = try? Self.makeDecoder().decode(DeduplicateReviewSnapshot.self, from: data),
+            let snapshot = try? DeduplicateStateFile.makeDecoder().decode(DeduplicateReviewSnapshot.self, from: data),
             snapshot.version == DeduplicateReviewSnapshot.version
         else {
             return nil
@@ -55,7 +55,7 @@ public struct DeduplicateReviewFileSnapshotStore: DeduplicateReviewSnapshotStori
             return
         }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let data = try Self.makeEncoder().encode(snapshot)
+        let data = try DeduplicateStateFile.makeEncoder().encode(snapshot)
         try data.write(to: fileURL(forFolderPath: snapshot.folderPath), options: .atomic)
     }
 
@@ -64,19 +64,26 @@ public struct DeduplicateReviewFileSnapshotStore: DeduplicateReviewSnapshotStori
     }
 
     private func fileURL(forFolderPath folderPath: String) -> URL {
+        DeduplicateStateFile.url(in: directory, forFolderPath: folderPath)
+    }
+}
+
+/// The file name and JSON coding shared by the per-folder Deduplicate state stores.
+enum DeduplicateStateFile {
+    static func url(in directory: URL, forFolderPath folderPath: String) -> URL {
         directory
             .appendingPathComponent(DeduplicateReviewKeys.folderKey(for: folderPath))
             .appendingPathExtension("json")
     }
 
-    private static func makeEncoder() -> JSONEncoder {
+    static func makeEncoder() -> JSONEncoder {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.sortedKeys, .prettyPrinted]
         return encoder
     }
 
-    private static func makeDecoder() -> JSONDecoder {
+    static func makeDecoder() -> JSONDecoder {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         return decoder
