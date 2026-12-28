@@ -16,7 +16,7 @@ final class CoveragePushTests: XCTestCase {
         XCTAssertTrue(msg.contains("1,000"))
     }
 
-    func testCopyPlanResultMapsTransfersIntoPendingCopyJobs() {
+    func testCopyPlanResultCountsItsTransfers() {
         let identity = FileIdentity(size: 12, digest: String(repeating: "a", count: 128))
         let transfer = PlannedTransfer(
             sourcePath: "/source/IMG_0001.jpg",
@@ -33,14 +33,6 @@ final class CoveragePushTests: XCTestCase {
         )
 
         XCTAssertEqual(result.transferCount, 1)
-        XCTAssertEqual(result.copyJobs, [
-            CopyJobRecord(
-                sourcePath: transfer.sourcePath,
-                destinationPath: transfer.destinationPath,
-                identity: identity,
-                status: .pending
-            )
-        ])
     }
     
     func testDateClassificationEdgeCases() {

@@ -23,7 +23,7 @@ final class ChronoframeCoreCopyPlanTests: XCTestCase {
         )
 
         XCTAssertEqual(
-            result.copyJobs.map(\.destinationPath),
+            result.transfers.map(\.destinationPath),
             [
                 "/dest/2024/02/14/2024-02-14_003.jpg",
                 "/dest/2024/02/14/2024-02-14_004.jpg",
@@ -61,7 +61,7 @@ final class ChronoframeCoreCopyPlanTests: XCTestCase {
         XCTAssertEqual(result.counts.alreadyInDestinationCount, 1)
         XCTAssertEqual(result.counts.newCount, 2)
         XCTAssertEqual(result.counts.duplicateCount, 1)
-        XCTAssertEqual(result.copyJobs.map(\.destinationPath), [
+        XCTAssertEqual(result.transfers.map(\.destinationPath), [
             "/dest/2024/01/02/2024-01-02_001.jpg",
             "/dest/Unknown_Date/Unknown_001.mov",
             "/dest/Duplicate/2024/01/02/2024-01-02_001.mov",
@@ -82,7 +82,7 @@ final class ChronoframeCoreCopyPlanTests: XCTestCase {
             destinationRoot: "/dest"
         )
 
-        XCTAssertEqual(result.copyJobs.map(\.destinationPath), ["/dest/2024/02/14/2024-02-14_1000.jpg"])
+        XCTAssertEqual(result.transfers.map(\.destinationPath), ["/dest/2024/02/14/2024-02-14_1000.jpg"])
         XCTAssertEqual(result.infoMessages, [])
         XCTAssertEqual(
             result.warningMessages,
@@ -103,7 +103,7 @@ final class ChronoframeCoreCopyPlanTests: XCTestCase {
             destinationRoot: "/dest"
         )
 
-        let destinations = result.copyJobs.map(\.destinationPath)
+        let destinations = result.transfers.map(\.destinationPath)
         XCTAssertEqual(destinations.first, "/dest/2026/04/19/2026-04-19_0001.jpg")
         XCTAssertEqual(destinations[998], "/dest/2026/04/19/2026-04-19_0999.jpg")
         XCTAssertEqual(destinations[999], "/dest/2026/04/19/2026-04-19_1000.jpg")
@@ -131,7 +131,7 @@ final class ChronoframeCoreCopyPlanTests: XCTestCase {
             destinationRoot: "/dest"
         )
 
-        XCTAssertEqual(result.copyJobs.map(\.destinationPath), ["/dest/2024/02/14/2024-02-14_1001.jpg"])
+        XCTAssertEqual(result.transfers.map(\.destinationPath), ["/dest/2024/02/14/2024-02-14_1001.jpg"])
         XCTAssertEqual(result.warningMessages, [])
         XCTAssertEqual(result.infoMessages, [])
     }
@@ -242,8 +242,8 @@ final class ChronoframeCoreCopyPlanTests: XCTestCase {
         )
 
         XCTAssertEqual(result.counts.hashErrorCount, 1)
-        XCTAssertEqual(result.copyJobs.count, 1)
-        XCTAssertEqual(result.copyJobs.first?.destinationPath, "/dest/2024/03/01/2024-03-01_001.jpg")
+        XCTAssertEqual(result.transfers.count, 1)
+        XCTAssertEqual(result.transfers.first?.destinationPath, "/dest/2024/03/01/2024-03-01_001.jpg")
     }
 
     func testCopyPlanResultDecodesLegacyPayloadWithMissingOptionalArrays() throws {
@@ -343,7 +343,7 @@ final class ChronoframeCoreCopyPlanTests: XCTestCase {
             destinationRoot: "/dest"
         )
         XCTAssertEqual(
-            result.copyJobs.map(\.destinationPath),
+            result.transfers.map(\.destinationPath),
             ["/dest/2024/05/01/2024-05-01_20240501123457.jpg"]
         )
         XCTAssertEqual(result.sequenceState.primaryByDate["2024-05-01"], 20_240_501_123_457)
@@ -366,9 +366,9 @@ final class ChronoframeCoreCopyPlanTests: XCTestCase {
             destinationSnapshot: destinationSnapshot,
             destinationRoot: "/dest"
         )
-        XCTAssertEqual(result.copyJobs.count, 3)
-        XCTAssertEqual(Set(result.copyJobs.map(\.destinationPath)).count, 3)
-        XCTAssertFalse(result.copyJobs.contains { $0.destinationPath.contains("_-") })
+        XCTAssertEqual(result.transfers.count, 3)
+        XCTAssertEqual(Set(result.transfers.map(\.destinationPath)).count, 3)
+        XCTAssertFalse(result.transfers.contains { $0.destinationPath.contains("_-") })
     }
 
     func testBuildDoesNotOverflowMidBatchOrOnNegativeExistingSequence() {
@@ -390,10 +390,10 @@ final class ChronoframeCoreCopyPlanTests: XCTestCase {
             destinationSnapshot: nearMaxSnapshot,
             destinationRoot: "/dest"
         )
-        XCTAssertEqual(result.copyJobs.count, 4)
-        XCTAssertEqual(Set(result.copyJobs.map(\.destinationPath)).count, 4)
-        XCTAssertFalse(result.copyJobs.contains { $0.destinationPath.contains("_-") })
-        XCTAssertTrue(result.copyJobs.contains { $0.destinationPath == "/dest/2024/05/02/2024-05-02_001.jpg" })
+        XCTAssertEqual(result.transfers.count, 4)
+        XCTAssertEqual(Set(result.transfers.map(\.destinationPath)).count, 4)
+        XCTAssertFalse(result.transfers.contains { $0.destinationPath.contains("_-") })
+        XCTAssertTrue(result.transfers.contains { $0.destinationPath == "/dest/2024/05/02/2024-05-02_001.jpg" })
 
         // Boundary check: maxTrackableSequence is tracked; maxTrackableSequence + 1 is ignored.
         let maxTrackable = DestinationIndexSnapshot.maxTrackableSequence

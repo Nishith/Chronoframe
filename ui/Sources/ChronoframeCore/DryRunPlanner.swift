@@ -43,10 +43,6 @@ public struct DryRunPlanningResult: Equatable, Sendable {
         self.completeStatus = completeStatus
     }
 
-    public var copyJobs: [CopyJobRecord] {
-        copyPlan.copyJobs
-    }
-
     public var transfers: [PlannedTransfer] {
         copyPlan.transfers
     }

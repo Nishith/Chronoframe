@@ -222,7 +222,7 @@ final class TakeoutPlannerDatesTests: XCTestCase {
             XCTAssertTrue(try XCTUnwrap(row.plannedDestinationPath).contains("/2024/11/02/"))
             XCTAssertEqual(row.alternativeDate, DateReviewAlternative(date: takeoutDay, source: .takeoutMetadata))
             XCTAssertTrue(row.issues.contains(.conflictingDates))
-            XCTAssertTrue(try XCTUnwrap(result.copyJobs.first?.destinationPath).contains("/2024/11/02/"))
+            XCTAssertTrue(try XCTUnwrap(result.transfers.first?.destinationPath).contains("/2024/11/02/"))
         }
 
         // Choosing the alternative is the existing override path.

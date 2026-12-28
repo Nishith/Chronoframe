@@ -266,7 +266,7 @@ final class ChronoframeCoreBatchClockDateTests: XCTestCase {
         ).plan(sourceRoot: roots.source, destinationRoot: roots.destination)
 
         XCTAssertEqual(
-            result.copyJobs.map(\.destinationPath),
+            result.transfers.map(\.destinationPath),
             [roots.destination.appendingPathComponent("2024/06/15/2024-06-15_001.jpg").path]
         )
         let item = try XCTUnwrap(result.previewReviewItems.first)
@@ -290,7 +290,7 @@ final class ChronoframeCoreBatchClockDateTests: XCTestCase {
         ).plan(sourceRoot: roots.source, destinationRoot: roots.destination, folderStructure: .yyyyMonEvent)
 
         XCTAssertEqual(
-            result.copyJobs.map(\.destinationPath),
+            result.transfers.map(\.destinationPath),
             [roots.destination.appendingPathComponent("2024/Jun/June Trip/2024-06-14_001.jpg").path]
         )
         let item = try XCTUnwrap(result.previewReviewItems.first)
@@ -304,7 +304,7 @@ final class ChronoframeCoreBatchClockDateTests: XCTestCase {
             dateResolver: FileDateResolver(metadataReader: ModelReportingReader(photoDates: [:], videoDate: nil))
         ).plan(sourceRoot: roots.source, destinationRoot: roots.destination)
         XCTAssertEqual(
-            plain.copyJobs.map(\.destinationPath),
+            plain.transfers.map(\.destinationPath),
             [roots.destination.appendingPathComponent("2024/06/14/2024-06-14_001.jpg").path]
         )
     }

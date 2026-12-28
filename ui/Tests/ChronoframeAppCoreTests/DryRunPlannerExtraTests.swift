@@ -18,7 +18,7 @@ final class DryRunPlannerExtraTests: XCTestCase {
             )
         )
         
-        XCTAssertEqual(result.copyJobs.count, 0)
+        XCTAssertEqual(result.transfers.count, 0)
         XCTAssertEqual(result.transfers.count, 0)
         XCTAssertEqual(result.transferCount, 0)
         XCTAssertEqual(result.counts.newCount, 0)

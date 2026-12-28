@@ -314,8 +314,8 @@ final class ChronoframeCoreBatchClockParityTests: XCTestCase {
         try scenario.apply(preview, correction: correction, batchID: batchID)
         let during = try scenario.plan(.yyyyMonEvent)
         XCTAssertNotEqual(
-            during.copyJobs.map(\.destinationPath).sorted(),
-            before.copyJobs.map(\.destinationPath).sorted()
+            during.transfers.map(\.destinationPath).sorted(),
+            before.transfers.map(\.destinationPath).sorted()
         )
 
         let undone = try scenario.undo(batchID)
@@ -332,8 +332,8 @@ final class ChronoframeCoreBatchClockParityTests: XCTestCase {
             before.previewReviewItems.sorted { $0.sourcePath < $1.sourcePath }
         )
         XCTAssertEqual(
-            after.copyJobs.map(\.destinationPath).sorted(),
-            before.copyJobs.map(\.destinationPath).sorted()
+            after.transfers.map(\.destinationPath).sorted(),
+            before.transfers.map(\.destinationPath).sorted()
         )
     }
 
@@ -401,8 +401,8 @@ final class ChronoframeCoreBatchClockParityTests: XCTestCase {
 
         let during = try scenario.plan(.yyyyMonEvent)
         XCTAssertNotEqual(
-            during.copyJobs.map(\.destinationPath).sorted(),
-            before.copyJobs.map(\.destinationPath).sorted(),
+            during.transfers.map(\.destinationPath).sorted(),
+            before.transfers.map(\.destinationPath).sorted(),
             "the batch must change the plan, or this test proves nothing"
         )
 
@@ -418,8 +418,8 @@ final class ChronoframeCoreBatchClockParityTests: XCTestCase {
             before.previewReviewItems.sorted { $0.sourcePath < $1.sourcePath }
         )
         XCTAssertEqual(
-            after.copyJobs.map(\.destinationPath).sorted(),
-            before.copyJobs.map(\.destinationPath).sorted()
+            after.transfers.map(\.destinationPath).sorted(),
+            before.transfers.map(\.destinationPath).sorted()
         )
     }
 

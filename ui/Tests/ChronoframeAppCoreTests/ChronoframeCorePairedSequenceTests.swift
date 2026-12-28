@@ -40,7 +40,7 @@ final class ChronoframeCorePairedSequenceTests: XCTestCase {
         )
 
         XCTAssertEqual(
-            result.copyJobs.map(\.destinationPath),
+            result.transfers.map(\.destinationPath),
             [
                 "/dest/2024/06/15/2024-06-15_001.JPG",
                 "/dest/2024/06/15/2024-06-15_002.JPG",
@@ -72,7 +72,7 @@ final class ChronoframeCorePairedSequenceTests: XCTestCase {
         )
 
         XCTAssertEqual(
-            result.copyJobs.map { URL(fileURLWithPath: $0.destinationPath).deletingPathExtension().lastPathComponent },
+            result.transfers.map { URL(fileURLWithPath: $0.destinationPath).deletingPathExtension().lastPathComponent },
             ["2024-06-15_001", "2024-06-15_002", "2024-06-15_003", "2024-06-15_004", "2024-06-15_005", "2024-06-15_006"]
         )
     }
@@ -91,7 +91,7 @@ final class ChronoframeCorePairedSequenceTests: XCTestCase {
             destinationRoot: "/dest"
         )
 
-        let names = result.copyJobs.map { URL(fileURLWithPath: $0.destinationPath).lastPathComponent }
+        let names = result.transfers.map { URL(fileURLWithPath: $0.destinationPath).lastPathComponent }
         XCTAssertEqual(names, ["2024-06-15_001.CR3", "2024-06-15_001.JPG", "2024-06-15_002.jpg"])
         XCTAssertEqual(Set(names.map { $0.lowercased() }).count, names.count, "no two destinations may differ only by case")
     }
@@ -108,7 +108,7 @@ final class ChronoframeCorePairedSequenceTests: XCTestCase {
         )
 
         XCTAssertEqual(
-            result.copyJobs.map(\.destinationPath),
+            result.transfers.map(\.destinationPath),
             ["/dest/2024/06/15/2024-06-15_001.CR3", "/dest/2024/06/16/2024-06-16_001.JPG"]
         )
     }
@@ -129,7 +129,7 @@ final class ChronoframeCorePairedSequenceTests: XCTestCase {
         )
 
         XCTAssertEqual(
-            result.copyJobs.map { URL(fileURLWithPath: $0.destinationPath).lastPathComponent },
+            result.transfers.map { URL(fileURLWithPath: $0.destinationPath).lastPathComponent },
             ["2024-06-15_001.CR3", "2024-06-15_001.JPG", "2024-06-15_002.jpg", "2024-06-15_001.HEIC"]
         )
         XCTAssertEqual(result.sequenceState.primaryByDate["2024-06-15"], 2)
@@ -148,7 +148,7 @@ final class ChronoframeCorePairedSequenceTests: XCTestCase {
         )
 
         XCTAssertEqual(
-            result.copyJobs.map(\.destinationPath),
+            result.transfers.map(\.destinationPath),
             [
                 "/dest/2024/06/15/2024-06-15_001.CR3",
                 "/dest/2024/06/16/2024-06-16_001.JPG",
@@ -175,7 +175,7 @@ final class ChronoframeCorePairedSequenceTests: XCTestCase {
         )
 
         XCTAssertEqual(
-            result.copyJobs.map { URL(fileURLWithPath: $0.destinationPath).lastPathComponent },
+            result.transfers.map { URL(fileURLWithPath: $0.destinationPath).lastPathComponent },
             [
                 "2024-06-15_996.CR3", "2024-06-15_996.JPG",
                 "2024-06-15_997.CR3", "2024-06-15_997.JPG",
@@ -197,9 +197,9 @@ final class ChronoframeCorePairedSequenceTests: XCTestCase {
         let async = try await DryRunPlanner().planAsync(sourceRoot: sourceRoot, destinationRoot: destinationRoot)
 
         for result in [serial, async] {
-            let destinations = result.copyJobs.map(\.destinationPath)
+            let destinations = result.transfers.map(\.destinationPath)
             func stem(ofSourceNamed name: String) throws -> String {
-                let job = try XCTUnwrap(result.copyJobs.first { $0.sourcePath.hasSuffix(name) })
+                let job = try XCTUnwrap(result.transfers.first { $0.sourcePath.hasSuffix(name) })
                 return URL(fileURLWithPath: job.destinationPath).deletingPathExtension().lastPathComponent
             }
             XCTAssertEqual(destinations.count, 3)
@@ -233,7 +233,7 @@ final class ChronoframeCorePairedSequenceTests: XCTestCase {
         let async = try await DryRunPlanner().planAsync(sourceRoot: sourceRoot, destinationRoot: destinationRoot)
 
         for result in [serial, async] {
-            let stems = Set(result.copyJobs.map {
+            let stems = Set(result.transfers.map {
                 URL(fileURLWithPath: $0.destinationPath).deletingPathExtension().lastPathComponent
             })
             XCTAssertEqual(stems, ["2024-06-15_996", "2024-06-15_997", "2024-06-15_998"])

@@ -73,12 +73,12 @@ final class PhotosCaptureDateTests: XCTestCase {
             XCTAssertEqual(try FileIdentityHasher().hashIdentity(at: URL(fileURLWithPath: path)), hint.identity)
         }
         let result = try await DryRunPlanner().planAsync(sourceRoot: staging, destinationRoot: destination, sourceDateHints: receipt.sourceDateHints)
-        XCTAssertEqual(result.copyJobs.count, 2)
-        for job in result.copyJobs {
+        XCTAssertEqual(result.transfers.count, 2)
+        for job in result.transfers {
             XCTAssertEqual(URL(fileURLWithPath: job.destinationPath).deletingLastPathComponent().path, destination.appendingPathComponent(folder).path)
         }
         let finalReceipt = try await transfer(staging: staging, destination: destination, hints: receipt.sourceDateHints)
-        XCTAssertEqual(Set(finalReceipt.transfers.map(\.dest)), Set(result.copyJobs.map(\.destinationPath)))
+        XCTAssertEqual(Set(finalReceipt.transfers.map(\.dest)), Set(result.transfers.map(\.destinationPath)))
         for item in finalReceipt.transfers {
             XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: item.source)), try Data(contentsOf: URL(fileURLWithPath: item.dest)))
             XCTAssertEqual(try FileIdentityHasher().hashIdentity(at: URL(fileURLWithPath: item.dest)).rawValue, item.hash)
@@ -197,7 +197,7 @@ final class PhotosCaptureDateTests: XCTestCase {
                 sourceDateHints: receipt.sourceDateHints
             )
             XCTAssertEqual(result.previewReviewItems.first?.dateSource, .photosAsset)
-            XCTAssertTrue(try XCTUnwrap(result.copyJobs.first).destinationPath.contains(folder), "UTC\(seconds / 3600)")
+            XCTAssertTrue(try XCTUnwrap(result.transfers.first).destinationPath.contains(folder), "UTC\(seconds / 3600)")
         }
     }
 
@@ -208,7 +208,7 @@ final class PhotosCaptureDateTests: XCTestCase {
         try writeMovie(at: clip, date: "2026-01-30T12:34:56-0800")
         let result = try DryRunPlanner().plan(sourceRoot: source, destinationRoot: root.appendingPathComponent("destination"))
         XCTAssertEqual(result.previewReviewItems.first?.dateSource, .videoMetadata)
-        XCTAssertTrue(try XCTUnwrap(result.copyJobs.first).destinationPath.contains("2026/01/30"))
+        XCTAssertTrue(try XCTUnwrap(result.transfers.first).destinationPath.contains("2026/01/30"))
     }
 
     @MainActor
@@ -237,7 +237,7 @@ final class PhotosCaptureDateTests: XCTestCase {
         ]), to: staging)
         let result = try DryRunPlanner().plan(sourceRoot: staging, destinationRoot: root.appendingPathComponent("destination"), sourceDateHints: exported.sourceDateHints)
         XCTAssertEqual(result.previewReviewItems.first?.dateSource, .filename)
-        XCTAssertTrue(try XCTUnwrap(result.copyJobs.first).destinationPath.contains("2024/07/17"))
+        XCTAssertTrue(try XCTUnwrap(result.transfers.first).destinationPath.contains("2024/07/17"))
     }
 
     func testPlanningRejectsChangedPreparedBytesEvenWhenSizeAndMtimeMatch() async throws {
@@ -316,7 +316,7 @@ final class PhotosCaptureDateTests: XCTestCase {
         let result = try DryRunPlanner().plan(sourceRoot: staging, destinationRoot: destination,
             sourceDateHints: [SourceDateHint.pathKey(for: file.path): hint])
         XCTAssertEqual(result.previewReviewItems.first?.dateSource, .userOverride)
-        XCTAssertTrue(try XCTUnwrap(result.copyJobs.first).destinationPath.contains("2024/07/17"))
+        XCTAssertTrue(try XCTUnwrap(result.transfers.first).destinationPath.contains("2024/07/17"))
     }
 
     func testPlannerFlagsHintedFileWhoseSavedDatesDisagree() throws {
@@ -350,7 +350,7 @@ final class PhotosCaptureDateTests: XCTestCase {
         XCTAssertTrue(item.issues.contains(.conflictingDates))
         XCTAssertTrue(item.needsAttention)
         XCTAssertEqual(item.alternativeDate, DateReviewAlternative(date: filenameDate, source: .filename))
-        XCTAssertTrue(try XCTUnwrap(result.copyJobs.first).destinationPath.contains("2001/07/14"))
+        XCTAssertTrue(try XCTUnwrap(result.transfers.first).destinationPath.contains("2001/07/14"))
     }
 
     func testPreparedPhotosOriginalWithDisagreeingDatesIsFlaggedThroughItsHint() async throws {
@@ -374,7 +374,7 @@ final class PhotosCaptureDateTests: XCTestCase {
         XCTAssertEqual(item.dateSource, .photoMetadata)
         XCTAssertTrue(item.issues.contains(.conflictingDates))
         XCTAssertEqual(item.alternativeDate?.source, .filename)
-        XCTAssertTrue(try XCTUnwrap(result.copyJobs.first).destinationPath.contains("2001/07/14"))
+        XCTAssertTrue(try XCTUnwrap(result.transfers.first).destinationPath.contains("2001/07/14"))
     }
 
     func testHintSavedBeforeReviewFieldsStillDecodesAndPlansUnflagged() throws {

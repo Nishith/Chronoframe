@@ -48,7 +48,7 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
         }
 
         let result = try DryRunPlanner().plan(sourceRoot: sourceRoot, destinationRoot: destinationRoot)
-        let destinations = result.copyJobs.map(\.destinationPath)
+        let destinations = result.transfers.map(\.destinationPath)
 
         XCTAssertEqual(destinations.first, destinationRoot.appendingPathComponent("2026/04/19/2026-04-19_0001.jpg").path)
         XCTAssertEqual(destinations[998], destinationRoot.appendingPathComponent("2026/04/19/2026-04-19_0999.jpg").path)
@@ -81,7 +81,7 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
         let result = try DryRunPlanner().plan(sourceRoot: sourceRoot, destinationRoot: destinationRoot)
 
         XCTAssertEqual(
-            result.copyJobs.map(\.destinationPath),
+            result.transfers.map(\.destinationPath),
             [destinationRoot.appendingPathComponent("2024/02/14/2024-02-14_1000.jpg").path]
         )
         XCTAssertEqual(result.infoMessages, [])
@@ -175,7 +175,7 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
         XCTAssertEqual(result.previewReviewItems.first?.identityRawValue, identity.rawValue)
         XCTAssertEqual(URL(fileURLWithPath: result.previewReviewItems.first?.sourcePath ?? "").standardizedFileURL.path, sourceFile.standardizedFileURL.path)
         XCTAssertEqual(
-            result.copyJobs.map(\.destinationPath),
+            result.transfers.map(\.destinationPath),
             [destinationRoot.appendingPathComponent("2024/Apr/April Trip/2024-04-30_001.jpg").path]
         )
         let reviewItem = try XCTUnwrap(result.previewReviewItems.first)
@@ -210,7 +210,7 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
         XCTAssertTrue(item.needsAttention)
         XCTAssertEqual(item.alternativeDate?.date, makeDate("2019-07-14"))
         XCTAssertEqual(item.alternativeDate?.source, .filename)
-        XCTAssertTrue(try XCTUnwrap(result.copyJobs.first?.destinationPath).contains("/2001/07/14/"))
+        XCTAssertTrue(try XCTUnwrap(result.transfers.first?.destinationPath).contains("/2001/07/14/"))
     }
 
     func testPlannerClearsAnAcceptedConflictWithoutChangingDateSourceOrDestination() throws {
@@ -253,7 +253,7 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
         XCTAssertEqual(item.resolvedDate, metadataDate)
         XCTAssertEqual(item.dateSource, .photoMetadata)
         XCTAssertEqual(item.dateConfidence, flagged.dateConfidence)
-        XCTAssertTrue(try XCTUnwrap(result.copyJobs.first?.destinationPath).contains("/2001/07/14/"))
+        XCTAssertTrue(try XCTUnwrap(result.transfers.first?.destinationPath).contains("/2001/07/14/"))
     }
 
     func testPlannerCarriesMetadataOffsetIntoReviewItem() throws {
@@ -292,7 +292,7 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
         )
 
         XCTAssertEqual(
-            result.copyJobs.map { URL(fileURLWithPath: $0.destinationPath).pathComponents.suffix(2).first },
+            result.transfers.map { URL(fileURLWithPath: $0.destinationPath).pathComponents.suffix(2).first },
             ["Beach Day", "Beach Day"],
             "Suggestions are review metadata only; existing source-folder event routing remains the applied path until the user saves an override."
         )
@@ -331,8 +331,8 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
         XCTAssertEqual(serial.warningMessages, parallel.warningMessages)
         XCTAssertEqual(serial.infoMessages, parallel.infoMessages)
         XCTAssertEqual(
-            normalize(serial.copyJobs, sourceRoot: serialRoots.source, destinationRoot: serialRoots.destination),
-            normalize(parallel.copyJobs, sourceRoot: parallelRoots.source, destinationRoot: parallelRoots.destination)
+            normalize(serial.transfers, sourceRoot: serialRoots.source, destinationRoot: serialRoots.destination),
+            normalize(parallel.transfers, sourceRoot: parallelRoots.source, destinationRoot: parallelRoots.destination)
         )
         XCTAssertEqual(
             try normalizedCacheRows(namespace: .source, destinationRoot: serialRoots.destination, sourceRoot: serialRoots.source),
@@ -519,12 +519,12 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
         XCTAssertEqual(result.counts.newCount, expected.counts.classificationNew, scenario)
         XCTAssertEqual(result.counts.duplicateCount, expected.counts.classificationDuplicates, scenario)
         XCTAssertEqual(result.counts.hashErrorCount, expected.counts.classificationErrors, scenario)
-        XCTAssertEqual(result.copyJobs.count, expected.counts.copyPlanReady, scenario)
+        XCTAssertEqual(result.transfers.count, expected.counts.copyPlanReady, scenario)
         XCTAssertEqual(result.completeStatus, expected.counts.completeStatus, scenario)
         XCTAssertEqual(result.warningMessages, expected.warningMessages, scenario)
 
         XCTAssertEqual(
-            normalize(result.copyJobs, sourceRoot: sourceRoot, destinationRoot: destinationRoot),
+            normalize(result.transfers, sourceRoot: sourceRoot, destinationRoot: destinationRoot),
             expected.reportRows,
             scenario
         )
@@ -559,7 +559,7 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
     }
 
     private func normalize(
-        _ rows: [CopyJobRecord],
+        _ rows: [PlannedTransfer],
         sourceRoot: URL,
         destinationRoot: URL
     ) -> [ExpectedReportRow] {
@@ -568,7 +568,7 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
                 source: normalizePath($0.sourcePath, sourceRoot: sourceRoot, destinationRoot: destinationRoot),
                 destination: normalizePath($0.destinationPath, sourceRoot: sourceRoot, destinationRoot: destinationRoot),
                 hash: $0.identity.rawValue,
-                status: $0.status.rawValue
+                status: CopyJobStatus.pending.rawValue
             )
         }
     }
@@ -688,8 +688,8 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
         XCTAssertEqual(serial.warningMessages, parallel.warningMessages)
         XCTAssertEqual(serial.infoMessages, parallel.infoMessages)
         XCTAssertEqual(
-            normalize(serial.copyJobs, sourceRoot: serialRoots.source, destinationRoot: serialRoots.destination),
-            normalize(parallel.copyJobs, sourceRoot: parallelRoots.source, destinationRoot: parallelRoots.destination)
+            normalize(serial.transfers, sourceRoot: serialRoots.source, destinationRoot: serialRoots.destination),
+            normalize(parallel.transfers, sourceRoot: parallelRoots.source, destinationRoot: parallelRoots.destination)
         )
     }
 
@@ -719,7 +719,7 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
         XCTAssertGreaterThan(sync.takeout.datesOffered, 0)
         XCTAssertGreaterThan(sync.takeout.unmatched, 0)
         XCTAssertEqual(sync.previewReviewItems, async.previewReviewItems)
-        XCTAssertEqual(sync.copyJobs.map(\.destinationPath), async.copyJobs.map(\.destinationPath))
+        XCTAssertEqual(sync.transfers.map(\.destinationPath), async.transfers.map(\.destinationPath))
         XCTAssertEqual(
             sync.exclusions.listed.sorted { $0.path < $1.path },
             async.exclusions.listed.sorted { $0.path < $1.path }

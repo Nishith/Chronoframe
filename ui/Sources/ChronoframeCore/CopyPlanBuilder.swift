@@ -95,17 +95,6 @@ public struct CopyPlanResult: Equatable, Codable, Sendable {
     public var transferCount: Int {
         transfers.count
     }
-
-    public var copyJobs: [CopyJobRecord] {
-        transfers.map { transfer in
-            CopyJobRecord(
-                sourcePath: transfer.sourcePath,
-                destinationPath: transfer.destinationPath,
-                identity: transfer.identity,
-                status: .pending
-            )
-        }
-    }
 }
 
 public enum CopyPlanBuilder {
