@@ -3,15 +3,13 @@ set -euo pipefail
 
 MODE="${1:-run}"
 APP_NAME="Chronoframe"
-BUNDLE_ID="com.nishith.chronoframe"
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 UI_DIR="$ROOT_DIR/ui"
 APP_BUNDLE="$UI_DIR/build/$APP_NAME.app"
-APP_BINARY="$APP_BUNDLE/Contents/MacOS/$APP_NAME"
 
 usage() {
-  echo "usage: $0 [run|--debug|--logs|--telemetry|--verify]" >&2
+  echo "usage: $0 [run|--debug|--logs|--verify]" >&2
 }
 
 stop_app() {
@@ -45,7 +43,7 @@ verify_app() {
 }
 
 case "$MODE" in
-  run|--debug|debug|--logs|logs|--telemetry|telemetry|--verify|verify)
+  run|--debug|debug|--logs|logs|--verify|verify)
     ;;
   *)
     usage
@@ -69,11 +67,6 @@ case "$MODE" in
     open_app
     verify_app
     /usr/bin/log stream --info --style compact --predicate "process == \"$APP_NAME\""
-    ;;
-  --telemetry|telemetry)
-    open_app
-    verify_app
-    /usr/bin/log stream --info --style compact --predicate "subsystem == \"$BUNDLE_ID\""
     ;;
   --verify|verify)
     open_app
