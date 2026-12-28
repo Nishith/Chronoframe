@@ -15,7 +15,7 @@ final class UndoResultScreenTests: XCTestCase {
         metrics: RunMetrics = RunMetrics(),
         stopReason: RunStopReason? = nil,
         error: String? = nil,
-        task: String = "Revert complete",
+        task: String = "Undo complete",
         mode: RunMode = .revert
     ) -> RunWorkspaceModel {
         RunWorkspaceModel(

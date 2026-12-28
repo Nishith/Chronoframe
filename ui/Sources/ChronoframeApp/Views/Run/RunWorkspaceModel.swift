@@ -745,7 +745,7 @@ struct RunWorkspaceModel {
 
     /// Value of the hero's "Now" line. An empty or idle task reads as "Not started".
     var nowSummaryValue: String {
-        // The engine's "Revert complete" would contradict the hero (D-FAA-197).
+        // The engine's "Undo complete" would contradict the hero (D-FAA-197).
         if undoProblem != nil || (context.status == .reverted && outcomeMetrics.unavailableCount > 0) {
             return heroState.title
         }

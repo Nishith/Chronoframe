@@ -1464,7 +1464,7 @@ final class RunSessionStoreTests: XCTestCase {
             .appendingPathComponent("audit_receipt.json")
         let summary = RunSummary(
             status: .reverted,
-            title: "Revert complete",
+            title: "Undo complete",
             metrics: RunMetrics(revertedCount: 2, skippedCount: 1, missingCount: 3),
             artifacts: RunArtifactPaths(destinationRoot: tempDestinationURL.path, reportPath: receiptURL.path)
         )
@@ -1498,8 +1498,8 @@ final class RunSessionStoreTests: XCTestCase {
         XCTAssertEqual(store.metrics.skippedCount, 1)
         XCTAssertEqual(store.metrics.missingCount, 3)
         XCTAssertEqual(store.artifacts.reportPath, receiptURL.path)
-        XCTAssertTrue(store.logLines.contains("Revert complete: 2 reverted, 1 preserved, 3 already missing."))
-        XCTAssertTrue(store.logLines.contains("Finished: Revert complete"))
+        XCTAssertTrue(store.logLines.contains("Undo complete: 2 removed, 1 kept, 3 already missing."))
+        XCTAssertTrue(store.logLines.contains("Finished: Undo complete"))
     }
 
     @MainActor
@@ -1510,7 +1510,7 @@ final class RunSessionStoreTests: XCTestCase {
                 .appendingPathComponent("audit_receipt.json")
             let summary = RunSummary(
                 status: .reverted,
-                title: "Revert complete",
+                title: "Undo complete",
                 metrics: RunMetrics(revertedCount: 2, skippedCount: 1, missingCount: 3, unavailableCount: unavailable),
                 artifacts: RunArtifactPaths(destinationRoot: tempDestinationURL.path, reportPath: receiptURL.path)
             )
@@ -1540,11 +1540,11 @@ final class RunSessionStoreTests: XCTestCase {
         }
 
         let none = try await logLines(unavailable: 0)
-        XCTAssertTrue(none.contains("Revert complete: 2 reverted, 1 preserved, 3 already missing."))
+        XCTAssertTrue(none.contains("Undo complete: 2 removed, 1 kept, 3 already missing."))
         XCTAssertFalse(none.contains { $0.contains("couldn't be checked") })
 
         let some = try await logLines(unavailable: 2)
-        XCTAssertTrue(some.contains("Revert complete: 2 reverted, 1 preserved, 3 already missing, 2 couldn't be checked."))
+        XCTAssertTrue(some.contains("Undo complete: 2 removed, 1 kept, 3 already missing, 2 couldn't be checked."))
     }
 
     /// A direct destination mutation (here: revert) on a network volume must
@@ -1561,7 +1561,7 @@ final class RunSessionStoreTests: XCTestCase {
             .appendingPathComponent("audit_receipt.json")
         let summary = RunSummary(
             status: .reverted,
-            title: "Revert complete",
+            title: "Undo complete",
             metrics: RunMetrics(revertedCount: 1, skippedCount: 0, missingCount: 0),
             artifacts: RunArtifactPaths(destinationRoot: tempDestinationURL.path, reportPath: receiptURL.path)
         )

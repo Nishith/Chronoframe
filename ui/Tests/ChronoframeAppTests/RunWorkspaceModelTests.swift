@@ -988,7 +988,7 @@ final class RunWorkspaceModelTests: XCTestCase {
             status: .reverted,
             metrics: RunMetrics(revertedCount: 4, unavailableCount: 2),
             outcomeRecordPath: nil,
-            taskTitle: "Revert complete"
+            taskTitle: "Undo complete"
         )
         XCTAssertEqual(partial.heroState.title, "Undo not finished")
         XCTAssertEqual(partial.nowSummaryValue, "Undo not finished")
@@ -1061,12 +1061,12 @@ final class RunWorkspaceModelTests: XCTestCase {
         XCTAssertNotEqual(hero.tone, .success)
         XCTAssertNotEqual(hero.badgeTitle, "Undone")
 
-        // The hero's "Now" row shows the hero title, not the engine's "Revert complete".
+        // The hero's "Now" row shows the hero title, not the engine's "Undo complete".
         let engineTitled = outcomeModel(
             status: .reverted,
             metrics: RunMetrics(revertedCount: 0, unavailableCount: 5),
             outcomeRecordPath: nil,
-            taskTitle: "Revert complete"
+            taskTitle: "Undo complete"
         )
         XCTAssertEqual(engineTitled.nowSummaryValue, "Undo not finished")
         // With nothing unavailable the row is exactly the engine title, as before.
@@ -1074,9 +1074,9 @@ final class RunWorkspaceModelTests: XCTestCase {
             status: .reverted,
             metrics: RunMetrics(revertedCount: 4),
             outcomeRecordPath: nil,
-            taskTitle: "Revert complete"
+            taskTitle: "Undo complete"
         )
-        XCTAssertEqual(cleanEngineTitled.nowSummaryValue, "Revert complete")
+        XCTAssertEqual(cleanEngineTitled.nowSummaryValue, "Undo complete")
         // The throughput tile does not say "Done" either.
         XCTAssertEqual(engineTitled.throughputSummaryValue, "Needs attention")
         XCTAssertEqual(cleanEngineTitled.throughputSummaryValue, "Done")

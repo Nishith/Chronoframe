@@ -208,13 +208,13 @@ public enum RevertExecutorError: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case let .receiptNotFound(path):
-            return "The selected revert receipt could not be found. It may have been moved or deleted. Receipt: \(path)."
+            return "The selected undo receipt could not be found. It may have been moved or deleted. Receipt: \(path)."
         case let .receiptUnreadable(path, reason):
-            return "Chronoframe could not open this revert receipt. Check that the file is still available and try again. Receipt: \(path). Details: \(reason)"
+            return "Chronoframe could not open this undo receipt. Check that the file is still available and try again. Receipt: \(path). Details: \(reason)"
         case let .invalidReceipt(reason):
-            return "Chronoframe could not read this revert receipt. Choose a different receipt or run a new transfer. Details: \(reason)"
+            return "Chronoframe could not read this undo receipt. Choose a different receipt or run a new transfer. Details: \(reason)"
         case let .unsupportedSchema(version):
-            return "This revert receipt was created by a newer version of Chronoframe (schema v\(version)). Update Chronoframe to revert it."
+            return "This undo receipt was created by a newer version of Chronoframe (schema v\(version)). Update Chronoframe to undo it."
         }
     }
 }

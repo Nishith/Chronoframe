@@ -107,11 +107,11 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
         )
         XCTAssertTrue(
             RevertExecutorError.invalidReceipt(reason: "bad json").errorDescription?
-                .contains("could not read this revert receipt") == true
+                .contains("could not read this undo receipt") == true
         )
         XCTAssertTrue(
             RevertExecutorError.receiptUnreadable(path: "/receipt.json", reason: "permission denied").errorDescription?
-                .contains("could not open this revert receipt") == true
+                .contains("could not open this undo receipt") == true
         )
     }
 
