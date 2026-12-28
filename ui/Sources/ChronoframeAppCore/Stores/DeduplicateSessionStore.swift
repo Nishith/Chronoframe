@@ -1166,17 +1166,6 @@ public final class DeduplicateSessionStore: ObservableObject {
             phaseTotal = total
         case .itemTrashed:
             phaseCompleted += 1
-        case let .itemTrashedReceiptStale(_, _, _, message):
-            // Phase 1 finding #7: the file IS in Trash but the
-            // per-item receipt write failed. Surface a warning rather
-            // than an error — the user's intent succeeded; only the
-            // audit trail is stale. Still advances the progress counter
-            // so the UI doesn't appear stuck.
-            issues.append(DeduplicateIssue(
-                severity: .warning,
-                message: CoreL10n.text("File was moved to Trash, but the audit receipt could not be updated: \(message)")
-            ))
-            phaseCompleted += 1
         case let .itemStale(path, reason):
             // Finding #1: the file changed between scan and commit and was
             // deliberately preserved. This is not a failure — surface it as a

@@ -65,7 +65,6 @@ final class DeduplicateExecutorFaultInjectionTests: XCTestCase {
         let stream = executor.commit(plan: plan, destinationRoot: dst.path, hardDelete: false, runID: UUID())
 
         var trashedSuccessPaths: [(path: String, trashURL: URL?)] = []
-        var trashedStalePaths: [(path: String, message: String)] = []
         var failedEvents: [(path: String, message: String)] = []
         var criticalReceiptMessages: [String] = []
         var summary: DeduplicateCommitSummary?
@@ -74,8 +73,6 @@ final class DeduplicateExecutorFaultInjectionTests: XCTestCase {
                 switch event {
                 case let .itemTrashed(originalPath, trashURL, _):
                     trashedSuccessPaths.append((originalPath, trashURL))
-                case let .itemTrashedReceiptStale(originalPath, _, _, message):
-                    trashedStalePaths.append((originalPath, message))
                 case let .itemFailed(originalPath, message):
                     failedEvents.append((originalPath, message))
                 case let .criticalReceiptFailure(message):
@@ -91,8 +88,6 @@ final class DeduplicateExecutorFaultInjectionTests: XCTestCase {
 
         XCTAssertEqual(trashedSuccessPaths.count, 1)
         XCTAssertEqual(trashedSuccessPaths.first?.path, target.path)
-        XCTAssertTrue(trashedStalePaths.isEmpty,
-            "Spool durability replaces per-item stale receipt events.")
         XCTAssertTrue(failedEvents.isEmpty)
         XCTAssertEqual(criticalReceiptMessages.count, 1)
         XCTAssertFalse(FileManager.default.fileExists(atPath: target.path))

@@ -611,13 +611,6 @@ public enum DeduplicateCommitEvent: Sendable {
     case started(totalToDelete: Int)
     case itemTrashed(originalPath: String, trashURL: URL?, sizeBytes: Int64)
     case itemFailed(originalPath: String, errorMessage: String)
-    /// The file WAS moved to Trash, but the per-item receipt update
-    /// failed (e.g., logs directory became unwritable mid-run). The
-    /// file is in Trash; the on-disk receipt is now stale relative to
-    /// reality. Distinct from `itemFailed` so UI listeners don't
-    /// render this as "this file failed" — that's a false negative.
-    /// Phase 1 finding #7.
-    case itemTrashedReceiptStale(originalPath: String, trashURL: URL?, sizeBytes: Int64, errorMessage: String)
     /// The planned file changed on disk between scan and commit (replaced
     /// with a different file, a symlink, or a directory; or its size/mtime
     /// no longer match what was scanned), so it was **left untouched**
