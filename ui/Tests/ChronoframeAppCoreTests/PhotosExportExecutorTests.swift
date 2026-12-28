@@ -203,7 +203,7 @@ final class PhotosExportExecutorTests: XCTestCase {
         let receipt = try await PhotosExportExecutor(exporter: exporter).export(plan: plan, to: stagingRoot)
 
         XCTAssertEqual(receipt.failures, [])
-        XCTAssertEqual(receipt.stagedFileCount, 3)
+        XCTAssertEqual(receipt.exportedFiles.count, 3)
         XCTAssertEqual(try stagedNames(), ["IMG_0001.heic", "IMG_0001.mov", "MOV_0002.mov"])
         XCTAssertEqual(receipt.exportedAssetIDs, ["live", "clip"])
     }
@@ -281,7 +281,7 @@ final class PhotosExportExecutorTests: XCTestCase {
 
         let receipt = try await PhotosExportExecutor(exporter: exporter).export(plan: plan, to: stagingRoot)
 
-        XCTAssertEqual(receipt.stagedFileCount, 2)
+        XCTAssertEqual(receipt.exportedFiles.count, 2)
         let names = try stagedNames()
         XCTAssertEqual(Set(names).count, 2, "same-extension resources must not collide: \(names)")
     }
@@ -342,7 +342,7 @@ final class PhotosExportExecutorTests: XCTestCase {
 
         let receipt = try await PhotosExportExecutor(exporter: exporter).export(plan: plan, to: stagingRoot)
 
-        XCTAssertEqual(receipt.stagedFileCount, 1)
+        XCTAssertEqual(receipt.exportedFiles.count, 1)
         XCTAssertEqual(try stagedNames(), ["Bare"])
     }
 
@@ -389,7 +389,7 @@ final class PhotosExportExecutorTests: XCTestCase {
             XCTAssertTrue(call.kind == .list || call.kind == .write)
         }
         XCTAssertEqual(exporter.calls.filter { $0.kind == .list }.map(\.assetID), ["a", "b"])
-        XCTAssertEqual(receipt.stagedFileCount, 3)
+        XCTAssertEqual(receipt.exportedFiles.count, 3)
     }
 
     // MARK: - Resume support: events, reserved names, free-space floor
@@ -682,7 +682,7 @@ final class PhotosExportExecutorTests: XCTestCase {
         XCTAssertEqual(receipt.failures, [])
         XCTAssertEqual(try Data(contentsOf: lowerURL), lowerBytes, "the case-variant staged file is untouched")
         XCTAssertEqual(try Data(contentsOf: exactURL), exactBytes, "the same-name staged file is untouched")
-        XCTAssertEqual(receipt.stagedFileCount, 2)
+        XCTAssertEqual(receipt.exportedFiles.count, 2)
         XCTAssertEqual(try stagedNames().count, 4, "both new files sit beside the two existing ones")
         try assertStagedBytesBelongToOwnAssets(receipt)
     }

@@ -69,10 +69,6 @@ public struct TrialStatus: Sendable, Equatable {
         balance?.remaining(for: meter)
     }
 
-    /// The ledger could not be read, so the UI owes the customer the distinct
-    /// corrupt-records explanation rather than a number.
-    public var bookkeepingUnavailable: Bool { allowance == .unavailable }
-
     /// Whether the UI may describe this as a trial that has been used up.
     ///
     /// Three things must all hold, and each has bitten this feature:

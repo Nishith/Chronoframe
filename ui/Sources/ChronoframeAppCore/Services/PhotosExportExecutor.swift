@@ -149,7 +149,6 @@ public struct PhotosExportReceipt: Equatable, Sendable {
         self.editedNotIncludedCount = editedNotIncludedCount
     }
 
-    public var stagedFileCount: Int { exportedFiles.count }
     public var isEmpty: Bool { exportedFiles.isEmpty }
     /// Distinct assets that contributed at least one staged file.
     public var exportedAssetIDs: [String] {

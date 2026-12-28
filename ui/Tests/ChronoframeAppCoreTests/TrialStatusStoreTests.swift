@@ -185,7 +185,6 @@ final class TrialStatusStoreTests: XCTestCase {
         store.refresh(entitlement: .locked, accountKey: account)
 
         XCTAssertEqual(store.status.allowance, .unavailable)
-        XCTAssertTrue(store.status.bookkeepingUnavailable)
         XCTAssertFalse(
             store.status.describesASpentTrial,
             "A corrupt ledger must never be described as a consumed trial"
@@ -216,6 +215,5 @@ final class TrialStatusStoreTests: XCTestCase {
         store.refresh(entitlement: .unlocked(reason: .inAppPurchase), accountKey: account)
 
         XCTAssertEqual(store.status.allowance, .unlimited)
-        XCTAssertFalse(store.status.bookkeepingUnavailable)
     }
 }

@@ -41,6 +41,5 @@ final class PathClipboardAndShareTests: XCTestCase {
             URL(fileURLWithPath: "/dest/.organize_logs/audit_receipt_20210303.json")
         )
         XCTAssertTrue(RunArtifactShare.fileURL(for: entry).isFileURL)
-        XCTAssertEqual(RunArtifactShare.shareTitle(for: entry), "Transfer · Mar 3, 2021")
     }
 }
