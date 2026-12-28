@@ -48,7 +48,7 @@ public final class SwiftNASAssessmentEngine: NASAssessmentEngine, @unchecked Sen
     private let storeURL: @Sendable (String) -> URL
     private let lock = NSLock()
     private var stores: [String: NASAssessmentStore] = [:]
-    private var activeCancellation: CancellationFlag?
+    private var activeCancellation: TaskCancellationCheck?
 
     public init() {
         self.storeURL = { NASPaths.assessmentStoreURL($0) }
@@ -61,7 +61,7 @@ public final class SwiftNASAssessmentEngine: NASAssessmentEngine, @unchecked Sen
 
     public func assess(_ library: NASLibraryRecord, rootURL: URL) throws -> AsyncThrowingStream<NASAssessmentEvent, Error> {
         let store = try store(for: library)
-        let flag = CancellationFlag()
+        let flag = TaskCancellationCheck()
         lock.lock()
         activeCancellation = flag
         lock.unlock()
@@ -71,14 +71,14 @@ public final class SwiftNASAssessmentEngine: NASAssessmentEngine, @unchecked Sen
             stateURL: storeURL(library.libraryUUID)
         )
         let scanner = NASAssessmentScanner(store: store)
-        return scanner.run(configuration, isCancelled: { flag.isSet })
+        return scanner.run(configuration, isCancelled: { flag.isCancelled })
     }
 
     public func cancel() {
         lock.lock()
         let flag = activeCancellation
         lock.unlock()
-        flag?.set()
+        flag?.cancel()
     }
 
     public func latestSnapshot(for library: NASLibraryRecord) throws -> NASAssessmentSnapshot? {
@@ -117,22 +117,5 @@ public final class SwiftNASAssessmentEngine: NASAssessmentEngine, @unchecked Sen
         let opened = try NASAssessmentStore(url: storeURL(library.libraryUUID), libraryUUID: library.libraryUUID)
         stores[library.libraryUUID] = opened
         return opened
-    }
-}
-
-private final class CancellationFlag: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value = false
-
-    var isSet: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return value
-    }
-
-    func set() {
-        lock.lock()
-        value = true
-        lock.unlock()
     }
 }

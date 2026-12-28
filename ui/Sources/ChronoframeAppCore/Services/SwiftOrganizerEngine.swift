@@ -1789,7 +1789,7 @@ private final class IssueCounter: @unchecked Sendable {
 }
 
 /// Sendable cancel-flag shared between the main-actor owner and background
-/// revert/reorganize work. The executor polls `isCancelled` between items.
+/// engine work. The worker polls `isCancelled` between items.
 final class TaskCancellationCheck: @unchecked Sendable {
     private let lock = NSLock()
     private var _cancelled = false
