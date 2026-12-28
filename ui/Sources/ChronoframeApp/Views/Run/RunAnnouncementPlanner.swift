@@ -81,13 +81,6 @@ enum RunAnnouncementPlanner {
     /// Announce copy progress at these granularity steps (percent).
     static let progressBucketPercent = 25
 
-    /// Spoken string for a transition, or `nil` when nothing should be said.
-    /// Thin wrapper over ``detailedAnnouncement(from:to:)`` for callers that
-    /// only need the text.
-    static func announcement(from old: Snapshot, to new: Snapshot) -> String? {
-        detailedAnnouncement(from: old, to: new)?.message
-    }
-
     /// Spoken string *and* delivery priority for a transition, or `nil` when
     /// nothing should be said.
     static func detailedAnnouncement(from old: Snapshot, to new: Snapshot) -> Announcement? {

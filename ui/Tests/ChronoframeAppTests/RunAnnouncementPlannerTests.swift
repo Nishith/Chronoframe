@@ -224,14 +224,11 @@ final class RunAnnouncementPlannerTests: XCTestCase {
             .low
         )
     }
+}
 
-    func testDetailedAnnouncementMessageMatchesStringConvenience() {
-        // The String convenience must stay a thin projection of the detailed form.
-        let from = snapshot(.running, .copy, 0.5)
-        let to = snapshot(.finished, nil, 1.0)
-        XCTAssertEqual(
-            RunAnnouncementPlanner.detailedAnnouncement(from: from, to: to)?.message,
-            RunAnnouncementPlanner.announcement(from: from, to: to)
-        )
+extension RunAnnouncementPlanner {
+    /// The spoken text alone, for assertions that don't look at the priority.
+    static func announcement(from old: Snapshot, to new: Snapshot) -> String? {
+        detailedAnnouncement(from: old, to: new)?.message
     }
 }
