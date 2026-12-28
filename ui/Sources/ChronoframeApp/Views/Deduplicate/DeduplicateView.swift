@@ -1721,7 +1721,7 @@ private struct DeduplicateRunHistoryRow: View {
             metric("\(record.lastDeletedCount)", label: record.lastDeletedCount == 1 ? "file removed" : "files removed")
             metric(DeduplicateByteCount.string(record.lastBytesReclaimed), label: "saved")
             if record.runCount > 1 {
-                metric("\(record.runCount)", label: "runs")
+                metric("\(record.runCount)", label: LocalizedStringKey(SidebarView.runsLabel(record.runCount)))
             }
             if record.lastFailedCount > 0 {
                 metric("\(record.lastFailedCount)", label: "failed")

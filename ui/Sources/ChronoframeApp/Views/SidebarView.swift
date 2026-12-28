@@ -56,7 +56,7 @@ struct SidebarView: View {
 
             LibraryAtAGlanceFooter(
                 destinationRoot: historyStore.destinationRoot,
-                runCount: historyStore.entries.count,
+                runCount: Self.runCount(in: historyStore.entries),
                 totalArchived: historyStore.transferredSources.reduce(0) { $0 + $1.totalCopiedCount }
             )
         }
@@ -332,7 +332,7 @@ private struct LibraryAtAGlanceFooter: View {
 
                 HStack(spacing: 12) {
                     metric(value: "\(totalArchived.formatted(.number))", label: "archived")
-                    metric(value: "\(runCount.formatted(.number))", label: "runs")
+                    metric(value: "\(runCount.formatted(.number))", label: SidebarView.runsLabel(runCount))
                 }
                 // `metric` localizes its label via the module bundle below.
             }
@@ -371,6 +371,19 @@ extension SidebarView {
     /// last-seen token. An empty token means nothing is pending.
     static func shouldShowWatchedSourcesDot(token: String, lastSeenToken: String) -> Bool {
         !token.isEmpty && token != lastSeenToken
+    }
+
+    /// A run is one copy, cleanup or layout change, so only its receipt counts.
+    /// Reports, logs and the database are not runs.
+    static func runCount(in entries: [RunHistoryEntry]) -> Int {
+        entries.filter {
+            $0.kind == .auditReceipt || $0.kind == .dedupeAuditReceipt || $0.kind == .reorganizeAuditReceipt
+        }.count
+    }
+
+    /// The catalog key under a run count.
+    static func runsLabel(_ count: Int) -> String {
+        count == 1 ? "run" : "runs"
     }
 
     static func shouldShowDeduplicateStatusDot(
