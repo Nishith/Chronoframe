@@ -415,7 +415,7 @@ public struct ReorganizeExecutor: Sendable {
         for move in plan.moves {
             let sourceURL = URL(fileURLWithPath: move.sourcePath)
             let destinationURL = URL(fileURLWithPath: move.destinationPath)
-            guard Self.isContained(sourceURL, in: rootURL), Self.isContained(destinationURL, in: rootURL) else {
+            guard SafePathContainment.isContained(sourceURL, in: rootURL), SafePathContainment.isContained(destinationURL, in: rootURL) else {
                 skippedCount += 1
                 observer.onIssue(RunIssue(severity: .warning, message: "Move escaped the destination root, skipping: \(move.sourcePath)"))
                 observer.onTaskProgress(movedCount + skippedCount + failedCount, plan.moves.count)
@@ -530,7 +530,7 @@ public struct ReorganizeExecutor: Sendable {
 
                 // Best-effort empty-directory cleanup.
                 let parentURL = sourceURL.deletingLastPathComponent()
-                if Self.isContained(parentURL, in: rootURL),
+                if SafePathContainment.isContained(parentURL, in: rootURL),
                    let contents = try? fileOperations.contentsOfDirectory(
                     atPath: parentURL.path
                 ), contents.isEmpty {
@@ -617,7 +617,7 @@ public struct ReorganizeExecutor: Sendable {
             let currentURL = URL(fileURLWithPath: item.destinationPath)
             let originalURL = URL(fileURLWithPath: item.sourcePath)
 
-            guard Self.isContained(currentURL, in: rootURL), Self.isContained(originalURL, in: rootURL) else {
+            guard SafePathContainment.isContained(currentURL, in: rootURL), SafePathContainment.isContained(originalURL, in: rootURL) else {
                 skippedCount += 1
                 observer.onIssue(RunIssue(severity: .warning, message: "Receipt path escaped the destination root, skipping: \(item.destinationPath)"))
                 observer.onTaskProgress(movedCount + skippedCount + failedCount, completedItems.count)
@@ -868,9 +868,5 @@ public struct ReorganizeExecutor: Sendable {
         )
         let data = try JSONEncoder().encode(receipt)
         try ReceiptDurability.durablyWrite(data: data, to: url)
-    }
-
-    private static func isContained(_ url: URL, in rootURL: URL) -> Bool {
-        SafePathContainment.isContained(url, in: rootURL)
     }
 }
