@@ -14,19 +14,6 @@ public struct DeduplicateSavedDecision: Equatable, Codable, Sendable {
         self.decision = decision
         self.inReviewedGroup = inReviewedGroup
     }
-
-    private enum CodingKeys: String, CodingKey {
-        case path, identity, decision, inReviewedGroup
-    }
-
-    /// A value saved before the flag existed decodes as reviewed (the earlier counting behaviour).
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        path = try container.decode(String.self, forKey: .path)
-        identity = try container.decode(FileIdentity.self, forKey: .identity)
-        decision = try container.decode(DedupeDecision.self, forKey: .decision)
-        inReviewedGroup = try container.decodeIfPresent(Bool.self, forKey: .inReviewedGroup) ?? true
-    }
 }
 
 /// A reviewed group, keyed by the sorted member identities so it survives new cluster UUIDs.

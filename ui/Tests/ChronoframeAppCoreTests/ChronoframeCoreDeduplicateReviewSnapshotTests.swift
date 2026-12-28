@@ -162,22 +162,7 @@ final class ChronoframeCoreDeduplicateReviewSnapshotTests: XCTestCase {
         XCTAssertFalse(touched.isEmpty)
     }
 
-    func testDecisionWithoutReviewedFlagDecodesAsReviewed() throws {
-        // A file saved before the flag existed: encode, then remove the key.
-        let current = DeduplicateSavedDecision(
-            path: "/lib/a.jpg", identity: identity("a"), decision: .keep, inReviewedGroup: false
-        )
-        var object = try XCTUnwrap(
-            JSONSerialization.jsonObject(with: JSONEncoder().encode(current)) as? [String: Any]
-        )
-        XCTAssertNotNil(object.removeValue(forKey: "inReviewedGroup"))
-        let json = try JSONSerialization.data(withJSONObject: object)
-
-        let decoded = try JSONDecoder().decode(DeduplicateSavedDecision.self, from: json)
-
-        XCTAssertTrue(decoded.inReviewedGroup)
-        XCTAssertEqual(decoded, DeduplicateSavedDecision(path: "/lib/a.jpg", identity: identity("a"), decision: .keep))
-
+    func testUnreviewedDecisionRoundTripsWithItsFlag() throws {
         let unreviewed = DeduplicateSavedDecision(
             path: "/lib/b.jpg", identity: identity("b"), decision: .delete, inReviewedGroup: false
         )
