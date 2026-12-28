@@ -32,29 +32,14 @@ extension DesignTokens.Typography {
         static let metric = TypeStyle(baseSize: 32, weight: .light, design: .default, relativeTo: .largeTitle)
         static let mono = TypeStyle(baseSize: 12, weight: .regular, design: .monospaced, relativeTo: .caption)
 
-        // Legacy aliases, kept in sync with the fixed `Font` constants.
-        static let heroTitle = TypeStyle(baseSize: 34, weight: .semibold, design: .default, relativeTo: .largeTitle)
-        static let statusValue = TypeStyle(baseSize: 40, weight: .semibold, design: .default, relativeTo: .largeTitle)
-        static let metricValue = TypeStyle(baseSize: 28, weight: .semibold, design: .default, relativeTo: .title)
-
         /// All named styles, paired with their role name, for table-validation
         /// tests (see `TypographyTests`).
         static let all: [(name: String, style: TypeStyle)] = [
             ("display", display), ("title", title), ("cardTitle", cardTitle),
             ("subtitle", subtitle), ("body", body), ("label", label),
             ("metric", metric), ("mono", mono),
-            ("heroTitle", heroTitle), ("statusValue", statusValue), ("metricValue", metricValue),
         ]
     }
-}
-
-// MARK: - Dynamic Type clamp
-
-extension DesignTokens {
-    /// Upper bound on Dynamic Type for the dense, fixed-width pro surfaces
-    /// (metric tiles, console). Applied at workspace roots so text scales for
-    /// readability without breaking layouts that assume compact metrics.
-    static let maxDynamicType: DynamicTypeSize = .accessibility1
 }
 
 // MARK: - scaledFont modifier

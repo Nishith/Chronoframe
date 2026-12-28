@@ -2,7 +2,7 @@ import SwiftUI
 
 /// A row of live metric figures with two visual treatments:
 /// - `.inline`: middot-separated single line — quiet, suited for footers.
-/// - `.tiles`: each metric is a tile with a large `Typography.metric` value and
+/// - `.tiles`: each metric is a tile with a large `TypeStyle.metric` value and
 ///   an uppercase eyebrow label — used at the Run hero where the numbers
 ///   carry the weight of the moment.
 /// Monospaced digits in both styles so numbers don't shimmy while updating.

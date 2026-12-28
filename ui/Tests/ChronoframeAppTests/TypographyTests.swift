@@ -52,10 +52,4 @@ final class TypographyTests: XCTestCase {
         XCTAssertEqual(Style.metric.relativeTo, .largeTitle)
         XCTAssertEqual(Style.label.relativeTo, .caption)
     }
-
-    func testDynamicTypeClampIsAnAccessibilitySize() {
-        // The clamp must still allow at least one accessibility size so text can
-        // grow for low-vision users, while bounding layout breakage.
-        XCTAssertGreaterThanOrEqual(DesignTokens.maxDynamicType, .accessibility1)
-    }
 }

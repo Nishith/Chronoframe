@@ -329,33 +329,9 @@ enum DesignTokens {
     // MARK: - Typography (SF Pro, not SF Rounded)
 
     /// Semantic typography system. SF Pro (`.default` design) replaces the
-    /// previous SF Rounded scale. Sizes and weights are tuned for a pro tool
-    /// feel (think Final Cut / Darkroom), not a consumer/health app feel.
-    enum Typography {
-        /// Large display — run-hero status ("Transferring 248 frames").
-        static let display = Font.system(size: 40, weight: .semibold, design: .default)
-        /// Section/title headings.
-        static let title = Font.system(size: 22, weight: .semibold, design: .default)
-        /// Card/panel titles.
-        static let cardTitle = Font.system(size: 20, weight: .semibold, design: .default)
-        /// Subtitle paragraph copy.
-        static let subtitle = Font.system(size: 15, weight: .regular, design: .default)
-        /// Default body text.
-        static let body = Font.system(size: 13, weight: .regular, design: .default)
-        /// Uppercase eyebrow labels.
-        static let label = Font.system(size: 12, weight: .medium, design: .default)
-        /// Large metric numbers — use with `.monospacedDigit()`.
-        static let metric = Font.system(size: 32, weight: .light, design: .default)
-        /// Monospaced paths, hashes, console output.
-        static let mono = Font.system(size: 12, weight: .regular, design: .monospaced)
-
-        // Legacy aliases
-        static let heroTitle = Font.system(size: 34, weight: .semibold, design: .default)
-        static let sectionTitle = title
-        static let statusValue = Font.system(size: 40, weight: .semibold, design: .default)
-        static let metricValue = Font.system(size: 28, weight: .semibold, design: .default)
-        static let eyebrow = label
-    }
+    /// previous SF Rounded scale. The roles are the ``TypeStyle`` values in
+    /// `Typography+Scaling.swift`.
+    enum Typography {}
 
     // MARK: - Surface (legacy; retained for transition)
 
