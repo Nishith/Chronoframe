@@ -1241,7 +1241,7 @@ final class AppState: ObservableObject {
         guard let url = folderAccessService.chooseFolder(
             openingAt: folder,
             prompt: "Choose Deduplicate Folder",
-            message: String(localized: "Choose this folder again to let Chronoframe open it.", bundle: .module)
+            message: AppLocalization.format("Choose “%@” again to let Chronoframe open it.", folder.lastPathComponent)
         ) else { return }
         adoptDeduplicateFolder(url)
     }

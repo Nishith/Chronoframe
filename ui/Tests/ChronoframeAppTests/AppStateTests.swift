@@ -886,7 +886,7 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(harness.folderAccessService.openingAtCalls.map(\.directory.path), [folder.path])
         XCTAssertEqual(
             harness.folderAccessService.openingAtMessages,
-            ["Choose this folder again to let Chronoframe open it."]
+            ["Choose “Older” again to let Chronoframe open it."]
         )
         XCTAssertNil(appState.transientErrorMessage, "The folder is there, so it is not called unavailable")
         XCTAssertEqual(harness.preferencesStore.lastDeduplicateDestinationPath, "/Volumes/Existing", "Cancelled")

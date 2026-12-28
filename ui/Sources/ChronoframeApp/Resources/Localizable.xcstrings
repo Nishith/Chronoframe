@@ -23167,6 +23167,23 @@
         }
       }
     },
+    "Choose “%@” again to let Chronoframe open it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose “%@” again to let Chronoframe open it."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle „%@“ erneut aus, damit Chronoframe den Ordner öffnen kann."
+          }
+        }
+      }
+    },
     "Choose this folder again to let Chronoframe open it." : {
       "localizations" : {
         "en" : {
