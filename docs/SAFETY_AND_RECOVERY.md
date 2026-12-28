@@ -871,6 +871,9 @@ Chronoframe stores support artifacts inside the selected destination:
   beside the receipt after a copy, best effort; it never decides whether a copy
   succeeded, and Undo does not read it.
 - `.organize_logs/dedupe_audit_receipt_*.json` — deduplicate receipts.
+- `.organize_logs/dedupe_restore_record_*.json` — which files a restore has put
+  back. It only tells History that a cleanup was restored; it never decides what
+  a restore moves.
 - `.organize_logs/dedupe_audit_receipt_*.json.spool` — append-only deduplicate
   recovery journal retained only when needed.
 - `.organize_logs/reorganize_audit_receipt_*.json` — reorganize receipts.

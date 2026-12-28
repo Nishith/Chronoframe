@@ -364,6 +364,9 @@ final class AppState: ObservableObject {
         }
         // History keeps its destination scope open while this runs, so the
         // lookup index reads the same receipts and records History just listed.
+        self.deduplicateSessionStore.onRevertFinished = { [weak historyStore = self.historyStore] in
+            Task { await historyStore?.loadEntries() }
+        }
         self.historyStore.onEntriesLoaded = { [weak mediaLookupStore] entries, destinationRoot in
             await mediaLookupStore?.ingest(from: entries, destinationRoot: destinationRoot)
         }

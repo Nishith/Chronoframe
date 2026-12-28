@@ -981,9 +981,10 @@ struct DeduplicateView: View {
     /// copy must not read "Removed N · reclaimed N MB".
     private var revertedView: some View {
         let copy = Self.revertedStatusCopy(for: sessionStore.commitSummary)
+        let headline = Self.revertedHeadline(for: sessionStore.commitSummary)
         return DeduplicateStatusView(
-            style: .restored,
-            title: String(localized: "Files restored from Trash", bundle: .module),
+            style: headline.isSuccess ? .restored : .warning,
+            title: headline.title,
             message: copy.message,
             warning: copy.warning,
             primary: {
@@ -1349,6 +1350,19 @@ extension DeduplicateView {
         )
     }
 
+    /// Only a restore that moved files back and lost none reads as a success.
+    static func revertedHeadline(for summary: DeduplicateCommitSummary?) -> (title: String, isSuccess: Bool) {
+        guard let summary else {
+            return (String(localized: "Files restored from Trash", bundle: .module), true)
+        }
+        switch (summary.deletedCount > 0, summary.failedCount > 0) {
+        case (true, false): return (String(localized: "Files restored from Trash", bundle: .module), true)
+        case (true, true): return (String(localized: "Some files were restored", bundle: .module), false)
+        case (false, true): return (String(localized: "Nothing was restored", bundle: .module), false)
+        case (false, false): return (String(localized: "Nothing to restore", bundle: .module), false)
+        }
+    }
+
     static func revertedStatusCopy(for summary: DeduplicateCommitSummary?) -> DeduplicateStatusCopy {
         guard let summary else {
             return DeduplicateStatusCopy(message: nil, warning: nil)
@@ -1358,10 +1372,18 @@ extension DeduplicateView {
             ? String(localized: "Restored 1 file", bundle: .module)
             : String(localized: "Restored \(summary.deletedCount) files", bundle: .module)
         let failed = summary.failedCount == 1
-            ? String(localized: "1 item could not be restored — see History for details.", bundle: .module)
-            : String(localized: "\(summary.failedCount) items could not be restored — see History for details.", bundle: .module)
+            ? String(localized: "1 item could not be restored and was left as it is.", bundle: .module)
+            : String(localized: "\(summary.failedCount) items could not be restored and were left as they are.", bundle: .module)
+        let message: String?
+        if summary.deletedCount > 0 {
+            message = String(localized: "\(restored) · \(statusByteCountFormatter.string(fromByteCount: summary.bytesReclaimed)) returned to the destination", bundle: .module)
+        } else if summary.failedCount == 0 {
+            message = String(localized: "There was nothing left to move back from the Trash.", bundle: .module)
+        } else {
+            message = nil
+        }
         return DeduplicateStatusCopy(
-            message: String(localized: "\(restored) · \(statusByteCountFormatter.string(fromByteCount: summary.bytesReclaimed)) returned to the destination", bundle: .module),
+            message: message,
             warning: summary.failedCount > 0
                 ? failed
                 : nil

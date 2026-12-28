@@ -53,6 +53,9 @@ public final class DeduplicateSessionStore: ObservableObject {
     @Published public private(set) var clusters: [DuplicateCluster] = []
     @Published public private(set) var summary: DeduplicateSummary?
     @Published public private(set) var commitSummary: DeduplicateCommitSummary?
+    /// Called once a restore's stream has ended, so the folder lock is released
+    /// and History can be read again. nil by default.
+    public var onRevertFinished: (@MainActor () -> Void)?
     @Published public private(set) var lastErrorMessage: String?
     @Published public private(set) var issues: [DeduplicateIssue] = []
     @Published public private(set) var preparedCommitPlan: DeduplicationPlan?
@@ -839,6 +842,7 @@ public final class DeduplicateSessionStore: ObservableObject {
                     await MainActor.run { [weak self] in
                         guard let self, self.currentRunEpoch == epoch else { return }
                         self.finishCancelledCommitStreamIfNeeded()
+                        self.onRevertFinished?()
                     }
                 } catch {
                     await MainActor.run { [weak self] in

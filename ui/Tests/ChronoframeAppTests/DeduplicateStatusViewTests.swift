@@ -444,7 +444,7 @@ final class DeduplicateStatusViewTests: XCTestCase {
         ))
 
         XCTAssertEqual(copy.message, "Restored 2 files · 1 MB returned to the destination")
-        XCTAssertEqual(copy.warning, "3 items could not be restored — see History for details.")
+        XCTAssertEqual(copy.warning, "3 items could not be restored and were left as they are.")
     }
 
     func testMatchReasonFormatterExplainsConfidenceReasonsWarningsAndKeepers() {

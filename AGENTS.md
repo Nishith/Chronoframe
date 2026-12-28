@@ -45,6 +45,7 @@ Feature flags:
 | `.organize_cache.db` | SQLite: `FileCache`, `CopyJobs`, `DedupeFeatures`, `DedupeVideoFeatures`, `ReviewOverrides`, `ReviewOverrideBatches`, `ReviewOverrideBatchItems` |
 | `.organize_logs/audit_receipt_*.json` | Organize transfer receipt (used by revert) |
 | `.organize_logs/dedupe_audit_receipt_*.json` | Deduplicate receipt |
+| `.organize_logs/dedupe_restore_record_*.json` | Which of a dedupe receipt's files a restore has put back. History reads it to stop offering Restore; revert never restores or skips a restore because of it |
 | `.organize_logs/dedupe_audit_receipt_*.json.spool` | Versioned append-only dedupe recovery journal, retained when needed |
 | `.organize_logs/reorganize_audit_receipt_*.json` | Reorganize receipt |
 | `.organize_logs/.chronoframe-operation.lock` | Cross-process destination mutation lock and diagnostics |

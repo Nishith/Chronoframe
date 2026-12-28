@@ -80,6 +80,8 @@ public struct RunHistoryIndexer: RunHistoryIndexing {
             return .auditReceipt
         case let name where name.hasPrefix(RunOutcomeRecord.filenamePrefix) && name.hasSuffix(".json"):
             return .runOutcome
+        case let name where name.hasPrefix(DeduplicateRestoreRecord.filenamePrefix):
+            return nil
         case let name where name.hasSuffix(".csv"):
             return .csvArtifact
         case let name where name.hasSuffix(".json"):
@@ -111,6 +113,7 @@ public struct RunHistoryIndexer: RunHistoryIndexing {
             ?? .distantPast
         let fileSizeBytes = values?.fileSize.map(Int64.init)
         let recoveryState = kind == .dedupeAuditReceipt ? dedupeRecoveryState(at: url) : nil
+        let restoreRecord = kind == .dedupeAuditReceipt ? DeduplicateRestoreRecord.load(for: url) : nil
 
         return RunHistoryEntry(
             kind: kind,
@@ -119,7 +122,8 @@ public struct RunHistoryIndexer: RunHistoryIndexing {
             relativePath: relativePath(for: url, rootURL: rootURL),
             fileSizeBytes: fileSizeBytes,
             createdAt: createdAt,
-            recoveryState: recoveryState
+            recoveryState: recoveryState,
+            restoredAt: restoreRecord?.isComplete == true ? restoreRecord?.restoredAt : nil
         )
     }
 
