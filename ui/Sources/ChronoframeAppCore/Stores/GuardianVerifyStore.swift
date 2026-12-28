@@ -28,6 +28,8 @@ public final class GuardianVerifyStore: ObservableObject {
     @Published public private(set) var libraryIdentity: GuardianLibraryIdentity?
     @Published public private(set) var outcome: GuardianVerifyOutcome?
     @Published public private(set) var trackingResult: GuardianVerifyTrackingResult?
+    /// The last check as the records have it, shown until this session checks the folder.
+    @Published public private(set) var lastCheck: GuardianVerifyStoredCheck?
     @Published public private(set) var scheduleState: GuardianScheduleState = GuardianScheduleState()
     /// A plain, reassuring status/error line. Never raw error text.
     @Published public private(set) var statusMessage: String?
@@ -109,8 +111,24 @@ public final class GuardianVerifyStore: ObservableObject {
         folderGeneration += 1
         outcome = nil
         trackingResult = nil
+        lastCheck = nil
         dismissPendingInteraction()
         statusMessage = nil
+    }
+
+    /// Read what the records say about the last check. Checks nothing, writes nothing
+    /// and leaves the schedule and the baseline alone (INV-33). Records that can't be
+    /// read show nothing; Check Now reports the problem.
+    public func loadLastCheck() async {
+        guard let libraryIdentity, let libraryURL else { return }
+        let generation = folderGeneration
+        let stored = try? await engine.storedCheck(
+            libraryURL: libraryURL,
+            libraryIdentity: libraryIdentity,
+            lastSucceededAt: scheduleState.lastSucceededAt
+        )
+        guard generation == folderGeneration else { return }
+        lastCheck = stored ?? nil
     }
 
     // MARK: - Check

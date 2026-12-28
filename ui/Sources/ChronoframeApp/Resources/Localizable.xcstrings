@@ -1,6 +1,74 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "No changed or missing files are waiting for your review." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No changed or missing files are waiting for your review."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine veränderten oder fehlenden Dateien warten auf deine Prüfung."
+          }
+        }
+      }
+    },
+    "Check Now to compare the files again and list any changes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check Now to compare the files again and list any changes."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle „Jetzt prüfen“, um die Dateien erneut zu vergleichen und Änderungen aufzulisten."
+          }
+        }
+      }
+    },
+    "%@ are waiting for your review" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ are waiting for your review"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ warten auf deine Prüfung"
+          }
+        }
+      }
+    },
+    "%@ is waiting for your review" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is waiting for your review"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ wartet auf deine Prüfung"
+          }
+        }
+      }
+    },
     "Can't be reached" : {
       "extractionState" : "manual",
       "localizations" : {

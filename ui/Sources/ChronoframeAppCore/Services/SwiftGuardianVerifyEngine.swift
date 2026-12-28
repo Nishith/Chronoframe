@@ -120,6 +120,26 @@ public struct SwiftGuardianVerifyEngine: GuardianVerifyEngine {
         }
     }
 
+    // MARK: storedCheck
+
+    public func storedCheck(
+        libraryURL: URL,
+        libraryIdentity: GuardianLibraryIdentity,
+        lastSucceededAt: Date?
+    ) async throws -> GuardianVerifyStoredCheck? {
+        try mapErrors {
+            let paths = try resolvePaths(libraryURL: libraryURL, identity: libraryIdentity)
+            guard FileManager.default.fileExists(atPath: paths.manifestURL.path) else { return nil }
+            let store = try GuardianManifestStore(readingExistingAt: paths.manifestURL)
+            defer { store.close() }
+            return GuardianVerifyStoredCheck(
+                entries: try store.loadAll(),
+                changeLog: loadChangeLog(at: paths.changeLogURL),
+                lastSucceededAt: lastSucceededAt
+            )
+        }
+    }
+
     // MARK: startTracking
 
     public func startTracking(

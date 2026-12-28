@@ -1,0 +1,154 @@
+#if canImport(ChronoframeCore)
+import ChronoframeCore
+#endif
+import Foundation
+import XCTest
+@testable import ChronoframeAppCore
+
+/// What Verify shows about the last check after a relaunch, read from the records a
+/// real engine wrote (chronoframe-planning#136).
+@MainActor
+final class GuardianVerifyRelaunchTests: XCTestCase {
+    private var rootURL: URL!
+    private var libraryURL: URL!
+    private var stateURL: URL!
+
+    private let identity = GuardianLibraryIdentity(libraryUUID: "verify-relaunch")
+    private let t0 = Date(timeIntervalSince1970: 1_700_000_000)
+    private let t1 = Date(timeIntervalSince1970: 1_700_100_000)
+
+    override func setUp() async throws {
+        rootURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("GuardianVerifyRelaunchTests-\(UUID().uuidString)", isDirectory: true)
+        libraryURL = rootURL.appendingPathComponent("library", isDirectory: true)
+        stateURL = rootURL.appendingPathComponent("state", isDirectory: true)
+        try FileManager.default.createDirectory(at: libraryURL, withIntermediateDirectories: true)
+        for (name, text) in [("a.jpg", "alpha-bytes"), ("b.jpg", "bravo-bytes"), ("c.jpg", "charlie-bytes")] {
+            try Data(text.utf8).write(to: libraryURL.appendingPathComponent(name))
+        }
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: rootURL)
+    }
+
+    private func engine(at date: Date) -> SwiftGuardianVerifyEngine {
+        let state = stateURL!
+        return SwiftGuardianVerifyEngine(
+            probe: GuardianLibraryProbe(),
+            receiptReader: GuardianVerifyReceiptReader(),
+            clock: { date },
+            stateDirectory: { _ in state }
+        )
+    }
+
+    private func check(at date: Date) async throws -> GuardianVerifyOutcome {
+        try await engine(at: date).verify(libraryURL: libraryURL, libraryIdentity: identity, isCancelled: { false })
+    }
+
+    private func checkAndTrack() async throws {
+        let outcome = try await check(at: t0)
+        _ = try await engine(at: t0).startTracking(libraryURL: libraryURL, outcome: outcome, libraryIdentity: identity)
+    }
+
+    /// A store as the app builds it after a relaunch: only the records are left.
+    private func relaunchedStore() -> GuardianVerifyStore {
+        let state = stateURL!
+        let store = GuardianVerifyStore(
+            engine: engine(at: t1),
+            schedulePersistence: GuardianVerifyFileSchedulePersistence(stateDirectory: { _ in state })
+        )
+        store.configure(libraryIdentity: identity, libraryURL: libraryURL)
+        return store
+    }
+
+    /// Every file under `root` with its bytes and modification date. SQLite's shared
+    /// memory index is left out: reading a database may touch it.
+    private func snapshot(of root: URL) throws -> [String: String] {
+        var result: [String: String] = [:]
+        for path in try FileManager.default.subpathsOfDirectory(atPath: root.path) where !path.hasSuffix("-shm") {
+            let url = root.appendingPathComponent(path)
+            let modified = try FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as? Date
+            let bytes = (try? Data(contentsOf: url))?.base64EncodedString() ?? "folder"
+            result[path] = "\(modified?.timeIntervalSince1970 ?? 0) \(bytes)"
+        }
+        return result
+    }
+
+    // AGENTS-INVARIANT: 33
+    func testRelaunchShowsTheLastCheckAndTheOpenChangesWithoutWriting() async throws {
+        try await checkAndTrack()
+        try Data("alpha-BYTES".utf8).write(to: libraryURL.appendingPathComponent("a.jpg"))
+        try FileManager.default.removeItem(at: libraryURL.appendingPathComponent("b.jpg"))
+        _ = try await check(at: t1)
+
+        let store = relaunchedStore()
+        XCTAssertNil(store.lastCheck, "configuring reads nothing from the records")
+        let library = try snapshot(of: libraryURL)
+        let records = try snapshot(of: stateURL)
+
+        await store.loadLastCheck()
+
+        XCTAssertEqual(store.lastCheck, GuardianVerifyStoredCheck(checkedAt: t1, changed: 1, missing: 1, awaitingReview: 0))
+        XCTAssertNil(store.outcome, "nothing is rebuilt as if the folder had been checked")
+        XCTAssertFalse(store.canStartTracking)
+        XCTAssertEqual(try snapshot(of: libraryURL), library)
+        XCTAssertEqual(try snapshot(of: stateURL), records)
+    }
+
+    func testRelaunchAfterACleanCheckHasNoOpenChanges() async throws {
+        try await checkAndTrack()
+        _ = try await check(at: t1)
+
+        let store = relaunchedStore()
+        await store.loadLastCheck()
+
+        XCTAssertEqual(store.lastCheck, GuardianVerifyStoredCheck(checkedAt: t1, changed: 0, missing: 0, awaitingReview: 0))
+    }
+
+    /// A folder nobody started tracking has no stored check to speak of, and looking
+    /// for one creates no record.
+    func testRelaunchShowsNothingForAFolderWithoutARecord() async throws {
+        let fresh = relaunchedStore()
+        await fresh.loadLastCheck()
+        XCTAssertNil(fresh.lastCheck)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: stateURL.path))
+
+        _ = try await check(at: t0)
+        let untracked = relaunchedStore()
+        await untracked.loadLastCheck()
+        XCTAssertNil(untracked.lastCheck)
+    }
+
+    /// Switching folders drops the previous folder's stored check.
+    func testSwitchingFolderDropsTheStoredCheck() async throws {
+        try await checkAndTrack()
+        let store = relaunchedStore()
+        await store.loadLastCheck()
+        XCTAssertNotNil(store.lastCheck)
+
+        store.configure(
+            libraryIdentity: GuardianLibraryIdentity(libraryUUID: "another"),
+            libraryURL: rootURL.appendingPathComponent("another", isDirectory: true)
+        )
+
+        XCTAssertNil(store.lastCheck)
+    }
+
+    /// Files held back when tracking started have no recorded finding yet, but they
+    /// are still waiting.
+    func testPendingEntriesWithoutAFindingAreStillCounted() {
+        func entry(_ path: String, _ state: GuardianTrustState) -> GuardianManifestEntry {
+            GuardianManifestEntry(
+                relativePath: path, size: 1, modificationTime: 1, digest: "d",
+                trustState: state, firstObservedAt: t0, lastVerifiedAt: state == .trusted ? t1 : nil
+            )
+        }
+        let stored = GuardianVerifyStoredCheck(
+            entries: [entry("a.jpg", .trusted), entry("b.jpg", .changedPendingReview)],
+            changeLog: GuardianVerifyChangeLog(),
+            lastSucceededAt: nil
+        )
+        XCTAssertEqual(stored, GuardianVerifyStoredCheck(checkedAt: t1, changed: 0, missing: 0, awaitingReview: 1))
+    }
+}

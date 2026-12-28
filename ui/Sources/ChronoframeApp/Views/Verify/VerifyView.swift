@@ -54,7 +54,9 @@ struct VerifyView: View {
         /// A check found a folder with no record at all and files that could be recorded.
         case notTrackedYet
         case summary
-        /// A folder is chosen and nothing has been checked this session.
+        /// Nothing has been checked this session, but the records know the last check.
+        case lastCheck(GuardianVerifyStoredCheck)
+        /// A folder is chosen and there is no check to speak of.
         case empty
     }
 
@@ -69,7 +71,8 @@ struct VerifyView: View {
         hasFolder: Bool,
         phase: GuardianVerifyStore.Phase,
         outcome: GuardianVerifyOutcome?,
-        trackingResult: GuardianVerifyTrackingResult?
+        trackingResult: GuardianVerifyTrackingResult?,
+        lastCheck: GuardianVerifyStoredCheck? = nil
     ) -> StateBlock {
         guard hasFolder else { return .noFolder }
         switch phase {
@@ -86,6 +89,7 @@ struct VerifyView: View {
             return .summary
         }
         if let trackingResult { return .tracked(trackingResult) }
+        if let lastCheck { return .lastCheck(lastCheck) }
         return .empty
     }
 
@@ -104,7 +108,7 @@ struct VerifyView: View {
     static func showsScopeNote(in block: StateBlock) -> Bool {
         switch block {
         case .notTrackedYet, .summary: return true
-        case .noFolder, .checking, .working, .tracked, .empty: return false
+        case .noFolder, .checking, .working, .tracked, .lastCheck, .empty: return false
         }
     }
 
@@ -160,6 +164,10 @@ struct VerifyView: View {
         // An unconfirmed selection or dialog must not outlive the screen it belongs to:
         // while one is pending, scheduled checks wait.
         .onDisappear { store.dismissPendingInteraction() }
+        // After a relaunch, say when this folder was last checked (chronoframe-planning#136).
+        .task(id: "\(store.libraryIdentity?.libraryUUID ?? "")|\(store.libraryURL?.path ?? "")") {
+            await store.loadLastCheck()
+        }
         .confirmationDialog(
             Text(LocalizedStringKey(VerifyCopy.trackingConfirmTitle), bundle: .module),
             isPresented: $store.confirmingTracking,
@@ -227,7 +235,8 @@ struct VerifyView: View {
             hasFolder: store.libraryURL != nil,
             phase: store.phase,
             outcome: store.outcome,
-            trackingResult: store.trackingResult
+            trackingResult: store.trackingResult,
+            lastCheck: store.lastCheck
         )
     }
 
@@ -282,6 +291,24 @@ struct VerifyView: View {
             if let outcome = store.outcome {
                 summaryBlock(outcome)
             }
+        case let .lastCheck(stored):
+            lastCheckBlock(stored)
+        }
+    }
+
+    private func lastCheckBlock(_ stored: GuardianVerifyStoredCheck) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(verbatim: VerifyCopy.lastChecked(VerifyCopy.dateText(stored.checkedAt)))
+                .scaledFont(.body, weight: .semibold)
+                .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
+            ForEach(VerifyCopy.storedCheckLines(stored), id: \.self) { line in
+                Text(verbatim: line)
+                    .scaledFont(.body)
+                    .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
+            }
+            Text(LocalizedStringKey(VerifyCopy.storedCheckNote), bundle: .module)
+                .scaledFont(.label)
+                .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
         }
     }
 

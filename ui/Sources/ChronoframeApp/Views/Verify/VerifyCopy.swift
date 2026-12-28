@@ -45,6 +45,13 @@ enum VerifyCopy {
     static let scopeNote = "Verify checks photos and videos. Other files in the folder, including edit sidecars such as .xmp, aren't checked."
     static let advice = "Restore changed or missing files from your backup. Chronoframe doesn't change or replace files in this folder."
 
+    // MARK: Last check, after a relaunch
+
+    static let noOpenChanges = "No changed or missing files are waiting for your review."
+    static let storedCheckNote = "Check Now to compare the files again and list any changes."
+    static let awaitingReviewTemplate = "%@ are waiting for your review"
+    static let awaitingReviewTemplateOne = "%@ is waiting for your review"
+
     // MARK: Table
 
     static let fileColumn = "File"
@@ -126,6 +133,7 @@ enum VerifyCopy {
         trackedTemplate, lastCheckedTemplate, nextCheckTemplate,
         unchangedTemplate, changedTemplate, missingOne, missingOther, couldNotCheckTemplate, notTrackedTemplate,
         markExpectedConfirmTemplate,
+        noOpenChanges, storedCheckNote, awaitingReviewTemplate, awaitingReviewTemplateOne,
         detailCorrupt, detailModified, detailMissing, detailUnreadable, detailDataless,
         detailChangedDuringScan, detailNew,
         notificationTitleKey, notificationBodyTemplate,
@@ -151,6 +159,18 @@ enum VerifyCopy {
 
     static func notTracked(_ count: Int) -> String {
         AppLocalization.format(notTrackedTemplate, PluralPhrases.files(count))
+    }
+
+    /// What is still open from the stored records. Kinds with no files are left out.
+    static func storedCheckLines(_ stored: GuardianVerifyStoredCheck) -> [String] {
+        var lines: [String] = []
+        if stored.changed > 0 { lines.append(changed(stored.changed)) }
+        if stored.missing > 0 { lines.append(missing(stored.missing)) }
+        if stored.awaitingReview > 0 {
+            let template = stored.awaitingReview == 1 ? awaitingReviewTemplateOne : awaitingReviewTemplate
+            lines.append(AppLocalization.format(template, PluralPhrases.files(stored.awaitingReview)))
+        }
+        return lines.isEmpty ? [AppLocalization.string(noOpenChanges)] : lines
     }
 
     static func receiptMatches(_ count: Int) -> String {

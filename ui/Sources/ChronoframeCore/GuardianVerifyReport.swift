@@ -110,6 +110,11 @@ public struct GuardianVerifyChangeLog: Equatable, Codable, Sendable {
         return GuardianVerifyChangeLog(version: version, changes: remaining)
     }
 
+    /// The log is keyed by the path the check saw, the manifest by its canonical key.
+    fileprivate static func change(for key: String, in log: GuardianVerifyChangeLog) -> GuardianVerifyChange? {
+        log.changes[key] ?? log.changes.first { GuardianPathNormalization.canonicalKey($0.key) == key }?.value
+    }
+
     fileprivate static func entry(
         for path: String,
         in manifest: [String: GuardianManifestEntry]
@@ -217,6 +222,55 @@ public enum GuardianVerifyReportBuilder {
             isComplete: !report.partialScan
         )
         return (summary, rows)
+    }
+}
+
+// MARK: - Stored check
+
+/// What Verify's records still say about the last check, for a launch before any new
+/// check. A check's full summary isn't stored, so this holds only the date and the
+/// changes still waiting for review.
+public struct GuardianVerifyStoredCheck: Equatable, Sendable {
+    public let checkedAt: Date
+    public let changed: Int
+    public let missing: Int
+    /// Waiting for review with no recorded finding: held back when tracking started,
+    /// or the change log couldn't be read.
+    public let awaitingReview: Int
+
+    public init(checkedAt: Date, changed: Int, missing: Int, awaitingReview: Int) {
+        self.checkedAt = checkedAt
+        self.changed = changed
+        self.missing = missing
+        self.awaitingReview = awaitingReview
+    }
+
+    /// `nil` for a folder with no baseline, or with no date in any record.
+    public init?(
+        entries: [GuardianManifestEntry],
+        changeLog: GuardianVerifyChangeLog,
+        lastSucceededAt: Date?
+    ) {
+        guard entries.contains(where: { $0.trustState != .unprotected }) else { return nil }
+        var changed = 0
+        var missing = 0
+        var awaitingReview = 0
+        var dates = entries.compactMap(\.lastVerifiedAt)
+        if let lastSucceededAt { dates.append(lastSucceededAt) }
+        for entry in entries where entry.trustState == .changedPendingReview {
+            guard let change = GuardianVerifyChangeLog.change(for: entry.relativePath, in: changeLog) else {
+                awaitingReview += 1
+                continue
+            }
+            dates.append(change.lastSeenAt)
+            if change.status == .missing {
+                missing += 1
+            } else {
+                changed += 1
+            }
+        }
+        guard let checkedAt = dates.max() else { return nil }
+        self.init(checkedAt: checkedAt, changed: changed, missing: missing, awaitingReview: awaitingReview)
     }
 }
 

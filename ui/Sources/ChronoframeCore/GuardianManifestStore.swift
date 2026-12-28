@@ -68,6 +68,25 @@ public final class GuardianManifestStore: @unchecked Sendable {
         try reconcileMeta(libraryIdentity: libraryIdentity)
     }
 
+    /// Open an existing manifest for reading only: nothing is created, stamped or
+    /// migrated. Throws `incompatibleManifest` for one this build does not understand.
+    public init(readingExistingAt url: URL) throws {
+        var handle: OpaquePointer?
+        let flags = SQLITE_OPEN_READONLY | SQLITE_OPEN_FULLMUTEX
+        guard sqlite3_open_v2(url.path, &handle, flags, nil) == SQLITE_OK else {
+            let message = Self.errorMessage(from: handle)
+            sqlite3_close(handle)
+            throw GuardianManifestStoreError.openFailed(message)
+        }
+        database = handle
+
+        try execute("PRAGMA busy_timeout=30000;")
+        guard let algorithm = try metaValue(forKey: "digest_algorithm") else {
+            throw GuardianManifestStoreError.incompatibleManifest("no digest algorithm")
+        }
+        try requireCompatible(algorithm: algorithm)
+    }
+
     deinit { close() }
 
     public func close() {
@@ -108,17 +127,7 @@ public final class GuardianManifestStore: @unchecked Sendable {
         let algorithm = try metaValue(forKey: "digest_algorithm")
         if let algorithm {
             // Existing manifest: verify it matches this build's understanding.
-            guard algorithm == GuardianManifestVersion.digestAlgorithm else {
-                throw GuardianManifestStoreError.incompatibleManifest("digest algorithm \(algorithm)")
-            }
-            let format = try metaValue(forKey: "digest_format_version")
-            guard format == String(GuardianManifestVersion.digestFormatVersion) else {
-                throw GuardianManifestStoreError.incompatibleManifest("digest format \(format ?? "nil")")
-            }
-            let normalization = try metaValue(forKey: "path_normalization")
-            guard normalization == GuardianManifestVersion.pathNormalization else {
-                throw GuardianManifestStoreError.incompatibleManifest("path normalization \(normalization ?? "nil")")
-            }
+            try requireCompatible(algorithm: algorithm)
             return
         }
 
@@ -130,6 +139,20 @@ public final class GuardianManifestStore: @unchecked Sendable {
         try setMeta("library_uuid", libraryIdentity.libraryUUID)
         if let volume = libraryIdentity.volumeIdentifier {
             try setMeta("volume_identifier", volume)
+        }
+    }
+
+    private func requireCompatible(algorithm: String) throws {
+        guard algorithm == GuardianManifestVersion.digestAlgorithm else {
+            throw GuardianManifestStoreError.incompatibleManifest("digest algorithm \(algorithm)")
+        }
+        let format = try metaValue(forKey: "digest_format_version")
+        guard format == String(GuardianManifestVersion.digestFormatVersion) else {
+            throw GuardianManifestStoreError.incompatibleManifest("digest format \(format ?? "nil")")
+        }
+        let normalization = try metaValue(forKey: "path_normalization")
+        guard normalization == GuardianManifestVersion.pathNormalization else {
+            throw GuardianManifestStoreError.incompatibleManifest("path normalization \(normalization ?? "nil")")
         }
     }
 

@@ -14,7 +14,17 @@ import XCTest
 /// touching a folder or Application Support.
 private final class VerifyViewTestEngine: GuardianVerifyEngine, @unchecked Sendable {
     let outcome: GuardianVerifyOutcome
-    init(outcome: GuardianVerifyOutcome) { self.outcome = outcome }
+    let stored: GuardianVerifyStoredCheck?
+    init(outcome: GuardianVerifyOutcome, stored: GuardianVerifyStoredCheck? = nil) {
+        self.outcome = outcome
+        self.stored = stored
+    }
+
+    func storedCheck(
+        libraryURL: URL,
+        libraryIdentity: GuardianLibraryIdentity,
+        lastSucceededAt: Date?
+    ) async throws -> GuardianVerifyStoredCheck? { stored }
 
     func verify(
         libraryURL: URL,
@@ -232,6 +242,48 @@ final class VerifyViewTests: XCTestCase {
         }
     }
 
+    // MARK: After a relaunch (chronoframe-planning#136)
+
+    func testStoredCheckShowsUntilThisSessionChecks() {
+        let stored = GuardianVerifyStoredCheck(checkedAt: Date(timeIntervalSince1970: 1_800_000_000), changed: 2, missing: 1, awaitingReview: 0)
+        func block(phase: GuardianVerifyStore.Phase, outcome: GuardianVerifyOutcome?) -> VerifyView.StateBlock {
+            VerifyView.stateBlock(hasFolder: true, phase: phase, outcome: outcome, trackingResult: nil, lastCheck: stored)
+        }
+        XCTAssertEqual(block(phase: .idle, outcome: nil), .lastCheck(stored))
+        XCTAssertEqual(block(phase: .checking, outcome: nil), .checking)
+        XCTAssertEqual(block(phase: .idle, outcome: outcome(findings: [finding("a.jpg", .verified)])), .summary)
+
+        XCTAssertEqual(VerifyCopy.storedCheckLines(stored), ["2 files changed", "1 file missing"])
+        let clean = GuardianVerifyStoredCheck(checkedAt: stored.checkedAt, changed: 0, missing: 0, awaitingReview: 0)
+        XCTAssertEqual(VerifyCopy.storedCheckLines(clean), ["No changed or missing files are waiting for your review."])
+        let held = GuardianVerifyStoredCheck(checkedAt: stored.checkedAt, changed: 0, missing: 0, awaitingReview: 1)
+        XCTAssertEqual(VerifyCopy.storedCheckLines(held), ["1 file is waiting for your review"])
+    }
+
+    /// The screen itself asks for the stored check when it appears.
+    func testTheScreenLoadsTheStoredCheckWhenItAppears() async {
+        let stored = GuardianVerifyStoredCheck(checkedAt: Date(timeIntervalSince1970: 1_800_000_000), changed: 0, missing: 0, awaitingReview: 0)
+        let store = GuardianVerifyStore(
+            engine: VerifyViewTestEngine(outcome: outcome(findings: []), stored: stored),
+            schedulePersistence: VerifyViewTestSchedule()
+        )
+        store.configure(libraryIdentity: identity, libraryURL: root)
+        let appState = AppStateHarness().makeAppState(performInitialBootstrap: false)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 700, height: 700),
+            styleMask: [.titled], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: VerifyView(appState: appState, store: store))
+        window.layoutIfNeeded()
+
+        let loaded = await waitForCondition(timeoutNanoseconds: 3_000_000_000) { store.lastCheck != nil }
+
+        XCTAssertTrue(loaded)
+        XCTAssertEqual(store.lastCheck, stored)
+        window.contentView = nil
+    }
+
     // MARK: Layout
 
     /// Regression (chronoframe-planning#78): a wrapping line pinned with
@@ -258,6 +310,19 @@ final class VerifyViewTests: XCTestCase {
             XCTAssertNotNil(store.outcome, name)
             assertFitsMainWindow(VerifyView(appState: appState, store: store), name)
         }
+
+        // After a relaunch: the stored check, with no outcome.
+        let relaunched = GuardianVerifyStore(
+            engine: VerifyViewTestEngine(
+                outcome: mixedOutcome,
+                stored: GuardianVerifyStoredCheck(checkedAt: Date(), changed: 3, missing: 2, awaitingReview: 1)
+            ),
+            schedulePersistence: VerifyViewTestSchedule()
+        )
+        relaunched.configure(libraryIdentity: identity, libraryURL: root)
+        await relaunched.loadLastCheck()
+        XCTAssertNotNil(relaunched.lastCheck)
+        assertFitsMainWindow(VerifyView(appState: appState, store: relaunched), "after a relaunch")
 
         // Right after tracking starts: the tracked line, with no outcome.
         let store = makeStore(outcome(findings: untracked))
