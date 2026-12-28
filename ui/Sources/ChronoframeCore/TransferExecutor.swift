@@ -1086,7 +1086,7 @@ public struct TransferExecutor: Sendable {
                     ))
                 }
             } else {
-                try copyFileContents(from: sourcePath, to: temporaryDestinationPath, policy: policy)
+                try copyFileContents(from: sourcePath, to: temporaryDestinationPath)
                 try fsyncFile(atPath: temporaryDestinationPath, policy: policy)
             }
             return temporaryDestinationPath
@@ -1287,20 +1287,8 @@ public struct TransferExecutor: Sendable {
 
     private func copyFileContents(
         from sourcePath: String,
-        to destinationPath: String,
-        policy: NASRemoteCopyPolicy = .local,
-        onMetadataFailure: () -> Void = {}
+        to destinationPath: String
     ) throws {
-        if policy.isRemote {
-            guard fileCopyStrategy.copyData(sourcePath, destinationPath) == 0 else {
-                throw currentPOSIXError()
-            }
-            if fileCopyStrategy.copyMetadata(sourcePath, destinationPath) != 0 {
-                onMetadataFailure()
-            }
-            return
-        }
-
         let cloneResult = fileCopyStrategy.clone(sourcePath, destinationPath)
         if cloneResult == 0 {
             _ = fileCopyStrategy.copyMetadata(sourcePath, destinationPath)
