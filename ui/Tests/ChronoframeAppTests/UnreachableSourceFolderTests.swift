@@ -275,6 +275,59 @@ final class UnreachableSourceFolderTests: XCTestCase {
         }
     }
 
+    /// A profile holds one folder, so it must not be saved while an
+    /// unreachable one is listed: selecting it would drop that folder and
+    /// clear the block.
+    func testSavingAProfileIsRefusedWhileAnUnreachableFolderIsListed() async throws {
+        let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: true)
+        await appState.removeSourceItem(harness.setupStore.sourceItems[1])
+
+        harness.setupStore.newProfileName = "Trip"
+        appState.saveCurrentPathsAsProfile()
+
+        XCTAssertFalse(harness.setupStore.usingProfile)
+        XCTAssertNil(harness.preferencesStore.bookmark(for: "profile.Trip.source"))
+        XCTAssertEqual(
+            appState.transientErrorMessage,
+            "A saved profile holds one folder. Keep this list as it is (Chronoframe remembers it), or remove the extra folders to save a profile."
+        )
+        XCTAssertFalse(appState.canStartRun)
+        await appState.startPreview()
+        XCTAssertTrue(harness.engine.preflightConfigurations.isEmpty)
+    }
+
+    /// `manual.source` can still name a single folder used before the list.
+    func testAProfileNeverTakesAnOlderFoldersAuthorization() async throws {
+        let old = try makeFolder("Old")
+        harness.preferencesStore.storeBookmark(FolderBookmark(key: "manual.source", path: old.path, data: Data([1])))
+        harness.preferencesStore.lastManualSourcePath = old.path
+        let folders = try ["Alpha", "Gamma"].map(makeFolder)
+        for (index, folder) in folders.enumerated() {
+            harness.preferencesStore.storeBookmark(FolderBookmark(
+                key: "manual.sourceItem.\(index)",
+                path: folder.path,
+                data: Data(folder.path.utf8)
+            ))
+        }
+        harness.preferencesStore.manualSourceItemPaths = folders.map(\.path)
+        harness.preferencesStore.lastManualDestinationPath = try makeFolder("Library").path
+        harness.folderAccessService.bookmarkResolutionFailures = ["manual.sourceItem.1"]
+        let appState = harness.makeAppState()
+        let restored = await waitForCondition { self.harness.setupStore.sourceItems.count == 1 }
+        XCTAssertTrue(restored)
+        await appState.removeUnreachableSource(harness.setupStore.unreachableSources[0])
+
+        harness.setupStore.newProfileName = "Trip"
+        appState.saveCurrentPathsAsProfile()
+
+        XCTAssertEqual(harness.setupStore.selectedProfileName, "Trip")
+        XCTAssertEqual(Self.name(harness.setupStore.sourcePath), "Alpha")
+        XCTAssertEqual(
+            harness.preferencesStore.bookmark(for: "profile.Trip.source").map { Self.name($0.path) },
+            "Alpha"
+        )
+    }
+
     // MARK: - Fixtures
 
     private static func name(_ path: String) -> String {

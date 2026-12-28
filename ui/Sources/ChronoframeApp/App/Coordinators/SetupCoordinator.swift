@@ -675,9 +675,16 @@ final class SetupCoordinator {
     /// single-folder bookmark.
     private func savedBookmark(forPath path: String) -> FolderBookmark {
         let manualKey = bookmarkPathResolver.bookmarkKey(for: .source, profileName: nil)
-        let keys = bookmarkPathResolver.sourceItemKeysInIndexOrder() + [manualKey]
-        return keys.lazy.compactMap { self.preferencesStore.bookmark(for: $0) }.first { $0.path == path }
+        return savedSourceBookmark(forPath: path)
             ?? FolderBookmark(key: manualKey, path: path, data: Data())
+    }
+
+    private func savedSourceBookmark(forPath path: String, profileNames: [String] = []) -> FolderBookmark? {
+        let manualKey = bookmarkPathResolver.bookmarkKey(for: .source, profileName: nil)
+        let profileKeys = profileNames.filter { !$0.isEmpty }
+            .map { bookmarkPathResolver.bookmarkKey(for: .source, profileName: $0) }
+        let keys = bookmarkPathResolver.sourceItemKeysInIndexOrder() + [manualKey] + profileKeys
+        return keys.lazy.compactMap { self.preferencesStore.bookmark(for: $0) }.first { $0.path == path }
     }
 
     private func clearStaleSourceItems() {
@@ -799,7 +806,9 @@ final class SetupCoordinator {
             return
         }
 
-        guard setupStore.sourceItems.count <= 1 else {
+        // A folder that can't be reached is part of the list too: saving a
+        // profile without it would drop it and clear the block.
+        guard setupStore.sourceItems.count + setupStore.blockingUnreachableSources.count <= 1 else {
             setTransientErrorMessage(String(localized: "A saved profile holds one folder. Keep this list as it is (Chronoframe remembers it), or remove the extra folders to save a profile.", bundle: .module))
             return
         }
@@ -818,15 +827,21 @@ final class SetupCoordinator {
         do {
             try profilesRepository.save(profile: profile)
 
-            let manualSourceKey = bookmarkPathResolver.bookmarkKey(for: .source, profileName: nil)
             let manualDestinationKey = bookmarkPathResolver.bookmarkKey(for: .destination, profileName: nil)
             let profileSourceKey = bookmarkPathResolver.bookmarkKey(for: .source, profileName: name)
             let profileDestinationKey = bookmarkPathResolver.bookmarkKey(for: .destination, profileName: name)
 
-            if let sourceBookmark = preferencesStore.bookmark(for: manualSourceKey) {
+            // Only a bookmark of this very folder: selecting the profile
+            // follows its bookmark, wherever that leads.
+            if let sourceBookmark = savedSourceBookmark(
+                forPath: profile.sourcePath,
+                profileNames: [setupStore.selectedProfileName, name]
+            ) {
                 preferencesStore.storeBookmark(
                     FolderBookmark(key: profileSourceKey, path: sourceBookmark.path, data: sourceBookmark.data)
                 )
+            } else {
+                preferencesStore.removeBookmark(for: profileSourceKey)
             }
 
             if let destinationBookmark = preferencesStore.bookmark(for: manualDestinationKey) {
