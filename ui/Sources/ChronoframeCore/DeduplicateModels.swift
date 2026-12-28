@@ -425,13 +425,6 @@ public struct DeduplicateSummary: Sendable, Equatable {
     /// similar videos found" from "nothing could be analyzed" from "deferred
     /// pending exact cleanup".
     public var videoPerceptualMetrics: VideoPerceptualAnalysisMetrics?
-    /// Complete reverse sidecar-ownership map observed across **every**
-    /// scanned image (keyed by sidecar path → the set of all photos that
-    /// reference it), not just duplicate-cluster members. The planner needs
-    /// the full map so a sidecar shared with a surviving singleton owner is
-    /// never deleted (Finding #2 / AGENTS-INVARIANT 14). Empty when no
-    /// sidecars were discovered.
-    public var sidecarOwners: [String: Set<String>]
     /// Immutable filesystem evidence captured by the scan. Every mutation
     /// plan is derived from this value without performing live filesystem
     /// reads, so the preview and executor consume the same identities.
@@ -444,7 +437,6 @@ public struct DeduplicateSummary: Sendable, Equatable {
         scanDuration: TimeInterval = 0,
         cacheMetrics: DedupeCacheMetrics = DedupeCacheMetrics(),
         videoPerceptualMetrics: VideoPerceptualAnalysisMetrics? = nil,
-        sidecarOwners: [String: Set<String>] = [:],
         scanSnapshot: DeduplicateScanSnapshot = DeduplicateScanSnapshot()
     ) {
         self.clusterCounts = clusterCounts
@@ -453,7 +445,6 @@ public struct DeduplicateSummary: Sendable, Equatable {
         self.scanDuration = scanDuration
         self.cacheMetrics = cacheMetrics
         self.videoPerceptualMetrics = videoPerceptualMetrics
-        self.sidecarOwners = sidecarOwners
         self.scanSnapshot = scanSnapshot
     }
 }
@@ -462,6 +453,12 @@ public struct DeduplicateSummary: Sendable, Equatable {
 public struct DeduplicateScanSnapshot: Sendable, Equatable {
     public let generationID: UUID
     public let identitiesByPath: [String: FileIdentity]
+    /// Complete reverse sidecar-ownership map observed across **every**
+    /// scanned image (keyed by sidecar path → the set of all photos that
+    /// reference it), not just duplicate-cluster members. The planner needs
+    /// the full map so a sidecar shared with a surviving singleton owner is
+    /// never deleted (Finding #2 / AGENTS-INVARIANT 14). Empty when no
+    /// sidecars were discovered.
     public let sidecarOwners: [String: Set<String>]
     /// Live Photo `.MOV` partner path → every HEIC still that shares its Apple
     /// Content Identifier across the whole scan (including singleton stills
@@ -528,12 +525,6 @@ public struct VideoPerceptualAnalysisMetrics: Sendable, Equatable {
         self.cacheHits = cacheHits
         self.cacheMisses = cacheMisses
     }
-
-    /// Total videos that went through the decode/cache path (excludes the
-    /// exact-deferred set, which is never decoded).
-    public var totalConsidered: Int {
-        analyzed + unsupported + decodeFailed + insufficientVisualEvidence + prefilteredNoNeighbor
-    }
 }
 
 /// Snapshot of the cache's behaviour across one scan.
@@ -551,14 +542,6 @@ public struct DedupeCacheMetrics: Sendable, Equatable {
     public init(hits: Int = 0, misses: Int = 0) {
         self.hits = hits
         self.misses = misses
-    }
-
-    /// Fraction of considered files served from cache. Returns 0 when no
-    /// files were considered so callers can render the value safely.
-    public var hitRate: Double {
-        let total = hits + misses
-        guard total > 0 else { return 0 }
-        return Double(hits) / Double(total)
     }
 }
 

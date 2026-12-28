@@ -204,7 +204,7 @@ final class MockDeduplicateEngine: DeduplicateEngine {
         self.clustersToEmit = clusters
         var summary = summary
         if summary.scanSnapshot.identitiesByPath.isEmpty {
-            summary.scanSnapshot = testScanSnapshot(for: clusters, sidecarOwners: summary.sidecarOwners)
+            summary.scanSnapshot = testScanSnapshot(for: clusters)
         }
         self.summary = summary
         self.commitEvents = commitEvents

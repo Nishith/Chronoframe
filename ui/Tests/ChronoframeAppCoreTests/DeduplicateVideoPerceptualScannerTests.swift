@@ -289,7 +289,11 @@ final class DeduplicateVideoPerceptualScannerTests: XCTestCase {
 
         XCTAssertEqual(provider.totalCalls, 0)
         let metrics = try XCTUnwrap(result.summary.videoPerceptualMetrics)
-        XCTAssertEqual(metrics.totalConsidered, 0)
+        XCTAssertEqual(
+            metrics.analyzed + metrics.unsupported + metrics.decodeFailed
+                + metrics.insufficientVisualEvidence + metrics.prefilteredNoNeighbor,
+            0
+        )
         XCTAssertEqual(metrics.deferredPendingExactCleanup, 0)
         XCTAssertTrue(result.clusters.allSatisfy { $0.kind != .nearDuplicate })
     }
@@ -344,8 +348,10 @@ final class DeduplicateVideoPerceptualScannerTests: XCTestCase {
         XCTAssertEqual(m.deferredPendingExactCleanup, 0)
         // The four decode outcomes partition the considered set, which equals
         // hits + misses.
-        XCTAssertEqual(m.totalConsidered, 4)
-        XCTAssertEqual(m.cacheHits + m.cacheMisses, m.totalConsidered)
+        let considered = m.analyzed + m.unsupported + m.decodeFailed
+            + m.insufficientVisualEvidence + m.prefilteredNoNeighbor
+        XCTAssertEqual(considered, 4)
+        XCTAssertEqual(m.cacheHits + m.cacheMisses, considered)
     }
 
     // MARK: - Fixtures

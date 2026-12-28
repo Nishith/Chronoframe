@@ -335,7 +335,6 @@ final class DeduplicateSessionStoreTests: XCTestCase {
             clusters: [cluster],
             summary: DeduplicateSummary(
                 totalCandidatesScanned: 2,
-                sidecarOwners: owners,
                 scanSnapshot: testScanSnapshot(for: [cluster], sidecarOwners: owners)
             ),
             commitEvents: [

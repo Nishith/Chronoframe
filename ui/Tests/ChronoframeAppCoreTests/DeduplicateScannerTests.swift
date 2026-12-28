@@ -160,7 +160,6 @@ final class DeduplicateScannerTests: XCTestCase {
         // invalidates the cache key on every scan.
         XCTAssertEqual(summary.cacheMetrics.hits, 2)
         XCTAssertEqual(summary.cacheMetrics.misses, 0)
-        XCTAssertEqual(summary.cacheMetrics.hitRate, 1.0)
         let member = try XCTUnwrap(discoveredCluster?.members.first)
         XCTAssertEqual(member.eyesOpenScore, 0.9)
         XCTAssertEqual(member.smileScore, 0.7)

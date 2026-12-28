@@ -566,7 +566,6 @@ public final class DeduplicateScanner: @unchecked Sendable {
                         scanDuration: Date().timeIntervalSince(started),
                         cacheMetrics: DedupeCacheMetrics(hits: cacheHits, misses: cacheMisses),
                         videoPerceptualMetrics: perceptualVideoLane.metrics,
-                        sidecarOwners: sidecarOwners,
                         scanSnapshot: scanSnapshot
                     )))
                     continuation.finish()
