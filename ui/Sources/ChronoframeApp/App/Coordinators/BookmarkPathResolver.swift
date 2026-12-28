@@ -15,6 +15,15 @@ final class BookmarkPathResolver {
     /// a run acquires its own per-run scope. Replaced wholesale on each
     /// restore; the superseded token stops access when it deinitializes.
     private var restoredPathAccess: SecurityScopedFolderAccess?
+    /// The saved paths `restoredPathAccess` was opened for.
+    private var restoredPaths: [String] = []
+
+    /// The session's access and the saved paths it was asked for, so work that
+    /// outlives a change to the list can hold on to it. A path listed here may
+    /// still be closed (its bookmark did not start), so check that it opens.
+    var sessionAccess: (access: SecurityScopedFolderAccess, paths: [String])? {
+        restoredPathAccess.map { ($0, restoredPaths) }
+    }
 
     /// Saved paths of folders found in the Trash during the current restore
     /// pass, for the one message that names them (chronoframe-planning#104).
@@ -172,7 +181,12 @@ final class BookmarkPathResolver {
     func retainManualScopedAccess(sources: [FolderBookmark], mounting: BookmarkMounting) {
         let destination = preferencesStore.bookmark(for: bookmarkKey(for: .destination, profileName: nil))
         let bookmarks = [destination].compactMap { $0 } + sources.filter { !$0.data.isEmpty }
+        retain(bookmarks, mounting: mounting)
+    }
+
+    private func retain(_ bookmarks: [FolderBookmark], mounting: BookmarkMounting) {
         restoredPathAccess = bookmarks.isEmpty ? nil : folderAccessService.scopedAccess(for: bookmarks, mounting: mounting)
+        restoredPaths = bookmarks.map(\.path)
     }
 
     private func retainScopedAccess(forProfileName profileName: String?, mounting: BookmarkMounting = .allowed) {
@@ -202,7 +216,7 @@ final class BookmarkPathResolver {
                 .filter { !$0.data.isEmpty }
         }
 
-        restoredPathAccess = bookmarks.isEmpty ? nil : folderAccessService.scopedAccess(for: bookmarks, mounting: mounting)
+        retain(bookmarks, mounting: mounting)
     }
 
     /// Bookmarks pointing under `/Volumes/` may fail to resolve simply because

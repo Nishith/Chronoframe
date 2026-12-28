@@ -651,12 +651,18 @@ final class AppState: ObservableObject {
     /// A Photos import's staging folder is in the app's container and needs
     /// none, and neither does a folder the app can already read. When no access
     /// can be had the sheet is blocked rather than computing without pairs.
+    /// Several chosen folders are each opened; their staging folder says nothing
+    /// about them.
     func batchClockSourceAccess() -> BatchClockSheetModel.SourceAccess {
         if let context = runCoordinator.activeWatchedImportContext {
             return watchedImportSecurityScope(for: context).map { .opened($0) } ?? .unavailable
         }
         if runCoordinator.activePhotosImportContext != nil {
             return .notNeeded
+        }
+        let chosen = previewReviewStore.sourceFolders
+        if !chosen.isEmpty {
+            return batchClockAccess(toChosenFolders: chosen)
         }
         let root = (previewReviewStore.sourceRoot ?? setupStore.sourcePath)
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -668,6 +674,40 @@ final class AppState: ObservableObject {
             return .opened(folderAccessService.scopedAccess(for: covering))
         }
         return FileManager.default.isReadableFile(atPath: root) ? .notNeeded : .unavailable
+    }
+
+    /// Access to every folder (or loose file) behind a staged source. One the
+    /// session already holds is not started again; the others are opened with
+    /// the bookmarks that cover them. Each must then open, or the sheet is
+    /// blocked: pairs in a folder that can't be read are missed without a word
+    /// (chronoframe-planning#138).
+    private func batchClockAccess(toChosenFolders folders: [String]) -> BatchClockSheetModel.SourceAccess {
+        let saved = activeSourceBookmarkKeys().compactMap { preferencesStore.bookmark(for: $0) }
+        let session = bookmarkPathResolver.sessionAccess
+        var held: SecurityScopedFolderAccess?
+        var needed: [FolderBookmark] = []
+        for folder in folders {
+            if let session,
+               session.paths.contains(where: { Self.path(folder, isInsideOrEqualTo: $0) }),
+               SavedSourceDisk.canRead(folder) {
+                held = session.access
+                continue
+            }
+            for bookmark in saved where Self.path(folder, isInsideOrEqualTo: bookmark.path) && !needed.contains(bookmark) {
+                needed.append(bookmark)
+            }
+        }
+        let opened = needed.isEmpty ? nil : folderAccessService.scopedAccess(for: needed)
+        guard folders.allSatisfy(SavedSourceDisk.canRead) else {
+            opened?.close()
+            return .unavailable
+        }
+        guard held != nil || opened != nil else { return .notNeeded }
+        return .opened(SecurityScopedFolderAccess(onClose: { _ in
+            opened?.close()
+            // Held until here: a change to the list replaces the session's access.
+            held = nil
+        }))
     }
 
     private static func path(_ path: String, isInsideOrEqualTo folder: String) -> Bool {

@@ -2394,6 +2394,127 @@ final class AppStateTests: XCTestCase {
         }
     }
 
+    // MARK: Camera clock access with several chosen folders (chronoframe-planning#138)
+
+    /// The preview's source root is then the staging folder, which the app can
+    /// always read. The chosen folders are what the pair lookup has to open.
+    // AGENTS-INVARIANT: 36
+    @MainActor
+    func testBatchClockSourceAccessOpensEveryChosenFolderOfAStagedPreview() async throws {
+        let fixture = try StagedClockPreview()
+        defer { fixture.remove() }
+        let harness = AppStateHarness()
+        let state = harness.makeAppState(performInitialBootstrap: false)
+        for (index, folder) in fixture.folders.enumerated() {
+            harness.preferencesStore.storeBookmark(
+                FolderBookmark(key: "manual.sourceItem.\(index)", path: folder.path, data: Data(folder.path.utf8))
+            )
+        }
+        await fixture.load(into: state.previewReviewStore)
+
+        guard case let .opened(scope) = state.batchClockSourceAccess() else {
+            return XCTFail("the chosen folders must be opened")
+        }
+        XCTAssertEqual(
+            harness.folderAccessService.openScopedAccessKeys.flatMap { $0 }.sorted(),
+            ["manual.sourceItem.0", "manual.sourceItem.1"]
+        )
+        scope.close()
+        XCTAssertTrue(harness.folderAccessService.openScopedAccessKeys.isEmpty, "every start needs its stop")
+    }
+
+    // AGENTS-INVARIANT: 36
+    @MainActor
+    func testBatchClockSourceAccessIsBlockedWhenOneChosenFolderCannotBeRead() async throws {
+        let fixture = try StagedClockPreview()
+        defer { fixture.remove() }
+        let harness = AppStateHarness()
+        let state = harness.makeAppState(performInitialBootstrap: false)
+        let first = fixture.folders[0]
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "manual.sourceItem.0", path: first.path, data: Data(first.path.utf8))
+        )
+        await fixture.load(into: state.previewReviewStore)
+
+        // No bookmark covers the second folder, and the app may not open it.
+        try fixture.deny(fixture.folders[1])
+        guard case .unavailable = state.batchClockSourceAccess() else {
+            return XCTFail("pairs in the second folder would be missed")
+        }
+        XCTAssertTrue(harness.folderAccessService.openScopedAccessKeys.isEmpty, "nothing stays open when blocked")
+
+        // A bookmark that no longer leads to the folder is no access either.
+        let second = fixture.folders[1]
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "manual.sourceItem.1", path: second.path, data: Data(second.path.utf8))
+        )
+        guard case .unavailable = state.batchClockSourceAccess() else {
+            return XCTFail("a bookmark that opens nothing must not count")
+        }
+        XCTAssertTrue(harness.folderAccessService.openScopedAccessKeys.isEmpty)
+    }
+
+    // AGENTS-INVARIANT: 36
+    @MainActor
+    func testBatchClockSourceAccessReusesTheSessionsAccessToTheChosenFolders() async throws {
+        let fixture = try StagedClockPreview()
+        defer { fixture.remove() }
+        let harness = AppStateHarness()
+        let state = harness.makeAppState(
+            performInitialBootstrap: false,
+            droppedItemStager: DroppedItemStager(stagingRoot: fixture.directory.appendingPathComponent("list"))
+        )
+        await state.addSourceItems(fixture.folders)
+        await fixture.load(into: state.previewReviewStore)
+        let access = harness.folderAccessService
+        let session = access.openScopedAccessKeys
+        XCTAssertFalse(session.isEmpty, "Setup holds access to the listed folders")
+        let requests = access.scopedAccessRequests.count
+
+        guard case let .opened(scope) = state.batchClockSourceAccess() else {
+            return XCTFail("the session's access covers both folders")
+        }
+        XCTAssertEqual(access.scopedAccessRequests.count, requests, "no second start")
+
+        // The list changes while the sheet is still reading: its access stays.
+        await state.removeSourceItem(fixture.folders[1])
+        XCTAssertTrue(session.allSatisfy(access.openScopedAccessKeys.contains))
+        scope.close()
+        XCTAssertFalse(session.contains { access.openScopedAccessKeys.contains($0) }, "released with the sheet's work")
+    }
+
+    /// Setup's list was edited after the preview: what is needed is still every
+    /// folder the preview was planned from, and nothing else.
+    // AGENTS-INVARIANT: 36
+    @MainActor
+    func testBatchClockSourceAccessNeedsThePreviewsFoldersAfterTheListWasEdited() async throws {
+        let fixture = try StagedClockPreview()
+        defer { fixture.remove() }
+        let harness = AppStateHarness()
+        let state = harness.makeAppState(performInitialBootstrap: false)
+        let kept = fixture.folders[0]
+        let added = fixture.directory.appendingPathComponent("C", isDirectory: true)
+        try FileManager.default.createDirectory(at: added, withIntermediateDirectories: true)
+        for (index, folder) in [kept, added].enumerated() {
+            harness.preferencesStore.storeBookmark(
+                FolderBookmark(key: "manual.sourceItem.\(index)", path: folder.path, data: Data(folder.path.utf8))
+            )
+        }
+        await fixture.load(into: state.previewReviewStore)
+
+        // The removed folder can still be read, so only the kept one needs opening.
+        guard case let .opened(scope) = state.batchClockSourceAccess() else {
+            return XCTFail("both of the preview's folders can be read")
+        }
+        XCTAssertEqual(harness.folderAccessService.scopedAccessRequests, [["manual.sourceItem.0"]])
+        scope.close()
+
+        try fixture.deny(fixture.folders[1])
+        guard case .unavailable = state.batchClockSourceAccess() else {
+            return XCTFail("the removed folder's files are still in the preview")
+        }
+    }
+
     /// PR #321: the preview after an unlock follows the finished copy, never whatever
     /// Setup has since been pointed at.
     @MainActor
@@ -4210,5 +4331,52 @@ private final class ScopeObservingRulesStore: DeduplicateFolderRulesStoring, @un
     func remove(folderPath: String) {
         openScopesAtRemove.append(openScopes())
         base.remove(folderPath: folderPath)
+    }
+}
+
+/// Two chosen folders, staged as one source the way Setup stages several.
+@MainActor
+private struct StagedClockPreview {
+    let directory: URL
+    let folders: [URL]
+    let stagingDirectory: URL
+    let artifact: URL
+
+    init() throws {
+        let base = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AppStateBatchStaged-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        directory = base.resolvingSymlinksInPath()
+        folders = ["A", "B"].map { [directory] in directory.appendingPathComponent($0, isDirectory: true) }
+        for folder in folders {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        stagingDirectory = try DroppedItemStager(stagingRoot: directory.appendingPathComponent("drops"))
+            .stage(urls: folders)
+            .sourceDirectory
+        artifact = directory.appendingPathComponent("preview_review_test.jsonl")
+        try Data().write(to: artifact)
+    }
+
+    func load(into store: PreviewReviewStore) async {
+        await store.load(
+            artifactPath: artifact.path,
+            destinationRoot: directory.path,
+            sourceRoot: stagingDirectory.path,
+            folderStructure: .yyyyMMDD,
+            sourceFolders: folders.map(\.path)
+        )
+    }
+
+    /// The folder is there, but opening it is refused, as the sandbox does.
+    func deny(_ folder: URL) throws {
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: folder.path)
+    }
+
+    func remove() {
+        for folder in folders {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        }
+        try? FileManager.default.removeItem(at: directory)
     }
 }
