@@ -1146,6 +1146,11 @@ final class AppState: ObservableObject {
             }
             if case .setup = runCoordinator.lastTransferOrigin {
                 guard await sourceFoldersAllowARun() else { return }
+                // The check can wait on a slow share; a cleanup may have started.
+                guard !deduplicateSessionStore.isWorking else {
+                    transientErrorMessage = String(localized: "Finish the duplicate cleanup before organizing.", bundle: .module)
+                    return
+                }
             }
             await previewReviewStore.resetAfterPendingWrites()
             await runCoordinator.startPreviewOfLastTransferSource()

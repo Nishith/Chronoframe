@@ -109,7 +109,9 @@ final class BookmarkPathResolver {
                 preferencesStore.removeBookmark(for: key)
             }
         }
-        retainScopedAccess(forProfileName: profileName)
+        // The folder just chosen is mounted; the other saved ones may be on a
+        // share that isn't, and this must not mount it.
+        retainScopedAccess(forProfileName: profileName, mounting: .never)
     }
 
     func removeBookmark(for role: FolderRole, profileName: String?) {

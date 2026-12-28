@@ -426,23 +426,7 @@ final class SourceGateTests: XCTestCase {
 
     func testThePreviewAfterAnUnlockWaitsForTheFolders() async throws {
         let appState = try await launch(metered: true)
-        let source = harness.setupStore.sourcePath
-        let destination = harness.setupStore.destinationPath
-        harness.engine.preflightResult = .success(RunPreflight(
-            configuration: RunConfiguration(mode: .transfer, sourcePath: source, destinationPath: destination),
-            resolvedSourcePath: source,
-            resolvedDestinationPath: destination
-        ))
-        harness.engine.startMode = .events([
-            .complete(RunSummary(
-                status: .finished, title: "Transfer complete", metrics: RunMetrics(copiedCount: 1),
-                artifacts: RunArtifactPaths(destinationRoot: destination)
-            ))
-        ])
-        await appState.startTransfer()
-        appState.confirmRunPrompt()
-        let copied = await waitForCondition { self.harness.runSessionStore.summary?.status == .finished }
-        XCTAssertTrue(copied)
+        try await finishACopy(appState)
         let before = harness.engine.preflightConfigurations.count
         try FileManager.default.removeItem(at: root.appendingPathComponent("Beta"))
 
@@ -450,6 +434,41 @@ final class SourceGateTests: XCTestCase {
         await appState.retryAfterUnlock()
 
         XCTAssertEqual(harness.engine.preflightConfigurations.count, before)
+    }
+
+    func testACleanupStartedWhileTheFoldersAreCheckedStopsThePreviewAfterAnUnlock() async throws {
+        harness.deduplicateEngine.holdScanOpen = true
+        let appState = try await launch(metered: true)
+        try await finishACopy(appState)
+        let before = harness.engine.preflightConfigurations.count
+        let probe = holdFirstProbe(of: appState)
+        appState.requestUnlockForPlan(requested: 6_000, fromFinishedRun: true)
+        let retry = Task { await appState.retryAfterUnlock() }
+        await probe.waitUntilAsked()
+
+        appState.startDeduplicateScan()
+        let working = await waitForCondition { self.harness.deduplicateSessionStore.isWorking }
+        XCTAssertTrue(working)
+        await probe.answer(absent: nil)
+        await retry.value
+
+        XCTAssertEqual(harness.engine.preflightConfigurations.count, before)
+        XCTAssertEqual(appState.transientErrorMessage, "Finish the duplicate cleanup before organizing.")
+        harness.deduplicateEngine.finishHeldScan()
+    }
+
+    /// Choosing a destination opens access to the saved folders again; a share
+    /// that isn't there must not be mounted for that.
+    func testChoosingADestinationNeverMountsTheSavedFolders() async throws {
+        let appState = try await launch()
+        let other = try makeFolder("Other Library")
+        harness.folderAccessService.mountingRequests = []
+
+        await appState.selectDestinationFolder(other)
+
+        let requests = harness.folderAccessService.mountingRequests
+        XCTAssertTrue(requests.contains { $0.key.hasPrefix("manual.sourceItem.") }, "Setup for the test")
+        XCTAssertEqual(requests.filter { $0.mounting == .allowed }.map(\.key), [])
     }
 
     func testAPlainFolderWhoseBookmarkWasDroppedIsListedAgainOnceItIsBack() async throws {
@@ -923,6 +942,27 @@ final class SourceGateTests: XCTestCase {
         SetupScreenModel(
             setupStore: harness.setupStore, preferencesStore: harness.preferencesStore, isRunInProgress: false
         )
+    }
+
+    /// A whole copy of the launched folders, run to its end.
+    private func finishACopy(_ appState: AppState) async throws {
+        let source = harness.setupStore.sourcePath
+        let destination = harness.setupStore.destinationPath
+        harness.engine.preflightResult = .success(RunPreflight(
+            configuration: RunConfiguration(mode: .transfer, sourcePath: source, destinationPath: destination),
+            resolvedSourcePath: source,
+            resolvedDestinationPath: destination
+        ))
+        harness.engine.startMode = .events([
+            .complete(RunSummary(
+                status: .finished, title: "Transfer complete", metrics: RunMetrics(copiedCount: 1),
+                artifacts: RunArtifactPaths(destinationRoot: destination)
+            ))
+        ])
+        await appState.startTransfer()
+        appState.confirmRunPrompt()
+        let copied = await waitForCondition { self.harness.runSessionStore.summary?.status == .finished }
+        XCTAssertTrue(copied)
     }
 
     private func preview(_ appState: AppState) async throws {
