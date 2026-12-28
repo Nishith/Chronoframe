@@ -705,16 +705,8 @@ public final class DeduplicateScanner: @unchecked Sendable {
     ) async throws -> VideoExactLaneResult {
         guard !collisionPaths.isEmpty else { return VideoExactLaneResult() }
 
-        var pathsBySize: [Int64: [String]] = [:]
-        for path in collisionPaths {
-            var st = stat()
-            guard lstat(path, &st) == 0 else { continue }
-            pathsBySize[Int64(st.st_size), default: []].append(path)
-        }
-        let validatedCollisionPaths = pathsBySize.values
-            .filter { $0.count > 1 }
-            .flatMap { $0 }
-            .sorted()
+        // Sizes are read again so only paths that still collide are hashed.
+        let validatedCollisionPaths = videoExactCollisionPaths(in: collisionPaths)
 
         let identities = try await processIdentityHashes(
             paths: validatedCollisionPaths,

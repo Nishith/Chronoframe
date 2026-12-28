@@ -323,7 +323,7 @@ private final class FeaturePrintDataCache: @unchecked Sendable {
 }
 
 /// Compact union-find with path compression + union-by-rank.
-private struct UnionFind {
+struct UnionFind {
     private var parent: [Int]
     private var rank: [Int]
 

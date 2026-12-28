@@ -267,7 +267,7 @@ public enum VideoPerceptualMatcher {
             }
         guard ready.count > 1 else { return [] }
 
-        var unionFind = VideoUnionFind(count: ready.count)
+        var unionFind = UnionFind(count: ready.count)
         // Each matching pair's comparison, kept with its endpoints so the
         // cluster annotation can reflect the strongest evidence in *its* own
         // component (not a global best).
@@ -446,44 +446,4 @@ private struct VideoFrameBandKey: Hashable {
     var sampleIndex: Int
     var bandIndex: Int
     var value: UInt64
-}
-
-// MARK: - Union-find
-
-/// Compact union-find with path compression + union-by-rank. Local copy so the
-/// perceptual matcher does not depend on the (private) one in `DuplicateClusterer`.
-private struct VideoUnionFind {
-    private var parent: [Int]
-    private var rank: [Int]
-
-    init(count: Int) {
-        parent = Array(0..<count)
-        rank = Array(repeating: 0, count: count)
-    }
-
-    mutating func find(_ x: Int) -> Int {
-        var root = x
-        while parent[root] != root { root = parent[root] }
-        var current = x
-        while parent[current] != root {
-            let next = parent[current]
-            parent[current] = root
-            current = next
-        }
-        return root
-    }
-
-    mutating func union(_ a: Int, _ b: Int) {
-        let rootA = find(a)
-        let rootB = find(b)
-        guard rootA != rootB else { return }
-        if rank[rootA] < rank[rootB] {
-            parent[rootA] = rootB
-        } else if rank[rootA] > rank[rootB] {
-            parent[rootB] = rootA
-        } else {
-            parent[rootB] = rootA
-            rank[rootA] += 1
-        }
-    }
 }
