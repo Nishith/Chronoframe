@@ -177,7 +177,11 @@ enum DeduplicateAccessibilityText {
     }
 
     static func rapidTriageValue(cluster: DuplicateCluster, reclaimableBytes: Int64) -> String {
-        reclaimableSummary(cluster: cluster, recoverableBytes: reclaimableBytes)
+        // At zero the header shows no figure, so none is spoken either.
+        guard reclaimableBytes > 0 else {
+            return cluster.annotation.map { MatchReasonFormatter.oneLiner($0) } ?? ""
+        }
+        return reclaimableSummary(cluster: cluster, recoverableBytes: reclaimableBytes)
     }
 
     /// `protectedFolderName` is non-nil for a member inside a protected folder: the label then ends
