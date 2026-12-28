@@ -301,26 +301,6 @@ final class BundleValidatorTests: XCTestCase {
         XCTAssertTrue(result.distributionReady)
     }
 
-    func testValidationRejectsBundleWithRetiredBackendResources() throws {
-        let appURL = try makeMinimalAppBundle()
-        let backendURL = appURL.appendingPathComponent("Contents/Resources/Backend", isDirectory: true)
-        try FileManager.default.createDirectory(at: backendURL, withIntermediateDirectories: true)
-        try "placeholder".write(
-            to: backendURL.appendingPathComponent("legacy-runtime"),
-            atomically: true,
-            encoding: .utf8
-        )
-
-        let result = BundleValidator.validateAppBundle(
-            appURL: appURL,
-            codesignInspector: { _ in .appleDistribution },
-            gatekeeperInspector: { _ in .unavailable }
-        )
-
-        XCTAssertTrue(result.errors.contains { $0.contains("must not include retired backend resources") })
-        XCTAssertFalse(result.distributionReady)
-    }
-
     func testAppStoreValidationRequiresAppleDistributionSigning() throws {
         let result = BundleValidator.validateAppBundle(
             appURL: try makeMinimalAppBundle(),
@@ -398,17 +378,6 @@ final class BundleValidatorTests: XCTestCase {
             $0.contains("com.apple.security.assets.movies.read-write")
         })
         XCTAssertFalse(result.distributionReady)
-    }
-
-    func testValidationDoesNotRequireRetiredBackendFiles() throws {
-        let result = BundleValidator.validateAppBundle(
-            appURL: try makeMinimalAppBundle(),
-            appStore: true,
-            codesignInspector: { _ in .appleDistribution },
-            gatekeeperInspector: { _ in .unavailable }
-        )
-
-        XCTAssertFalse(result.errors.contains { $0.contains("retired backend") })
     }
 
     func testStructureOnlyValidationSkipsSigningAndGatekeeperChecks() throws {

@@ -253,11 +253,6 @@ public enum BundleValidator {
             result.errors.append("Missing packaged resource: \(assetsURL.path)")
         }
 
-        let retiredBackendURL = appURL.appendingPathComponent("Contents/Resources/Backend")
-        if fileManager.fileExists(atPath: retiredBackendURL.path) {
-            result.errors.append("App bundle must not include retired backend resources: \(retiredBackendURL.path)")
-        }
-
         let privacyManifestURL = appURL.appendingPathComponent("Contents/Resources/PrivacyInfo.xcprivacy")
         if !fileManager.fileExists(atPath: privacyManifestURL.path) {
             result.errors.append("Missing privacy manifest: \(privacyManifestURL.path)")

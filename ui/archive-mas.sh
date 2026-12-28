@@ -93,12 +93,6 @@ if [ ! -d "$ARCHIVED_APP_PATH" ]; then
   exit 1
 fi
 
-BACKEND_DIR="${ARCHIVED_APP_PATH}/Contents/Resources/Backend"
-if [ -d "$BACKEND_DIR" ]; then
-  echo "error: retired backend resources were included in the MAS build" >&2
-  exit 1
-fi
-
 if [ "$LOCAL_ARCHIVE" -eq 0 ]; then
   echo "📤 Exporting for App Store upload..."
   EXPORT_ARCHIVE_ARGS=(
