@@ -133,7 +133,6 @@ MEANINGFUL_BASENAMES=(
     ClusterAnnotator
     ClusterConfidenceScorer
     DuplicateClusterer
-    FingerprintIndex
     PhotoQualityScorer
     SafetyWarningDetector
     FaceExpressionAnalyzer

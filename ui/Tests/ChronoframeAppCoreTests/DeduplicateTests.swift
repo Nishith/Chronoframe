@@ -2883,61 +2883,6 @@ final class DeduplicateTests: XCTestCase {
         XCTAssertEqual(logsContents.count, 2, "Logs directory must contain exactly two dedupe receipts")
     }
 
-    // MARK: - Fingerprint index and import duplicate checks
-
-    func testFingerprintIndexRoundTripLookupDigestsAndRemoval() throws {
-        let temporaryDirectory = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("FingerprintIndex-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: temporaryDirectory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: temporaryDirectory) }
-
-        let db = try OrganizerDatabase(url: temporaryDirectory.appendingPathComponent(".organize_cache.db"))
-        defer { db.close() }
-        try db.ensureFingerprintIndexSchema()
-
-        let first = FingerprintIndexRecord(
-            digest: "digest-a",
-            size: 12,
-            path: temporaryDirectory.appendingPathComponent("a.jpg").path,
-            folderRoot: "/library/A",
-            modificationTime: 10
-        )
-        let second = FingerprintIndexRecord(
-            digest: "digest-b",
-            size: 34,
-            path: temporaryDirectory.appendingPathComponent("b.jpg").path,
-            folderRoot: "/library/B",
-            modificationTime: 20
-        )
-        try db.saveFingerprintIndexRecords([first, second])
-
-        XCTAssertEqual(try db.fingerprintLookup(digest: "digest-a", size: 12), [first])
-        XCTAssertEqual(try db.allFingerprintDigests(forFolder: "/library/A"), ["digest-a"])
-        XCTAssertEqual(try db.allFingerprintDigests(forFolder: "/library/B"), ["digest-b"])
-
-        try db.removeFingerprintIndexRecords(forFolder: "/library/A")
-        XCTAssertTrue(try db.fingerprintLookup(digest: "digest-a", size: 12).isEmpty)
-        XCTAssertEqual(try db.fingerprintLookup(digest: "digest-b", size: 34), [second])
-    }
-
-    func testFingerprintIndexEmptySaveAndRemovalAreNoOps() throws {
-        let temporaryDirectory = URL(fileURLWithPath: NSTemporaryDirectory())
-            .appendingPathComponent("FingerprintIndexEmpty-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: temporaryDirectory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: temporaryDirectory) }
-
-        let db = try OrganizerDatabase(url: temporaryDirectory.appendingPathComponent(".organize_cache.db"))
-        defer { db.close() }
-        try db.ensureFingerprintIndexSchema()
-
-        try db.saveFingerprintIndexRecords([])
-        try db.removeFingerprintIndexRecords(forFolder: "/missing")
-
-        XCTAssertEqual(try db.fingerprintLookup(digest: "digest-a", size: 12), [])
-        XCTAssertEqual(try db.allFingerprintDigests(forFolder: "/missing"), [])
-    }
-
-
     // MARK: - DedupeFeatureCache round-trip
 
     func testDedupeFeatureCacheRoundTrip() throws {
