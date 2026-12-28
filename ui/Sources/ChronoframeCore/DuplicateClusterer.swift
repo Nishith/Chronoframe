@@ -289,10 +289,6 @@ public enum DuplicateClusterer {
         Int64(max(0, candidate.pixelWidth ?? 0)) * Int64(max(0, candidate.pixelHeight ?? 0))
     }
 
-    public static let defaultFeaturePrintDistance: FeaturePrintDistance = { @Sendable lhs, rhs in
-        try? VisionFeaturePrinter.distance(lhs, rhs)
-    }
-
     private static func featurePrintData(
         for candidate: PhotoCandidate,
         cache: FeaturePrintDataCache
