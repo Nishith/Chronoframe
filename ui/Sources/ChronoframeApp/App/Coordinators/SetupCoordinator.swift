@@ -34,6 +34,18 @@ final class SetupCoordinator {
         didSet { publishUnreachableSources() }
     }
     private static let sourceItemKeyPrefix = "manual.sourceItem."
+    /// Which of the given paths are on disk, asked off the main actor: a share
+    /// whose server is asleep can take a long time to answer. Tests replace it
+    /// to control when the answer arrives.
+    var sourcePresenceProbe: @Sendable ([String]) async -> Set<String> = { paths in
+        await Task.detached(priority: .userInitiated) {
+            Set(paths.filter { FileManager.default.fileExists(atPath: $0) })
+        }.value
+    }
+    /// The checks asked for and the newest one applied, so a slow answer never
+    /// overrides a later one.
+    private var probeCount = 0
+    private var appliedProbe = 0
     /// The folder-list edit in flight. Each edit waits for it, so it reads the
     /// list only after the previous edit has been applied and saved.
     private var listEditTail: Task<Void, Never>?
@@ -618,7 +630,11 @@ final class SetupCoordinator {
     }
 
     /// Resolves one saved folder, recording whether it is now in the Trash.
-    private func resolveSavedSourceItem(_ bookmark: FolderBookmark, mounting: BookmarkMounting) -> SavedSourceItem {
+    private func resolveSavedSourceItem(
+        _ bookmark: FolderBookmark,
+        mounting: BookmarkMounting,
+        present: Set<String> = []
+    ) -> SavedSourceItem {
         // An entry without bookmark data has nothing to resolve.
         let resolved = bookmark.data.isEmpty
             ? nil
@@ -628,7 +644,9 @@ final class SetupCoordinator {
         }
         bookmarkPathResolver.forgetTrashed(path: bookmark.path)
         // A folder that isn't on disk is listed, never silently left out.
-        guard let resolved, FileManager.default.fileExists(atPath: resolved.url.path) else {
+        guard let resolved,
+              present.contains(resolved.url.path) || FileManager.default.fileExists(atPath: resolved.url.path)
+        else {
             return SavedSourceItem(bookmark: bookmark, url: nil)
         }
         if let refreshed = resolved.refreshedBookmark {
@@ -721,22 +739,56 @@ final class SetupCoordinator {
     /// a folder put back from the Trash) joins the list, and one that has gone
     /// is listed as unreachable. Only what is shown changes; the saved list
     /// already holds them all. Never mounts a share.
-    func recheckSourceReachability() async {
-        guard canMutateSetupDuringSession() else { return }
-        await serializedListEdit { await self.recheckSourceReachabilityNow() }
+    ///
+    /// The disk is asked before the list is touched, so a slow answer holds up
+    /// neither the window nor other edits. `stillWanted` is asked when it arrives.
+    func recheckSourceReachability(onlyIf stillWanted: @escaping @MainActor () -> Bool = { true }) async {
+        guard canMutateSetupDuringSession(), !setupStore.usingProfile else { return }
+        await listEditTail?.value
+        let presence = await probeSources()
+        await serializedListEdit {
+            guard stillWanted() else { return }
+            await self.applySourceReachability(presence)
+        }
     }
 
+    /// The recheck an add or remove makes from inside its own edit.
     private func recheckSourceReachabilityNow() async {
         guard canMutateSetupDuringSession(), !setupStore.usingProfile else { return }
+        await applySourceReachability(await probeSources())
+    }
+
+    private struct SourcePresence {
+        let order: Int
+        let asked: Set<String>
+        let present: Set<String>
+    }
+
+    private func probeSources() async -> SourcePresence {
+        probeCount += 1
+        let order = probeCount
+        let paths = setupStore.sourceItems.map(\.path) + unreachableSavedItems.map(\.path)
+        let present = await sourcePresenceProbe(paths)
+        return SourcePresence(order: order, asked: Set(paths), present: present)
+    }
+
+    /// Applies an answer to the list as it is now. A folder removed since is not
+    /// brought back, and one added since is left as it is.
+    private func applySourceReachability(_ presence: SourcePresence) async {
+        guard canMutateSetupDuringSession(), !setupStore.usingProfile,
+              presence.order > appliedProbe else { return }
+        appliedProbe = presence.order
         let listed = setupStore.sourceItems
-        let lost = listed.filter { !FileManager.default.fileExists(atPath: $0.path) }
+        let lost = listed.filter { presence.asked.contains($0.path) && !presence.present.contains($0.path) }
 
         let lostBookmarks = lost.map { savedBookmark(forPath: $0.path) }
-        var stillUnreachable: [FolderBookmark] = []
+        let notAsked = unreachableSavedItems.filter { !presence.asked.contains($0.path) }
+        let notAskedOverlapping = overlappingPaths.intersection(notAsked.map(\.path))
+        var stillUnreachable = notAsked
         var found: [FoundSourceFolder] = []
         // A listed folder that was only moved or renamed is followed, as at launch.
-        for bookmark in unreachableSavedItems + lostBookmarks {
-            if let url = resolveSavedSourceItem(bookmark, mounting: .never).url {
+        for bookmark in unreachableSavedItems.filter({ presence.asked.contains($0.path) }) + lostBookmarks {
+            if let url = resolveSavedSourceItem(bookmark, mounting: .never, present: presence.present).url {
                 found.append((bookmark, url))
             } else {
                 stillUnreachable.append(bookmark)
@@ -745,7 +797,7 @@ final class SetupCoordinator {
 
         guard !found.isEmpty || !lost.isEmpty else {
             // The reason a folder is unreachable can change while it stays so.
-            overlappingPaths = []
+            overlappingPaths = notAskedOverlapping
             publishUnreachableSources()
             return
         }
@@ -771,7 +823,7 @@ final class SetupCoordinator {
         } else {
             unreachableSavedItems += lostBookmarks
         }
-        overlappingPaths = admission.overlapping
+        overlappingPaths = admission.overlapping.union(notAskedOverlapping)
         if changed {
             bookmarkPathResolver.retainManualScopedAccess(mounting: .never)
         }

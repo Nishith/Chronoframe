@@ -581,7 +581,92 @@ final class UnreachableSourceFolderTests: XCTestCase {
         XCTAssertEqual(UnreachableSourceText.nextStep(mixed), "Reconnect or remove the folders that can't be used")
     }
 
+    /// A sleeping share can take long to answer. The window keeps working
+    /// while it does, and the answer is applied when it arrives.
+    func testTheReachabilityCheckDoesNotHoldTheMainActor() async throws {
+        let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: false)
+        let probe = holdFirstProbe(of: appState)
+
+        let check = Task { await appState.recheckSourceReachability() }
+        await probe.waitUntilAsked()
+        XCTAssertEqual(harness.setupStore.sourceItems.count, 3)
+
+        try FileManager.default.removeItem(at: root.appendingPathComponent("Gamma"))
+        await probe.answer(absent: "Gamma")
+        await check.value
+
+        XCTAssertEqual(harness.setupStore.unreachableSources.map(\.name), ["Gamma"])
+    }
+
+    func testALateAnswerDoesNotBringBackARemovedFolder() async throws {
+        let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: true)
+        let probe = holdFirstProbe(of: appState)
+        let check = Task { await appState.recheckSourceReachability() }
+        await probe.waitUntilAsked()
+
+        await appState.removeUnreachableSource(harness.setupStore.unreachableSources[0])
+        harness.folderAccessService.bookmarkResolutionFailures = []
+        await probe.answer(absent: nil)
+        await check.value
+
+        XCTAssertTrue(harness.setupStore.unreachableSources.isEmpty)
+        XCTAssertEqual(harness.setupStore.sourceItems.map(\.lastPathComponent), ["Alpha", "Beta"])
+        XCTAssertEqual(savedFolderNames(), ["Alpha", "Beta"])
+    }
+
+    func testALateAnswerDoesNotDropAFolderAddedMeanwhile() async throws {
+        let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: false)
+        let probe = holdFirstProbe(of: appState)
+        let check = Task { await appState.recheckSourceReachability() }
+        await probe.waitUntilAsked()
+
+        // The add runs its own check, which answers at once.
+        await appState.addSourceItems([try makeFolder("Delta")])
+        await probe.answer(absent: nil)
+        await check.value
+
+        XCTAssertEqual(harness.setupStore.sourceItems.map(\.lastPathComponent), ["Alpha", "Beta", "Gamma", "Delta"])
+        XCTAssertTrue(harness.setupStore.unreachableSources.isEmpty)
+    }
+
+    func testAnOlderAnswerIsIgnoredAfterANewerOne() async throws {
+        let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: false)
+        let probe = holdFirstProbe(of: appState)
+        let older = Task { await appState.recheckSourceReachability() }
+        await probe.waitUntilAsked()
+
+        await appState.recheckSourceReachability()
+        await probe.answer(absent: "Alpha")
+        await older.value
+
+        XCTAssertEqual(harness.setupStore.sourceItems.map(\.lastPathComponent), ["Alpha", "Beta", "Gamma"])
+    }
+
+    /// The preview can go stale while the check waits.
+    func testCopyLooksAgainAfterAWaitForTheCheck() async throws {
+        let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: false)
+        let probe = holdFirstProbe(of: appState)
+        let copy = Task { await appState.startTransfer() }
+        await probe.waitUntilAsked()
+
+        appState.previewReviewStore.markStale()
+        await probe.answer(absent: nil)
+        await copy.value
+
+        XCTAssertTrue(harness.engine.preflightConfigurations.isEmpty)
+        XCTAssertEqual(
+            appState.transientErrorMessage,
+            "Rebuild the preview before copying so Chronoframe copies exactly the corrected plan."
+        )
+    }
+
     // MARK: - Fixtures
+
+    private func holdFirstProbe(of appState: AppState) -> HeldProbe {
+        let probe = HeldProbe()
+        appState.sourcePresenceProbe = { paths in await probe.presence(of: paths) }
+        return probe
+    }
 
     /// Gamma resolves again, with a stale bookmark that gets rewritten.
     private func returnGamma(staleUnderKeys keys: [String]) {
@@ -644,5 +729,33 @@ final class UnreachableSourceFolderTests: XCTestCase {
         let restored = await waitForCondition { self.harness.setupStore.sourceItems.count == expected }
         XCTAssertTrue(restored)
         return appState
+    }
+}
+
+/// Holds the first presence check until the test answers it; later checks read
+/// the disk.
+private actor HeldProbe {
+    private var asked: [String] = []
+    private var held: CheckedContinuation<Set<String>, Never>?
+    private var used = false
+
+    func presence(of paths: [String]) async -> Set<String> {
+        guard !used else {
+            return Set(paths.filter { FileManager.default.fileExists(atPath: $0) })
+        }
+        used = true
+        asked = paths
+        return await withCheckedContinuation { held = $0 }
+    }
+
+    func waitUntilAsked() async {
+        while held == nil {
+            await Task.yield()
+        }
+    }
+
+    func answer(absent name: String?) {
+        held?.resume(returning: Set(asked.filter { URL(fileURLWithPath: $0).lastPathComponent != name }))
+        held = nil
     }
 }

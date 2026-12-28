@@ -735,7 +735,17 @@ final class AppState: ObservableObject {
     func recheckSourceReachability() async {
         guard !runSessionStore.isRunning, !runSessionStore.isCancelling,
               !hasActiveWatchedImport, !hasActivePhotosImport else { return }
-        await setupCoordinator.recheckSourceReachability()
+        await setupCoordinator.recheckSourceReachability { [weak self] in
+            guard let self else { return false }
+            // An import may have started while the disk was answering.
+            return !self.hasActiveWatchedImport && !self.hasActivePhotosImport
+        }
+    }
+
+    /// How the recheck asks which folders are on disk; tests replace it.
+    var sourcePresenceProbe: @Sendable ([String]) async -> Set<String> {
+        get { setupCoordinator.sourcePresenceProbe }
+        set { setupCoordinator.sourcePresenceProbe = newValue }
     }
 
     func selectSourceFolder(_ url: URL) async {
@@ -811,21 +821,32 @@ final class AppState: ObservableObject {
             transientErrorMessage = message
             return
         }
+        // The check can wait on a slow share; a cleanup may have started.
+        guard !deduplicateSessionStore.isWorking else {
+            transientErrorMessage = String(localized: "Finish the duplicate cleanup before organizing.", bundle: .module)
+            return
+        }
         await previewReviewStore.resetAfterPendingWrites()
         guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         await runCoordinator.startPreview()
     }
 
-    func startTransfer() async {
-        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
+    /// What stops a copy from starting now, saying why when there is something to say.
+    private func canCopyNow() -> Bool {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return false }
         guard !deduplicateSessionStore.isWorking else {
             transientErrorMessage = String(localized: "Finish the duplicate cleanup before organizing.", bundle: .module)
-            return
+            return false
         }
         if previewReviewStore.isStale || previewReviewStore.hasPendingWrites {
             transientErrorMessage = String(localized: "Rebuild the preview before copying so Chronoframe copies exactly the corrected plan.", bundle: .module)
-            return
+            return false
         }
+        return true
+    }
+
+    func startTransfer() async {
+        guard canCopyNow() else { return }
         if !hasActiveWatchedImport, !hasActivePhotosImport {
             let listed = setupStore.sourceItems
             await setupCoordinator.recheckSourceReachability()
@@ -834,7 +855,8 @@ final class AppState: ObservableObject {
                 return
             }
             // A folder that came back was not in the preview, which is now gone.
-            guard setupStore.sourceItems == listed else { return }
+            // The check can also wait on a slow share, so look again.
+            guard setupStore.sourceItems == listed, canCopyNow() else { return }
         }
         await runCoordinator.startTransfer()
     }
