@@ -328,6 +328,36 @@ final class UnreachableSourceFolderTests: XCTestCase {
         )
     }
 
+    /// Moved into the destination while the app was closed: it can't join the
+    /// list, and launch must not leave it out quietly.
+    func testAFolderThatCannotJoinTheListAtLaunchStaysListedAndBlocks() async throws {
+        let moved = try makeFolder("Library/Gamma")
+        harness.folderAccessService.resolvedBookmarks["manual.sourceItem.2"] = ResolvedFolderBookmark(
+            url: moved,
+            refreshedBookmark: nil
+        )
+        let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: false, expectedReachable: 2)
+
+        let listed = await waitForCondition { self.harness.setupStore.unreachableSources.map(\.name) == ["Gamma"] }
+        XCTAssertTrue(listed)
+        XCTAssertFalse(appState.canStartRun)
+        await appState.startPreview()
+        XCTAssertTrue(harness.engine.preflightConfigurations.isEmpty)
+    }
+
+    /// A folder now inside another listed one is read through its parent.
+    func testAFolderInsideAListedOneAtLaunchIsDropped() async throws {
+        let inside = try makeFolder("Alpha/Gamma")
+        harness.folderAccessService.resolvedBookmarks["manual.sourceItem.2"] = ResolvedFolderBookmark(
+            url: inside,
+            refreshedBookmark: nil
+        )
+        let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: false, expectedReachable: 2)
+
+        XCTAssertTrue(harness.setupStore.unreachableSources.isEmpty)
+        XCTAssertTrue(appState.canStartRun)
+    }
+
     // MARK: - Fixtures
 
     private static func name(_ path: String) -> String {

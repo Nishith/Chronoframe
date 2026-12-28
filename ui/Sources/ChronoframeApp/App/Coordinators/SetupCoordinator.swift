@@ -473,7 +473,9 @@ final class SetupCoordinator {
             return
         }
 
-        let reachable = saved.compactMap(\.url)
+        let reachable: [FoundSourceFolder] = saved.compactMap { item in
+            item.url.map { (bookmark: item.bookmark, url: $0) }
+        }
         guard !reachable.isEmpty else {
             // Nothing reachable: do not fall back to an older folder the user replaced.
             if !setupStore.usingProfile, !setupStore.usingDroppedSource {
@@ -490,18 +492,18 @@ final class SetupCoordinator {
         }
     }
 
-    private func applyRestoredSourceItems(_ reachable: [URL]) async {
+    private func applyRestoredSourceItems(_ reachable: [FoundSourceFolder]) async {
         // Bail unless the manual view is still current: a selected
         // profile owns the source (D-CLP-21), and a different list
         // applied since must not be overwritten.
         guard !setupStore.usingProfile else { return }
         var accessed: [URL] = []
         defer { for url in accessed { url.stopAccessingSecurityScopedResource() } }
-        var list = SourceItemList()
-        for url in reachable {
-            if url.startAccessingSecurityScopedResource() { accessed.append(url) }
-            try? list.add(url, destinationPath: setupStore.destinationPath)
+        for folder in reachable where folder.url.startAccessingSecurityScopedResource() {
+            accessed.append(folder.url)
         }
+        var list = SourceItemList()
+        let rejected = admit(reachable, into: &list)
         if !setupStore.sourceItems.isEmpty,
            setupStore.sourceItems != list.items || setupStore.usingDroppedSource {
             // A stale list must not outlive the folder a run will use;
@@ -509,7 +511,31 @@ final class SetupCoordinator {
             clearStaleSourceItems()
             return
         }
-        await applySourceItems(list, persist: false)
+        unreachableSavedItems += rejected
+        if !(await applySourceItems(list, persist: false)) {
+            // Nothing could be shown: no folder may drop out of both lists.
+            unreachableSavedItems += reachable.map(\.bookmark).filter { !rejected.contains($0) }
+        }
+    }
+
+    private typealias FoundSourceFolder = (bookmark: FolderBookmark, url: URL)
+
+    /// Adds saved folders that are on disk to `list`, and returns those that
+    /// can't join it: they stay listed as unreachable rather than vanish. One
+    /// inside a listed folder is dropped, since the parent covers it.
+    private func admit(_ folders: [FoundSourceFolder], into list: inout SourceItemList) -> [FolderBookmark] {
+        var rejected: [FolderBookmark] = []
+        for folder in folders {
+            do {
+                try list.add(folder.url, destinationPath: setupStore.destinationPath)
+            } catch SourceItemListError.insideListed {
+                continue
+            } catch {
+                setTransientErrorMessage(error.localizedDescription)
+                rejected.append(folder.bookmark)
+            }
+        }
+        return rejected
     }
 
     private struct SavedSourceItem {
@@ -633,7 +659,7 @@ final class SetupCoordinator {
 
         let lostBookmarks = lost.map { savedBookmark(forPath: $0.path) }
         var stillUnreachable: [FolderBookmark] = []
-        var found: [(bookmark: FolderBookmark, url: URL)] = []
+        var found: [FoundSourceFolder] = []
         // A listed folder that was only moved or renamed is followed, as at launch.
         for bookmark in unreachableSavedItems + lostBookmarks {
             if let url = resolveSavedSourceItem(bookmark, mounting: .never).url {
@@ -652,16 +678,10 @@ final class SetupCoordinator {
         var accessed: [URL] = []
         defer { for url in accessed { url.stopAccessingSecurityScopedResource() } }
         var list = SourceItemList(items: listed.filter { !lost.contains($0) })
-        for (bookmark, url) in found {
-            if url.startAccessingSecurityScopedResource() { accessed.append(url) }
-            do {
-                try list.add(url, destinationPath: setupStore.destinationPath)
-            } catch {
-                setTransientErrorMessage(error.localizedDescription)
-                // It can't join the run, so it stays listed rather than vanish.
-                stillUnreachable.append(bookmark)
-            }
+        for folder in found where folder.url.startAccessingSecurityScopedResource() {
+            accessed.append(folder.url)
         }
+        stillUnreachable += admit(found, into: &list)
         // If the list can't be rebuilt, no folder may drop out of both lists.
         if await applySourceItems(list, persist: false) {
             unreachableSavedItems = stillUnreachable
