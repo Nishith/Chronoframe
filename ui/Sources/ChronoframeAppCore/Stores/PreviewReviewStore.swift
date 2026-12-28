@@ -322,7 +322,12 @@ public final class PreviewReviewStore: ObservableObject {
         } else {
             captureDate = pickedDate
         }
-        await saveOverride(for: item, captureDate: captureDate, eventName: eventName)
+        // The Event field is pre-filled with the suggestion. Left as it is, the
+        // suggestion has not been accepted (Accept Event does that).
+        let holdsUnacceptedSuggestion = current.acceptedEventName == nil
+            && ReviewOverride.normalizedEventName(eventName)
+                == ReviewOverride.normalizedEventName(current.eventSuggestion?.suggestedName)
+        await saveOverride(for: item, captureDate: captureDate, eventName: holdsUnacceptedSuggestion ? nil : eventName)
     }
 
     public func saveOverride(

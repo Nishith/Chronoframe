@@ -532,6 +532,35 @@ final class PreviewReviewBatchTests: XCTestCase {
         XCTAssertNil(store.batchNotice)
     }
 
+    func testSavingOnlyANewDateLeavesTheSuggestedEventNameUnaccepted() async throws {
+        var items = makeItems(1)
+        items[0].eventSuggestion = EventSuggestion(
+            groupID: "g1", suggestedName: "Trip", source: .sourceFolder, confidence: .high
+        )
+        let store = try await makeLoadedStore(items)
+        let otherDay = try XCTUnwrap(ISO8601DateFormatter().date(from: "2020-02-02T00:00:00Z"))
+
+        // The Event field is pre-filled with the suggestion, and Save passes what it holds.
+        await store.saveRowEdit(for: store.items[0], pickedDay: otherDay, eventName: "Trip")
+
+        XCTAssertEqual(try savedOverride(items[0])?.captureDate, otherDay)
+        XCTAssertNil(try savedOverride(items[0])?.eventName)
+        XCTAssertNil(store.items[0].acceptedEventName)
+
+        // A typed name is saved.
+        await store.saveRowEdit(for: store.items[0], pickedDay: otherDay, eventName: "Beach")
+        XCTAssertEqual(try savedOverride(items[0])?.eventName, "Beach")
+
+        // With a name already accepted, changing the field to the suggestion is a choice.
+        await store.saveRowEdit(for: store.items[0], pickedDay: otherDay, eventName: "Trip")
+        XCTAssertEqual(try savedOverride(items[0])?.eventName, "Trip")
+
+        // And an accepted name survives a later date-only save.
+        let laterDay = otherDay.addingTimeInterval(86_400)
+        await store.saveRowEdit(for: store.items[0], pickedDay: laterDay, eventName: "Trip")
+        XCTAssertEqual(try savedOverride(items[0])?.eventName, "Trip")
+    }
+
     func testUndoOnlyTargetsTheNewestBatch() async throws {
         let items = makeItems(1)
         let store = try await makeLoadedStore(items)
