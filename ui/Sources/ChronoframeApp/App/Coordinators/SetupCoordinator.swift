@@ -23,6 +23,14 @@ final class SetupCoordinator {
     /// after every edit of the visible list, and listed in Setup, where each
     /// blocks preview and copy until it is back or removed.
     private var unreachableSavedItems: [FolderBookmark] = [] {
+        didSet {
+            overlappingPaths.formIntersection(unreachableSavedItems.map(\.path))
+            publishUnreachableSources()
+        }
+    }
+    /// Those of them that are there but overlap the destination: they are
+    /// described as that, and reported once.
+    private var overlappingPaths: Set<String> = [] {
         didSet { publishUnreachableSources() }
     }
     private static let sourceItemKeyPrefix = "manual.sourceItem."
@@ -520,7 +528,7 @@ final class SetupCoordinator {
             accessed.append(folder.url)
         }
         var list = SourceItemList()
-        let rejected = admit(reachable, into: &list)
+        let (rejected, overlapping) = admit(reachable, into: &list)
         if !setupStore.sourceItems.isEmpty,
            setupStore.sourceItems != list.items || setupStore.usingDroppedSource {
             // A stale list must not outlive the folder a run will use;
@@ -529,6 +537,7 @@ final class SetupCoordinator {
             return
         }
         unreachableSavedItems += rejected
+        overlappingPaths = overlapping
         if !(await applySourceItems(list, persist: false)) {
             // Nothing could be shown: no folder may drop out of both lists.
             unreachableSavedItems += reachable.map(\.bookmark).filter { !rejected.contains($0) }
@@ -538,21 +547,36 @@ final class SetupCoordinator {
     private typealias FoundSourceFolder = (bookmark: FolderBookmark, url: URL)
 
     /// Adds saved folders that are on disk to `list`, and returns those that
-    /// can't join it: they stay listed as unreachable rather than vanish. One
-    /// inside a listed folder is dropped, since the parent covers it.
-    private func admit(_ folders: [FoundSourceFolder], into list: inout SourceItemList) -> [FolderBookmark] {
+    /// can't join it: they stay listed rather than vanish. One inside a listed
+    /// folder is dropped, since the parent covers it. An overlap with the
+    /// destination is reported when it is new.
+    private func admit(
+        _ folders: [FoundSourceFolder],
+        into list: inout SourceItemList
+    ) -> (rejected: [FolderBookmark], overlapping: Set<String>) {
         var rejected: [FolderBookmark] = []
+        var overlapping: Set<String> = []
+        var messages: [String] = []
         for folder in folders {
             do {
                 try list.add(folder.url, destinationPath: setupStore.destinationPath)
             } catch SourceItemListError.insideListed {
                 continue
+            } catch SourceItemListError.overlapsDestination(let name) {
+                rejected.append(folder.bookmark)
+                overlapping.insert(folder.bookmark.path)
+                if !overlappingPaths.contains(folder.bookmark.path) {
+                    messages.append(SourceItemListError.overlapsDestination(name: name).localizedDescription)
+                }
             } catch {
-                setTransientErrorMessage(error.localizedDescription)
+                // It went away again; its row says so.
                 rejected.append(folder.bookmark)
             }
         }
-        return rejected
+        if !messages.isEmpty {
+            setTransientErrorMessage(messages.joined(separator: "\n"))
+        }
+        return (rejected, overlapping)
     }
 
     private struct SavedSourceItem {
@@ -640,7 +664,8 @@ final class SetupCoordinator {
         setupStore.setUnreachableSources(unreachableSavedItems.map { bookmark in
             UnreachableSourceFolder(
                 path: bookmark.path,
-                isInTrash: bookmarkPathResolver.trashedFolderPaths.contains(bookmark.path)
+                isInTrash: bookmarkPathResolver.trashedFolderPaths.contains(bookmark.path),
+                overlapsDestination: overlappingPaths.contains(bookmark.path)
             )
         })
     }
@@ -720,6 +745,7 @@ final class SetupCoordinator {
 
         guard !found.isEmpty || !lost.isEmpty else {
             // The reason a folder is unreachable can change while it stays so.
+            overlappingPaths = []
             publishUnreachableSources()
             return
         }
@@ -730,14 +756,25 @@ final class SetupCoordinator {
         for folder in found where folder.url.startAccessingSecurityScopedResource() {
             accessed.append(folder.url)
         }
-        stillUnreachable += admit(found, into: &list)
+        let admission = admit(found, into: &list)
+        stillUnreachable += admission.rejected
+        // Rebuilding an unchanged list would stage it afresh and drop a
+        // finished preview.
+        let changed = list.items != listed
+        var applied = true
+        if changed {
+            applied = await applySourceItems(list, persist: false)
+        }
         // If the list can't be rebuilt, no folder may drop out of both lists.
-        if await applySourceItems(list, persist: false) {
+        if applied {
             unreachableSavedItems = stillUnreachable
         } else {
             unreachableSavedItems += lostBookmarks
         }
-        bookmarkPathResolver.retainManualScopedAccess(mounting: .never)
+        overlappingPaths = admission.overlapping
+        if changed {
+            bookmarkPathResolver.retainManualScopedAccess(mounting: .never)
+        }
     }
 
     /// The saved authorization for a listed folder: its list entry, or the
@@ -826,6 +863,10 @@ final class SetupCoordinator {
         preferencesStore.lastManualDestinationPath = url.path
         preferencesStore.lastSelectedProfileName = ""
         await bookmarkPathResolver.persistBookmark(for: url, role: .destination, profileName: nil)
+        // A folder set aside for overlapping the old destination may fit now.
+        if !overlappingPaths.isEmpty {
+            await recheckSourceReachability()
+        }
         // Scope is still held here, so the destination scan can read it.
         await historyStore.refresh(destinationRoot: url.path)
     }

@@ -4,15 +4,18 @@ import ChronoframeCore
 import Foundation
 import Combine
 
-/// A saved source folder that can't be reached right now. It stays listed, and
-/// nothing is previewed or copied until it is back or removed.
+/// A saved source folder a run can't use right now: it can't be reached, or it
+/// overlaps the destination. It stays listed, and nothing is previewed or
+/// copied until it can join the list or is removed.
 public struct UnreachableSourceFolder: Identifiable, Equatable, Sendable {
     public let path: String
     public let isInTrash: Bool
+    public let overlapsDestination: Bool
 
-    public init(path: String, isInTrash: Bool = false) {
+    public init(path: String, isInTrash: Bool = false, overlapsDestination: Bool = false) {
         self.path = path
         self.isInTrash = isInTrash
+        self.overlapsDestination = overlapsDestination
     }
 
     public var id: String { path }

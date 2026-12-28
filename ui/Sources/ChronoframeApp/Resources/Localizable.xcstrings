@@ -120,6 +120,176 @@
         }
       }
     },
+    "Overlaps the destination" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Overlaps the destination"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Überschneidet sich mit dem Ziel"
+          }
+        }
+      }
+    },
+    "Folder overlaps the destination" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folder overlaps the destination"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordner überschneidet sich mit dem Ziel"
+          }
+        }
+      }
+    },
+    "Folders overlap the destination" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folders overlap the destination"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordner überschneiden sich mit dem Ziel"
+          }
+        }
+      }
+    },
+    "Folders need attention" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folders need attention"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordner benötigen Aufmerksamkeit"
+          }
+        }
+      }
+    },
+    "Remove “%@” or choose another destination" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove “%@” or choose another destination"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ entfernen oder ein anderes Ziel wählen"
+          }
+        }
+      }
+    },
+    "Remove the folders that overlap or choose another destination" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove the folders that overlap or choose another destination"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Überschneidende Ordner entfernen oder ein anderes Ziel wählen"
+          }
+        }
+      }
+    },
+    "Reconnect or remove the folders that can't be used" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnect or remove the folders that can't be used"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht verwendbare Ordner wieder verbinden oder entfernen"
+          }
+        }
+      }
+    },
+    "Remove the overlapping folder or choose another destination first" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove the overlapping folder or choose another destination first"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entferne zuerst den überschneidenden Ordner oder wähle ein anderes Ziel"
+          }
+        }
+      }
+    },
+    "“%@” overlaps the destination. Remove it from the list or choose another destination to see a preview." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” overlaps the destination. Remove it from the list or choose another destination to see a preview."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ überschneidet sich mit dem Ziel. Entferne den Ordner aus der Liste oder wähle ein anderes Ziel, um eine Vorschau zu sehen."
+          }
+        }
+      }
+    },
+    "These folders overlap the destination: %@. Remove them from the list or choose another destination to see a preview." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These folders overlap the destination: %@. Remove them from the list or choose another destination to see a preview."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Ordner überschneiden sich mit dem Ziel: %@. Entferne sie aus der Liste oder wähle ein anderes Ziel, um eine Vorschau zu sehen."
+          }
+        }
+      }
+    },
     "Folder can't be reached" : {
       "extractionState" : "manual",
       "localizations" : {

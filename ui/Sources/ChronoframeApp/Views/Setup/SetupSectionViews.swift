@@ -684,13 +684,13 @@ struct SetupReadinessSection: View {
         .accessibilityHint(previewHint)
     }
 
-    private var previewHint: LocalizedStringKey {
+    private var previewHint: String {
         if model.canStartRun {
-            return "Builds the plan without copying anything"
+            return String(localized: "Builds the plan without copying anything", bundle: .module)
         }
         return model.context.unreachableSources.isEmpty
-            ? "Add a folder and choose a destination first"
-            : "Reconnect or remove the folder that can't be reached first"
+            ? String(localized: "Add a folder and choose a destination first", bundle: .module)
+            : UnreachableSourceText.previewHint(model.context.unreachableSources)
     }
 
     private var copySettingsButton: some View {
@@ -710,7 +710,7 @@ private struct SetupPreflightChecklist: View {
                 preflightItem(
                     title: "Folders to organize",
                     value: !model.context.unreachableSources.isEmpty
-                        ? String(localized: "Can't be reached", bundle: .module)
+                        ? UnreachableSourceText.summaryValue(model.context.unreachableSources)
                         : model.context.sourcePath.isEmpty ? "Needed" : "Ready",
                     isReady: !model.context.sourcePath.isEmpty && model.context.unreachableSources.isEmpty,
                     systemImage: "folder"

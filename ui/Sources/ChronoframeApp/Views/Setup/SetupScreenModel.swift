@@ -284,7 +284,7 @@ struct SetupScreenModel {
             return profile.sourcePath
         }
         if isBlocked {
-            return String(localized: "Can't be reached", bundle: .module)
+            return UnreachableSourceText.summaryValue(context.unreachableSources)
         }
         switch context.sourceItems.count {
         case 0: return String(localized: "Needed", bundle: .module)

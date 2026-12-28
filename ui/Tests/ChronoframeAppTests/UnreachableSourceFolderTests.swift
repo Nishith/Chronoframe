@@ -272,6 +272,17 @@ final class UnreachableSourceFolderTests: XCTestCase {
             "“%@” is in the Trash. Put it back and Chronoframe will use it again.",
             "“%@” can't be reached. Reconnect it or remove it from the list to see a preview.",
             "These folders can't be reached: %@. Reconnect them or remove them from the list to see a preview.",
+            "Overlaps the destination",
+            "Folder overlaps the destination",
+            "Folders overlap the destination",
+            "Folders need attention",
+            "Needs attention",
+            "Remove “%@” or choose another destination",
+            "Remove the folders that overlap or choose another destination",
+            "Reconnect or remove the folders that can't be used",
+            "Remove the overlapping folder or choose another destination first",
+            "“%@” overlaps the destination. Remove it from the list or choose another destination to see a preview.",
+            "These folders overlap the destination: %@. Remove them from the list or choose another destination to see a preview.",
         ] {
             XCTAssertNotEqual(german.localizedString(forKey: key, value: nil, table: nil), key, key)
         }
@@ -478,6 +489,96 @@ final class UnreachableSourceFolderTests: XCTestCase {
             harness.preferencesStore.manualSourceItemPaths.map(Self.name),
             ["Alpha", "Beta", "Gamma moved"]
         )
+    }
+
+    /// Back, but overlapping the destination: it says so (not "reconnect"),
+    /// alerts once, and leaves the preview alone on later checks.
+    func testAnOverlappingFolderIsReportedOnceInItsOwnWords() async throws {
+        let moved = try makeFolder("Library/Gamma")
+        let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: true)
+        harness.folderAccessService.bookmarkResolutionFailures = []
+        harness.folderAccessService.resolvedBookmarks["manual.sourceItem.2"] = ResolvedFolderBookmark(
+            url: moved,
+            refreshedBookmark: nil
+        )
+
+        await appState.recheckSourceReachability()
+
+        XCTAssertEqual(
+            appState.transientErrorMessage,
+            "“Gamma” and the destination overlap. Choose a destination outside the folders you are organizing; nothing was changed."
+        )
+        let folder = try XCTUnwrap(harness.setupStore.unreachableSources.first)
+        XCTAssertEqual(UnreachableSourceText.rowStatus(folder), "Overlaps the destination")
+        XCTAssertEqual(
+            appState.unreachableSourceMessage,
+            "“Gamma” overlaps the destination. Remove it from the list or choose another destination to see a preview."
+        )
+        let model = setupModel()
+        XCTAssertEqual(model.heroBadgeTitle, "Folder overlaps the destination")
+        XCTAssertEqual(model.sourceSummaryValue, "Overlaps the destination")
+        XCTAssertEqual(model.nextStepSummary, "Remove “Gamma” or choose another destination")
+
+        let stagedPath = harness.setupStore.sourcePath
+        appState.transientErrorMessage = nil
+        await appState.recheckSourceReachability()
+
+        XCTAssertNil(appState.transientErrorMessage)
+        XCTAssertEqual(harness.setupStore.sourcePath, stagedPath, "An unchanged list is not rebuilt")
+        XCTAssertEqual(harness.setupStore.unreachableSources.map(\.name), ["Gamma"])
+    }
+
+    func testChoosingAnotherDestinationBringsAnOverlappingFolderBack() async throws {
+        let moved = try makeFolder("Library/Gamma")
+        harness.folderAccessService.resolvedBookmarks["manual.sourceItem.2"] = ResolvedFolderBookmark(
+            url: moved,
+            refreshedBookmark: nil
+        )
+        let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: false, expectedReachable: 2)
+        let listed = await waitForCondition { !self.harness.setupStore.unreachableSources.isEmpty }
+        XCTAssertTrue(listed)
+
+        await appState.selectDestinationFolder(try makeFolder("Other Library"))
+
+        XCTAssertTrue(harness.setupStore.unreachableSources.isEmpty)
+        XCTAssertEqual(harness.setupStore.sourceItems.map(\.lastPathComponent), ["Alpha", "Beta", "Gamma"])
+        XCTAssertTrue(appState.canStartRun)
+    }
+
+    func testAFolderThatReturnsInsideAListedOneIsDropped() async throws {
+        let inside = try makeFolder("Alpha/Gamma")
+        let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: true)
+        harness.folderAccessService.bookmarkResolutionFailures = []
+        harness.folderAccessService.resolvedBookmarks["manual.sourceItem.2"] = ResolvedFolderBookmark(
+            url: inside,
+            refreshedBookmark: nil
+        )
+
+        await appState.recheckSourceReachability()
+
+        XCTAssertTrue(harness.setupStore.unreachableSources.isEmpty)
+        XCTAssertNil(appState.transientErrorMessage)
+        XCTAssertTrue(appState.canStartRun)
+    }
+
+    func testOverlapWordingForSeveralAndForAMix() {
+        let overlapping = [
+            UnreachableSourceFolder(path: "/a/One", overlapsDestination: true),
+            UnreachableSourceFolder(path: "/a/Two", overlapsDestination: true),
+        ]
+        XCTAssertEqual(
+            UnreachableSourceText.blockMessage(overlapping),
+            "These folders overlap the destination: One, Two. Remove them from the list or choose another destination to see a preview."
+        )
+        XCTAssertEqual(UnreachableSourceText.badge(overlapping), "Folders overlap the destination")
+
+        let mixed = [overlapping[0], UnreachableSourceFolder(path: "/Volumes/Card")]
+        XCTAssertEqual(
+            UnreachableSourceText.blockMessage(mixed),
+            "“Card” can't be reached. Reconnect it or remove it from the list to see a preview. “One” overlaps the destination. Remove it from the list or choose another destination to see a preview."
+        )
+        XCTAssertEqual(UnreachableSourceText.badge(mixed), "Folders need attention")
+        XCTAssertEqual(UnreachableSourceText.nextStep(mixed), "Reconnect or remove the folders that can't be used")
     }
 
     // MARK: - Fixtures
