@@ -474,14 +474,18 @@ public struct ReviewOverride: Equatable, Codable, Sendable {
 public enum EventSuggestionEngine {
     public static let defaultGapSeconds: TimeInterval = 8 * 60 * 60
 
+    /// `chosenFolders` are the folders behind a staged source. Like the source
+    /// root, none of them is ever offered as an event name.
     public static func suggestions(
         for candidates: [EventSuggestionCandidate],
-        gapSeconds: TimeInterval = defaultGapSeconds
+        gapSeconds: TimeInterval = defaultGapSeconds,
+        chosenFolders: [String] = []
     ) -> [String: EventSuggestion] {
         guard !candidates.isEmpty else { return [:] }
 
         let grouped = Dictionary(grouping: candidates) { $0.dateBucket }
         var suggestionsByPath: [String: EventSuggestion] = [:]
+        let chosen = Set(chosenFolders.map(standardizedDirectoryPath))
 
         for dateBucket in grouped.keys.sorted() {
             let sorted = (grouped[dateBucket] ?? []).sorted {
@@ -510,7 +514,7 @@ public enum EventSuggestionEngine {
 
             for (index, cluster) in clusters.enumerated() {
                 let groupID = "\(dateBucket)-\(index + 1)"
-                let suggestedName = bestSourceFolderName(for: cluster)
+                let suggestedName = bestSourceFolderName(for: cluster, chosenFolders: chosen)
                 let suggestion = EventSuggestion(
                     groupID: groupID,
                     suggestedName: suggestedName,
@@ -527,10 +531,13 @@ public enum EventSuggestionEngine {
         return suggestionsByPath
     }
 
-    private static func bestSourceFolderName(for cluster: [EventSuggestionCandidate]) -> String? {
+    private static func bestSourceFolderName(
+        for cluster: [EventSuggestionCandidate],
+        chosenFolders: Set<String>
+    ) -> String? {
         var counts: [String: Int] = [:]
         for candidate in cluster {
-            let name = sourceFolderName(sourcePath: candidate.sourcePath, sourceRoot: candidate.sourceRoot)
+            let name = sourceFolderName(for: candidate, chosenFolders: chosenFolders)
             guard let name, !isGenericFolderName(name) else { continue }
             counts[name, default: 0] += 1
         }
@@ -546,16 +553,23 @@ public enum EventSuggestionEngine {
             .key
     }
 
-    private static func sourceFolderName(sourcePath: String, sourceRoot: String) -> String? {
-        let parentURL = URL(fileURLWithPath: sourcePath)
+    private static func sourceFolderName(
+        for candidate: EventSuggestionCandidate,
+        chosenFolders: Set<String>
+    ) -> String? {
+        let parentURL = URL(fileURLWithPath: candidate.sourcePath)
             .deletingLastPathComponent()
             .standardizedFileURL
-        let rootURL = URL(fileURLWithPath: sourceRoot, isDirectory: true)
-            .standardizedFileURL
 
-        guard parentURL.path != rootURL.path else { return nil }
+        guard parentURL.path != standardizedDirectoryPath(candidate.sourceRoot),
+              !chosenFolders.contains(parentURL.path)
+        else { return nil }
         let name = parentURL.lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
         return name.isEmpty ? nil : name
+    }
+
+    private static func standardizedDirectoryPath(_ path: String) -> String {
+        URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL.path
     }
 
     private static func isGenericFolderName(_ value: String) -> Bool {

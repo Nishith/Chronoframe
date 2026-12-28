@@ -575,7 +575,10 @@ public struct DryRunPlanner: Sendable {
 
         if eventSuggestionMode == .suggest {
             try Self.throwIfCancelled(isCancelled)
-            let suggestions = EventSuggestionEngine.suggestions(for: eventCandidates)
+            let suggestions = EventSuggestionEngine.suggestions(
+                for: eventCandidates,
+                chosenFolders: Self.stagedItemPaths(inSourceRoot: sourceRoot)
+            )
             for (sourcePath, suggestion) in suggestions {
                 try Self.throwIfCancelled(isCancelled)
                 guard var item = reviewItemsBySourcePath[sourcePath] else { continue }
@@ -1058,7 +1061,10 @@ public struct DryRunPlanner: Sendable {
 
         if eventSuggestionMode == .suggest {
             try Self.throwIfCancelled(isCancelled)
-            let suggestions = EventSuggestionEngine.suggestions(for: eventCandidates)
+            let suggestions = EventSuggestionEngine.suggestions(
+                for: eventCandidates,
+                chosenFolders: Self.stagedItemPaths(inSourceRoot: sourceRoot)
+            )
             for (sourcePath, suggestion) in suggestions {
                 try Self.throwIfCancelled(isCancelled)
                 guard var item = reviewItemsBySourcePath[sourcePath] else { continue }
@@ -1219,6 +1225,14 @@ public struct DryRunPlanner: Sendable {
             // lstat-based, so a dangling symlink at the name still counts as taken.
             fileExists: { (try? FileManager.default.attributesOfItem(atPath: $0)) != nil }
         )
+    }
+
+    /// The folders and files behind a staged source; empty for a plain folder.
+    private static func stagedItemPaths(inSourceRoot sourceRoot: URL) -> [String] {
+        guard case let .items(paths) = MediaDiscovery.dropManifestLookup(inSourceRoot: sourceRoot.path) else {
+            return []
+        }
+        return paths
     }
 
     private static func deduplicatedPaths(_ paths: [String]) -> [String] {

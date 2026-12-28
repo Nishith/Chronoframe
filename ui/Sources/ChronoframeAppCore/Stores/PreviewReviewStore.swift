@@ -59,6 +59,8 @@ public final class PreviewReviewStore: ObservableObject {
     /// with; nil when the caller did not say. A camera-clock correction must
     /// preview folders with these, not with whatever Setup shows now.
     @Published public private(set) var sourceRoot: String?
+    /// The folders and files behind a staged `sourceRoot`; empty for a plain folder.
+    public private(set) var sourceFolders: [String] = []
     @Published public private(set) var folderStructure: FolderStructure?
     @Published public private(set) var isLoading = false
     @Published public private(set) var isStale = false
@@ -213,6 +215,7 @@ public final class PreviewReviewStore: ObservableObject {
         artifactPath = nil
         destinationRoot = nil
         sourceRoot = nil
+        sourceFolders = []
         folderStructure = nil
         isLoading = false
         confirmedStale = false
@@ -230,13 +233,15 @@ public final class PreviewReviewStore: ObservableObject {
         artifactPath: String?,
         destinationRoot: String?,
         sourceRoot: String? = nil,
-        folderStructure: FolderStructure? = nil
+        folderStructure: FolderStructure? = nil,
+        sourceFolders: [String] = []
     ) async {
         guard let artifactPath, !artifactPath.isEmpty else {
             reset()
             return
         }
         self.sourceRoot = sourceRoot
+        self.sourceFolders = sourceFolders
         self.folderStructure = folderStructure
 
         // Phase 1: when the user edits a preview item and clicks Save,

@@ -211,8 +211,9 @@ final class BatchClockSheetModel: ObservableObject {
         isComputing = true
         let items = items
         let sourceRoot = context.sourceRoot
+        let sourceFolders = context.sourceFolders
 
-        let choices = await Self.filterChoices(items: items, sourceRoot: sourceRoot)
+        let choices = await Self.filterChoices(items: items, sourceRoot: sourceRoot, sourceFolders: sourceFolders)
         folderChoices = choices.folders.map { FilterChoice(id: $0.id, title: $0.title, itemCount: $0.itemCount) }
         cameraChoices = choices.cameras.map {
             FilterChoice(
@@ -458,11 +459,14 @@ final class BatchClockSheetModel: ObservableObject {
 
     private nonisolated static func filterChoices(
         items: [PreviewReviewItem],
-        sourceRoot: String
+        sourceRoot: String,
+        sourceFolders: [String]
     ) async -> (folders: [BatchClockChoice], cameras: [BatchClockChoice]) {
         await Task.detached(priority: .userInitiated) {
             (
-                folders: BatchClockPlanner.choices(forFoldersIn: items, sourceRoot: sourceRoot),
+                folders: BatchClockPlanner.choices(
+                    forFoldersIn: items, sourceRoot: sourceRoot, chosenFolders: sourceFolders
+                ),
                 cameras: BatchClockPlanner.choices(forCamerasIn: items)
             )
         }.value
