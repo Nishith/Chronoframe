@@ -400,9 +400,10 @@ public final class DeduplicateExecutor: @unchecked Sendable {
                     var deletedCount = 0
                     var failedCount = 0
                     var bytesReclaimed: Int64 = 0
-                    // Paths this receipt's files are back at, from this pass or
-                    // an earlier one.
-                    var backPaths = Set(DeduplicateRestoreRecord.load(for: receiptURL)?.restoredPaths ?? [])
+                    // Paths this receipt's files are back at now: an earlier
+                    // pass's record, less whatever is no longer there.
+                    let earlierRecord = DeduplicateRestoreRecord.load(for: receiptURL)
+                    var backPaths = Set(earlierRecord?.restoredPaths ?? [])
 
                     for item in receipt.items {
                         if item.method == .hardDelete {
@@ -437,6 +438,9 @@ public final class DeduplicateExecutor: @unchecked Sendable {
                             continuation.yield(.itemFailed(originalPath: item.originalPath, errorMessage: "Original path already exists. Chronoframe left it untouched."))
                             continue
                         }
+                        // Nothing is at this path, so it is not back, whatever
+                        // an earlier record says. A successful move re-adds it.
+                        backPaths.remove(item.originalPath)
                         // Verify the Trash item still holds the exact bytes that
                         // were trashed before restoring it. The Trash is a
                         // user-writable location, so a tampered or replaced item
@@ -493,7 +497,7 @@ public final class DeduplicateExecutor: @unchecked Sendable {
                         }
                     }
 
-                    if !backPaths.isEmpty {
+                    if !backPaths.isEmpty || earlierRecord != nil {
                         // Best effort: the files are already back, and without
                         // the record History only offers Restore again.
                         try? DeduplicateRestoreRecord(

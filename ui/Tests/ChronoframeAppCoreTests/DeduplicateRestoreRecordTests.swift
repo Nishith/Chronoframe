@@ -115,6 +115,44 @@ final class DeduplicateRestoreRecordTests: XCTestCase {
         XCTAssertNotNil(try dedupeEntries().first?.restoredAt)
     }
 
+    /// The record says what is back now, not what was back once: a file that
+    /// has returned to the Trash and cannot be restored keeps Restore offered.
+    func testAFileBackInTheTrashAndRefusedKeepsTheCleanupUnrestored() async throws {
+        try writeReceipt(["a.jpg", "b.jpg"])
+        try Data("someone else's file".utf8).write(to: original("b.jpg"))
+        let first = try await restore()
+        XCTAssertEqual(first.deletedCount, 1)
+        XCTAssertEqual(first.failedCount, 1)
+
+        // a goes back to the Trash with different bytes; b's path is freed.
+        try FileManager.default.moveItem(at: original("a.jpg"), to: trashed("a.jpg"))
+        try Data("edited a, still the only copy".utf8).write(to: trashed("a.jpg"))
+        try FileManager.default.removeItem(at: original("b.jpg"))
+
+        let second = try await restore()
+
+        XCTAssertEqual(second.deletedCount, 1)
+        XCTAssertEqual(second.failedCount, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: original("a.jpg").path))
+        XCTAssertEqual(DeduplicateRestoreRecord.load(for: receiptURL)?.restoredPaths, [original("b.jpg").path])
+        XCTAssertNil(try dedupeEntries().first?.restoredAt)
+    }
+
+    /// Same, when nothing at all is back: the old "complete" record is replaced.
+    func testARefusedRestoreReplacesACompleteRecord() async throws {
+        try writeReceipt(["a.jpg"])
+        _ = try await restore()
+        XCTAssertNotNil(try dedupeEntries().first?.restoredAt)
+
+        try FileManager.default.moveItem(at: original("a.jpg"), to: trashed("a.jpg"))
+        try Data("edited a".utf8).write(to: trashed("a.jpg"))
+
+        let second = try await restore()
+
+        XCTAssertEqual(second.failedCount, 1)
+        XCTAssertNil(try dedupeEntries().first?.restoredAt)
+    }
+
     func testARecordNeverStopsAFileBeingRestored() async throws {
         try writeReceipt(["a.jpg"])
         try DeduplicateRestoreRecord(
