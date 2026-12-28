@@ -138,8 +138,7 @@ final class RunWorkspaceModelTests: XCTestCase {
                 currentSourceRoot: "/Volumes/Ingest",
                 canStartRun: true,
                 previewReviewIsStale: true,
-                previewReviewSummary: PreviewReviewSummary(totalCount: 3, readyCount: 3),
-                previewReviewPath: "/Volumes/Archive/.organize_logs/preview_review.jsonl"
+                previewReviewSummary: PreviewReviewSummary(totalCount: 3, readyCount: 3)
             )
         )
 

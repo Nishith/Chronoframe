@@ -123,7 +123,6 @@ struct RunWorkspaceContext {
     var canStartRun: Bool
     var previewReviewIsStale: Bool
     var previewReviewSummary: PreviewReviewSummary
-    var previewReviewPath: String?
     /// Active source file URL during the transfer phase. Drives the
     /// NowCopyingCard's live QuickLook thumbnail; `nil` outside copy.
     var currentFileURL: URL?
@@ -158,7 +157,6 @@ struct RunWorkspaceContext {
         canStartRun: Bool,
         previewReviewIsStale: Bool = false,
         previewReviewSummary: PreviewReviewSummary = PreviewReviewSummary(),
-        previewReviewPath: String? = nil,
         currentFileURL: URL? = nil,
         isCancelling: Bool = false,
         photosEditedVersionCounts: PhotosImportEditedVersionCounts? = nil,
@@ -183,7 +181,6 @@ struct RunWorkspaceContext {
         self.canStartRun = canStartRun
         self.previewReviewIsStale = previewReviewIsStale
         self.previewReviewSummary = previewReviewSummary
-        self.previewReviewPath = previewReviewPath
         self.currentFileURL = currentFileURL
         self.isCancelling = isCancelling
         self.photosEditedVersionCounts = photosEditedVersionCounts
@@ -242,7 +239,6 @@ struct RunWorkspaceModel {
                 canStartRun: canStartRun,
                 previewReviewIsStale: previewReviewStore?.isStale ?? false,
                 previewReviewSummary: previewReviewStore?.summary ?? PreviewReviewSummary(),
-                previewReviewPath: runSessionStore.summary?.artifacts.previewReviewPath,
                 currentFileURL: runSessionStore.currentFileURL,
                 isCancelling: runSessionStore.isCancelling,
                 photosEditedVersionCounts: photosEditedVersionCounts,
@@ -851,10 +847,6 @@ struct RunWorkspaceModel {
 
     var canStartTransferFromPreview: Bool {
         context.metrics.plannedCount > 0 && context.canStartRun && !context.previewReviewIsStale
-    }
-
-    var previewReviewPath: String? {
-        context.previewReviewPath
     }
 
     var previewReviewSummaryTiles: [RunMetricTileModel] {
