@@ -827,7 +827,7 @@ private struct DropZonePlaceholderFrames: View {
 }
 
 @MainActor
-fileprivate func loadFileURL(from provider: NSItemProvider) async -> URL? {
+func loadFileURL(from provider: NSItemProvider) async -> URL? {
     await withCheckedContinuation { continuation in
         provider.loadItem(forTypeIdentifier: "public.file-url", options: nil) { item, _ in
             if let url = item as? URL {
