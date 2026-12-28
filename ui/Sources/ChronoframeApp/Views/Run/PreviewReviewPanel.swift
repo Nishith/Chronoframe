@@ -13,8 +13,6 @@ struct PreviewReviewPanel: View {
     @State private var selectedItemPath: String? = nil
     @State private var quickLookURL: URL? = nil
     @State private var isShowingFixClock = false
-    /// What the last camera-clock apply or undo did, until the preview is rebuilt.
-    @State private var batchNotice: String? = nil
 
     private var reviewFilterPicker: some View {
         Picker("Review Filter", selection: $store.filter) {
@@ -40,7 +38,7 @@ struct PreviewReviewPanel: View {
                         }
                     }
 
-                    if let message = store.batchMessage ?? batchNotice {
+                    if let message = store.batchMessage ?? store.batchNotice.map(BatchClockCopy.noticeMessage) {
                         Text(verbatim: message)
                             .scaledFont(.label)
                             .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
@@ -128,13 +126,8 @@ struct PreviewReviewPanel: View {
                     context: context,
                     store: store,
                     openSourceScope: { appState.batchClockSourceAccess() }
-                ) { result in
-                    batchNotice = BatchClockCopy.appliedMessage(count: result.applied)
-                }
+                )
             }
-        }
-        .onChange(of: store.isStale) { _, isStale in
-            if !isStale { batchNotice = nil }
         }
     }
 
@@ -170,7 +163,7 @@ struct PreviewReviewPanel: View {
 
         if store.lastBatch != nil {
             Button {
-                Task { await undoLastBatch() }
+                Task { _ = await store.undoLastBatch() }
             } label: {
                 Text("Undo Last Batch")
             }
@@ -184,16 +177,6 @@ struct PreviewReviewPanel: View {
             Label("Accept Visible Events", systemImage: "text.badge.checkmark")
         }
         .disabled(store.rowsAreOutOfDate || !store.filteredItems.contains { $0.eventSuggestion?.suggestedName != nil })
-    }
-
-    private func undoLastBatch() async {
-        batchNotice = nil
-        guard let result = await store.undoLastBatch() else { return }
-        batchNotice = BatchClockCopy.undoMessage(
-            restored: result.restored,
-            removed: result.removed,
-            kept: result.keptBecauseChanged
-        )
     }
 
     /// Resolves the text-field value for a row from the store's current item so

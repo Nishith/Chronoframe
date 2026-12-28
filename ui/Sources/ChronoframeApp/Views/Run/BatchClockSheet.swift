@@ -13,7 +13,6 @@ import SwiftUI
 /// Chronoframe's own records.
 struct BatchClockSheet: View {
     @StateObject private var model: BatchClockSheetModel
-    private let onApplied: (BatchClockApplyResult) -> Void
 
     @Environment(\.dismiss) private var dismiss
 
@@ -21,8 +20,7 @@ struct BatchClockSheet: View {
         items: [PreviewReviewItem],
         context: BatchClockContext,
         store: PreviewReviewStore,
-        openSourceScope: @escaping BatchClockSheetModel.ScopeOpener = { .notNeeded },
-        onApplied: @escaping (BatchClockApplyResult) -> Void
+        openSourceScope: @escaping BatchClockSheetModel.ScopeOpener = { .notNeeded }
     ) {
         _model = StateObject(
             wrappedValue: BatchClockSheetModel(
@@ -32,7 +30,6 @@ struct BatchClockSheet: View {
                 openSourceScope: openSourceScope
             )
         )
-        self.onApplied = onApplied
     }
 
     var body: some View {
@@ -308,8 +305,7 @@ struct BatchClockSheet: View {
                 .keyboardShortcut(.cancelAction)
             Button {
                 Task {
-                    if let result = await model.apply() {
-                        onApplied(result)
+                    if await model.apply() != nil {
                         dismiss()
                     }
                 }

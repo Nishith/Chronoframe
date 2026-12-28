@@ -516,6 +516,22 @@ final class PreviewReviewBatchTests: XCTestCase {
         XCTAssertEqual(try overrideCount(), 2)
     }
 
+    func testTheUndoButtonReportsWhatItDidUntilTheNextRebuild() async throws {
+        let items = makeItems(2)
+        let store = try await makeLoadedStore(items)
+        _ = try await apply(store, .shift(seconds: 7_200))
+        XCTAssertEqual(store.batchNotice, .applied(count: 2))
+
+        let undone = try await undoNewest(store)
+        XCTAssertEqual(store.batchNotice, .undone(undone))
+
+        var rebuilt = items
+        rebuilt[0].resolvedDate = baseDate.addingTimeInterval(500_000)
+        _ = try writeArtifact(rebuilt)
+        await store.load(artifactPath: artifactURL.path, destinationRoot: tempDir.path)
+        XCTAssertNil(store.batchNotice)
+    }
+
     func testUndoOnlyTargetsTheNewestBatch() async throws {
         let items = makeItems(1)
         let store = try await makeLoadedStore(items)
@@ -906,6 +922,30 @@ final class PreviewReviewBatchTests: XCTestCase {
         XCTAssertTrue(store.isStale, "so nothing may be copied from it")
         XCTAssertTrue(store.rowsAreOutOfDate, "nor corrected from it")
         XCTAssertNotNil(store.lastBatch)
+    }
+
+    func testEditMenuUndoAndRedoReportWhatTheyDid() throws {
+        let store = try makeLoadedStoreSynchronously(makeItems(2))
+        let manager = UndoManager()
+        store.undoManager = manager
+        let batchPreview = preview(store, .shift(seconds: 7_200))
+        _ = runAsync { await store.applyBatch(batchPreview, correction: .shift(seconds: 7_200)) }
+        XCTAssertEqual(store.batchNotice, .applied(count: 2))
+
+        manager.undo()
+        _ = runAsync { await store.drainPendingPersists() }
+        XCTAssertEqual(
+            store.batchNotice,
+            .undone(ReviewOverrideBatchUndoResult(restored: 0, removed: 2, keptBecauseChanged: 0))
+        )
+
+        manager.redo()
+        _ = runAsync {
+            for _ in 0..<500 where store.batchNotice != .applied(count: 2) {
+                try? await Task.sleep(nanoseconds: 5_000_000)
+            }
+        }
+        XCTAssertEqual(store.batchNotice, .applied(count: 2))
     }
 
     /// Holds the database's write lock, so a queued batch write waits until it is released.

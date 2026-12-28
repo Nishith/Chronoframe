@@ -43,6 +43,13 @@ public struct BatchClockApplyResult: Equatable, Sendable {
     public let applied: Int
 }
 
+/// What the last camera-clock apply, undo or redo did. The Review panel turns it
+/// into a sentence until the preview is rebuilt.
+public enum BatchClockNotice: Equatable, Sendable {
+    case applied(count: Int)
+    case undone(ReviewOverrideBatchUndoResult)
+}
+
 @MainActor
 public final class PreviewReviewStore: ObservableObject {
     @Published public private(set) var items: [PreviewReviewItem] = []
@@ -64,6 +71,8 @@ public final class PreviewReviewStore: ObservableObject {
     @Published public var filter: PreviewReviewFilter = .needsAttention
     /// The newest camera-clock batch not yet undone, for this destination.
     @Published public private(set) var lastBatch: ReviewOverrideBatchRecord?
+    /// Set by the store so the panel's buttons and Edit > Undo/Redo report alike.
+    @Published public private(set) var batchNotice: BatchClockNotice?
     /// A plain sentence about the last batch action that did not go through.
     @Published public private(set) var batchMessage: String?
     /// True while a camera-clock write (apply, undo, redo or the ledger read)
@@ -211,6 +220,7 @@ public final class PreviewReviewStore: ObservableObject {
         rowsAreOutOfDate = false
         errorMessage = nil
         lastBatch = nil
+        batchNotice = nil
         batchMessage = nil
         localBatchStates = [:]
         loadedArtifactStamp = nil
@@ -256,6 +266,7 @@ public final class PreviewReviewStore: ObservableObject {
         isStale = false
         rowsAreOutOfDate = false
         errorMessage = nil
+        batchNotice = nil
         // A rebuilt preview replaces the items the snapshots were taken from.
         localBatchStates = [:]
 
@@ -603,6 +614,7 @@ public final class PreviewReviewStore: ObservableObject {
         }
         guard undoingBatchIDs.insert(targetID).inserted else { return nil }
         defer { undoingBatchIDs.remove(targetID) }
+        batchNotice = nil
         beginPendingWrite()
         let result = await enqueueBatchWork(destinationRoot: destinationRoot) { database in
             (targetID, try database.undoReviewOverrideBatch(id: targetID, undoneAt: Date()))
@@ -620,6 +632,7 @@ public final class PreviewReviewStore: ObservableObject {
             }
             if self.destinationRoot == destinationRoot {
                 followUndo(undone, batchID: batchID)
+                batchNotice = .undone(undone)
             }
             endPendingWrite(succeeded: true)
             batchMessage = nil
@@ -658,6 +671,7 @@ public final class PreviewReviewStore: ObservableObject {
         confirmedStale = true
         isStale = true
         batchMessage = nil
+        batchNotice = .applied(count: result.applied)
 
         localBatchStates[result.batch.id] = LocalBatchState(
             createdAt: result.batch.createdAt,
@@ -681,6 +695,7 @@ public final class PreviewReviewStore: ObservableObject {
     func performUndo(of batch: ReviewOverrideBatchRecord, destinationRoot batchDestinationRoot: String? = nil) {
         guard let destinationRoot = batchDestinationRoot ?? destinationRoot else { return }
         batchMessage = nil
+        batchNotice = nil
         beginPendingWrite()
         let batchID = batch.id
         enqueueBatchWork(
@@ -708,6 +723,7 @@ public final class PreviewReviewStore: ObservableObject {
         case .success(let output):
             if self.destinationRoot == destinationRoot {
                 followUndo(output.value, batchID: batchID)
+                batchNotice = .undone(output.value)
             }
             endPendingWrite(succeeded: true)
             if self.destinationRoot == destinationRoot, let ledger = output.ledger {
@@ -801,6 +817,7 @@ public final class PreviewReviewStore: ObservableObject {
                 // its rows may not hold what was just written.
                 if self.destinationRoot == destinationRoot {
                     markRowsOutOfDate()
+                    batchNotice = .applied(count: result.applied)
                     lastBatch = output.ledger?.first ?? output.value
                 }
                 return result

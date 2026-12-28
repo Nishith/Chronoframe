@@ -4,6 +4,7 @@ import ChronoframeCore
 import Foundation
 import XCTest
 @testable import ChronoframeApp
+@testable import ChronoframeAppCore
 
 /// BCL C-05: the words the Fix Camera Clock sheet and Review panel use. Pure
 /// copy tests; no view is rendered.
@@ -29,6 +30,13 @@ final class BatchClockCopyTests: XCTestCase {
         XCTAssertEqual(
             BatchClockCopy.summaryLine(selected: 0, partners: 0, changing: 0, moving: 0),
             BatchClockCopy.nothingSelected
+        )
+    }
+
+    func testBannerSentenceFollowsTheStoreNotice() {
+        XCTAssertEqual(
+            BatchClockCopy.noticeMessage(.applied(count: 2)),
+            "Camera clock corrected for 2 items. Rebuild the preview before copying."
         )
     }
 
