@@ -32,7 +32,7 @@ public struct SwiftGuardianVerifyEngine: GuardianVerifyEngine {
             probe: GuardianLibraryProbe(),
             receiptReader: GuardianVerifyReceiptReader(),
             clock: { Date() },
-            stateDirectory: { GuardianPaths.stateDirectory(for: $0) }
+            stateDirectory: { GuardianPaths.defaultStateDirectory(for: $0) }
         )
     }
 

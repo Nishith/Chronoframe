@@ -49,8 +49,8 @@ final class GuardianAppStateTests: XCTestCase {
         let engine = SwiftGuardianEngine { identity in
             stateRoot.appendingPathComponent(identity.libraryUUID, isDirectory: true)
         }
-        let store = GuardianStore(engine: engine)
         let harness = AppStateHarness()
+        let store = harness.makeGuardianStore(engine: engine)
         harness.setupStore.destinationPath = libraryA.path
         let appState = harness.makeAppState(guardianStore: store, performInitialBootstrap: false)
 
@@ -79,8 +79,8 @@ final class GuardianAppStateTests: XCTestCase {
         let engine = SwiftGuardianEngine { identity in
             stateRoot.appendingPathComponent(identity.libraryUUID, isDirectory: true)
         }
-        let store = GuardianStore(engine: engine)
         let harness = AppStateHarness()
+        let store = harness.makeGuardianStore(engine: engine)
         harness.setupStore.destinationPath = libraryA.path
         let appState = harness.makeAppState(guardianStore: store, performInitialBootstrap: false)
 

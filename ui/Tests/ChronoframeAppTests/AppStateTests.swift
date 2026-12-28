@@ -117,6 +117,8 @@ final class AppStateTests: XCTestCase {
                 stagingParentURL: harness.photosStagingParent
             ),
             mediaLookupStore: lookupStore,
+            guardianStore: harness.makeGuardianStore(),
+            verifyStore: harness.makeVerifyStore(),
             folderAccessService: harness.folderAccessService,
             finderService: harness.finderService,
             profilesRepository: harness.repository,
@@ -1436,6 +1438,8 @@ final class AppStateTests: XCTestCase {
             historyStore: harness.historyStore,
             runSessionStore: harness.runSessionStore,
             deduplicateSessionStore: store,
+            guardianStore: harness.makeGuardianStore(),
+            verifyStore: harness.makeVerifyStore(),
             folderAccessService: harness.folderAccessService,
             finderService: harness.finderService,
             profilesRepository: harness.repository,
@@ -1663,6 +1667,8 @@ final class AppStateTests: XCTestCase {
                 exporter: AppStatePhotosExporterStub(),
                 stagingParentURL: harness.photosStagingParent
             ),
+            guardianStore: harness.makeGuardianStore(),
+            verifyStore: harness.makeVerifyStore(),
             folderAccessService: harness.folderAccessService,
             finderService: harness.finderService,
             profilesRepository: harness.repository,
@@ -2431,6 +2437,8 @@ final class AppStateTests: XCTestCase {
                 exporter: AppStatePhotosExporterStub(),
                 stagingParentURL: harness.photosStagingParent
             ),
+            guardianStore: harness.makeGuardianStore(),
+            verifyStore: harness.makeVerifyStore(),
             folderAccessService: harness.folderAccessService,
             finderService: harness.finderService,
             profilesRepository: harness.repository,

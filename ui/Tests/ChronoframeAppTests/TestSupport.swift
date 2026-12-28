@@ -1,5 +1,5 @@
 #if canImport(ChronoframeAppCore)
-import ChronoframeAppCore
+@testable import ChronoframeAppCore
 #endif
 import Darwin
 import Dispatch
@@ -61,10 +61,15 @@ final class AppStateHarness {
     /// Staging parent of the Photos store `makeAppState` hands to AppState by
     /// default, so a launch refresh never reaches the real Application Support.
     let photosStagingParent: URL
+    /// Guardian and Verify state of the stores `makeAppState` hands to AppState,
+    /// so a check never writes into the real Application Support (#131).
+    let guardianStateParent: URL
 
     init() {
         photosStagingParent = FileManager.default.temporaryDirectory
             .appendingPathComponent("appstate-harness-photos-\(UUID().uuidString)", isDirectory: true)
+        guardianStateParent = FileManager.default.temporaryDirectory
+            .appendingPathComponent("appstate-harness-guardian-\(UUID().uuidString)", isDirectory: true)
         suiteName = "AppStateTests-\(UUID().uuidString)"
         defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
@@ -105,12 +110,38 @@ final class AppStateHarness {
 
     deinit {
         try? FileManager.default.removeItem(at: photosStagingParent)
+        try? FileManager.default.removeItem(at: guardianStateParent)
+    }
+
+    func guardianStateDirectory() -> @Sendable (GuardianLibraryIdentity) -> URL {
+        let parent = guardianStateParent
+        return { parent.appendingPathComponent($0.libraryUUID, isDirectory: true) }
+    }
+
+    func makeGuardianStore(engine: (any GuardianEngine)? = nil) -> GuardianStore {
+        GuardianStore(
+            engine: engine ?? SwiftGuardianEngine(stateDirectoryProvider: guardianStateDirectory()),
+            schedulePersistence: AppTestSchedulePersistence()
+        )
+    }
+
+    func makeVerifyStore() -> GuardianVerifyStore {
+        GuardianVerifyStore(
+            engine: SwiftGuardianVerifyEngine(
+                probe: GuardianLibraryProbe(),
+                receiptReader: GuardianVerifyReceiptReader(),
+                clock: { Date() },
+                stateDirectory: guardianStateDirectory()
+            ),
+            schedulePersistence: GuardianVerifyFileSchedulePersistence(stateDirectory: guardianStateDirectory())
+        )
     }
 
     func makeAppState(
         photosImportStore: PhotosImportStore? = nil,
         watchedSourcesStore: WatchedSourcesStore? = nil,
         guardianStore: GuardianStore? = nil,
+        verifyStore: GuardianVerifyStore? = nil,
         performInitialBootstrap: Bool = true,
         restoreBookmarksDuringBootstrap: Bool = true,
         entitlementStore: EntitlementStore? = nil,
@@ -131,7 +162,8 @@ final class AppStateHarness {
                 exporter: AppStatePhotosExporterStub(),
                 stagingParentURL: photosStagingParent
             ),
-            guardianStore: guardianStore,
+            guardianStore: guardianStore ?? makeGuardianStore(),
+            verifyStore: verifyStore ?? makeVerifyStore(),
             folderAccessService: self.folderAccessService,
             finderService: self.finderService,
             profilesRepository: self.repository,
@@ -164,6 +196,19 @@ final class AppStateHarness {
             flags: 0,
             fileSystemID: 2
         )
+    }
+}
+
+final class AppTestSchedulePersistence: GuardianSchedulePersisting, @unchecked Sendable {
+    private let lock = NSLock()
+    private var states: [String: GuardianScheduleState] = [:]
+
+    func load(for identity: GuardianLibraryIdentity) -> GuardianScheduleState {
+        lock.withLock { states[identity.libraryUUID] ?? GuardianScheduleState() }
+    }
+
+    func save(_ state: GuardianScheduleState, for identity: GuardianLibraryIdentity) {
+        lock.withLock { states[identity.libraryUUID] = state }
     }
 }
 

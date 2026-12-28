@@ -36,7 +36,7 @@ public struct SwiftGuardianEngine: GuardianEngine {
 
     public init(
         stateDirectoryProvider: @escaping @Sendable (GuardianLibraryIdentity) -> URL = {
-            GuardianPaths.stateDirectory(for: $0)
+            GuardianPaths.defaultStateDirectory(for: $0)
         }
     ) {
         self.probe = GuardianLibraryProbe()
