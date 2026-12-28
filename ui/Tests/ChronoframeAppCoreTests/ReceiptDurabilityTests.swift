@@ -277,7 +277,7 @@ final class ReceiptDurabilityTests: XCTestCase {
             )
         }
 
-        // Positive: EINVAL and ENOTTY fall back to fsync across durablyWrite, fsyncFile, replaceFile, and StreamingAuditReceiptWriter.finish.
+        // Positive: EINVAL and ENOTTY fall back to fsync across durablyWrite, replaceFile, and StreamingAuditReceiptWriter.finish.
         for fallbackErrno in [EINVAL, ENOTTY] {
             let plainCalls = ManagedAtomicCounter()
             ReceiptDurability.fullFsyncProvider = { _ in
@@ -291,7 +291,6 @@ final class ReceiptDurabilityTests: XCTestCase {
 
             let receipt = logs.appendingPathComponent("receipt-\(fallbackErrno).json")
             try ReceiptDurability.durablyWrite(data: receiptData, to: receipt)
-            try ReceiptDurability.fsyncFile(atPath: receipt.path)
             let csv = logs.appendingPathComponent("report-\(fallbackErrno).csv")
             try DestinationMetadataFile.replaceFile(at: csv) { try $0.write(contentsOf: Data("row\n".utf8)) }
             let writer = try StreamingAuditReceiptWriter(
@@ -301,7 +300,7 @@ final class ReceiptDurabilityTests: XCTestCase {
             )
             try writer.appendTransfer(sourcePath: "/src/a.jpg", destinationPath: "/dst/a.jpg", hash: "1_abc")
             try writer.finish(status: "COMPLETED", abortReason: nil, attemptedJobs: 1, failedCount: 0, verifyCopies: true)
-            XCTAssertGreaterThanOrEqual(plainCalls.value, 5)
+            XCTAssertGreaterThanOrEqual(plainCalls.value, 4)
         }
 
         // Negative 1: Remote ENOTSUP where fallback fsync ALSO fails must throw and leave no temp file.

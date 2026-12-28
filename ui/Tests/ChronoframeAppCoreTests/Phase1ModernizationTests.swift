@@ -55,7 +55,6 @@ final class Phase1ModernizationTests: XCTestCase {
         let fileURL = temporaryDirectoryURL.appendingPathComponent("dummy.txt")
         try Data("dummy".utf8).write(to: fileURL)
 
-        XCTAssertNoThrow(try ReceiptDurability.fsyncFile(atPath: fileURL.path))
         XCTAssertNoThrow(try ReceiptDurability.fsyncDirectory(atPath: temporaryDirectoryURL.path))
     }
 

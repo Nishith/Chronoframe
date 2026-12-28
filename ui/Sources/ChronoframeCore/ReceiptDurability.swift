@@ -122,21 +122,6 @@ public enum ReceiptDurability {
         }
     }
 
-    public static func fsyncFile(atPath path: String) throws {
-        let fd = path.withCString { pointer in
-            open(pointer, O_RDWR | O_CLOEXEC)
-        }
-        guard fd >= 0 else {
-            let code = errno
-            throw DestinationMetadataFile.posixError(code, path: path)
-        }
-        defer {
-            close(fd)
-        }
-
-        try flushFileDescriptor(fd, for: URL(fileURLWithPath: path))
-    }
-
     public static func fsyncDirectory(atPath path: String) throws {
         let fd = path.withCString { pointer in
             open(pointer, O_RDONLY | O_CLOEXEC)
