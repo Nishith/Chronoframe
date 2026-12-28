@@ -297,6 +297,78 @@ final class VerifyViewTests: XCTestCase {
         XCTAssertNotEqual(firstLine.width, english.width)
     }
 
+    // MARK: Findings columns (chronoframe-planning#123)
+
+    /// The reason a file is listed wraps to two lines at most in both languages, even
+    /// with the Status column at its narrowest, and the dates and their headers fit
+    /// the date columns, so none of them is cut off.
+    func testFindingsColumnsFitTheReasonsAndDatesInEnglishAndGerman() throws {
+        let german = try germanAppBundle()
+        let reasons = [
+            VerifyCopy.detailCorrupt, VerifyCopy.detailModified, VerifyCopy.detailMissing,
+            VerifyCopy.detailUnreadable, VerifyCopy.detailDataless,
+            VerifyCopy.detailChangedDuringScan, VerifyCopy.detailNew,
+        ]
+        let cellInset: CGFloat = 16
+        let status = VerifyFindingsColumn.status.width
+        let label = NSFont.systemFont(ofSize: DesignTokens.Typography.TypeStyle.label.baseSize, weight: .medium)
+        for reason in reasons {
+            for text in [reason, german.localizedString(forKey: reason, value: nil, table: nil)] {
+                XCTAssertLessThanOrEqual(lines(text, font: label, width: status.min - cellInset), 2, text)
+            }
+        }
+
+        let body = NSFont.systemFont(ofSize: DesignTokens.Typography.TypeStyle.body.baseSize)
+        let columns: [(VerifyFindingsColumn, String)] = [
+            (.lastVerified, VerifyCopy.lastVerifiedColumn), (.changeFound, VerifyCopy.changeFoundColumn),
+        ]
+        // The longest abbreviated month in either language, on a two-digit day and hour.
+        let date = Date(timeIntervalSince1970: 1_790_769_540)
+        for (column, header) in columns {
+            let room = column.width.ideal
+            for locale in [Locale(identifier: "en_US"), Locale(identifier: "de_DE")] {
+                for line in VerifyCopy.dateLines(date, locale: locale) {
+                    XCTAssertEqual(lines(line, font: body, width: room), 1, line)
+                }
+            }
+            for text in [header, german.localizedString(forKey: header, value: nil, table: nil)] {
+                XCTAssertEqual(lines(text, font: body, width: room), 1, text)
+            }
+        }
+
+        // A file path wraps onto a second line, so its name isn't lost.
+        let path = "2023/01/08/2023-01-08_001.JPG"
+        XCTAssertLessThanOrEqual(lines(path, font: body, width: VerifyFindingsColumn.file.width.ideal), 2)
+
+        // The table doesn't shrink a column below its ideal width, so the ideals, with
+        // the space AppKit adds around the columns, fit the narrowest window beside
+        // the widest sidebar. Anything wider scrolls sideways.
+        let table = DesignTokens.Window.mainMinWidth - DesignTokens.Sidebar.maxWidth - 48
+        let spacing: CGFloat = 80
+        XCTAssertLessThanOrEqual(VerifyFindingsColumn.allCases.map(\.width.ideal).reduce(0, +) + spacing, table)
+    }
+
+    /// The tooltip and VoiceOver get the whole status, which the cell may wrap.
+    func testFindingsCellTextCarriesTheFullStatusAndDate() {
+        XCTAssertEqual(
+            VerifyCopy.statusText(kind: .changed, status: .corrupt),
+            "Changed. Content changed, date unchanged"
+        )
+        XCTAssertEqual(VerifyCopy.statusText(kind: .missing, status: .missing), "Missing", "never said twice")
+        XCTAssertEqual(VerifyCopy.dateLines(nil), ["Never"])
+        XCTAssertEqual(VerifyCopy.dateLines(Date(timeIntervalSince1970: 1_800_000_000)).count, 2)
+    }
+
+    private func lines(_ text: String, font: NSFont, width: CGFloat) -> Int {
+        let line = NSLayoutManager().defaultLineHeight(for: font)
+        let height = (text as NSString).boundingRect(
+            with: NSSize(width: width, height: 1_000),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: font]
+        ).height
+        return Int((height / line).rounded())
+    }
+
     private func assertFitsMainWindow(_ view: VerifyView, _ name: String, line: UInt = #line) {
         let minimum = NSHostingController(rootView: view).sizeThatFits(in: .zero)
         XCTAssertLessThanOrEqual(

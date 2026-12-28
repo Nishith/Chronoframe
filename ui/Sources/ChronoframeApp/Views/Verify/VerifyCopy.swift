@@ -192,6 +192,33 @@ enum VerifyCopy {
         return date.formatted(date: .abbreviated, time: .shortened)
     }
 
+    static func kindTitle(_ kind: GuardianVerifyRowKind) -> String {
+        switch kind {
+        case .changed: return filterChanged
+        case .missing: return filterMissing
+        case .couldNotCheck: return filterCouldNotCheck
+        case .notTracked: return filterNotTracked
+        }
+    }
+
+    /// The whole status of a row, for its tooltip and VoiceOver: "Changed. Content
+    /// changed, date unchanged". A reason that only repeats the status is left out.
+    static func statusText(kind: GuardianVerifyRowKind, status: GuardianIntegrityStatus) -> String {
+        let title = AppLocalization.string(kindTitle(kind))
+        guard let detail = detail(for: status), detail != title else { return title }
+        return "\(title). \(detail)"
+    }
+
+    /// The date and the time of a table date on separate lines; "Never" alone when
+    /// there is none.
+    static func dateLines(_ date: Date?, locale: Locale = .current) -> [String] {
+        guard let date else { return [AppLocalization.string(never)] }
+        return [
+            date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(locale)),
+            date.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(locale)),
+        ]
+    }
+
     /// The detail line of a finding. A verified file never becomes a row, so it has none.
     static func detail(for status: GuardianIntegrityStatus) -> String? {
         let key: String

@@ -378,25 +378,36 @@ struct VerifyView: View {
             Table(visible, selection: selection) {
                 TableColumn(AppLocalization.string(VerifyCopy.fileColumn)) { item in
                     Text(verbatim: item.row.relativePath)
-                        .lineLimit(1)
+                        .lineLimit(2)
                         .truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .help(item.row.relativePath)
+                        .accessibilityLabel(Text(verbatim: item.row.relativePath))
                 }
+                .width(min: VerifyFindingsColumn.file.width.min, ideal: VerifyFindingsColumn.file.width.ideal)
+
                 TableColumn(AppLocalization.string(VerifyCopy.statusColumn)) { item in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(LocalizedStringKey(Self.kindTitle(item.row.kind)), bundle: .module)
-                        if let detail = VerifyCopy.detail(for: item.row.status) {
-                            Text(verbatim: detail)
-                                .scaledFont(.label)
-                                .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
-                        }
-                    }
+                    statusCell(item.row)
                 }
+                .width(min: VerifyFindingsColumn.status.width.min, ideal: VerifyFindingsColumn.status.width.ideal)
+
                 TableColumn(AppLocalization.string(VerifyCopy.lastVerifiedColumn)) { item in
-                    Text(verbatim: VerifyCopy.dateText(item.row.lastVerifiedAt))
+                    dateCell(item.row.lastVerifiedAt)
                 }
+                .width(
+                    min: VerifyFindingsColumn.lastVerified.width.min,
+                    ideal: VerifyFindingsColumn.lastVerified.width.ideal,
+                    max: VerifyFindingsColumn.lastVerified.width.max
+                )
+
                 TableColumn(AppLocalization.string(VerifyCopy.changeFoundColumn)) { item in
-                    Text(verbatim: VerifyCopy.dateText(item.row.foundAt))
+                    dateCell(item.row.foundAt)
                 }
+                .width(
+                    min: VerifyFindingsColumn.changeFound.width.min,
+                    ideal: VerifyFindingsColumn.changeFound.width.ideal,
+                    max: VerifyFindingsColumn.changeFound.width.max
+                )
             }
             .frame(minHeight: 160)
             .accessibilityIdentifier(AccessibilityIdentifiers.Verify.findingsTable)
@@ -410,13 +421,36 @@ struct VerifyView: View {
         .frame(maxHeight: .infinity, alignment: .top)
     }
 
-    private static func kindTitle(_ kind: GuardianVerifyRowKind) -> String {
-        switch kind {
-        case .changed: return VerifyCopy.filterChanged
-        case .missing: return VerifyCopy.filterMissing
-        case .couldNotCheck: return VerifyCopy.filterCouldNotCheck
-        case .notTracked: return VerifyCopy.filterNotTracked
+    /// The reason wraps instead of being cut off; the tooltip and VoiceOver get the
+    /// whole status (chronoframe-planning#123).
+    private func statusCell(_ row: GuardianVerifyRow) -> some View {
+        let full = VerifyCopy.statusText(kind: row.kind, status: row.status)
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(LocalizedStringKey(VerifyCopy.kindTitle(row.kind)), bundle: .module)
+            if let detail = VerifyCopy.detail(for: row.status) {
+                Text(verbatim: detail)
+                    .scaledFont(.label)
+                    .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
+        .help(full)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: full))
+    }
+
+    /// The date above the time, so the date columns can stay narrow.
+    private func dateCell(_ date: Date?) -> some View {
+        let full = VerifyCopy.dateText(date)
+        return VStack(alignment: .leading, spacing: 2) {
+            ForEach(Array(VerifyCopy.dateLines(date).enumerated()), id: \.offset) { _, line in
+                Text(verbatim: line).lineLimit(1)
+            }
+        }
+        .help(full)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: full))
     }
 
     // MARK: - Actions
@@ -522,6 +556,23 @@ struct VerifyView: View {
                     .scaledFont(.label)
                     .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
             }
+        }
+    }
+}
+
+/// The widths of the findings table's columns. File and Status take the room; the
+/// dates sit on two lines so their columns can stay narrow. The table doesn't shrink a
+/// column below its ideal width, so the ideals have to fit the narrowest window
+/// (chronoframe-planning#123).
+enum VerifyFindingsColumn: CaseIterable {
+    case file, status, lastVerified, changeFound
+
+    var width: (min: CGFloat, ideal: CGFloat, max: CGFloat?) {
+        switch self {
+        case .file: return (min: 100, ideal: 110, max: nil)
+        case .status: return (min: 180, ideal: 180, max: nil)
+        case .lastVerified: return (min: 108, ideal: 108, max: 112)
+        case .changeFound: return (min: 124, ideal: 124, max: 128)
         }
     }
 }
