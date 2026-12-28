@@ -10,8 +10,6 @@ public enum OrganizerEngineError: LocalizedError {
     case sourceOverlapsDestination(SourceDestinationDisjointness.Conflict)
     case sourceListUnreadable
     case failedToLaunch(String)
-    case invalidPreflight(String)
-    case invalidOutput(String)
 
     public var errorDescription: String? {
         switch self {
@@ -31,16 +29,6 @@ public enum OrganizerEngineError: LocalizedError {
             return UserFacingErrorMessage.withDetails(
                 CoreL10n.text("Chronoframe could not start the organizer. Try again; if it keeps happening, restart or reinstall Chronoframe."),
                 details: message
-            )
-        case let .invalidPreflight(message):
-            return UserFacingErrorMessage.withDetails(
-                CoreL10n.text("Chronoframe could not validate the run settings. Review the source and destination, then try again."),
-                details: message
-            )
-        case let .invalidOutput(line):
-            return UserFacingErrorMessage.withDetails(
-                CoreL10n.text("Chronoframe received an unexpected response from its helper. Try again."),
-                details: line
             )
         }
     }

@@ -5,15 +5,12 @@ import Foundation
 
 public enum DeduplicateEngineError: LocalizedError {
     case destinationMissing
-    case scanFailed(String)
     case commitFailed(String)
 
     public var errorDescription: String? {
         switch self {
         case .destinationMissing:
             return CoreL10n.text("Choose a destination folder before running a deduplicate scan.")
-        case let .scanFailed(message):
-            return message
         case let .commitFailed(message):
             return message
         }

@@ -46,8 +46,6 @@ final class ModelAndServiceTests: XCTestCase {
             .sourceDoesNotExist("/tmp/source"),
             .destinationMissing,
             .failedToLaunch("boom"),
-            .invalidPreflight("bad input"),
-            .invalidOutput("not json"),
         ]
 
         for error in errors {
