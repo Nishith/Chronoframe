@@ -15,6 +15,12 @@ public struct TransferredSourceRecord: Identifiable, Codable, Equatable, Sendabl
 
     public var id: String { sourcePath }
 
+    /// The record for files copied from several sources that sit in none of the
+    /// chosen folders (dropped files). It is counted, never offered as a source.
+    public static let unlistedSourcePath = "chronoframe:several-sources"
+
+    public var isReusableFolder: Bool { sourcePath != Self.unlistedSourcePath }
+
     public init(
         sourcePath: String,
         firstTransferredAt: Date,

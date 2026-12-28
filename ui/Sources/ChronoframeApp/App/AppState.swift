@@ -92,15 +92,16 @@ final class AppState: ObservableObject {
     /// renamed in Finder is noticed before the next removal.
     private var activationObserver: NSObjectProtocol?
     private var volumeMountObserver: NSObjectProtocol?
+    private var volumeUnmountObserver: NSObjectProtocol?
     /// Resets any non-committing Deduplicate review and stale Guardian report when the shared Organize destination changes (INV-23/24/25/35).
     private var setupDestinationObserver: AnyCancellable?
     private var historyDestinationObserver: AnyCancellable?
     private var lastObservedSetupDestinationPath: String = ""
     /// Invalidates a finished preview when Settings or Setup inputs change (CF-30).
     private var previewInvalidationObservers: Set<AnyCancellable> = []
-    /// Prevents overlapping `startPreview()` invocations across the async
-    /// `previewReviewStore.resetAfterPendingWrites()` suspension (INV-19).
-    private var isStartingPreview = false
+    /// Prevents overlapping preview and copy starts across the folder check and
+    /// `previewReviewStore.resetAfterPendingWrites()` (INV-19).
+    private var isStartingRun = false
     /// Verify's scheduled-check triggers: the app becoming active and an hourly tick.
     var verifyActiveObserver: NSObjectProtocol?
     var verifyTickTask: Task<Void, Never>?
@@ -130,6 +131,10 @@ final class AppState: ObservableObject {
         isRunActive: { [weak self] in
             guard let self else { return false }
             return self.runSessionStore.isRunning || self.runSessionStore.isCancelling
+        },
+        isImportPending: { [weak self] in
+            guard let self else { return false }
+            return self.hasActiveWatchedImport || self.hasActivePhotosImport
         }
     )
     private lazy var runCoordinator = RunCoordinator(
@@ -223,11 +228,8 @@ final class AppState: ObservableObject {
         makeSecurityScopeForDestination: { [weak self] destinationRoot in
             self?.destinationSecurityScope(destinationRoot: destinationRoot)
         },
-        didReplaceSourceList: { [weak self] in
-            self?.setupCoordinator.forgetUnreachableSavedItems()
-        },
-        replaceSourceList: { [weak self] replace in
-            await self?.setupCoordinator.replaceSourceList(replace)
+        replaceSources: { [weak self] path in
+            await self?.setupCoordinator.replaceSources(withPath: path)
         }
     )
 
@@ -409,6 +411,7 @@ final class AppState: ObservableObject {
                 // Passive re-read: never mount a share for it (CF-25). An
                 // unreadable list pauses removal until a scan or commit reads it.
                 self?.refreshDeduplicateFolderRulesIfChanged(mounting: .never)
+                self?.scheduleSourceReachabilityRecheck()
             }
         }
         // The card asks the person to plug the drive in, which does not bring the app to the
@@ -420,6 +423,16 @@ final class AppState: ObservableObject {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.refreshDeduplicateFolderRulesIfChanged(mounting: .never)
+                self?.scheduleSourceReachabilityRecheck()
+            }
+        }
+        volumeUnmountObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didUnmountNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.scheduleSourceReachabilityRecheck()
             }
         }
         // INV-35: when Deduplicate shares the Organize destination, switching
@@ -482,10 +495,20 @@ final class AppState: ObservableObject {
         self.menuBarManager = MenuBarStatusManager(appState: self)
     }
 
+    private func scheduleSourceReachabilityRecheck() {
+        Task { @MainActor [weak self] in
+            await self?.recheckSourceReachability()
+        }
+    }
+
     private func reportTrashedFolders() {
-        let messages = bookmarkPathResolver.takeTrashedFolderPaths().map(Self.trashedFolderMessage)
+        let listed = Set(setupStore.unreachableSources.map(\.path))
+        let messages = bookmarkPathResolver.takeTrashedFolderPaths().map { path in
+            UnreachableSourceText.trashedMessage(path: path, isListed: listed.contains(path))
+        }
         if !messages.isEmpty {
-            transientErrorMessage = messages.joined(separator: "\n")
+            // Keeps what launch already said, such as an overlapping folder.
+            transientErrorMessage = ([transientErrorMessage].compactMap { $0 } + messages).joined(separator: "\n")
         }
     }
 
@@ -576,8 +599,22 @@ final class AppState: ObservableObject {
     var canStartRun: Bool {
         hasActiveWatchedImport
             || hasActivePhotosImport
-            || setupStore.usingProfile
-            || (!setupStore.sourcePath.isEmpty && !setupStore.destinationPath.isEmpty)
+            || canStartSetupRun
+    }
+
+    /// Whether Setup's own folders can be previewed or copied. An import carries
+    /// its own source, so this is separate from `canStartRun`.
+    var canStartSetupRun: Bool {
+        setupStore.usingProfile
+            || (!setupStore.sourcePath.isEmpty
+                && !setupStore.destinationPath.isEmpty
+                && setupStore.blockingUnreachableSources.isEmpty)
+    }
+
+    /// Why Setup's folders can't be previewed or copied: a listed folder can't
+    /// be reached (chronoframe-planning#127).
+    var unreachableSourceMessage: String? {
+        UnreachableSourceText.blockMessage(setupStore.blockingUnreachableSources)
     }
 
     /// What the Fix Camera Clock sheet needs to preview the folders a correction
@@ -708,6 +745,35 @@ final class AppState: ObservableObject {
         await setupCoordinator.removeSourceItem(url)
     }
 
+    func removeUnreachableSource(_ folder: UnreachableSourceFolder) async {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
+        runCoordinator.invalidateWatchedImportContext()
+        await setupCoordinator.removeUnreachableSource(atPath: folder.path)
+    }
+
+    /// Looks again at the listed folders after a drive appears or goes, or the
+    /// app comes back from Finder. A pending import keeps its preview.
+    func recheckSourceReachability() async {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling,
+              !hasActiveWatchedImport, !hasActivePhotosImport else { return }
+        await setupCoordinator.recheckSourceReachability { [weak self] in
+            guard let self else { return false }
+            // An import may have started while the disk was answering.
+            return !self.hasActiveWatchedImport && !self.hasActivePhotosImport
+        }
+    }
+
+    /// How the recheck asks which folders are on disk; tests replace it.
+    var sourcePresenceProbe: @Sendable (String) async -> Bool {
+        get { setupCoordinator.sourcePresenceProbe }
+        set { setupCoordinator.sourcePresenceProbe = newValue }
+    }
+
+    var sourceProbeTimeout: Duration {
+        get { setupCoordinator.sourceProbeTimeout }
+        set { setupCoordinator.sourceProbeTimeout = newValue }
+    }
+
     func selectSourceFolder(_ url: URL) async {
         guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         runCoordinator.invalidateWatchedImportContext()
@@ -765,7 +831,8 @@ final class AppState: ObservableObject {
     }
 
     func startPreview() async {
-        guard !isStartingPreview, !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling, !saysStillChecking() else { return }
+        guard !isStartingRun else { return }
         // Finding #7: organize and deduplicate mutate the same destination, so
         // they must never run concurrently. Reject an organize run while a
         // deduplicate scan/commit is in flight.
@@ -773,24 +840,91 @@ final class AppState: ObservableObject {
             transientErrorMessage = String(localized: "Finish the duplicate cleanup before organizing.", bundle: .module)
             return
         }
-        isStartingPreview = true
-        defer { isStartingPreview = false }
+        isStartingRun = true
+        defer { isStartingRun = false }
+        guard await sourceFoldersAllowARun() else { return }
+        // The check can wait on a slow share; a cleanup may have started.
+        guard !deduplicateSessionStore.isWorking else {
+            transientErrorMessage = String(localized: "Finish the duplicate cleanup before organizing.", bundle: .module)
+            return
+        }
         await previewReviewStore.resetAfterPendingWrites()
         guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         await runCoordinator.startPreview()
     }
 
-    func startTransfer() async {
-        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
+    /// The one gate before Setup's folders are previewed or copied: looks at
+    /// them again, so a drive unplugged since launch is not left out quietly,
+    /// and says why when one blocks.
+    private func sourceFoldersAllowARun() async -> Bool {
+        setupStore.setCheckingSourceFolders(true)
+        await setupCoordinator.recheckSourceReachability()
+        setupStore.setCheckingSourceFolders(false)
+        if let message = unreachableSourceMessage {
+            transientErrorMessage = message
+            return false
+        }
+        return true
+    }
+
+    /// A click while a start is still waiting on the disk is answered, not ignored.
+    private func saysStillChecking() -> Bool {
+        guard setupStore.isCheckingSourceFolders else { return false }
+        transientErrorMessage = String(localized: "Chronoframe is still checking your folders.", bundle: .module)
+        return true
+    }
+
+    /// What stops a copy from starting now, saying why when there is something to say.
+    private func canCopyNow() -> Bool {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return false }
         guard !deduplicateSessionStore.isWorking else {
             transientErrorMessage = String(localized: "Finish the duplicate cleanup before organizing.", bundle: .module)
-            return
+            return false
         }
         if previewReviewStore.isStale || previewReviewStore.hasPendingWrites {
             transientErrorMessage = String(localized: "Rebuild the preview before copying so Chronoframe copies exactly the corrected plan.", bundle: .module)
-            return
+            return false
         }
-        await runCoordinator.startTransfer()
+        return true
+    }
+
+    func startTransfer() async {
+        await startCopy(batch: nil)
+    }
+
+    /// What a copy would read and write right now, and the preview it follows.
+    private struct CopyInputs: Equatable {
+        let configuration: RunConfiguration
+        let sourceItems: [URL]
+        let previewStatus: RunStatus
+        let isImportPending: Bool
+    }
+
+    private func copyInputs() -> CopyInputs {
+        CopyInputs(
+            configuration: setupStore.makeConfiguration(preferences: preferencesStore, mode: .transfer),
+            sourceItems: setupStore.sourceItems,
+            previewStatus: runSessionStore.status,
+            isImportPending: hasActiveWatchedImport || hasActivePhotosImport
+        )
+    }
+
+    /// Every copy, whole or a free part, starts here.
+    private func startCopy(batch: FreeTestBatchSelection?) async {
+        guard !saysStillChecking(), !isStartingRun, canCopyNow() else { return }
+        if !hasActiveWatchedImport, !hasActivePhotosImport {
+            isStartingRun = true
+            defer { isStartingRun = false }
+            let asked = copyInputs()
+            guard await sourceFoldersAllowARun(), canCopyNow() else { return }
+            // The folders, destination or profile may have changed during the
+            // wait; only what was previewed is copied.
+            guard copyInputs() == asked else {
+                transientErrorMessage = String(localized: "Your folders or settings changed while Chronoframe was checking them. Preview again before copying.", bundle: .module)
+                return
+            }
+        }
+        await runCoordinator.startTransfer(batch: batch)
     }
 
     /// Watches Settings and Setup changes so a finished preview never stays
@@ -910,7 +1044,7 @@ final class AppState: ObservableObject {
     func startFreeMonthCopy(_ option: FreeMonthOption) async {
         guard let remaining = organizeAllowanceRemaining, remaining > 0 else { return }
         let request = FreeMonthRequest(key: option.key, limit: remaining)
-        await runCoordinator.startTransfer(batch: FreeTestBatchSelection(requestingMonth: request))
+        await startCopy(batch: FreeTestBatchSelection(requestingMonth: request))
     }
 
     /// Open the unlock sheet for the plan on screen, without starting anything.
@@ -979,7 +1113,7 @@ final class AppState: ObservableObject {
         guard let batch = runSessionStore.lastOfferedBatch, !batch.included.isEmpty else { return }
         let selection = batch.selection
         runSessionStore.dismissRefusal()
-        await runCoordinator.startTransfer(batch: selection)
+        await startCopy(batch: selection)
     }
 
     /// The customer closed the sheet without unlocking. Nothing to clean up:
@@ -1028,6 +1162,14 @@ final class AppState: ObservableObject {
             guard !deduplicateSessionStore.isWorking else {
                 transientErrorMessage = String(localized: "Finish the duplicate cleanup before organizing.", bundle: .module)
                 return
+            }
+            if case .setup = runCoordinator.lastTransferOrigin {
+                guard await sourceFoldersAllowARun() else { return }
+                // The check can wait on a slow share; a cleanup may have started.
+                guard !deduplicateSessionStore.isWorking else {
+                    transientErrorMessage = String(localized: "Finish the duplicate cleanup before organizing.", bundle: .module)
+                    return
+                }
             }
             await previewReviewStore.resetAfterPendingWrites()
             await runCoordinator.startPreviewOfLastTransferSource()

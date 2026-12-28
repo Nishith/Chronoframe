@@ -52,6 +52,8 @@ final class ProtectedFoldersRig {
                 exporter: AppStatePhotosExporterStub(),
                 stagingParentURL: harness.photosStagingParent
             ),
+            guardianStore: harness.makeGuardianStore(),
+            verifyStore: harness.makeVerifyStore(),
             deduplicateFolderRulesStore: wrapRulesStore(rulesStore, harness.folderAccessService),
             folderAccessService: harness.folderAccessService,
             finderService: harness.finderService,

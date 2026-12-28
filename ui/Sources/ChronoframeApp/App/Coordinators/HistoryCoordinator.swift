@@ -14,12 +14,9 @@ final class HistoryCoordinator {
     private let navigate: @MainActor (AppRoute) -> Void
     private let reportTransientError: @MainActor (String) -> Void
     private let makeSecurityScopeForDestination: @MainActor (String) -> SecurityScopedFolderAccess?
-    /// Called after a historical folder replaces the folder list, so Setup can
-    /// drop state that belonged to the replaced list.
-    private let didReplaceSourceList: @MainActor () -> Void
-    /// Runs a whole-list replacement after any in-flight folder-list edit, and
-    /// keeps an active profile's destination (see `SetupCoordinator`).
-    private let replaceSourceList: @MainActor (@escaping @MainActor () -> Void) async -> Void
+    /// Makes a historical folder the one source folder
+    /// (`SetupCoordinator.replaceSources`, which owns the folder list).
+    private let replaceSources: @MainActor (String) async -> Void
 
     init(
         preferencesStore: PreferencesStore,
@@ -31,8 +28,7 @@ final class HistoryCoordinator {
         navigate: @escaping @MainActor (AppRoute) -> Void,
         reportTransientError: @escaping @MainActor (String) -> Void = { _ in },
         makeSecurityScopeForDestination: @escaping @MainActor (String) -> SecurityScopedFolderAccess? = { _ in nil },
-        didReplaceSourceList: @escaping @MainActor () -> Void = {},
-        replaceSourceList: @escaping @MainActor (@escaping @MainActor () -> Void) async -> Void = { $0() }
+        replaceSources: @escaping @MainActor (String) async -> Void
     ) {
         self.preferencesStore = preferencesStore
         self.setupStore = setupStore
@@ -43,8 +39,7 @@ final class HistoryCoordinator {
         self.navigate = navigate
         self.reportTransientError = reportTransientError
         self.makeSecurityScopeForDestination = makeSecurityScopeForDestination
-        self.didReplaceSourceList = didReplaceSourceList
-        self.replaceSourceList = replaceSourceList
+        self.replaceSources = replaceSources
     }
 
     /// Triggers a revert of the receipt. Audit receipts go through the
@@ -107,51 +102,8 @@ final class HistoryCoordinator {
     func useHistoricalSource(_ record: TransferredSourceRecord) async {
         // CF-31: Setup stays as the run started it until the run ends.
         guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
-        await replaceSourceList { [self] in applyHistoricalSource(record) }
+        await replaceSources(record.sourcePath)
         navigate(.organize(.setup))
-    }
-
-    private func applyHistoricalSource(_ record: TransferredSourceRecord) {
-        if setupStore.usingProfile {
-            setupStore.clearProfileSelection()
-            preferencesStore.lastSelectedProfileName = ""
-        }
-
-        setupStore.sourcePath = record.sourcePath
-        preferencesStore.lastManualSourcePath = record.sourcePath
-
-        // The chosen folder's only saved authorization may be a folder-list
-        // bookmark; keep it as manual.source before the list keys are removed.
-        if preferencesStore.bookmark(for: "manual.source")?.path != record.sourcePath,
-           let listBookmark = preferencesStore.bookmarkKeys(withPrefix: "manual.sourceItem.")
-               .compactMap({ preferencesStore.bookmark(for: $0) })
-               .first(where: { $0.path == record.sourcePath }) {
-            preferencesStore.storeBookmark(
-                FolderBookmark(key: "manual.source", path: listBookmark.path, data: listBookmark.data)
-            )
-        }
-
-        // Resolve manual.source bookmark if it matches record.sourcePath
-        var isStale = false
-        if let bookmark = preferencesStore.bookmark(for: "manual.source"),
-           bookmark.path == record.sourcePath,
-           let resolved = try? URL(resolvingBookmarkData: bookmark.data, options: [.withSecurityScope, .withoutUI], relativeTo: nil, bookmarkDataIsStale: &isStale) {
-            setupStore.sourceURL = resolved
-        } else {
-            setupStore.sourceURL = URL(fileURLWithPath: record.sourcePath)
-        }
-
-        // The chosen folder replaces any earlier folder list, so Setup lists
-        // just this folder and a later "add folder" starts from it.
-        setupStore.clearDroppedSource()
-        if let sourceURL = setupStore.sourceURL {
-            setupStore.setSourceItems([sourceURL])
-        }
-        preferencesStore.manualSourceItemPaths = [record.sourcePath]
-        for key in preferencesStore.bookmarkKeys(withPrefix: "manual.sourceItem.") {
-            preferencesStore.removeBookmark(for: key)
-        }
-        didReplaceSourceList()
     }
 
     func revealTransferredSource(_ record: TransferredSourceRecord) {

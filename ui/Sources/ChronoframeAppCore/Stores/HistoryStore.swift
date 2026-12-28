@@ -157,6 +157,86 @@ public final class HistoryStore: ObservableObject {
         )
     }
 
+    /// The records that can be used as a source again. `transferredSources`
+    /// also counts files that belong to no chosen folder.
+    public var reusableSources: [TransferredSourceRecord] {
+        transferredSources.filter(\.isReusableFolder)
+    }
+
+    /// Records a copy from several folders or dropped items, which were staged
+    /// together. The staging folder is never recorded: each chosen folder is,
+    /// with the files the Copy Summary lists as copied from inside it, and any
+    /// other copied file is counted without a folder.
+    public func recordStagedTransfer(
+        chosenItems: [String],
+        outcomeRecordPath: String?,
+        destinationRoot: String,
+        copiedCount: Int
+    ) async {
+        let trimmedDest = destinationRoot.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedDest.isEmpty else { return }
+        let scope = destinationScopeProvider?(trimmedDest)
+        defer { scope?.close() }
+
+        let log = self.transferredSourcesLog
+        let records = await Task.detached(priority: .userInitiated) { () -> [TransferredSourceRecord] in
+            var records = log.load(destinationRoot: trimmedDest)
+            let counts = Self.stagedCounts(
+                chosenItems: chosenItems,
+                outcomeRecordPath: outcomeRecordPath,
+                copiedCount: copiedCount
+            )
+            for (path, count) in counts {
+                records = log.recordTransfer(sourcePath: path, destinationRoot: trimmedDest, copiedCount: count)
+            }
+            return records
+        }.value
+
+        if self.destinationRoot == trimmedDest {
+            transferredSources = records
+        }
+    }
+
+    /// How many copied files each chosen folder holds. The counts add up to
+    /// `copiedCount`, so the archived total is right even without a readable
+    /// Copy Summary.
+    nonisolated private static func stagedCounts(
+        chosenItems: [String],
+        outcomeRecordPath: String?,
+        copiedCount: Int
+    ) -> [(path: String, count: Int)] {
+        func canonical(_ path: String) -> String {
+            URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
+        }
+        let folders = chosenItems.filter { path in
+            var isDirectory: ObjCBool = false
+            return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && isDirectory.boolValue
+        }
+        let prefixes = folders.map { canonical($0) + "/" }
+        var found = [Int](repeating: 0, count: folders.count)
+        if let outcomeRecordPath,
+           let record = try? RunOutcomeRecordIO.read(at: URL(fileURLWithPath: outcomeRecordPath)) {
+            for item in record.items where item.outcome == .copiedVerified {
+                let path = canonical(item.sourcePath)
+                if let index = prefixes.firstIndex(where: { path.hasPrefix($0) }) {
+                    found[index] += 1
+                }
+            }
+        }
+
+        var remaining = max(0, copiedCount)
+        var counts: [(path: String, count: Int)] = []
+        for (folder, number) in zip(folders, found) {
+            let count = min(number, remaining)
+            remaining -= count
+            counts.append((folder, count))
+        }
+        if remaining > 0 {
+            counts.append((TransferredSourceRecord.unlistedSourcePath, remaining))
+        }
+        return counts
+    }
+
     /// Removes a source-path record from the per-destination log and updates the list.
     public func removeTransferredSource(_ record: TransferredSourceRecord) {
         let trimmedDest = destinationRoot.trimmingCharacters(in: .whitespacesAndNewlines)

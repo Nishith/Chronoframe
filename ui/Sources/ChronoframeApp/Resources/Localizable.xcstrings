@@ -1,6 +1,568 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "That change wasn't made because a copy or preview is running." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Änderung wurde nicht übernommen, weil gerade kopiert wird oder eine Vorschau läuft."
+          }
+        }
+      }
+    },
+    "Chronoframe is still checking your folders." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chronoframe prüft noch deine Ordner."
+          }
+        }
+      }
+    },
+    "Your folders or settings changed while Chronoframe was checking them. Preview again before copying." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Ordner oder Einstellungen haben sich geändert, während Chronoframe sie geprüft hat. Erstelle vor dem Kopieren eine neue Vorschau."
+          }
+        }
+      }
+    },
+    "Not read inside “%@”" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird in „%@“ nicht gelesen"
+          }
+        }
+      }
+    },
+    "Folder won't be read" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordner wird nicht gelesen"
+          }
+        }
+      }
+    },
+    "Folders won't be read" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordner werden nicht gelesen"
+          }
+        }
+      }
+    },
+    "Not read" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht gelesen"
+          }
+        }
+      }
+    },
+    "Remove “%@” or the folder that contains it" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entferne „%@“ oder den Ordner, der ihn enthält"
+          }
+        }
+      }
+    },
+    "Remove the folders that won't be read" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entferne die Ordner, die nicht gelesen werden"
+          }
+        }
+      }
+    },
+    "Remove the folder that won't be read first" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entferne zuerst den Ordner, der nicht gelesen wird"
+          }
+        }
+      }
+    },
+    "“%@” is hidden or inside a package, so reading “%@” skips it. Remove it from the list to see a preview." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ ist versteckt oder liegt in einem Paket und wird deshalb beim Lesen von „%@“ übersprungen. Entferne ihn aus der Liste, um eine Vorschau zu sehen."
+          }
+        }
+      }
+    },
+    "These folders are hidden or inside a package, so they are skipped: %@. Remove them from the list to see a preview." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Ordner sind versteckt oder liegen in einem Paket und werden deshalb übersprungen: %@. Entferne sie aus der Liste, um eine Vorschau zu sehen."
+          }
+        }
+      }
+    },
+    "“%@” is in the Trash. Put it back and Chronoframe will use it again." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” is in the Trash. Put it back and Chronoframe will use it again."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ liegt im Papierkorb. Lege den Ordner zurück, dann verwendet Chronoframe ihn wieder."
+          }
+        }
+      }
+    },
+    "No changed or missing files are waiting for your review." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No changed or missing files are waiting for your review."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine veränderten oder fehlenden Dateien warten auf deine Prüfung."
+          }
+        }
+      }
+    },
+    "Files the last check couldn't read aren't listed. Check Now to compare the files again and list any changes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Files the last check couldn't read aren't listed. Check Now to compare the files again and list any changes."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dateien, die bei der letzten Prüfung nicht gelesen werden konnten, sind nicht aufgeführt. Wähle „Jetzt prüfen“, um die Dateien erneut zu vergleichen und Änderungen aufzulisten."
+          }
+        }
+      }
+    },
+    "Check Now to compare the files again and list any changes." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check Now to compare the files again and list any changes."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle „Jetzt prüfen“, um die Dateien erneut zu vergleichen und Änderungen aufzulisten."
+          }
+        }
+      }
+    },
+    "%@ are waiting for your review" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ are waiting for your review"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ warten auf deine Prüfung"
+          }
+        }
+      }
+    },
+    "%@ is waiting for your review" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ is waiting for your review"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ wartet auf deine Prüfung"
+          }
+        }
+      }
+    },
+    "Can't be reached" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't be reached"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht erreichbar"
+          }
+        }
+      }
+    },
+    "Can't be reached. It is in the Trash." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't be reached. It is in the Trash."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht erreichbar. Der Ordner liegt im Papierkorb."
+          }
+        }
+      }
+    },
+    "Overlaps the destination" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Overlaps the destination"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Überschneidet sich mit dem Ziel"
+          }
+        }
+      }
+    },
+    "Folder overlaps the destination" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folder overlaps the destination"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordner überschneidet sich mit dem Ziel"
+          }
+        }
+      }
+    },
+    "Folders overlap the destination" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folders overlap the destination"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordner überschneiden sich mit dem Ziel"
+          }
+        }
+      }
+    },
+    "Folders need attention" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folders need attention"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordner benötigen Aufmerksamkeit"
+          }
+        }
+      }
+    },
+    "Remove “%@” or choose another destination" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove “%@” or choose another destination"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ entfernen oder ein anderes Ziel wählen"
+          }
+        }
+      }
+    },
+    "Remove the folders that overlap or choose another destination" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove the folders that overlap or choose another destination"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Überschneidende Ordner entfernen oder ein anderes Ziel wählen"
+          }
+        }
+      }
+    },
+    "Reconnect or remove the folders that can't be used" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnect or remove the folders that can't be used"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht verwendbare Ordner wieder verbinden oder entfernen"
+          }
+        }
+      }
+    },
+    "Remove the overlapping folder or choose another destination first" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove the overlapping folder or choose another destination first"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entferne zuerst den überschneidenden Ordner oder wähle ein anderes Ziel"
+          }
+        }
+      }
+    },
+    "“%@” overlaps the destination. Remove it from the list or choose another destination to see a preview." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” overlaps the destination. Remove it from the list or choose another destination to see a preview."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ überschneidet sich mit dem Ziel. Entferne den Ordner aus der Liste oder wähle ein anderes Ziel, um eine Vorschau zu sehen."
+          }
+        }
+      }
+    },
+    "These folders overlap the destination: %@. Remove them from the list or choose another destination to see a preview." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These folders overlap the destination: %@. Remove them from the list or choose another destination to see a preview."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Ordner überschneiden sich mit dem Ziel: %@. Entferne sie aus der Liste oder wähle ein anderes Ziel, um eine Vorschau zu sehen."
+          }
+        }
+      }
+    },
+    "Folder can't be reached" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folder can't be reached"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordner nicht erreichbar"
+          }
+        }
+      }
+    },
+    "Folders can't be reached" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folders can't be reached"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mehrere Ordner nicht erreichbar"
+          }
+        }
+      }
+    },
+    "Reconnect or remove “%@”" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnect or remove “%@”"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbinde „%@“ erneut oder entferne den Ordner"
+          }
+        }
+      }
+    },
+    "Reconnect or remove the folders that can't be reached" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnect or remove the folders that can't be reached"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbinde die nicht erreichbaren Ordner erneut oder entferne sie"
+          }
+        }
+      }
+    },
+    "“%@” is in the Trash. Put it back or remove it from the list to see a preview." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” is in the Trash. Put it back or remove it from the list to see a preview."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ liegt im Papierkorb. Lege den Ordner zurück oder entferne ihn aus der Liste, um eine Vorschau zu sehen."
+          }
+        }
+      }
+    },
+    "“%@” can't be reached. Reconnect it or remove it from the list to see a preview." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” can't be reached. Reconnect it or remove it from the list to see a preview."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ ist nicht erreichbar. Verbinde den Ordner erneut oder entferne ihn aus der Liste, um eine Vorschau zu sehen."
+          }
+        }
+      }
+    },
+    "These folders can't be reached: %@. Reconnect them or remove them from the list to see a preview." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These folders can't be reached: %@. Reconnect them or remove them from the list to see a preview."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Ordner sind nicht erreichbar: %@. Verbinde sie erneut oder entferne sie aus der Liste, um eine Vorschau zu sehen."
+          }
+        }
+      }
+    },
+    "Reconnect or remove the folder that can't be reached first" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnect or remove the folder that can't be reached first"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbinde zuerst den nicht erreichbaren Ordner erneut oder entferne ihn"
+          }
+        }
+      }
+    },
     "%@, working" : {
       "extractionState" : "manual",
       "localizations" : {
