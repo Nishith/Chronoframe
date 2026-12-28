@@ -433,6 +433,69 @@ public final class DeduplicateSessionStore: ObservableObject {
         )
     }
 
+    /// What the footer reports as kept because of protected folders (INV-35): the files the reviewed
+    /// plan would remove with no folder protected, and keeps with these folders protected. The
+    /// planner's own `protectedKeptCount` counts only Deletes it refused, and the suggestions seeded
+    /// at scan completion already read Keep on protected files, so it reports none after Accept.
+    ///
+    /// Display only: what is committed stays `reviewedDeletionPlan()`. "No folder protected" keeps
+    /// every choice the person made and re-reads each decision that is still the suggestion as the
+    /// unprotected suggestion. The Keeps of a Keep All group are the person's choice, not protection.
+    public func reviewedProtectionKeptCount() -> Int {
+        guard protectionBlock == nil, !protection.isEmpty, let configuration = protectedScanConfiguration else {
+            return 0
+        }
+        let snapshot = summary?.scanSnapshot ?? DeduplicateScanSnapshot()
+        let key = ProtectionKeptCountKey(
+            decisions: decisions,
+            approvedClusterIDs: approvedClusterIDs,
+            keptWholeClusterIDs: keptWholeClusterIDs,
+            snapshotID: snapshot.generationID,
+            folders: protection.folders
+        )
+        if let cached = cachedProtectionKeptCount, cached.key == key { return cached.count }
+
+        var unprotected = configuration
+        unprotected.protectedFolders = []
+        let suggested = DeduplicationPlanner.suggestedDecisions(for: clusters, configuration: configuration).byPath
+        let suggestedUnprotected = DeduplicationPlanner.suggestedDecisions(for: clusters, configuration: unprotected).byPath
+        let reviewed = reviewedClusters
+        let keptWholePaths = Set(reviewed
+            .filter { cluster in
+                keptWholeClusterIDs.contains(cluster.id)
+                    && cluster.members.allSatisfy { decisions.byPath[$0.path] == .keep }
+            }
+            .flatMap { $0.members.map(\.path) })
+        var byPath = decisions.byPath
+        for (path, decision) in decisions.byPath
+        where decision == suggested[path] && !keptWholePaths.contains(path) {
+            byPath[path] = suggestedUnprotected[path]
+        }
+        let withoutProtection = DeduplicationPlanner.plan(
+            decisions: DedupeDecisions(byPath: byPath, pairKeepOverrides: decisions.pairKeepOverrides),
+            clusters: reviewed,
+            configuration: unprotected,
+            snapshot: snapshot,
+            fanoutProtectedPaths: unreviewedMemberPaths
+        )
+        let count = Set(withoutProtection.items.map(\.path))
+            .subtracting(reviewedDeletionPlan().items.map(\.path))
+            .count
+        cachedProtectionKeptCount = (key, count)
+        return count
+    }
+
+    private struct ProtectionKeptCountKey: Equatable {
+        let decisions: DedupeDecisions
+        let approvedClusterIDs: Set<DuplicateCluster.ID>
+        let keptWholeClusterIDs: Set<DuplicateCluster.ID>
+        let snapshotID: UUID
+        let folders: [String]
+    }
+    private var cachedProtectionKeptCount: (key: ProtectionKeptCountKey, count: Int)?
+    /// Groups the person used Keep All on in this scan.
+    private var keptWholeClusterIDs: Set<DuplicateCluster.ID> = []
+
     /// Freezes the exact plan shown by the destructive confirmation dialog.
     /// The same value is later passed to the engine without recomputation.
     ///
@@ -685,6 +748,7 @@ public final class DeduplicateSessionStore: ObservableObject {
         phaseTotal = 0
         lastScanConfiguration = configuration
         decisions = DedupeDecisions(byPath: [:])
+        keptWholeClusterIDs = []
         approvedClusterIDs = []
         restoredReview = nil
         reviewFocusClusterID = nil
@@ -855,6 +919,7 @@ public final class DeduplicateSessionStore: ObservableObject {
         }
         decisions = DedupeDecisions(byPath: byPath, pairKeepOverrides: decisions.pairKeepOverrides)
         approvedClusterIDs.insert(cluster.id)
+        keptWholeClusterIDs.insert(cluster.id)
         registerUndo(
             oldDecisions: oldDecisions,
             oldApproved: oldApproved,

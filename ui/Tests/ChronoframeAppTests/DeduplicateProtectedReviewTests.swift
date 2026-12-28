@@ -45,7 +45,10 @@ final class DeduplicateProtectedReviewTests: XCTestCase {
     }
 
     /// Members of an exact group share one identity; everything else is unique by path.
-    private func scannedStore(_ clusters: [DuplicateCluster]) async throws -> DeduplicateSessionStore {
+    private func scannedStore(
+        _ clusters: [DuplicateCluster],
+        protecting protectedFolders: [String] = []
+    ) async throws -> DeduplicateSessionStore {
         var identities: [String: FileIdentity] = [:]
         for cluster in clusters {
             for member in cluster.members {
@@ -71,7 +74,9 @@ final class DeduplicateProtectedReviewTests: XCTestCase {
             reviewSnapshotStore: DeduplicateReviewFileSnapshotStore(directory: snapshotDirectory),
             saveDebounceNanoseconds: 60_000_000_000
         )
-        store.startScan(configuration: DeduplicateConfiguration(destinationPath: root))
+        var configuration = DeduplicateConfiguration(destinationPath: root)
+        configuration.protectedFolders = protectedFolders
+        store.startScan(configuration: configuration)
         let ready = await waitForCondition { store.status == .readyToReview }
         XCTAssertTrue(ready)
         return store
@@ -273,8 +278,8 @@ final class DeduplicateProtectedReviewTests: XCTestCase {
         // A unit whose partner is protected: scan with no protection (the scan seeds Delete for the
         // extra copy of a Live Photo still), then protect the folder that holds the movie the still
         // is paired with. The review now reads that still as Keep (D-PRF-140), exactly like a member
-        // inside the folder, so the plan has nothing left to count as "kept because of" protection.
-        // The count is still what the planner reports when a Delete reaches it unreconciled.
+        // inside the folder, so the plan's own `protectedKeptCount` sees no Delete. The footer
+        // counts it anyway, by comparing with the unprotected plan (D-PRF-144).
         let keptStill = PhotoCandidate(path: "/dest/keep/IMG_1.HEIC", size: 10, modificationTime: 0)
         let pairedStill = PhotoCandidate(
             path: "/dest/other/IMG_1.HEIC",
@@ -295,15 +300,15 @@ final class DeduplicateProtectedReviewTests: XCTestCase {
         let plan = store.reviewedDeletionPlan()
         XCTAssertTrue(plan.items.isEmpty)
         XCTAssertEqual(store.decisions.byPath[pairedStill.path], .keep, "Reconciled, like a member inside the folder")
-        XCTAssertEqual(plan.protectedKeptCount, 0)
+        XCTAssertEqual(plan.protectedKeptCount, 0, "The planner saw no Delete to refuse")
+        XCTAssertEqual(store.reviewedProtectionKeptCount(), 1, "Without protection this still would go")
 
-        // Protecting a member's own folder after the scan reconciles the seeded Delete to Keep, so
-        // nothing was "kept because of" protection and the line stays hidden.
+        // Protecting a member's own folder after the scan reconciles the seeded Delete to Keep.
         let seeded = try await scannedStore([groupA, groupB])
         seeded.approveCluster(groupA.id)
         seeded.applyFolderRules(rules(protecting: [albums]))
         XCTAssertEqual(seeded.reviewedDeletionPlan().protectedKeptCount, 0)
-        XCTAssertNil(DeduplicateView.protectedKeptLine(count: seeded.reviewedDeletionPlan().protectedKeptCount))
+        XCTAssertEqual(seeded.reviewedProtectionKeptCount(), 1)
     }
 
     func testFooterNoteSitsBesideTheEditedVersionsLine() {
@@ -323,6 +328,74 @@ final class DeduplicateProtectedReviewTests: XCTestCase {
         let onlyEdited = DeduplicateView.keptNotes(editedVersionsKept: 1, protectedKept: 0)
         XCTAssertEqual(onlyEdited.map(\.text), ["1 edited version kept"])
         XCTAssertNil(onlyEdited.first?.accessibilityIdentifier)
+    }
+
+    // MARK: - Files kept because of protection (chronoframe-planning#109)
+
+    /// Protection is on before the scan, so the seeded suggestions already keep the protected copy
+    /// and remove the other one. The footer must still say protection kept a file.
+    // AGENTS-INVARIANT: 35
+    func testFooterCountsTheCopyProtectionKeptAfterAcceptIdenticalCopies() async throws {
+        let store = try await scannedStore([groupA, groupB], protecting: [albums])
+        XCTAssertEqual(store.reviewedProtectionKeptCount(), 0, "Nothing is accepted yet")
+
+        store.acceptSuggestions(in: .identical)
+
+        XCTAssertEqual(Set(store.reviewedDeletionPlan().items.map(\.path)), [keeperA.path, dupB.path])
+        XCTAssertEqual(store.reviewedProtectionKeptCount(), 1)
+        XCTAssertEqual(
+            DeduplicateView.protectedKeptLine(count: store.reviewedProtectionKeptCount()),
+            "1 file was kept because of your protected folders."
+        )
+    }
+
+    // AGENTS-INVARIANT: 35
+    func testFooterCountsTheCopyProtectionKeptAfterAcceptAndNext() async throws {
+        let store = try await scannedStore([groupA, groupB], protecting: [albums])
+
+        store.acceptSuggestionsForCluster(groupB)
+        XCTAssertEqual(store.reviewedProtectionKeptCount(), 0, "Protection did nothing in this group")
+
+        store.acceptSuggestionsForCluster(groupA)
+        XCTAssertEqual(store.reviewedProtectionKeptCount(), 1)
+    }
+
+    // AGENTS-INVARIANT: 35
+    func testNothingIsCountedWhenTheSameFileGoesWithOrWithoutProtection() async throws {
+        // The protected copy is already the suggested keeper.
+        let group = cluster(members: [protectedA, keeperA])
+        let store = try await scannedStore([group, groupB], protecting: [albums])
+        store.acceptSuggestions(in: .identical)
+
+        XCTAssertEqual(Set(store.reviewedDeletionPlan().items.map(\.path)), [keeperA.path, dupB.path])
+        XCTAssertEqual(store.reviewedProtectionKeptCount(), 0)
+    }
+
+    /// Keep All is the person's own choice: the files would have stayed without protection too.
+    // AGENTS-INVARIANT: 35
+    func testKeepAllIsNotCountedAsKeptByProtection() async throws {
+        let store = try await scannedStore([groupA, groupB], protecting: [albums])
+
+        store.keepAllInCluster(groupA)
+
+        XCTAssertTrue(store.reviewedDeletionPlan().items.isEmpty)
+        XCTAssertEqual(store.reviewedProtectionKeptCount(), 0)
+    }
+
+    /// Protecting a folder during the review turns its Delete into Keep; that file is counted.
+    // AGENTS-INVARIANT: 35
+    func testProtectingAFolderDuringTheReviewCountsWhatItNowKeeps() async throws {
+        let store = try await scannedStore([groupA, groupB])
+        store.acceptSuggestionsForCluster(groupA)
+        XCTAssertEqual(store.reviewedProtectionKeptCount(), 0)
+
+        store.applyFolderRules(rules(protecting: [albums]))
+
+        XCTAssertTrue(store.reviewedDeletionPlan().items.isEmpty)
+        XCTAssertEqual(store.reviewedProtectionKeptCount(), 1)
+
+        store.applyFolderRules(rules(protecting: []))
+        XCTAssertEqual(store.reviewedProtectionKeptCount(), 0, "The count follows the folder list")
     }
 
     // MARK: - Keeper star

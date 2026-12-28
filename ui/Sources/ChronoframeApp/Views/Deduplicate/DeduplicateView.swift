@@ -532,7 +532,7 @@ struct DeduplicateView: View {
         let bytes = plan.totalBytes
         let hardDelete = false
         let editedVersionsKept = plan.editedVariantsKeptCount
-        let protectedKept = plan.protectedKeptCount
+        let protectedKept = sessionStore.reviewedProtectionKeptCount()
 
         let reviewedCount = sessionStore.reviewedClusters.count
         let unreviewedCount = max(0, sessionStore.clusters.count - reviewedCount)
@@ -1267,8 +1267,8 @@ extension DeduplicateView {
             : AppLocalization.format("%@ edited versions kept", count.formatted(), bundle: .module)
     }
 
-    /// Footer line for INV-35: files kept only because a protected folder holds them. `nil` when
-    /// none were; the count is the plan's `protectedKeptCount` and is never recomputed here.
+    /// Footer line for INV-35: files kept only because of protected folders. `nil` when none were;
+    /// the count is the store's `reviewedProtectionKeptCount()` and is never computed here.
     static func protectedKeptLine(count: Int) -> String? {
         ProtectedFoldersCopy.keptNote(count: count)
     }
@@ -1283,7 +1283,7 @@ extension DeduplicateView {
     }
 
     /// The kept-file lines in the order they are drawn: edited versions (INV-31), then files kept
-    /// because of protected folders (INV-35). Both come from the plan; each is absent at zero.
+    /// because of protected folders (INV-35). Each is absent at zero.
     static func keptNotes(editedVersionsKept: Int, protectedKept: Int) -> [KeptNote] {
         var notes: [KeptNote] = []
         if let edited = editedVersionsKeptLine(count: editedVersionsKept) {
