@@ -255,16 +255,15 @@ final class DeduplicateProtectedReviewTests: XCTestCase {
 
     // AGENTS-INVARIANT: 35
     func testFooterShowsTheKeptNoteOnlyWhenTheCountIsNotZero() async throws {
-        XCTAssertNil(DeduplicateView.protectedKeptLine(count: 0))
+        XCTAssertNil(ProtectedFoldersCopy.keptNote(count: 0))
         XCTAssertEqual(
-            DeduplicateView.protectedKeptLine(count: 1),
+            ProtectedFoldersCopy.keptNote(count: 1),
             "1 file was kept because of your protected folders."
         )
         XCTAssertEqual(
-            DeduplicateView.protectedKeptLine(count: 3),
+            ProtectedFoldersCopy.keptNote(count: 3),
             "3 files were kept because of your protected folders."
         )
-        XCTAssertEqual(DeduplicateView.protectedKeptLine(count: 3), ProtectedFoldersCopy.keptNote(count: 3))
 
         // A unit whose partner is protected: scan with no protection (the scan seeds Delete for the
         // extra copy of a Live Photo still), then protect the folder that holds the movie the still
@@ -299,7 +298,7 @@ final class DeduplicateProtectedReviewTests: XCTestCase {
         seeded.approveCluster(groupA.id)
         seeded.applyFolderRules(rules(protecting: [albums]))
         XCTAssertEqual(seeded.reviewedDeletionPlan().protectedKeptCount, 0)
-        XCTAssertNil(DeduplicateView.protectedKeptLine(count: seeded.reviewedDeletionPlan().protectedKeptCount))
+        XCTAssertNil(ProtectedFoldersCopy.keptNote(count: seeded.reviewedDeletionPlan().protectedKeptCount))
     }
 
     func testFooterNoteSitsBesideTheEditedVersionsLine() {

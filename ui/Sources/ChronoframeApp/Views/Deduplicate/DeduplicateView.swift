@@ -1259,12 +1259,6 @@ extension DeduplicateView {
             : AppLocalization.format("%@ edited versions kept", count.formatted(), bundle: .module)
     }
 
-    /// Footer line for INV-35: files kept only because a protected folder holds them. `nil` when
-    /// none were; the count is the plan's `protectedKeptCount` and is never recomputed here.
-    static func protectedKeptLine(count: Int) -> String? {
-        ProtectedFoldersCopy.keptNote(count: count)
-    }
-
     /// One line under the footer counts that says what was kept and why.
     struct KeptNote: Identifiable, Equatable {
         let id: String
@@ -1281,7 +1275,7 @@ extension DeduplicateView {
         if let edited = editedVersionsKeptLine(count: editedVersionsKept) {
             notes.append(KeptNote(id: "editedVersions", text: edited, accessibilityIdentifier: nil, lineLimit: 1))
         }
-        if let protected = protectedKeptLine(count: protectedKept) {
+        if let protected = ProtectedFoldersCopy.keptNote(count: protectedKept) {
             notes.append(KeptNote(
                 id: "protectedFiles",
                 text: protected,
