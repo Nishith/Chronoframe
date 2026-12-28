@@ -392,7 +392,7 @@ struct RunTickerSection: View {
     let model: RunWorkspaceModel
 
     var body: some View {
-        TickerRow(entries: entries, style: .tiles)
+        TickerRow(entries: entries)
     }
 
     private var entries: [TickerRow.Entry] {
@@ -401,40 +401,32 @@ struct RunTickerSection: View {
             TickerRow.Entry(
                 id: "discovered",
                 value: metrics.discoveredCount.formatted(),
-                label: "found",
-                tone: .neutral
+                label: "found"
             ),
             TickerRow.Entry(
                 id: "planned",
                 value: metrics.plannedCount.formatted(),
-                label: "to copy",
-                tone: .neutral
+                label: "to copy"
             ),
             TickerRow.Entry(
                 id: "copied",
                 value: metrics.copiedCount.formatted(),
-                label: "copied",
-                tone: .success
+                label: "copied"
             ),
             TickerRow.Entry(
                 id: "already",
                 value: metrics.alreadyInDestinationCount.formatted(),
-                label: "already there",
-                tone: .neutral
+                label: "already there"
             ),
             TickerRow.Entry(
                 id: "duplicates",
                 value: metrics.duplicateCount.formatted(),
-                label: "exact copies",
-                tone: metrics.duplicateCount > 0 ? .warning : .neutral
+                label: "exact copies"
             ),
             TickerRow.Entry(
                 id: "issues",
                 value: "\(model.problemCount)",
-                label: "problems",
-                tone: model.context.errorCount > 0 || model.context.issueCount > 0
-                    ? .danger
-                    : (model.context.warningCount > 0 ? .warning : .neutral)
+                label: "problems"
             ),
         ]
     }

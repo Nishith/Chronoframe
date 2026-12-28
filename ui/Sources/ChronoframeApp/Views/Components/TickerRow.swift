@@ -1,67 +1,19 @@
 import SwiftUI
 
-/// A row of live metric figures with two visual treatments:
-/// - `.inline`: middot-separated single line — quiet, suited for footers.
-/// - `.tiles`: each metric is a tile with a large `TypeStyle.metric` value and
-///   an uppercase eyebrow label — used at the Run hero where the numbers
-///   carry the weight of the moment.
-/// Monospaced digits in both styles so numbers don't shimmy while updating.
+/// A row of live metric figures: each metric is a tile with a large
+/// `TypeStyle.metric` value and an uppercase eyebrow label — used at the Run
+/// hero where the numbers carry the weight of the moment.
+/// Monospaced digits so numbers don't shimmy while updating.
 struct TickerRow: View {
     struct Entry: Identifiable {
         let id: String
         let value: String
         let label: String
-        let tone: TickerTone
-    }
-
-    enum TickerTone {
-        case neutral
-        case warning
-        case danger
-        case success
-    }
-
-    enum Style {
-        case inline
-        case tiles
     }
 
     let entries: [Entry]
-    var style: Style = .inline
 
     var body: some View {
-        switch style {
-        case .inline:
-            inlineBody
-        case .tiles:
-            tilesBody
-        }
-    }
-
-    private var inlineBody: some View {
-        ViewThatFits(in: .horizontal) {
-            horizontalLayout
-            wrappedLayout
-        }
-        .scaledFont(.body)
-        .monospacedDigit()
-        .padding(.horizontal, DesignTokens.Spacing.md)
-        .padding(.vertical, DesignTokens.Spacing.sm)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .top) {
-            Rectangle()
-                .fill(DesignTokens.ColorSystem.hairline)
-                .frame(height: 0.5)
-        }
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(DesignTokens.ColorSystem.hairline)
-                .frame(height: 0.5)
-        }
-        .background(DesignTokens.ColorSystem.utilityBand)
-    }
-
-    private var tilesBody: some View {
         FlowLayout(horizontalSpacing: DesignTokens.Spacing.lg, verticalSpacing: DesignTokens.Spacing.md) {
             ForEach(entries) { entry in
                 tileView(entry)
@@ -74,43 +26,11 @@ struct TickerRow: View {
         .background(DesignTokens.ColorSystem.utilityBand)
     }
 
-    private var horizontalLayout: some View {
-        HStack(spacing: DesignTokens.Spacing.sm) {
-            ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                entryView(entry)
-                if index != entries.indices.last {
-                    Text("·")
-                        .foregroundStyle(DesignTokens.ColorSystem.separatorText)
-                        .accessibilityHidden(true)
-                }
-            }
-        }
-    }
-
-    private var wrappedLayout: some View {
-        FlowLayout(horizontalSpacing: DesignTokens.Spacing.sm, verticalSpacing: 4) {
-            ForEach(entries) { entry in
-                entryView(entry)
-            }
-        }
-    }
-
-    private func entryView(_ entry: Entry) -> some View {
-        HStack(spacing: 4) {
-            Text(entry.value)
-                .fontWeight(.medium)
-                .foregroundStyle(color(for: entry.tone))
-            Text(LocalizedStringKey(entry.label))
-                .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
     private func tileView(_ entry: Entry) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(entry.value)
                 .scaledFont(.metric)
-                .foregroundStyle(color(for: entry.tone))
+                .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
             Text(LocalizedStringKey(entry.label))
                 .textCase(.uppercase)
                 .scaledFont(.label)
@@ -120,13 +40,9 @@ struct TickerRow: View {
         .frame(minWidth: DesignTokens.Layout.narrowMetricMinWidth, alignment: .leading)
         .accessibilityElement(children: .combine)
     }
-
-    private func color(for tone: TickerTone) -> Color {
-        DesignTokens.ColorSystem.inkPrimary
-    }
 }
 
-/// Minimal flow layout for the fallback wrapped ticker — SwiftUI's `Layout`
+/// Minimal flow layout for the wrapping ticker tiles — SwiftUI's `Layout`
 /// protocol requires iOS 16/macOS 13, which matches our deployment minimum.
 private struct FlowLayout: Layout {
     var horizontalSpacing: CGFloat = 8
