@@ -215,13 +215,6 @@ private struct ClusterRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
 
-    private static let formatter: ByteCountFormatter = {
-        let formatter = ByteCountFormatter()
-        formatter.allowedUnits = [.useMB, .useGB]
-        formatter.countStyle = .file
-        return formatter
-    }()
-
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
@@ -271,7 +264,7 @@ private struct ClusterRow: View {
                         .fill(DesignTokens.ColorSystem.separatorText)
                         .frame(width: 3, height: 3)
                         .accessibilityHidden(true)
-                    Text(Self.formatter.string(fromByteCount: recoverableBytes))
+                    Text(ByteCountFormatter.deduplicate.string(fromByteCount: recoverableBytes))
                         .font(.caption)
                         .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
                 }

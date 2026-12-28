@@ -124,13 +124,6 @@ struct RapidTriageView: View {
         return plan.totalBytes
     }
 
-    private static let bytesFormatter: ByteCountFormatter = {
-        let f = ByteCountFormatter()
-        f.allowedUnits = [.useMB, .useGB]
-        f.countStyle = .file
-        return f
-    }()
-
     var body: some View {
         VStack(spacing: 0) {
             header
@@ -166,7 +159,7 @@ struct RapidTriageView: View {
                     .fill(DesignTokens.ColorSystem.separatorText)
                     .frame(width: 3, height: 3)
                     .accessibilityHidden(true)
-                Text("\(Self.bytesFormatter.string(fromByteCount: reclaimableBytes)) reclaimable")
+                Text("\(ByteCountFormatter.deduplicate.string(fromByteCount: reclaimableBytes)) reclaimable")
                     .font(.caption)
                     .foregroundStyle(DesignTokens.ColorSystem.metadataText)
                 Button("Exit") { dismiss() }

@@ -1292,7 +1292,7 @@ extension DeduplicateView {
             // user toward the next step instead of printing that.
             return String(localized: "Accept a group's suggestion to select its extra copies.", bundle: .module)
         }
-        let formattedBytes = statusByteCountFormatter.string(fromByteCount: byteCount)
+        let formattedBytes = ByteCountFormatter.deduplicate.string(fromByteCount: byteCount)
         return String(localized: "≈ \(formattedBytes) recoverable", bundle: .module)
     }
 
@@ -1307,7 +1307,7 @@ extension DeduplicateView {
         let failed = summary.failedCount == 1
             ? String(localized: "1 item failed — see History for details.", bundle: .module)
             : String(localized: "\(summary.failedCount) items failed — see History for details.", bundle: .module)
-        let recovered = String(localized: "\(moved) · \(statusByteCountFormatter.string(fromByteCount: summary.bytesReclaimed)) recoverable", bundle: .module)
+        let recovered = String(localized: "\(moved) · \(ByteCountFormatter.deduplicate.string(fromByteCount: summary.bytesReclaimed)) recoverable", bundle: .module)
         return DeduplicateStatusCopy(
             message: (deferredFileCount ?? 0) > 0
                 ? recovered + "\n" + DeduplicateFooterCopy.waitingLine(deferredFileCount: deferredFileCount ?? 0)
@@ -1330,18 +1330,11 @@ extension DeduplicateView {
             ? String(localized: "1 item could not be restored — see History for details.", bundle: .module)
             : String(localized: "\(summary.failedCount) items could not be restored — see History for details.", bundle: .module)
         return DeduplicateStatusCopy(
-            message: String(localized: "\(restored) · \(statusByteCountFormatter.string(fromByteCount: summary.bytesReclaimed)) returned to the destination", bundle: .module),
+            message: String(localized: "\(restored) · \(ByteCountFormatter.deduplicate.string(fromByteCount: summary.bytesReclaimed)) returned to the destination", bundle: .module),
             warning: summary.failedCount > 0
                 ? failed
                 : nil
         )
-    }
-
-    private static var statusByteCountFormatter: ByteCountFormatter {
-        let formatter = ByteCountFormatter()
-        formatter.allowedUnits = [.useMB, .useGB]
-        formatter.countStyle = .file
-        return formatter
     }
 }
 
@@ -1522,13 +1515,6 @@ private struct PausedDeduplicateReviewCard: View {
     let resume: () -> Void
     let discard: () -> Void
 
-    private static let bytesFormatter: ByteCountFormatter = {
-        let formatter = ByteCountFormatter()
-        formatter.allowedUnits = [.useMB, .useGB]
-        formatter.countStyle = .file
-        return formatter
-    }()
-
     var body: some View {
         MeridianSurfaceCard(
             style: .inner,
@@ -1584,7 +1570,7 @@ private struct PausedDeduplicateReviewCard: View {
         HStack(spacing: 16) {
             metric("\(groupCount)", label: groupCount == 1 ? "group" : "groups")
             metric("\(fileCount)", label: "selected")
-            metric(Self.bytesFormatter.string(fromByteCount: recoverableBytes), label: "recoverable")
+            metric(ByteCountFormatter.deduplicate.string(fromByteCount: recoverableBytes), label: "recoverable")
         }
         .fixedSize(horizontal: true, vertical: false)
     }
