@@ -217,6 +217,14 @@ final class MockFolderAccessService: FolderAccessServicing {
         return nextChosenFolder
     }
 
+    /// The explanation shown in each panel asked for with one.
+    var openingAtMessages: [String] = []
+
+    func chooseFolder(openingAt directory: URL, prompt: String, message: String) -> URL? {
+        openingAtMessages.append(message)
+        return chooseFolder(openingAt: directory, prompt: prompt)
+    }
+
     var nextChosenFolders: [URL] = []
 
     func chooseFolders(startingAt path: String?, prompt: String) -> [URL] {
@@ -292,8 +300,15 @@ final class MockFolderAccessService: FolderAccessServicing {
     /// Snapshot of `openScopedAccessKeys` recorded on each `validateFolder` call.
     nonisolated(unsafe) var openScopesAtValidation: [[[String]]] = []
 
+    /// Fails the next check of a path only, like a folder the sandbox refuses
+    /// until the person picks it in the panel.
+    nonisolated(unsafe) var validationFailuresOnce: [String: Error] = [:]
+
     nonisolated func validateFolder(_ url: URL, role: FolderRole) throws {
         openScopesAtValidation.append(openScopedAccessKeys)
+        if let error = validationFailuresOnce.removeValue(forKey: url.path) {
+            throw error
+        }
         if let error = validationFailures[url.path] {
             throw error
         }

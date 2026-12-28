@@ -4,6 +4,34 @@ import XCTest
 @testable import ChronoframeCore
 
 final class DeduplicateSessionStoreTests: XCTestCase {
+    /// A moved folder keeps one row, with the runs of both paths.
+    @MainActor
+    func testMovingARecentFolderOntoAnExistingRowAddsTheirRuns() throws {
+        let suite = "DeduplicateMoveRecord-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        let history = UserDefaultsDeduplicateRunHistoryStore(defaults: defaults)
+        for (path, deleted, time) in [("/new", 2, 100.0), ("/other", 1, 200.0), ("/old", 3, 300.0)] {
+            _ = history.recordRun(
+                destinationPath: path,
+                summary: DeduplicateCommitSummary(
+                    deletedCount: deleted, failedCount: 0, bytesReclaimed: Int64(deleted), receiptPath: nil,
+                    hardDelete: false
+                ),
+                completedAt: Date(timeIntervalSince1970: time)
+            )
+        }
+
+        let records = history.moveRecord(from: "/old", to: "/new")
+
+        XCTAssertEqual(records.map(\.folderPath), ["/new", "/other"])
+        XCTAssertEqual(records.first?.runCount, 2)
+        XCTAssertEqual(records.first?.totalDeletedCount, 5)
+        XCTAssertEqual(records.first?.totalBytesReclaimed, 5)
+        XCTAssertEqual(records.first?.lastDeletedCount, 3, "The later run is the last one")
+        XCTAssertEqual(history.load(), records)
+    }
+
     // MARK: - Trial refusals (free-trial step 5, T13)
 
     /// A refused cleanup must reach the unlock sheet, not read as a failure.

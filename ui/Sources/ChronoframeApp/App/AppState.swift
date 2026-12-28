@@ -109,6 +109,10 @@ final class AppState: ObservableObject {
         preferencesStore: preferencesStore,
         folderAccessService: folderAccessService
     )
+    private lazy var recentDeduplicateBookmarks = DeduplicateRecentFolderBookmarks(
+        preferencesStore: preferencesStore,
+        folderAccessService: folderAccessService
+    )
     private lazy var setupCoordinator = SetupCoordinator(
         preferencesStore: preferencesStore,
         setupStore: setupStore,
@@ -364,6 +368,12 @@ final class AppState: ObservableObject {
         }
         // History keeps its destination scope open while this runs, so the
         // lookup index reads the same receipts and records History just listed.
+        self.deduplicateSessionStore.onRunRecorded = { [weak self] folderPath, records in
+            self?.recentDeduplicateBookmarks.remember(folderPath: folderPath, keeping: records)
+        }
+        self.deduplicateSessionStore.onRevertFinished = { [weak historyStore = self.historyStore] in
+            Task { await historyStore?.loadEntries() }
+        }
         self.historyStore.onEntriesLoaded = { [weak mediaLookupStore] entries, destinationRoot in
             await mediaLookupStore?.ingest(from: entries, destinationRoot: destinationRoot)
         }
@@ -473,15 +483,17 @@ final class AppState: ObservableObject {
     }
 
     private func reportTrashedFolders() {
-        let messages = bookmarkPathResolver.takeTrashedFolderPaths().map { path in
-            AppLocalization.format(
-                "“%@” is in the Trash, so Chronoframe stopped using it. Put it back, then choose it again.",
-                URL(fileURLWithPath: path).lastPathComponent
-            )
-        }
+        let messages = bookmarkPathResolver.takeTrashedFolderPaths().map(Self.trashedFolderMessage)
         if !messages.isEmpty {
             transientErrorMessage = messages.joined(separator: "\n")
         }
+    }
+
+    private static func trashedFolderMessage(_ path: String) -> String {
+        AppLocalization.format(
+            "“%@” is in the Trash, so Chronoframe stopped using it. Put it back, then choose it again.",
+            URL(fileURLWithPath: path).lastPathComponent
+        )
     }
 
     private func recoverInterruptedMutationsAfterBootstrap() {
@@ -1121,6 +1133,10 @@ final class AppState: ObservableObject {
             return
         }
 
+        adoptDeduplicateFolder(url)
+    }
+
+    private func adoptDeduplicateFolder(_ url: URL) {
         do {
             try folderAccessService.validateFolder(url, role: .destination)
         } catch {
@@ -1141,6 +1157,10 @@ final class AppState: ObservableObject {
             let bookmark = try folderAccessService.makeBookmark(for: url, key: Self.deduplicateDestinationBookmarkKey)
             preferencesStore.storeBookmark(bookmark)
             preferencesStore.lastDeduplicateDestinationPath = url.path
+            let recents = deduplicateSessionStore.runHistory.map { DeduplicateRecentFolderBookmarks.key(for: $0.folderPath) }
+            if recents.contains(DeduplicateRecentFolderBookmarks.key(for: url.path)) {
+                recentDeduplicateBookmarks.store(bookmark, forFolder: url.path)
+            }
             deduplicateSessionStore.resetIfDestinationChanged(to: url.path)
             refreshDeduplicateFolderRules()
         } catch {
@@ -1162,11 +1182,29 @@ final class AppState: ObservableObject {
         let path = record.folderPath.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !path.isEmpty else { return }
 
-        let url = URL(fileURLWithPath: path, isDirectory: true)
+        var url = URL(fileURLWithPath: path, isDirectory: true)
+        let scope: SecurityScopedFolderAccess?
+        switch recentDeduplicateBookmarks.resolve(folderPath: path) {
+        case let .folder(resolved, bookmark):
+            url = resolved
+            scope = folderAccessService.scopedAccess(for: [bookmark])
+        case .inTrash:
+            transientErrorMessage = Self.trashedFolderMessage(path)
+            return
+        case .unavailable:
+            // Access the app may already hold, such as for a folder inside the Organize destination.
+            scope = destinationSecurityScope(destinationRoot: path)
+        }
+        defer { scope?.close() }
+
         do {
             try folderAccessService.validateFolder(url, role: .destination)
         } catch {
-            transientErrorMessage = String(localized: "That Deduplicate folder is no longer available. Choose it again to continue.", bundle: .module)
+            if DeduplicateRecentFolderBookmarks.folderIsMissing(url.path) {
+                transientErrorMessage = String(localized: "That Deduplicate folder is no longer available. Choose it again to continue.", bundle: .module)
+            } else {
+                chooseDeduplicateFolderAgain(url)
+            }
             return
         }
 
@@ -1178,12 +1216,36 @@ final class AppState: ObservableObject {
         do {
             let bookmark = try folderAccessService.makeBookmark(for: url, key: Self.deduplicateDestinationBookmarkKey)
             preferencesStore.storeBookmark(bookmark)
-            preferencesStore.lastDeduplicateDestinationPath = path
+            preferencesStore.lastDeduplicateDestinationPath = url.path
+            // The bookmark follows its folder, so the row can name a path the folder has left.
+            let wasMoved = !DeduplicateRecentFolderBookmarks.isSameLocation(path, url.path)
+            if wasMoved {
+                recentDeduplicateBookmarks.forget(folderPath: path)
+                deduplicateSessionStore.moveRunHistoryFolder(from: record.folderPath, to: url.path)
+            }
+            recentDeduplicateBookmarks.store(bookmark, forFolder: wasMoved ? url.path : path)
             resetDeduplicate()
             refreshDeduplicateFolderRules()
+            if wasMoved {
+                transientErrorMessage = AppLocalization.format(
+                    "“%@” was moved or renamed and is now at %@. Chronoframe is using it there.",
+                    URL(fileURLWithPath: path).lastPathComponent,
+                    url.path
+                )
+            }
         } catch {
             transientErrorMessage = UserFacingErrorMessage.message(for: error, context: .setup)
         }
+    }
+
+    /// The folder is there but the app has no permission for it: only the panel can grant it.
+    private func chooseDeduplicateFolderAgain(_ folder: URL) {
+        guard let url = folderAccessService.chooseFolder(
+            openingAt: folder,
+            prompt: "Choose Deduplicate Folder",
+            message: AppLocalization.format("Choose “%@” again to let Chronoframe open it.", folder.lastPathComponent)
+        ) else { return }
+        adoptDeduplicateFolder(url)
     }
 
     /// Open Finder with the active Deduplicate destination selected. Only

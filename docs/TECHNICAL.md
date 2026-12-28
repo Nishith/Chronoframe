@@ -51,6 +51,7 @@ Chronoframe writes shared artifacts inside the destination:
 | `.organize_logs/audit_receipt_*.json` | Transfer receipt used by revert |
 | `.organize_logs/run_outcome_*.json` | Outcome record (v1): one item per file found, with its outcome, and what discovery left out. Written by the engine after a transfer, best effort; History lists it as **Copy Summary**. Revert does not read it |
 | `.organize_logs/dedupe_audit_receipt_*.json` | Deduplicate receipt used by dedupe revert |
+| `.organize_logs/dedupe_restore_record_*.json` | Which of that receipt's files a restore has put back, and whether all of them are. History reads it to stop offering Restore; the receipt is not rewritten |
 | `.organize_logs/dedupe_audit_receipt_*.json.spool` | Versioned newline-delimited dedupe mutation journal, retained only when recovery evidence is needed |
 | `.organize_logs/reorganize_audit_receipt_*.json` | Reorganize move receipt used by revert and interruption recovery |
 | `.organize_logs/.chronoframe-operation.lock` | Cross-process destination lock plus advisory diagnostic JSON |

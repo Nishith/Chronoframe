@@ -38,6 +38,19 @@ enum QuickReviewScope {
         String(localized: "Accept the Rest (\(remaining.formatted()))", bundle: .module)
     }
 
+    /// The header's "reclaimable" figure: the accepted groups only, from the same
+    /// plan as the review footer (#107).
+    @MainActor
+    static func reclaimableBytes(in store: DeduplicateSessionStore) -> Int64 {
+        store.reviewedDeletionPlan().totalBytes
+    }
+
+    /// The header's figure in words; nil when there is nothing to reclaim, as in the footer.
+    static func reclaimableText(bytes: Int64) -> String? {
+        guard bytes > 0 else { return nil }
+        return String(localized: "\(DeduplicateByteCount.string(bytes)) reclaimable", bundle: .module)
+    }
+
     struct ComparisonPair: Identifiable, Equatable, Sendable {
         let leftPath: String
         let rightPath: String
@@ -120,16 +133,8 @@ struct RapidTriageView: View {
     }
 
     private var reclaimableBytes: Int64 {
-        let plan = sessionStore.currentDeletionPlan()
-        return plan.totalBytes
+        QuickReviewScope.reclaimableBytes(in: sessionStore)
     }
-
-    private static let bytesFormatter: ByteCountFormatter = {
-        let f = ByteCountFormatter()
-        f.allowedUnits = [.useMB, .useGB]
-        f.countStyle = .file
-        return f
-    }()
 
     var body: some View {
         VStack(spacing: 0) {
@@ -162,13 +167,15 @@ struct RapidTriageView: View {
                 Text("\(currentIndex) of \(clustersToReview.count) reviewed")
                     .font(.caption)
                     .foregroundStyle(DesignTokens.ColorSystem.metadataText)
-                Circle()
-                    .fill(DesignTokens.ColorSystem.separatorText)
-                    .frame(width: 3, height: 3)
-                    .accessibilityHidden(true)
-                Text("\(Self.bytesFormatter.string(fromByteCount: reclaimableBytes)) reclaimable")
-                    .font(.caption)
-                    .foregroundStyle(DesignTokens.ColorSystem.metadataText)
+                if let reclaimable = QuickReviewScope.reclaimableText(bytes: reclaimableBytes) {
+                    Circle()
+                        .fill(DesignTokens.ColorSystem.separatorText)
+                        .frame(width: 3, height: 3)
+                        .accessibilityHidden(true)
+                    Text(verbatim: reclaimable)
+                        .font(.caption)
+                        .foregroundStyle(DesignTokens.ColorSystem.metadataText)
+                }
                 Button("Exit") { dismiss() }
                     .keyboardShortcut(.escape, modifiers: [])
             }

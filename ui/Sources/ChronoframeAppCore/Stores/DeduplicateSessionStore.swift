@@ -53,6 +53,17 @@ public final class DeduplicateSessionStore: ObservableObject {
     @Published public private(set) var clusters: [DuplicateCluster] = []
     @Published public private(set) var summary: DeduplicateSummary?
     @Published public private(set) var commitSummary: DeduplicateCommitSummary?
+    /// Called once a restore's stream has ended, so the folder lock is released
+    /// and History can be read again. nil by default.
+    public var onRevertFinished: (@MainActor () -> Void)?
+    /// Called when a cleanup is added to the recent folders, while the folder's
+    /// security scope is still open.
+    public var onRunRecorded: (@MainActor (_ folderPath: String, _ records: [DeduplicateFolderHistoryRecord]) -> Void)?
+
+    /// A recent folder was opened where it was moved or renamed to.
+    public func moveRunHistoryFolder(from oldPath: String, to newPath: String) {
+        runHistory = runHistoryStore.moveRecord(from: oldPath, to: newPath)
+    }
     @Published public private(set) var lastErrorMessage: String?
     @Published public private(set) var issues: [DeduplicateIssue] = []
     @Published public private(set) var preparedCommitPlan: DeduplicationPlan?
@@ -433,6 +444,73 @@ public final class DeduplicateSessionStore: ObservableObject {
         )
     }
 
+    /// What the footer reports as kept because of protected folders (INV-35): the files the reviewed
+    /// plan would remove with no folder protected, and keeps with these folders protected. The
+    /// planner's own `protectedKeptCount` counts only Deletes it refused, and the suggestions seeded
+    /// at scan completion already read Keep on protected files, so it reports none after Accept.
+    ///
+    /// Display only: what is committed stays `reviewedDeletionPlan()`. "No folder protected" keeps
+    /// every choice the person made and re-reads each decision that is still the suggestion as the
+    /// unprotected suggestion. The Keeps of a Keep All group are the person's choice, not protection.
+    ///
+    /// Pass `reviewedPlan` when the caller already built `reviewedDeletionPlan()`.
+    public func reviewedProtectionKeptCount(reviewedPlan: DeduplicationPlan? = nil) -> Int {
+        guard protectionBlock == nil, !protection.isEmpty, let configuration = protectedScanConfiguration else {
+            return 0
+        }
+        let snapshot = summary?.scanSnapshot ?? DeduplicateScanSnapshot()
+        let key = ProtectionKeptCountKey(
+            decisions: decisions,
+            approvedClusterIDs: approvedClusterIDs,
+            keptWholeClusterIDs: keptWholeClusterIDs,
+            snapshotID: snapshot.generationID,
+            folders: protection.folders
+        )
+        if let cached = cachedProtectionKeptCount, cached.key == key { return cached.count }
+
+        let basis = ProtectedKeepKey(
+            clusterCount: clusters.count,
+            lastClusterID: clusters.last?.id,
+            snapshotID: snapshot.generationID,
+            folders: protection.folders,
+            rawJpegAsUnit: configuration.treatRawJpegPairsAsUnit,
+            livePhotoAsUnit: configuration.treatLivePhotoPairsAsUnit
+        )
+        if protectionKeptCounter?.basis != basis {
+            protectionKeptCounter = (basis, DeduplicateProtectionKeptCounter(
+                clusters: clusters,
+                configuration: configuration,
+                snapshot: snapshot,
+                protection: protection
+            ))
+        }
+        let count = protectionKeptCounter?.counter.count(
+            reviewedPlan: reviewedPlan ?? reviewedDeletionPlan(),
+            decisions: decisions,
+            approvedClusterIDs: approvedClusterIDs,
+            keptWholeClusterIDs: keptWholeClusterIDs
+        ) ?? 0
+        cachedProtectionKeptCount = (key, count)
+        return count
+    }
+
+    private var protectionKeptCounter: (basis: ProtectedKeepKey, counter: DeduplicateProtectionKeptCounter)?
+    /// Groups the kept count has planned; lets tests see a decision does not replan the review.
+    var protectionKeptPlannedClusterCount: Int {
+        protectionKeptCounter?.counter.plannedClusterCount ?? 0
+    }
+
+    private struct ProtectionKeptCountKey: Equatable {
+        let decisions: DedupeDecisions
+        let approvedClusterIDs: Set<DuplicateCluster.ID>
+        let keptWholeClusterIDs: Set<DuplicateCluster.ID>
+        let snapshotID: UUID
+        let folders: [String]
+    }
+    private var cachedProtectionKeptCount: (key: ProtectionKeptCountKey, count: Int)?
+    /// Groups the person used Keep All on in this scan.
+    private var keptWholeClusterIDs: Set<DuplicateCluster.ID> = []
+
     /// Freezes the exact plan shown by the destructive confirmation dialog.
     /// The same value is later passed to the engine without recomputation.
     ///
@@ -685,6 +763,7 @@ public final class DeduplicateSessionStore: ObservableObject {
         phaseTotal = 0
         lastScanConfiguration = configuration
         decisions = DedupeDecisions(byPath: [:])
+        keptWholeClusterIDs = []
         approvedClusterIDs = []
         restoredReview = nil
         reviewFocusClusterID = nil
@@ -775,6 +854,7 @@ public final class DeduplicateSessionStore: ObservableObject {
                     await MainActor.run { [weak self] in
                         guard let self, self.currentRunEpoch == epoch else { return }
                         self.finishCancelledCommitStreamIfNeeded()
+                        self.onRevertFinished?()
                     }
                 } catch {
                     await MainActor.run { [weak self] in
@@ -855,6 +935,7 @@ public final class DeduplicateSessionStore: ObservableObject {
         }
         decisions = DedupeDecisions(byPath: byPath, pairKeepOverrides: decisions.pairKeepOverrides)
         approvedClusterIDs.insert(cluster.id)
+        keptWholeClusterIDs.insert(cluster.id)
         registerUndo(
             oldDecisions: oldDecisions,
             oldApproved: oldApproved,
@@ -1195,6 +1276,7 @@ public final class DeduplicateSessionStore: ObservableObject {
                     summary: summary,
                     completedAt: Date()
                 )
+                onRunRecorded?(destinationPath, runHistory)
                 // A commit that moved nothing has not used up the review, so it stays for the next scan.
                 if !preparedPlanIsFreeBatch && summary.deletedCount > 0 {
                     reviewSnapshotStore.remove(folderPath: destinationPath)
@@ -1391,6 +1473,9 @@ public protocol DeduplicateRunHistoryStoring: AnyObject {
         summary: DeduplicateCommitSummary,
         completedAt: Date
     ) -> [DeduplicateFolderHistoryRecord]
+    /// The folder at `oldPath` is now at `newPath`: its row follows, and joins
+    /// a row already there.
+    func moveRecord(from oldPath: String, to newPath: String) -> [DeduplicateFolderHistoryRecord]
 }
 
 public final class UserDefaultsDeduplicateRunHistoryStore: DeduplicateRunHistoryStoring {
@@ -1442,6 +1527,27 @@ public final class UserDefaultsDeduplicateRunHistoryStore: DeduplicateRunHistory
         )
         records.insert(updated, at: 0)
         records = Array(records.prefix(limit))
+        persist(records)
+        return records
+    }
+
+    public func moveRecord(from oldPath: String, to newPath: String) -> [DeduplicateFolderHistoryRecord] {
+        var records = load()
+        guard oldPath != newPath, var moved = records.first(where: { $0.folderPath == oldPath }) else {
+            return records
+        }
+        moved.folderPath = newPath
+        if let existing = records.first(where: { $0.folderPath == newPath }) {
+            let other = moved
+            if existing.lastRunAt > moved.lastRunAt { moved = existing }
+            moved.runCount = existing.runCount + other.runCount
+            moved.totalDeletedCount = existing.totalDeletedCount + other.totalDeletedCount
+            moved.totalFailedCount = existing.totalFailedCount + other.totalFailedCount
+            moved.totalBytesReclaimed = existing.totalBytesReclaimed + other.totalBytesReclaimed
+        }
+        records.removeAll { $0.folderPath == oldPath || $0.folderPath == newPath }
+        records.append(moved)
+        records.sort { $0.lastRunAt > $1.lastRunAt }
         persist(records)
         return records
     }

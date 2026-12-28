@@ -189,6 +189,7 @@ public final class HistoryStore: ObservableObject {
 
         do {
             try trashItem(url)
+            trashRestoreRecord(of: entry)
             if let index = entries.firstIndex(where: { $0.id == entry.id }) {
                 entries.remove(at: index)
                 #if canImport(CoreSpotlight)
@@ -201,6 +202,16 @@ public final class HistoryStore: ObservableObject {
                 details: error.localizedDescription
             )
         }
+    }
+
+    /// A cleanup's restore record says nothing without its receipt, so it follows
+    /// the receipt to the Trash. Call only once the receipt has gone. Best effort:
+    /// a record left behind is read by nothing.
+    private func trashRestoreRecord(of entry: RunHistoryEntry) {
+        guard entry.kind == .dedupeAuditReceipt else { return }
+        let record = DeduplicateRestoreRecord.url(for: URL(fileURLWithPath: entry.path))
+        guard FileManager.default.fileExists(atPath: record.path) else { return }
+        try? trashItem(record)
     }
 
     /// Moves all artifact files to the Trash and clears the in-memory list.
@@ -220,6 +231,7 @@ public final class HistoryStore: ObservableObject {
 
             do {
                 try trashItem(url)
+                trashRestoreRecord(of: entry)
                 removedIDs.insert(entry.id)
             } catch {
                 failedCount += 1

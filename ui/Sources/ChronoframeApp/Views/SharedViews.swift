@@ -962,7 +962,12 @@ struct TrustProofModel {
         ]
     }
 
-    static func deduplicateSafetySummary(reviewedGroups: Int, unreviewedGroups: Int, willDeleteCount: Int) -> [TrustProofItem] {
+    static func deduplicateSafetySummary(
+        reviewedGroups: Int,
+        unreviewedGroups: Int,
+        willDeleteCount: Int,
+        isRemovalPaused: Bool = false
+    ) -> [TrustProofItem] {
         var items: [TrustProofItem] = [
             TrustProofItem(
                 id: "trash_only",
@@ -983,6 +988,11 @@ struct TrustProofModel {
                 actionLabel: nil
             )
         ]
+
+        // While a protected folder pauses removal, no group will be processed.
+        if isRemovalPaused {
+            items.removeAll { $0.id == "reviewed_only" }
+        }
 
         if willDeleteCount > 0 {
             items.append(TrustProofItem(

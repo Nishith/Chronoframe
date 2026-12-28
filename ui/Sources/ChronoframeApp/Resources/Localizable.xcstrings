@@ -1,6 +1,244 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "%@, working" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, läuft"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, working"
+          }
+        }
+      }
+    },
+    "run" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durchlauf"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "run"
+          }
+        }
+      }
+    },
+    "1 day" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Tag"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 day"
+          }
+        }
+      }
+    },
+    "%@ days" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Tage"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ days"
+          }
+        }
+      }
+    },
+    "1 year" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Jahr"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 year"
+          }
+        }
+      }
+    },
+    "%@ years" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Jahre"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ years"
+          }
+        }
+      }
+    },
+    "Some files were restored" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einige Dateien wurden wiederhergestellt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some files were restored"
+          }
+        }
+      }
+    },
+    "Nothing was restored" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nichts wurde wiederhergestellt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing was restored"
+          }
+        }
+      }
+    },
+    "Nothing to restore" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nichts wiederherzustellen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing to restore"
+          }
+        }
+      }
+    },
+    "There was nothing left to move back from the Trash." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es gab nichts mehr, was aus dem Papierkorb zurückzulegen war."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "There was nothing left to move back from the Trash."
+          }
+        }
+      }
+    },
+    "1 item could not be restored and was left as it is." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Element konnte nicht wiederhergestellt werden und blieb unverändert."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 item could not be restored and was left as it is."
+          }
+        }
+      }
+    },
+    "%lld items could not be restored and were left as they are." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Elemente konnten nicht wiederhergestellt werden und blieben unverändert."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld items could not be restored and were left as they are."
+          }
+        }
+      }
+    },
+    "Duplicate cleanup was restored" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Duplikatbereinigung wurde wiederhergestellt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Duplicate cleanup was restored"
+          }
+        }
+      }
+    },
+    "Recent copies, duplicate cleanups, and reorganizes that have a recovery receipt." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Letzte Kopiervorgänge, Duplikatbereinigungen und Neuordnungen mit Wiederherstellungsbeleg."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recent copies, duplicate cleanups, and reorganizes that have a recovery receipt."
+          }
+        }
+      }
+    },
     "%1$@ in %2$@ changed or went missing since the last check. Nothing in the folder was changed." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5684,6 +5922,23 @@
         }
       }
     },
+    "Removal is paused" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Entfernen ist pausiert"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removal is paused"
+          }
+        }
+      }
+    },
     "Removal is paused until the folders above are back or removed. Nothing was changed." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5697,6 +5952,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Removal is paused until the folders above are back or removed. Nothing was changed."
+          }
+        }
+      }
+    },
+    "Removal is paused until these protected folders are back or removed: %@. Nothing was changed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Entfernen ist pausiert, bis diese geschützten Ordner wieder da sind oder entfernt wurden: %@. Es wurde nichts geändert."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removal is paused until these protected folders are back or removed: %@. Nothing was changed."
+          }
+        }
+      }
+    },
+    "Removal is paused until “%@” is back or removed from your protected folders. Nothing was changed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Entfernen ist pausiert, bis „%@“ wieder da ist oder aus deinen geschützten Ordnern entfernt wurde. Es wurde nichts geändert."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removal is paused until “%@” is back or removed from your protected folders. Nothing was changed."
           }
         }
       }
@@ -5918,6 +6207,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Shift Time"
+          }
+        }
+      }
+    },
+    "Show Protected Folders" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geschützte Ordner anzeigen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Protected Folders"
           }
         }
       }
@@ -6955,6 +7261,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "With %@"
+          }
+        }
+      }
+    },
+    "Your choices are kept." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Auswahl bleibt erhalten."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your choices are kept."
           }
         }
       }
@@ -10687,6 +11010,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Die Warnungen und Fehler liegen in diesem Durchlauf zu weit zurück, um sie hier aufzuführen."
+          }
+        }
+      }
+    },
+    "“%@” was moved or renamed and is now at %@. Chronoframe is using it there." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” was moved or renamed and is now at %@. Chronoframe is using it there."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ wurde verschoben oder umbenannt und befindet sich jetzt unter %@. Chronoframe verwendet den Ordner dort."
           }
         }
       }
@@ -21503,7 +21843,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ ähnlich, %@ Zeitabstand"
+            "value" : "%@ ähnlich, Zeitabstand: %@"
           }
         }
       }
@@ -21631,7 +21971,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mit %@ Zeitabstand aufgenommen"
+            "value" : "Zeitabstand der Aufnahmen: %@"
           }
         }
       }
@@ -21775,7 +22115,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "mit %@ Zeitabstand aufgenommen"
+            "value" : "Zeitabstand der Aufnahmen: %@"
           }
         }
       }
@@ -21807,7 +22147,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ visuell ähnlich, mit %@ Zeitabstand aufgenommen"
+            "value" : "%@ visuell ähnlich, Zeitabstand: %@"
           }
         }
       }
@@ -22880,6 +23220,103 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ Dateien sind identische Kopien einer anderen Datei hier und werden im Ordner Duplicate abgelegt."
+          }
+        }
+      }
+    },
+    "Choose “%@” again to let Chronoframe open it." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose “%@” again to let Chronoframe open it."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle „%@“ erneut aus, damit Chronoframe den Ordner öffnen kann."
+          }
+        }
+      }
+    },
+    "Choose this folder again to let Chronoframe open it." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose this folder again to let Chronoframe open it."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle diesen Ordner erneut, damit Chronoframe ihn öffnen kann."
+          }
+        }
+      }
+    },
+    "Discard 1 saved choice?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard 1 saved choice?"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 gespeicherte Entscheidung verwerfen?"
+          }
+        }
+      }
+    },
+    "Discard %lld saved choices?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard %lld saved choices?"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld gespeicherte Entscheidungen verwerfen?"
+          }
+        }
+      }
+    },
+    "Discard the saved review?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard the saved review?"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gespeicherte Prüfung verwerfen?"
+          }
+        }
+      }
+    },
+    "Your photos aren't touched. The next scan starts again from Chronoframe's suggestions." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your photos aren't touched. The next scan starts again from Chronoframe's suggestions."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Fotos bleiben unverändert. Der nächste Scan beginnt wieder mit den Vorschlägen von Chronoframe."
           }
         }
       }
@@ -32413,7 +32850,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mögliche Übereinstimmung, %@ Zeitabstand — bitte prüfen"
+            "value" : "Mögliche Übereinstimmung, Zeitabstand: %@ — bitte prüfen"
           }
         }
       }
@@ -32445,7 +32882,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mögliche visuelle Übereinstimmung, mit %@ Zeitabstand aufgenommen — zur Bestätigung prüfen"
+            "value" : "Mögliche visuelle Übereinstimmung, Zeitabstand: %@ — zur Bestätigung prüfen"
           }
         }
       }
