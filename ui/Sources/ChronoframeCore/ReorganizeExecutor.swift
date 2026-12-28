@@ -472,7 +472,6 @@ public struct ReorganizeExecutor: Sendable {
         // faithfully records each completed rename. This reintroduces a
         // full-receipt write per move; a future append-only spool can optimize
         // large reorganizes without weakening crash fidelity.
-        let receiptCheckpointInterval = 1
 
         for (index, move) in executableMoves.enumerated() {
             if isCancelled() {
@@ -518,19 +517,16 @@ public struct ReorganizeExecutor: Sendable {
                 movedCount += 1
                 receiptItems[index].completed = true
                 receiptItems[index].mutationState = .moved
-                let shouldCheckpoint = (movedCount % receiptCheckpointInterval == 0)
-                if shouldCheckpoint {
-                    try Self.writeReorganizeReceipt(
-                        to: receiptURL,
-                        runID: runID,
-                        status: "PENDING",
-                        startedAt: startedAt,
-                        finishedAt: nil,
-                        destinationRoot: plan.destinationRoot,
-                        items: receiptItems,
-                        abortReason: nil
-                    )
-                }
+                try Self.writeReorganizeReceipt(
+                    to: receiptURL,
+                    runID: runID,
+                    status: "PENDING",
+                    startedAt: startedAt,
+                    finishedAt: nil,
+                    destinationRoot: plan.destinationRoot,
+                    items: receiptItems,
+                    abortReason: nil
+                )
 
                 // Best-effort empty-directory cleanup.
                 let parentURL = sourceURL.deletingLastPathComponent()
