@@ -237,31 +237,6 @@ final class UserFacingErrorMessageTests: XCTestCase {
     func testRunIssueMessagesCoverKnownBackendPatterns() {
         let cases: [(String, RunSeverity, [String])] = [
             (
-                "Source and Destination must be provided",
-                .error,
-                ["Choose both a source folder", "destination folder"]
-            ),
-            (
-                "No valid media files found in source",
-                .warning,
-                ["did not find supported photo or video files"]
-            ),
-            (
-                "Unexpected hash error for /Volumes/Card/IMG_0001.JPG: read failed",
-                .warning,
-                ["could not check this file", "/Volumes/Card/IMG_0001.JPG", "read failed"]
-            ),
-            (
-                "Receipt not found: /Volumes/Archive/.organize_logs/audit_receipt.json",
-                .error,
-                ["selected revert receipt could not be found"]
-            ),
-            (
-                "Invalid receipt: Malformed JSON at line 1",
-                .error,
-                ["could not read this revert receipt", "Malformed JSON"]
-            ),
-            (
                 "Could not remove /Volumes/Archive/IMG_0001.JPG: Permission denied",
                 .warning,
                 ["could not remove this copied file", "Permission denied"]
@@ -290,11 +265,6 @@ final class UserFacingErrorMessageTests: XCTestCase {
                 "Could not move /Volumes/Archive/IMG_0001.JPG: Permission denied",
                 .warning,
                 ["could not move this file inside the destination", "Permission denied"]
-            ),
-            (
-                "Cleaned 2 orphaned .tmp files",
-                .info,
-                ["temporary files left by an interrupted run"]
             ),
         ]
 
@@ -332,13 +302,6 @@ final class UserFacingErrorMessageTests: XCTestCase {
             severity: .error
         )
         XCTAssertTrue(copyMessage.contains("Destination: unknown"), copyMessage)
-
-        let hashMessage = UserFacingErrorMessage.runIssueMessage(
-            "Unexpected hash error for /Volumes/Card/IMG_0001.JPG",
-            severity: .warning
-        )
-        XCTAssertTrue(hashMessage.contains("could not check this file"), hashMessage)
-        XCTAssertFalse(hashMessage.contains("Details:"), hashMessage)
 
         let moveMessage = UserFacingErrorMessage.runIssueMessage(
             "Could not move : Permission denied",

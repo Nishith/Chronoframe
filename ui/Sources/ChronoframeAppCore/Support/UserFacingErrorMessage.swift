@@ -88,14 +88,6 @@ public enum UserFacingErrorMessage {
             }
         }
 
-        if message.localizedCaseInsensitiveContains("Source and Destination must be provided") {
-            return String(localized: "Choose both a source folder and a destination folder before starting.", bundle: Bundle.module)
-        }
-
-        if message.localizedCaseInsensitiveContains("No valid media files found in source") {
-            return String(localized: "Chronoframe did not find supported photo or video files in the source. Choose a different source folder, then try again.", bundle: Bundle.module)
-        }
-
         if let folder = SourceReachability.folderPath(fromStopMessage: message) {
             return String(localized: "Chronoframe can't reach the source folder any more, so it stopped copying: \(folder). Reconnect the NAS or drive, then preview again to copy the rest. Copies made so far are kept, and your originals were left untouched.", bundle: Bundle.module)
         }
@@ -110,25 +102,6 @@ public enum UserFacingErrorMessage {
             return withDetails(
                 String(localized: "Chronoframe could not copy this file, so the source was left untouched. Source: \(parsed.source). Destination: \(parsed.destination).", bundle: Bundle.module),
                 details: parsed.details
-            )
-        }
-
-        if let payload = payload(after: "Unexpected hash error for", in: message) {
-            let parsed = splitPathDetails(payload)
-            return withDetails(
-                String(localized: "Chronoframe could not check this file, so it skipped it. File: \(parsed.path).", bundle: Bundle.module),
-                details: parsed.details
-            )
-        }
-
-        if let path = payload(after: "Receipt not found:", in: message) {
-            return String(localized: "The selected revert receipt could not be found. It may have been moved or deleted. Receipt: \(path).", bundle: Bundle.module)
-        }
-
-        if let details = payload(after: "Invalid receipt:", in: message) {
-            return withDetails(
-                String(localized: "Chronoframe could not read this revert receipt. Choose a different receipt or run a new transfer.", bundle: Bundle.module),
-                details: details
             )
         }
 
@@ -166,11 +139,6 @@ public enum UserFacingErrorMessage {
                 String(localized: "Chronoframe could not move this file inside the destination. It was left where it is. File: \(parsed.path).", bundle: Bundle.module),
                 details: parsed.details
             )
-        }
-
-        if message.hasPrefix("Cleaned "), message.contains(" orphaned .tmp files") {
-            let replacement = String(localized: "temporary files left by an interrupted run", bundle: Bundle.module)
-            return message.replacingOccurrences(of: "orphaned .tmp files", with: replacement)
         }
 
         return message
