@@ -191,13 +191,16 @@ final class SetupCoordinator {
             }
             // Whether it may join; `settle` decides what it then covers.
             var list = SourceItemList(items: next.compactMap(\.listedURL))
+            let added = url.resolvingSymlinksInPath().standardizedFileURL
             do {
                 try list.add(url, destinationPath: setupStore.destinationPath)
+            } catch SourceItemListError.insideListed where Self.isSkipped(added, inside: list.items) {
+                // Not covered: reading the listed folder never reaches it.
+                // `settle` keeps it and says so.
             } catch {
                 rejections.append(error.localizedDescription)
                 continue
             }
-            let added = url.resolvingSymlinksInPath().standardizedFileURL
             let made = await records.makeBookmark(for: added)
             let bookmark = made
                 ?? records.storedBookmark(forPath: added.path)
@@ -231,6 +234,12 @@ final class SetupCoordinator {
         guard changed else { return false }
         adoptProfileDestination(from: profile)
         return commit(next, from: profile)
+    }
+
+    /// Whether `url` is in one of `folders` where reading that folder never looks.
+    private static func isSkipped(_ url: URL, inside folders: [URL]) -> Bool {
+        guard let parent = folders.first(where: { url.path.hasPrefix($0.path + "/") }) else { return false }
+        return !SavedSourceDisk.reading(parent, reaches: url)
     }
 
     private static func isExistingFile(_ url: URL) -> Bool {

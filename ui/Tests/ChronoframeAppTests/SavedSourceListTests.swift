@@ -173,6 +173,34 @@ final class SavedSourceListTests: XCTestCase {
         await remove.value
     }
 
+    // MARK: - Inside a listed folder, but never read
+
+    func testAddingAHiddenFolderInsideAListedOneDoesNotSayItIsCovered() async throws {
+        try await assertAddedInsideAListedFolderStaysListedAsNotRead("Card/.hidden")
+    }
+
+    func testAddingAPhotoLibraryInsideAListedOneDoesNotSayItIsCovered() async throws {
+        try await assertAddedInsideAListedFolderStaysListedAsNotRead("Card/Old.photoslibrary")
+    }
+
+    private func assertAddedInsideAListedFolderStaysListedAsNotRead(
+        _ path: String, file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
+        await appState.addSourceItems([try makeFolder("Card")])
+        let inner = try makeFolder(path)
+
+        await appState.addSourceItems([inner])
+
+        XCTAssertNil(appState.transientErrorMessage, file: file, line: line)
+        XCTAssertEqual(listedNames(), ["Card"], file: file, line: line)
+        XCTAssertEqual(
+            harness.setupStore.unreachableSources,
+            [UnreachableSourceFolder(path: inner.path, unreadInside: "Card")],
+            file: file, line: line
+        )
+        XCTAssertFalse(appState.canStartRun, file: file, line: line)
+    }
+
     // MARK: - Fixtures
 
     private func relaunch(_ configure: (MockFolderAccessService) -> Void = { _ in }) async {
