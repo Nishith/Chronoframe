@@ -16,12 +16,20 @@ struct BatchClockSheet: View {
 
     @Environment(\.dismiss) private var dismiss
 
+    /// The sheet is this narrow in the app's smallest window.
+    static let minimumWidth: CGFloat = 900
+
+    private let dateLocale: Locale
+    private let columns: BatchClockColumnWidths
+
     init(
         items: [PreviewReviewItem],
         context: BatchClockContext,
         store: PreviewReviewStore,
         openSourceScope: @escaping BatchClockSheetModel.ScopeOpener = { .notNeeded }
     ) {
+        dateLocale = .current
+        columns = .fitting(locale: .current)
         _model = StateObject(
             wrappedValue: BatchClockSheetModel(
                 items: items,
@@ -30,6 +38,14 @@ struct BatchClockSheet: View {
                 openSourceScope: openSourceScope
             )
         )
+    }
+
+    /// Lets a layout test lay out the sheet around a model it prepared, with the
+    /// dates of another language.
+    init(model: BatchClockSheetModel, dateLocale: Locale) {
+        self.dateLocale = dateLocale
+        columns = .fitting(locale: dateLocale)
+        _model = StateObject(wrappedValue: model)
     }
 
     var body: some View {
@@ -50,7 +66,7 @@ struct BatchClockSheet: View {
             footer
         }
         .padding(DesignTokens.Layout.contentPadding)
-        .frame(minWidth: 900, idealWidth: 1_100, minHeight: 640, idealHeight: 780)
+        .frame(minWidth: Self.minimumWidth, idealWidth: 1_100, minHeight: 640, idealHeight: 780)
         .darkroom()
         .navigationTitle("Camera Clock Correction")
         .accessibilityElement(children: .contain)
@@ -210,19 +226,25 @@ struct BatchClockSheet: View {
                     .toggleStyle(.checkbox)
             }
 
+            // Comparing the two dates is what the sheet is for, so they keep their
+            // full width and File and the folder columns give way.
             Table(model.visibleRows) {
                 TableColumn("File") { row in
                     fileCell(row)
                 }
+                .width(min: columns.file, ideal: columns.file)
                 TableColumn("Date Now") { row in
-                    plainCell(model.dateNowText(for: row), row: row)
+                    plainCell(model.dateNowText(for: row, locale: dateLocale), row: row)
                 }
+                .width(min: columns.date, ideal: columns.date)
                 TableColumn("New Date") { row in
-                    plainCell(model.newDateText(for: row), row: row, isSkipped: isSkipped(row))
+                    plainCell(model.newDateText(for: row, locale: dateLocale), row: row, isSkipped: isSkipped(row))
                 }
+                .width(min: columns.date, ideal: columns.date)
                 TableColumn("Folder Now") { row in
                     plainCell(model.folderNowText(for: row), row: row, truncation: .middle)
                 }
+                .width(min: columns.folderNow, ideal: columns.folderNow)
                 TableColumn("New Folder") { row in
                     newFolderCell(row)
                 }
@@ -252,7 +274,7 @@ struct BatchClockSheet: View {
         }
         .rowTint(for: row)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(model.accessibilityLabel(for: row))
+        .accessibilityLabel(model.accessibilityLabel(for: row, locale: dateLocale))
         .accessibilityIdentifier(AccessibilityIdentifiers.batchClockRow)
     }
 
@@ -341,6 +363,7 @@ private struct BatchClockFilterList: View {
                     Text(verbatim: choice.title)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .help(choice.title)
                     Spacer(minLength: 4)
                     Text(choice.itemCount.formatted())
                         .monospacedDigit()

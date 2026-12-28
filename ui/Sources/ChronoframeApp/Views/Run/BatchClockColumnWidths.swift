@@ -1,0 +1,64 @@
+import AppKit
+import Foundation
+
+/// The narrowest each column of the Fix Camera Clock table may get, measured
+/// from the widest text it has to show. SwiftUI otherwise gives the five columns
+/// equal widths, which cuts off two-digit hours.
+struct BatchClockColumnWidths: Equatable {
+    var file: CGFloat
+    /// Both Date Now and New Date.
+    var date: CGFloat
+    var folderNow: CGFloat
+    /// A usual camera file name. Longer names are shortened in the middle.
+    private static let sampleFileName = "DSC_00000.JPG"
+    /// Covers the difference between this measurement and SwiftUI's own.
+    private static let slack: CGFloat = 2
+
+    static func fitting(locale: Locale) -> BatchClockColumnWidths {
+        let body = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        let digit = widestDigit(in: body)
+        func measure(_ text: String) -> CGFloat {
+            ceil((text as NSString).size(withAttributes: [.font: body]).width)
+        }
+        // Every digit becomes the widest one, so no real date is wider.
+        func widened(_ text: String) -> String {
+            String(text.map { $0.isASCII && $0.isNumber ? digit : $0 })
+        }
+
+        // Every month name, with a two-digit day and hour, morning and evening.
+        let calendar = utcCalendar
+        var date: CGFloat = 0
+        for month in 1...12 {
+            for hour in [10, 22] {
+                guard let sample = calendar.date(
+                    from: DateComponents(year: 2028, month: month, day: 28, hour: hour, minute: 48)
+                ) else { continue }
+                let text = PreviewReviewDateText.string(
+                    for: sample, source: .photoMetadata, bucketTimeZoneOffsetSeconds: 0,
+                    includesTime: true, locale: locale
+                )
+                date = max(date, measure(widened(text)))
+            }
+        }
+
+        return BatchClockColumnWidths(
+            file: measure(widened(sampleFileName)) + slack,
+            date: date + slack,
+            folderNow: measure(widened("0000/00/00")) + slack
+        )
+    }
+
+    private static var utcCalendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+        return calendar
+    }
+
+    private static func widestDigit(in font: NSFont) -> Character {
+        let digits: [Character] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
+        return digits.max { left, right in
+            (String(left) as NSString).size(withAttributes: [.font: font]).width
+                < (String(right) as NSString).size(withAttributes: [.font: font]).width
+        } ?? "0"
+    }
+}
