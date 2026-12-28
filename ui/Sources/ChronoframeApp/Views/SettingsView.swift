@@ -364,10 +364,13 @@ private struct DeduplicateSettingsTab: View {
                 Text("Detection")
                     .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
             } footer: {
-                Text(preferencesStore.dedupeBurstModeEnabled
-                    ? "Burst mode only compares photos taken within the time window — fast, ideal for catching burst sequences and rapid retakes. Visual video matching is a separate, optional pass and may take longer on its first scan."
-                    : "Without burst mode, every photo in the destination is compared against every other. Visual video matching remains a separate, optional pass and may take longer on its first scan.")
-                    .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
+                VStack(alignment: .leading) {
+                    Text(preferencesStore.dedupeBurstModeEnabled
+                        ? "Burst mode only compares photos taken within the time window — fast, ideal for catching burst sequences and rapid retakes. Visual video matching is a separate, optional pass and may take longer on its first scan."
+                        : "Without burst mode, every photo in the destination is compared against every other. Visual video matching remains a separate, optional pass and may take longer on its first scan.")
+                    Text("Decodes a few frames from each video to catch re-encodes and format conversions of the same recording. Slower scans, and these matches are always review-only — nothing is ever auto-selected for deletion. Byte-identical videos are found regardless of this setting.")
+                }
+                .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
             }
 
             Section {
@@ -388,19 +391,6 @@ private struct DeduplicateSettingsTab: View {
                     .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
             } footer: {
                 Text("Paired files are always kept or deleted together. Exact duplicates use the existing file-identity hash and are surfaced as their own group.")
-                    .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
-            }
-
-            Section {
-                Toggle(isOn: $preferencesStore.dedupePerceptualVideoMatchingEnabled) {
-                    Text("Find similar videos")
-                        .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
-                }
-            } header: {
-                Text("Video")
-                    .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
-            } footer: {
-                Text("Decodes a few frames from each video to catch re-encodes and format conversions of the same recording. Slower scans, and these matches are always review-only — nothing is ever auto-selected for deletion. Byte-identical videos are found regardless of this setting.")
                     .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
             }
         }
