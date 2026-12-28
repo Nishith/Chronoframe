@@ -22,7 +22,6 @@ final class SetupCoordinator {
     /// unmounted drive, say). They are kept in the saved list, never inferred
     /// missing, and are written back after every edit of the visible list.
     private var unreachableSavedItems: [FolderBookmark] = []
-    private static let sourceItemKeyPrefix = "manual.sourceItem."
     /// The folder-list edit in flight. Each edit waits for it, so it reads the
     /// list only after the previous edit has been applied and saved.
     private var listEditTail: Task<Void, Never>?
@@ -502,13 +501,7 @@ final class SetupCoordinator {
     /// a bookmark that does not resolve is reported, not deleted (an
     /// inaccessible folder is not a missing one).
     private func resolveSavedSourceItems(mounting: BookmarkMounting) -> [SavedSourceItem] {
-        let prefix = Self.sourceItemKeyPrefix
-        let keys = preferencesStore.bookmarkKeys(withPrefix: prefix)
-            .compactMap { key -> (index: Int, key: String)? in
-                Int(key.dropFirst(prefix.count)).map { ($0, key) }
-            }
-            .sorted { $0.index < $1.index }
-            .map(\.key)
+        let keys = bookmarkPathResolver.sourceItemKeysInIndexOrder()
         return keys.compactMap { key in
             guard let bookmark = preferencesStore.bookmark(for: key) else { return nil }
             guard let resolved = folderAccessService.resolveBookmark(bookmark, mounting: mounting) else {

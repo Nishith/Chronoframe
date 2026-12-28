@@ -97,7 +97,7 @@ final class BookmarkPathResolver {
             preferencesStore.lastManualSourcePath = sourceURL.path
         }
 
-        if let destinationPath = resolveBookmarkedPath(for: .destination, profileName: nil, mounting: mounting) {
+        if let destinationPath = resolveBookmarkedURL(for: .destination, profileName: nil, mounting: mounting)?.path {
             setupStore.destinationPath = destinationPath
             preferencesStore.lastManualDestinationPath = destinationPath
         }
@@ -117,7 +117,7 @@ final class BookmarkPathResolver {
             }
         }
 
-        if let destinationPath = resolveBookmarkedPath(for: .destination, profileName: profileName, mounting: mounting) {
+        if let destinationPath = resolveBookmarkedURL(for: .destination, profileName: profileName, mounting: mounting)?.path {
             setupStore.destinationPath = destinationPath
         }
 
@@ -163,25 +163,6 @@ final class BookmarkPathResolver {
         guard let bookmark = preferencesStore.bookmark(for: key) else {
             return nil
         }
-        guard let resolvedBookmark = folderAccessService.resolveBookmark(bookmark, mounting: mounting) else {
-            if !Self.shouldPreserveUnresolvedBookmark(bookmark) {
-                preferencesStore.removeBookmark(for: key)
-            }
-            return nil
-        }
-
-        if let refreshedBookmark = resolvedBookmark.refreshedBookmark {
-            preferencesStore.storeBookmark(refreshedBookmark)
-        }
-
-        return resolvedBookmark.url
-    }
-
-    func resolveBookmarkedPath(for role: FolderRole, profileName: String?, mounting: BookmarkMounting = .allowed) -> String? {
-        let key = bookmarkKey(for: role, profileName: profileName)
-        guard let bookmark = preferencesStore.bookmark(for: key) else {
-            return nil
-        }
         // Phase 1 finding #5: when the cached bookmark no longer
         // resolves (app re-installed, sandbox metadata wiped, local folder
         // deleted), drop it from preferences instead of leaving it to
@@ -198,6 +179,6 @@ final class BookmarkPathResolver {
             preferencesStore.storeBookmark(refreshedBookmark)
         }
 
-        return resolvedBookmark.url.path
+        return resolvedBookmark.url
     }
 }
