@@ -139,9 +139,13 @@ struct ClusterDetailPane: View {
 
     private func memberStripArea(cluster: DuplicateCluster, height: CGFloat, review: DeduplicateProtectedReview) -> some View {
         let thumbnailSize = DeduplicateDetailPreviewLayout.thumbnailSize(forStripHeight: height)
-        return ViewThatFits(in: .horizontal) {
-            memberStripWide(cluster: cluster, thumbnailSize: thumbnailSize, review: review)
-            memberStripCompact(cluster: cluster, thumbnailSize: thumbnailSize, review: review)
+        // Accept & Next sits beside the thumbnails, which scroll. Stacked under them it
+        // needed more height than the strip has and its bottom was cut off.
+        return HStack(spacing: DesignTokens.Spacing.md) {
+            memberThumbnailStrip(cluster: cluster, thumbnailSize: thumbnailSize, review: review)
+                .frame(minWidth: 0, maxWidth: .infinity)
+            acceptSuggestionButton(for: cluster)
+                .layoutPriority(1)
         }
         .padding(.vertical, DesignTokens.Spacing.sm)
         .padding(.trailing, DesignTokens.Spacing.md)
@@ -149,25 +153,6 @@ struct ClusterDetailPane: View {
         .background(.ultraThinMaterial)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityIdentifiers.dedupeMemberStrip)
-    }
-
-    private func memberStripWide(cluster: DuplicateCluster, thumbnailSize: CGFloat, review: DeduplicateProtectedReview) -> some View {
-        HStack(spacing: DesignTokens.Spacing.md) {
-            memberThumbnailStrip(cluster: cluster, thumbnailSize: thumbnailSize, review: review)
-                .frame(minWidth: 0, maxWidth: .infinity)
-            acceptSuggestionButton(for: cluster)
-                .layoutPriority(1)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func memberStripCompact(cluster: DuplicateCluster, thumbnailSize: CGFloat, review: DeduplicateProtectedReview) -> some View {
-        VStack(alignment: .trailing, spacing: DesignTokens.Spacing.sm) {
-            memberThumbnailStrip(cluster: cluster, thumbnailSize: thumbnailSize, review: review)
-                .frame(minWidth: 0, maxWidth: .infinity)
-            acceptSuggestionButton(for: cluster)
-        }
-        .frame(maxWidth: .infinity, alignment: .trailing)
     }
 
     private func memberThumbnailStrip(cluster: DuplicateCluster, thumbnailSize: CGFloat, review: DeduplicateProtectedReview) -> some View {
@@ -191,6 +176,7 @@ struct ClusterDetailPane: View {
         .accessibilityIdentifier(AccessibilityIdentifiers.dedupeAcceptClusterSuggestionButton)
         .accessibilityLabel("Confirm and move to next group")
         .accessibilityHint("Confirms keep and delete choices for this group, then selects the next group")
+        .layoutProbe(.deduplicateAcceptAndNext)
     }
 
     private func detailContentCompact(focused: PhotoCandidate?, cluster: DuplicateCluster, review: DeduplicateProtectedReview) -> some View {

@@ -11,7 +11,7 @@ import XCTest
 
 #if DEBUG
 /// Where the Deduplicate controls really end up at the two window sizes the agent run
-/// reported (chronoframe-planning#112). `MainWindowMinimumSizeTests` shows that a
+/// reported (chronoframe-planning#112, #125). `MainWindowMinimumSizeTests` shows that a
 /// screen fits the window; these lay one out at that size and check that nothing cuts a
 /// control off.
 @MainActor
@@ -41,7 +41,8 @@ final class DeduplicateWindowFitTests: XCTestCase {
         try await assertReviewControlsAreFullyVisible(language: "de")
     }
 
-    /// The smallest window and the one the report used.
+    /// `deduplicateReviewSmallestWindow` focuses its first group; the second carries the
+    /// warning banner, which takes more of the same height.
     private func assertReviewControlsAreFullyVisible(language: String) async throws {
         let appState = UITestAppStateFactory.make(scenario: .deduplicateReviewSmallestWindow)
         let ready = await waitForCondition(timeoutNanoseconds: 15_000_000_000) {
@@ -60,8 +61,38 @@ final class DeduplicateWindowFitTests: XCTestCase {
                 continue
             }
             XCTAssertLessThanOrEqual(detail.maxY, footer.minY + 0.5, "Detail runs into the footer: \(context)")
-            for control in [LayoutProbeName.deduplicateDecision, .deduplicateProtectFolder, .deduplicateCompare] {
+            for control in [LayoutProbeName.deduplicateDecision, .deduplicateProtectFolder,
+                            .deduplicateCompare, .deduplicateAcceptAndNext] {
                 layout.assertFullyVisible(control, inside: detail, context)
+            }
+            if let list = layout.frame(.deduplicateClusterList) {
+                layout.assertFullyVisible(.deduplicateFilter, inside: list, context)
+            } else {
+                XCTFail("No group list: \(context)")
+            }
+            layout.assertSegmentedControlsAreNotCut(context)
+        }
+    }
+
+    /// Segments are as wide as their titles, whatever width SwiftUI lays them out in, so
+    /// the AppKit control is measured. German is the longer case, and `AppLocalization`
+    /// follows the process language, so its titles are passed in.
+    func testGroupFilterFitsEveryColumnWidth() async throws {
+        let columns: [CGFloat] = [
+            DesignTokens.DeduplicateLayout.clusterListMinWidth,
+            DesignTokens.DeduplicateLayout.clusterListIdealWidth,
+            DesignTokens.DeduplicateLayout.clusterListMaxWidth,
+        ]
+        for (language, bundle) in [("en", AppLocalization.resourceBundle), ("de", try germanAppBundle())] {
+            for column in columns {
+                let width = column - 2 * DesignTokens.Spacing.sm
+                let control = DeduplicateClusterFilterControl(
+                    selection: .constant(.all),
+                    count: { $0 == .all ? 1_234 : 0 },
+                    bundle: bundle
+                )
+                let layout = await layOut(control, size: CGSize(width: width, height: 40), language: language)
+                layout.assertSegmentedControlsAreNotCut("\(language), \(column)pt column")
             }
         }
     }
@@ -120,6 +151,7 @@ final class DeduplicateWindowFitTests: XCTestCase {
     /// Frames in top-left coordinates of the screen being laid out.
     private struct Layout {
         private var probes: [LayoutProbeName: (frame: CGRect, visible: CGRect)] = [:]
+        private var segmented: [(titles: String, frame: CGRect, visible: CGRect)] = []
         private let bounds: CGRect
 
         var names: [String] { probes.keys.map(\.rawValue).sorted() }
@@ -138,9 +170,31 @@ final class DeduplicateWindowFitTests: XCTestCase {
                         topLeft(probe.convert(probe.visibleRect, to: root))
                     )
                 }
+                if let control = view as? NSSegmentedControl, !control.isHiddenOrHasHiddenAncestor {
+                    segmented.append((
+                        (0..<control.segmentCount).compactMap { control.label(forSegment: $0) }.joined(separator: " | "),
+                        topLeft(control.convert(control.bounds, to: root)),
+                        topLeft(control.convert(control.visibleRect, to: root))
+                    ))
+                }
                 view.subviews.forEach(walk)
             }
             walk(root)
+        }
+
+        func assertSegmentedControlsAreNotCut(
+            _ context: String,
+            file: StaticString = #filePath,
+            line: UInt = #line
+        ) {
+            for control in segmented {
+                XCTAssertTrue(
+                    bounds.insetBy(dx: -0.5, dy: -0.5).contains(control.frame)
+                        && control.visible.insetBy(dx: -0.5, dy: -0.5).contains(control.frame),
+                    "Segments “\(control.titles)” \(control.frame) are cut, \(control.visible) shows in \(bounds): \(context)",
+                    file: file, line: line
+                )
+            }
         }
 
         func frame(_ name: LayoutProbeName) -> CGRect? { probes[name]?.frame }
