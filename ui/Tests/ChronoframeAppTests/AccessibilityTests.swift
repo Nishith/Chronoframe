@@ -134,8 +134,6 @@ final class AccessibilityTests: XCTestCase {
         XCTAssertGreaterThan(DesignTokens.Layout.consoleFontSize, 0)
         XCTAssertGreaterThan(DesignTokens.Layout.consoleMinHeight, 0)
         XCTAssertGreaterThan(DesignTokens.Layout.consoleIdealHeight, DesignTokens.Layout.consoleMinHeight)
-        XCTAssertGreaterThan(DesignTokens.Layout.phaseIndicatorSize, 0)
-        XCTAssertGreaterThan(DesignTokens.Layout.phaseConnectorHeight, 0)
 
         XCTAssertGreaterThan(DesignTokens.Window.mainMinWidth, 0)
         XCTAssertGreaterThan(DesignTokens.Window.mainIdealWidth, DesignTokens.Window.mainMinWidth)

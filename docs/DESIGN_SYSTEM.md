@@ -100,11 +100,11 @@ A backward-compatible `Color` namespace preserves old names:
 ```swift
 // Old way (still works):
 Text("Done")
-    .foregroundStyle(DesignTokens.Color.success)
+    .foregroundStyle(DesignTokens.Color.warning)
 
 // New way (preferred):
 Text("Done")
-    .foregroundStyle(DesignTokens.ColorSystem.statusSuccess)
+    .foregroundStyle(DesignTokens.ColorSystem.statusWarning)
 ```
 
 ---

@@ -9,8 +9,8 @@ import SwiftUI
 /// materials; these tokens provide semantic hierarchy and brand consistency.
 ///
 /// Backward-compatibility notes:
-/// - The legacy token names (`Color.sky`, `.aqua`, `.amber`, `.amberWaypoint`,
-///   `.mist`, `.cloud`, `.inkPrimary`, etc.) are preserved as aliases that
+/// - The legacy token names (`Color.sky`, `.amber`, `.cloud`, `.inkPrimary`,
+///   etc.) are preserved as aliases that
 ///   resolve to the new semantic palette, so existing call sites keep
 ///   compiling. They will be migrated out during later phases.
 enum DesignTokens {
@@ -42,10 +42,7 @@ enum DesignTokens {
         static let consoleFontSize: CGFloat = 13
         static let consoleMinHeight: CGFloat = 220
         static let consoleIdealHeight: CGFloat = 320
-        static let phaseIndicatorSize: CGFloat = 18
-        static let phaseConnectorHeight: CGFloat = 4
         static let heroIconSize: CGFloat = 54
-        static let metricMinWidth: CGFloat = 176
         static let narrowMetricMinWidth: CGFloat = 152
         static let pathLineLimit: Int = 3
     }
@@ -293,28 +290,17 @@ enum DesignTokens {
     /// New code should prefer ``ColorSystem``.
     enum Color {
         static let inkPrimary = ColorSystem.inkPrimary
-        static let inkSecondary = ColorSystem.inkSecondary
         static let inkMuted = ColorSystem.inkMuted
 
         /// Was "bright blue"; now action indigo (primary actions, ready state).
         static let sky = ColorSystem.accentAction
-        /// Was "light cyan"; now status.active teal.
-        static let aqua = ColorSystem.statusActive
         /// Was "soft gold"; now the waypoint amber itself.
         static let amber = ColorSystem.accentWaypoint
-        /// Was "deep gold"; identical to ``amber`` in the new system.
-        static let amberWaypoint = ColorSystem.accentWaypoint
 
-        static let success = ColorSystem.statusSuccess
         static let warning = ColorSystem.statusWarning
         static let danger = ColorSystem.statusDanger
 
-        /// Legacy overlay token, still white-on-tint for compatibility.
-        /// Prefer ``ColorSystem/panel`` or ``ColorSystem/elevated``.
-        static let mist = SwiftUI.Color.white.opacity(0.54)
         static let cloud = SwiftUI.Color.white.opacity(0.24)
-        static let hairline = ColorSystem.hairline
-        static let shadow = ColorSystem.shadow
     }
 
     enum Status {
@@ -322,7 +308,6 @@ enum DesignTokens {
         static let active = ColorSystem.statusActive
         static let success = ColorSystem.statusSuccess
         static let warning = ColorSystem.statusWarning
-        static let danger = ColorSystem.statusDanger
         static let idle = ColorSystem.statusIdle
     }
 
@@ -332,15 +317,6 @@ enum DesignTokens {
     /// previous SF Rounded scale. The roles are the ``TypeStyle`` values in
     /// `Typography+Scaling.swift`.
     enum Typography {}
-
-    // MARK: - Surface (legacy; retained for transition)
-
-    enum Surface {
-        static let heroGradientStart = Color.mist
-        static let heroGradientEnd = Color.cloud
-        static let stroke = ColorSystem.hairline
-        static let shadowColor = ColorSystem.shadow
-    }
 }
 
 // MARK: - Dynamic color helper
