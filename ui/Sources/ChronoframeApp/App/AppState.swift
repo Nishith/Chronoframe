@@ -582,7 +582,8 @@ final class AppState: ObservableObject {
                 .trimmingCharacters(in: .whitespacesAndNewlines),
             destinationRoot: destination,
             folderStructure: previewReviewStore.folderStructure ?? preferencesStore.folderStructure,
-            namingRules: .chronoframeDefault
+            namingRules: .chronoframeDefault,
+            sourceFolders: previewReviewStore.sourceFolders
         )
     }
 
@@ -596,7 +597,8 @@ final class AppState: ObservableObject {
             artifactPath: runSessionStore.summary?.artifacts.previewReviewPath,
             destinationRoot: runSessionStore.summary?.artifacts.destinationRoot,
             sourceRoot: preflight?.resolvedSourcePath,
-            folderStructure: preflight?.configuration.folderStructure
+            folderStructure: preflight?.configuration.folderStructure,
+            sourceFolders: runSessionStore.requestedSourceFolders
         )
     }
 

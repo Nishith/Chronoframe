@@ -208,11 +208,16 @@ public struct PhotoMetadataDate: Equatable, Sendable {
 public enum CameraModelName {
     /// Trims and collapses whitespace. `nil` when the model is empty (a make
     /// alone names no camera). The result is the model alone when it already
-    /// starts with the make (case-insensitive), otherwise `"<make> <model>"`.
+    /// starts with the make, or with the make's first word as a whole word
+    /// ("NIKON CORPORATION" and "NIKON Z 6"), case-insensitively; otherwise
+    /// `"<make> <model>"`.
     public static func normalize(make: String?, model: String?) -> String? {
         guard let model = collapsed(model), !model.isEmpty else { return nil }
         guard let make = collapsed(make), !make.isEmpty else { return model }
-        if model.lowercased().hasPrefix(make.lowercased()) {
+        let lowercasedModel = model.lowercased()
+        let lowercasedMake = make.lowercased()
+        if lowercasedModel.hasPrefix(lowercasedMake)
+            || lowercasedModel.split(separator: " ").first == lowercasedMake.split(separator: " ").first {
             return model
         }
         return "\(make) \(model)"

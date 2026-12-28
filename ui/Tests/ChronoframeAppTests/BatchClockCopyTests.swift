@@ -4,6 +4,7 @@ import ChronoframeCore
 import Foundation
 import XCTest
 @testable import ChronoframeApp
+@testable import ChronoframeAppCore
 
 /// BCL C-05: the words the Fix Camera Clock sheet and Review panel use. Pure
 /// copy tests; no view is rendered.
@@ -30,6 +31,32 @@ final class BatchClockCopyTests: XCTestCase {
             BatchClockCopy.summaryLine(selected: 0, partners: 0, changing: 0, moving: 0),
             BatchClockCopy.nothingSelected
         )
+    }
+
+    func testBannerSentenceFollowsTheStoreNotice() {
+        XCTAssertEqual(
+            BatchClockCopy.noticeMessage(.applied(count: 2)),
+            "Camera clock corrected for 2 items. Rebuild the preview before copying."
+        )
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testReviewHeaderSaysToRebuildWhenTheRowsAreOutOfDate() {
+        XCTAssertEqual(
+            PreviewReviewPanel.headerMessage(rowsAreOutOfDate: true, isStale: true, needsAttentionCount: 3),
+            "The dates shown may be out of date. Rebuild the preview to keep editing."
+        )
+        XCTAssertEqual(
+            PreviewReviewPanel.headerMessage(rowsAreOutOfDate: false, isStale: true, needsAttentionCount: 3),
+            "Your changes are saved. Rebuild the preview before copying."
+        )
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testRowEditorsAreOffWhileACorrectionIsBeingWrittenOrTheRowsAreOutOfDate() {
+        XCTAssertFalse(PreviewReviewPanel.rowEditorsAreDisabled(rowsAreOutOfDate: false, isBatchWorkPending: false))
+        XCTAssertTrue(PreviewReviewPanel.rowEditorsAreDisabled(rowsAreOutOfDate: false, isBatchWorkPending: true))
+        XCTAssertTrue(PreviewReviewPanel.rowEditorsAreDisabled(rowsAreOutOfDate: true, isBatchWorkPending: false))
     }
 
     func testEverySkipReasonHasATitle() {

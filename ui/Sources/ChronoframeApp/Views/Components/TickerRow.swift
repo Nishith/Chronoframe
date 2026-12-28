@@ -126,9 +126,10 @@ struct TickerRow: View {
     }
 }
 
-/// Minimal flow layout for the fallback wrapped ticker — SwiftUI's `Layout`
-/// protocol requires iOS 16/macOS 13, which matches our deployment minimum.
-private struct FlowLayout: Layout {
+/// Minimal flow layout for the fallback wrapped ticker and the camera clock's
+/// shift fields — SwiftUI's `Layout` protocol requires iOS 16/macOS 13, which
+/// matches our deployment minimum.
+struct FlowLayout: Layout {
     var horizontalSpacing: CGFloat = 8
     var verticalSpacing: CGFloat = 4
 

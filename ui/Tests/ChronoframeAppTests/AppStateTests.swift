@@ -973,6 +973,60 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(context.folderStructure, .yyyyMonEvent, "the run's structure, not Settings'")
     }
 
+    /// Several chosen folders are staged; the sheet needs the folders, not the
+    /// staging folder (chronoframe-planning#113).
+    @MainActor
+    func testBatchClockContextListsTheFoldersBehindAStagedSource() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AppStateStagedContext-\(UUID().uuidString)", isDirectory: true)
+            .resolvingSymlinksInPath()
+        let folders = ["A", "B"].map { directory.appendingPathComponent($0, isDirectory: true) }
+        for folder in folders {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        let stager = DroppedItemStager()
+        let staged = try stager.stage(urls: folders).sourceDirectory
+        defer {
+            stager.cleanup(stagingDirectory: staged)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let artifact = directory.appendingPathComponent("preview_review_test.jsonl")
+        try Data().write(to: artifact)
+
+        let harness = AppStateHarness()
+        harness.setupStore.sourcePath = staged.path
+        harness.setupStore.destinationPath = directory.path
+        harness.engine.preflightResult = .success(
+            RunPreflight(
+                configuration: RunConfiguration(mode: .preview, sourcePath: staged.path, destinationPath: directory.path),
+                resolvedSourcePath: staged.path,
+                resolvedDestinationPath: directory.path,
+                pendingJobCount: 0
+            )
+        )
+        harness.engine.startMode = .events([
+            .complete(
+                RunSummary(
+                    status: .dryRunFinished,
+                    title: "Preview complete",
+                    metrics: RunMetrics(plannedCount: 1),
+                    artifacts: RunArtifactPaths(
+                        destinationRoot: directory.path,
+                        previewReviewPath: artifact.path
+                    )
+                )
+            )
+        ])
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+
+        await appState.startPreview()
+        let finished = await waitForCondition { appState.runSessionStore.summary != nil }
+        XCTAssertTrue(finished)
+        await appState.loadPreviewReviewForCurrentRun()
+
+        XCTAssertEqual(appState.batchClockContext?.sourceFolders, folders.map(\.path))
+    }
+
     // AGENTS-INVARIANT: 36
     @MainActor
     func testStartTransferIsRefusedAfterABatchUntilThePreviewIsRebuilt() async throws {

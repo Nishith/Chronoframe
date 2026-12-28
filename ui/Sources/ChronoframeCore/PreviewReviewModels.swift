@@ -474,14 +474,18 @@ public struct ReviewOverride: Equatable, Codable, Sendable {
 public enum EventSuggestionEngine {
     public static let defaultGapSeconds: TimeInterval = 8 * 60 * 60
 
+    /// `chosenFolders` are the folders behind a staged source. Like the source
+    /// root, none of them is ever offered as an event name.
     public static func suggestions(
         for candidates: [EventSuggestionCandidate],
-        gapSeconds: TimeInterval = defaultGapSeconds
+        gapSeconds: TimeInterval = defaultGapSeconds,
+        chosenFolders: [String] = []
     ) -> [String: EventSuggestion] {
         guard !candidates.isEmpty else { return [:] }
 
         let grouped = Dictionary(grouping: candidates) { $0.dateBucket }
         var suggestionsByPath: [String: EventSuggestion] = [:]
+        let chosen = Set(chosenFolders.map(standardizedDirectoryPath))
 
         for dateBucket in grouped.keys.sorted() {
             let sorted = (grouped[dateBucket] ?? []).sorted {
@@ -510,16 +514,17 @@ public enum EventSuggestionEngine {
 
             for (index, cluster) in clusters.enumerated() {
                 let groupID = "\(dateBucket)-\(index + 1)"
-                let suggestedName = bestSourceFolderName(for: cluster)
-                let suggestion = EventSuggestion(
-                    groupID: groupID,
-                    suggestedName: suggestedName,
-                    source: suggestedName == nil ? .timeCluster : .sourceFolder,
-                    confidence: suggestedName == nil ? .low : .medium
-                )
-
                 for candidate in cluster {
-                    suggestionsByPath[candidate.sourcePath] = suggestion
+                    // Only the file's own folder: the others in the cluster say
+                    // nothing about where this one belongs.
+                    let folderName = sourceFolderName(for: candidate, chosenFolders: chosen)
+                    let suggestedName = folderName.flatMap { isGenericFolderName($0) ? nil : $0 }
+                    suggestionsByPath[candidate.sourcePath] = EventSuggestion(
+                        groupID: groupID,
+                        suggestedName: suggestedName,
+                        source: suggestedName == nil ? .timeCluster : .sourceFolder,
+                        confidence: suggestedName == nil ? .low : .medium
+                    )
                 }
             }
         }
@@ -527,40 +532,49 @@ public enum EventSuggestionEngine {
         return suggestionsByPath
     }
 
-    private static func bestSourceFolderName(for cluster: [EventSuggestionCandidate]) -> String? {
-        var counts: [String: Int] = [:]
-        for candidate in cluster {
-            let name = sourceFolderName(sourcePath: candidate.sourcePath, sourceRoot: candidate.sourceRoot)
-            guard let name, !isGenericFolderName(name) else { continue }
-            counts[name, default: 0] += 1
-        }
-
-        return counts
-            .sorted {
-                if $0.value == $1.value {
-                    return $0.key.localizedCaseInsensitiveCompare($1.key) == .orderedAscending
-                }
-                return $0.value > $1.value
-            }
-            .first?
-            .key
-    }
-
-    private static func sourceFolderName(sourcePath: String, sourceRoot: String) -> String? {
-        let parentURL = URL(fileURLWithPath: sourcePath)
+    private static func sourceFolderName(
+        for candidate: EventSuggestionCandidate,
+        chosenFolders: Set<String>
+    ) -> String? {
+        let parentURL = URL(fileURLWithPath: candidate.sourcePath)
             .deletingLastPathComponent()
             .standardizedFileURL
-        let rootURL = URL(fileURLWithPath: sourceRoot, isDirectory: true)
-            .standardizedFileURL
 
-        guard parentURL.path != rootURL.path else { return nil }
+        guard parentURL.path != standardizedDirectoryPath(candidate.sourceRoot),
+              !chosenFolders.contains(parentURL.path)
+        else { return nil }
         let name = parentURL.lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
         return name.isEmpty ? nil : name
     }
 
-    private static func isGenericFolderName(_ value: String) -> Bool {
-        genericFolderNames.contains(value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+    private static func standardizedDirectoryPath(_ path: String) -> String {
+        URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL.path
     }
+
+    private static func isGenericFolderName(_ value: String) -> Bool {
+        let name = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            .precomposedStringWithCanonicalMapping
+            .lowercased()
+        return genericFolderNames.contains(name) || isTakeoutYearFolderName(name)
+    }
+
+    /// Google Takeout's per-year folders, "Photos from 2019" and its
+    /// translations (`name` is lowercased).
+    private static func isTakeoutYearFolderName(_ name: String) -> Bool {
+        takeoutYearFolderPrefixes.contains { prefix in
+            guard name.hasPrefix(prefix) else { return false }
+            let year = name.dropFirst(prefix.count)
+            return year.count == 4 && year.allSatisfy { $0.isASCII && $0.isNumber }
+        }
+    }
+
+    /// English, German, Spanish and Italian.
+    private static let takeoutYearFolderPrefixes = [
+        "photos from ",
+        "fotos von ",
+        "fotos de ",
+        "foto da ",
+    ]
 
     private static let genericFolderNames: Set<String> = [
         "dcim",

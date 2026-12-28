@@ -60,6 +60,18 @@ final class ChronoframeCoreBatchClockDateTests: XCTestCase {
         XCTAssertEqual(withoutModel.date, metadata.date)
     }
 
+    /// Nikon writes a longer make than the word its models start with
+    /// (chronoframe-planning#115).
+    func testCameraModelNameDropsAMakeTheModelAlreadyNames() {
+        XCTAssertEqual(CameraModelName.normalize(make: "NIKON CORPORATION", model: "NIKON Z 6"), "NIKON Z 6")
+        XCTAssertEqual(CameraModelName.normalize(make: "Canon", model: "Canon EOS R6"), "Canon EOS R6")
+        XCTAssertEqual(CameraModelName.normalize(make: "Apple", model: "iPhone 15"), "Apple iPhone 15")
+        XCTAssertEqual(CameraModelName.normalize(make: "SONY", model: "ILCE-7M4"), "SONY ILCE-7M4")
+        XCTAssertEqual(CameraModelName.normalize(make: "", model: "NIKON Z 6"), "NIKON Z 6")
+        XCTAssertEqual(CameraModelName.normalize(make: "GoPro", model: "GoPro"), "GoPro")
+        XCTAssertEqual(CameraModelName.normalize(make: "LG Electronics", model: "LGM-V300"), "LG Electronics LGM-V300")
+    }
+
     func testCameraModelNormalisationTrimsAndDoesNotRepeatTheMake() {
         XCTAssertEqual(CameraModelName.normalize(make: "  Canon ", model: "  EOS \t  R5\n"), "Canon EOS R5")
         XCTAssertEqual(CameraModelName.normalize(make: "Canon", model: "Canon EOS R5"), "Canon EOS R5")
