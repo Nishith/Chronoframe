@@ -85,7 +85,7 @@ final class PhotosCaptureDateTests: XCTestCase {
         }
         XCTAssertEqual(try Data(contentsOf: still), originalBytes[0])
         XCTAssertEqual(try Data(contentsOf: movie), originalBytes[1])
-        let pairs = await DeduplicatePairDetector.detectPairs(in: finalReceipt.transfers.map(\.dest), includeLivePhotos: true)
+        let pairs = await DeduplicatePairDetector.detectPairResult(in: finalReceipt.transfers.map(\.dest), includeLivePhotos: true).pairs
         XCTAssertEqual(pairs.count, 2, "Final renamed files must still pair by their embedded identifiers")
     }
 

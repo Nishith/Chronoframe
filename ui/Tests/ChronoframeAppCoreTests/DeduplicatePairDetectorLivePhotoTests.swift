@@ -185,10 +185,10 @@ final class DeduplicatePairDetectorLivePhotoTests: XCTestCase {
         try writeOnePixelHEIC(at: heicURL, contentIdentifier: "84211230-1F4C-4ADD-8AAA-D6FAC5B59A2A")
         try writeQuickTimeMovie(at: movURL, contentIdentifier: "non-matching-identifier")
 
-        let pairs = await DeduplicatePairDetector.detectPairs(
+        let pairs = await DeduplicatePairDetector.detectPairResult(
             in: [heicURL.path, movURL.path],
             includeLivePhotos: true
-        )
+        ).pairs
         XCTAssertNil(pairs[heicURL.path])
         XCTAssertNil(pairs[movURL.path])
     }
@@ -202,10 +202,10 @@ final class DeduplicatePairDetectorLivePhotoTests: XCTestCase {
         let movURL = siblingDir.appendingPathComponent("IMG_0002.mov")
         try writeQuickTimeMovie(at: movURL, contentIdentifier: "84211230-1F4C-4ADD-8AAA-D6FAC5B59A2A")
 
-        let pairs = await DeduplicatePairDetector.detectPairs(
+        let pairs = await DeduplicatePairDetector.detectPairResult(
             in: [heicURL.path, movURL.path],
             includeLivePhotos: true
-        )
+        ).pairs
         XCTAssertNil(pairs[heicURL.path])
         XCTAssertNil(pairs[movURL.path])
     }

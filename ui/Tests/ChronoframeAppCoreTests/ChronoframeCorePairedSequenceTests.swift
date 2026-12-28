@@ -206,7 +206,7 @@ final class ChronoframeCorePairedSequenceTests: XCTestCase {
             XCTAssertEqual(try stem(ofSourceNamed: "103000.CR3"), try stem(ofSourceNamed: "103000.JPG"))
             XCTAssertNotEqual(try stem(ofSourceNamed: "103001.JPG"), try stem(ofSourceNamed: "103000.JPG"))
 
-            let pairs = await DeduplicatePairDetector.detectPairs(in: destinations, includeLivePhotos: false)
+            let pairs = await DeduplicatePairDetector.detectPairResult(in: destinations, includeLivePhotos: false).pairs
             let rawDestination = try XCTUnwrap(destinations.first { $0.hasSuffix(".CR3") })
             XCTAssertEqual(pairs[rawDestination]?.kind, .rawJpeg, "the organized RAW and JPEG must still be a pair")
             XCTAssertEqual(Set(pairs.keys).count, 2)

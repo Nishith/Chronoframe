@@ -21,7 +21,7 @@ final class DeduplicatePairDetectorTests: XCTestCase {
             "/dest/IMG_0002.JPG",
         ]
 
-        let pairs = await DeduplicatePairDetector.detectPairs(in: paths, includeLivePhotos: false)
+        let pairs = await DeduplicatePairDetector.detectPairResult(in: paths, includeLivePhotos: false).pairs
 
         XCTAssertEqual(pairs.count, 2)
         XCTAssertEqual(pairs["/dest/IMG_0001.JPG"]?.primaryPath, "/dest/IMG_0001.CR2")
@@ -40,7 +40,7 @@ final class DeduplicatePairDetectorTests: XCTestCase {
             "/dest/panasonic/P1000420.jpeg",
         ]
 
-        let pairs = await DeduplicatePairDetector.detectPairs(in: paths, includeLivePhotos: false)
+        let pairs = await DeduplicatePairDetector.detectPairResult(in: paths, includeLivePhotos: false).pairs
 
         XCTAssertEqual(pairs["/dest/canon/IMG_1001.CR3"]?.secondaryPath, "/dest/canon/IMG_1001.JPG")
         XCTAssertEqual(pairs["/dest/canon/IMG_1001.JPG"]?.primaryPath, "/dest/canon/IMG_1001.CR3")
@@ -50,7 +50,7 @@ final class DeduplicatePairDetectorTests: XCTestCase {
 
     func testLivePhotoPairingDisabledDoesNotLoadMovieMetadata() async {
         let loader = RecordingMetadataLoader()
-        _ = await DeduplicatePairDetector.detectPairs(
+        _ = await DeduplicatePairDetector.detectPairResult(
             in: ["/dest/IMG.HEIC", "/dest/IMG.MOV"],
             includeLivePhotos: false,
             movieMetadataLoader: loader

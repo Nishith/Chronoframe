@@ -65,18 +65,6 @@ public enum DeduplicatePairDetector {
     /// Scan the given paths and return a map from path → partner path for
     /// every detected pair. Paths that have no partner are absent from the
     /// map. Each pair's two members both appear as keys (mutual link).
-    public static func detectPairs(
-        in paths: [String],
-        includeLivePhotos: Bool,
-        movieMetadataLoader: any LivePhotoMetadataLoading = BoundedLivePhotoMetadataLoader()
-    ) async -> [String: Pair] {
-        await detectPairResult(
-            in: paths,
-            includeLivePhotos: includeLivePhotos,
-            movieMetadataLoader: movieMetadataLoader
-        ).pairs
-    }
-
     public static func detectPairResult(
         in paths: [String],
         includeLivePhotos: Bool,

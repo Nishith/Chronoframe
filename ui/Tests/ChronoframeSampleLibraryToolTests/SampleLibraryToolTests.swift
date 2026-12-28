@@ -220,10 +220,10 @@ final class SampleLibraryToolTests: XCTestCase {
 
     func testRawAndJpegArePairedAndBurstFramesAreCloseButDistinct() async throws {
         try generate()
-        let pairs = await DeduplicatePairDetector.detectPairs(
+        let pairs = await DeduplicatePairDetector.detectPairResult(
             in: SampleLibrarySpec.entries.map { url($0.path).path },
             includeLivePhotos: false
-        )
+        ).pairs
         let pair = try XCTUnwrap(pairs[url("Leica/L1000042.DNG").path])
         XCTAssertEqual(pair.kind, .rawJpeg)
         XCTAssertEqual(Set([pair.primaryPath, pair.secondaryPath]), [url("Leica/L1000042.DNG").path, url("Leica/L1000042.JPG").path])
