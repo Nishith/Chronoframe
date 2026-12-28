@@ -29,11 +29,11 @@ final class SwiftOrganizerEngineIntegrationTests: XCTestCase {
         try FileManager.default.createDirectory(at: destinationURL, withIntermediateDirectories: true)
 
         let database = try OrganizerDatabase(url: destinationURL.appendingPathComponent(".organize_cache.db"))
-        try database.enqueueJobs([
-            CopyJobRecord(
+        try database.enqueueQueuedJobs([
+            QueuedCopyJob(
                 sourcePath: "/tmp/a.jpg",
                 destinationPath: "/tmp/b.jpg",
-                identity: FileIdentity(size: 1, digest: "pending"),
+                hash: "1_pending",
                 status: .pending
             )
         ])

@@ -742,18 +742,6 @@ public final class OrganizerDatabase: @unchecked Sendable {
         try saveRawCacheRecords(records.map(RawFileCacheRecord.init(cacheRecord:)))
     }
 
-    public func deleteCacheRecord(namespace: CacheNamespace, path: String) throws {
-        let statement = try prepare("DELETE FROM FileCache WHERE id = ? AND path = ?")
-        defer { sqlite3_finalize(statement) }
-
-        sqlite3_bind_int(statement, 1, Int32(namespace.rawValue))
-        sqlite3_bind_text(statement, 2, path, -1, Self.sqliteTransient)
-
-        guard sqlite3_step(statement) == SQLITE_DONE else {
-            throw OrganizerDatabaseError.stepFailed(lastErrorMessage())
-        }
-    }
-
     public func clearCache(namespace: CacheNamespace? = nil) throws {
         if let namespace {
             let statement = try prepare("DELETE FROM FileCache WHERE id = ?")
@@ -860,10 +848,6 @@ public final class OrganizerDatabase: @unchecked Sendable {
                 )
             }
         )
-    }
-
-    public func enqueueJobs(_ jobs: [CopyJobRecord]) throws {
-        try enqueueQueuedJobs(jobs.map(QueuedCopyJob.init(copyJob:)))
     }
 
     public func loadQueuedJobs(
@@ -1108,47 +1092,6 @@ public final class OrganizerDatabase: @unchecked Sendable {
         }
 
         return overrides
-    }
-
-    public func loadReviewOverride(identity: FileIdentity, sourcePath: String) throws -> ReviewOverride? {
-        let statement = try prepare(
-            "SELECT identity, source_path, capture_date, event_name, updated_at, date_conflict_accepted, batch_id, bucket_tz_offset, date_conflict_accepted_source FROM ReviewOverrides WHERE identity = ? AND source_path = ?"
-        )
-        defer { sqlite3_finalize(statement) }
-
-        sqlite3_bind_text(statement, 1, identity.rawValue, -1, Self.sqliteTransient)
-        sqlite3_bind_text(statement, 2, sourcePath, -1, Self.sqliteTransient)
-
-        let stepResult = sqlite3_step(statement)
-        guard stepResult == SQLITE_ROW else {
-            if stepResult == SQLITE_DONE {
-                return nil
-            }
-            throw OrganizerDatabaseError.stepFailed(lastErrorMessage())
-        }
-
-        let captureDate: Date?
-        if sqlite3_column_type(statement, 2) == SQLITE_NULL {
-            captureDate = nil
-        } else {
-            captureDate = Date(timeIntervalSince1970: sqlite3_column_double(statement, 2))
-        }
-
-        return ReviewOverride(
-            identity: identity,
-            sourcePath: sourcePath,
-            captureDate: captureDate,
-            eventName: Self.sqliteString(statement, column: 3),
-            dateConflictAccepted: sqlite3_column_int(statement, 5) != 0,
-            dateConflictAcceptedSource: Self.sqliteString(statement, column: 8).flatMap(DateResolutionSource.init(rawValue:)),
-            updatedAt: sqlite3_column_type(statement, 4) == SQLITE_NULL
-                ? Date(timeIntervalSince1970: 0)
-                : Date(timeIntervalSince1970: sqlite3_column_double(statement, 4)),
-            bucketTimeZoneOffsetSeconds: sqlite3_column_type(statement, 7) == SQLITE_NULL
-                ? nil
-                : Int(sqlite3_column_int64(statement, 7)),
-            batchID: Self.sqliteString(statement, column: 6).flatMap { UUID(uuidString: $0) }
-        )
     }
 
     public func saveReviewOverride(_ override: ReviewOverride) throws {

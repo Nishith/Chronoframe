@@ -101,9 +101,12 @@ final class ChronoframeCoreEngineDomainModelsTests: XCTestCase {
             identity: identity,
             status: .failed
         )
-        let queued = QueuedCopyJob(copyJob: job)
-        XCTAssertEqual(queued.hash, "10_aa")
-        XCTAssertEqual(queued.status, .failed)
+        let queued = QueuedCopyJob(
+            sourcePath: "/s",
+            destinationPath: "/d",
+            hash: "10_aa",
+            status: .failed
+        )
         XCTAssertEqual(queued.parsedIdentity, identity)
         let typed = try XCTUnwrap(queued.typedRecord)
         XCTAssertEqual(typed, job)

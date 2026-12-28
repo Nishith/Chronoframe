@@ -213,19 +213,6 @@ public struct QueuedCopyJob: Equatable, Codable, Sendable {
         self.mutationState = mutationState
     }
 
-    public init(copyJob: CopyJobRecord) {
-        self.init(
-            sourcePath: copyJob.sourcePath,
-            destinationPath: copyJob.destinationPath,
-            hash: copyJob.identityString,
-            status: copyJob.status,
-            runID: copyJob.runID,
-            intendedDestinationPath: copyJob.intendedDestinationPath,
-            actualDestinationPath: copyJob.actualDestinationPath,
-            mutationState: copyJob.mutationState
-        )
-    }
-
     public init(plannedTransfer: PlannedTransfer, status: CopyJobStatus = .pending) {
         self.init(
             sourcePath: plannedTransfer.sourcePath,

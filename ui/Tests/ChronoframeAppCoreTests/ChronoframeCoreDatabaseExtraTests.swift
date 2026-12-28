@@ -129,7 +129,7 @@ final class ChronoframeCoreDatabaseExtraTests: XCTestCase {
         }
     }
 
-    // MARK: - clearPendingJobs / clearAllJobs / updateJobStatus / deleteCacheRecord / clearCache
+    // MARK: - clearPendingJobs / clearAllJobs / updateJobStatus / clearCache
 
     func testJobLifecycleMethodsExecuteAgainstFreshDatabase() throws {
         let db = try makeDatabase()
@@ -150,7 +150,7 @@ final class ChronoframeCoreDatabaseExtraTests: XCTestCase {
         XCTAssertEqual(try db.queuedJobCount(), 0)
     }
 
-    func testDeleteCacheRecordAndClearCacheRespectNamespace() throws {
+    func testClearCacheRespectsNamespace() throws {
         let db = try makeDatabase()
         try db.saveCacheRecords([
             FileCacheRecord(
@@ -169,12 +169,9 @@ final class ChronoframeCoreDatabaseExtraTests: XCTestCase {
             ),
         ])
 
-        try db.deleteCacheRecord(namespace: .source, path: "/src/a.jpg")
-        XCTAssertEqual(try db.cacheRecordCount(namespace: .source), 0)
-        XCTAssertEqual(try db.cacheRecordCount(namespace: .destination), 1)
-
         try db.clearCache(namespace: .destination)
         XCTAssertEqual(try db.cacheRecordCount(namespace: .destination), 0)
+        XCTAssertEqual(try db.cacheRecordCount(namespace: .source), 1)
 
         try db.saveCacheRecords([
             FileCacheRecord(
@@ -234,7 +231,7 @@ final class ChronoframeCoreDatabaseExtraTests: XCTestCase {
         }
     }
 
-    // MARK: - ReviewOverride lifecycle (covers loadReviewOverride + nil branches)
+    // MARK: - ReviewOverride lifecycle (covers nil-column branches)
 
     func testReviewOverrideSaveLoadAndDelete() throws {
         let db = try makeDatabase("reviews.db")
@@ -296,12 +293,6 @@ final class ChronoframeCoreDatabaseExtraTests: XCTestCase {
         try db.saveReviewOverride(empty)
         XCTAssertNil(try db.loadReviewOverride(identity: identity, sourcePath: "/src/a.jpg"))
         XCTAssertTrue(try db.loadReviewOverrides().isEmpty)
-    }
-
-    func testLoadReviewOverrideReturnsNilForMissingRow() throws {
-        let db = try makeDatabase()
-        let identity = FileIdentity(size: 1, digest: "a")
-        XCTAssertNil(try db.loadReviewOverride(identity: identity, sourcePath: "/no/such"))
     }
 
     // MARK: - destinationIndexSnapshot via database

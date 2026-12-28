@@ -1517,17 +1517,17 @@ final class RunSessionStoreTests: XCTestCase {
     func testConfirmPromptStartFreshClearsStaleQueueBeforeTransfer() async throws {
         let dbURL = tempDestinationURL.appendingPathComponent(".organize_cache.db")
         let database = try OrganizerDatabase(url: dbURL)
-        try database.enqueueJobs([
-            CopyJobRecord(
+        try database.enqueueQueuedJobs([
+            QueuedCopyJob(
                 sourcePath: "/src/stale-a.jpg",
                 destinationPath: "/dst/stale-a.jpg",
-                identity: FileIdentity(size: 1, digest: "a"),
+                hash: "1_a",
                 status: .pending
             ),
-            CopyJobRecord(
+            QueuedCopyJob(
                 sourcePath: "/src/stale-b.jpg",
                 destinationPath: "/dst/stale-b.jpg",
-                identity: FileIdentity(size: 2, digest: "b"),
+                hash: "2_b",
                 status: .copied
             ),
         ])

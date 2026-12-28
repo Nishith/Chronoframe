@@ -122,18 +122,18 @@ final class ChronoframeCoreDatabaseTests: XCTestCase {
         let database = try OrganizerDatabase(url: temporaryDirectoryURL.appendingPathComponent(".organize_cache.db"))
         defer { database.close() }
 
-        try database.enqueueJobs(
+        try database.enqueueQueuedJobs(
             [
-                CopyJobRecord(
+                QueuedCopyJob(
                     sourcePath: "/src/a.jpg",
                     destinationPath: "/dst/a.jpg",
-                    identity: FileIdentity(size: 4, digest: "job-a"),
+                    hash: "4_job-a",
                     status: .pending
                 ),
-                CopyJobRecord(
+                QueuedCopyJob(
                     sourcePath: "/src/b.jpg",
                     destinationPath: "/dst/b.jpg",
-                    identity: FileIdentity(size: 5, digest: "job-b"),
+                    hash: "5_job-b",
                     status: .pending
                 ),
             ]
