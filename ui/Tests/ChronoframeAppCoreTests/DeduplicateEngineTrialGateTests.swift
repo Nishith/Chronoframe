@@ -676,10 +676,6 @@ private final class StubTrashOperations: DeduplicateFileOperations, @unchecked S
         self.trashRoot = trashRoot
     }
 
-    func removeItem(at url: URL) throws {
-        try FileManager.default.removeItem(at: url)
-    }
-
     func trashItem(at url: URL) throws -> URL? {
         try FileManager.default.createDirectory(at: trashRoot, withIntermediateDirectories: true)
         let trashURL = trashRoot.appendingPathComponent("\(UUID().uuidString)-\(url.lastPathComponent)")

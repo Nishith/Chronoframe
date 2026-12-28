@@ -419,11 +419,6 @@ private final class RecordingFileOperations: DeduplicateFileOperations, @uncheck
         }
     }
 
-    func removeItem(at url: URL) throws {
-        record()
-        try FileManager.default.removeItem(at: url)
-    }
-
     func trashItem(at url: URL) throws -> URL? {
         record(trash: true)
         try FileManager.default.createDirectory(at: trashRoot, withIntermediateDirectories: true)

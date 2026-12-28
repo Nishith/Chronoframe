@@ -3428,30 +3428,20 @@ private final class FeaturePrintRequestLog: @unchecked Sendable {
 
 private final class MockDeduplicateFileOperations: DeduplicateFileOperations, @unchecked Sendable {
     private let trashRoot: URL?
-    private let removeErrors: [String: TestDedupeFileError]
     private let trashErrors: [String: TestDedupeFileError]
     private let moveErrors: [String: TestDedupeFileError]
     private let afterTrash: @Sendable (URL) -> Void
 
     init(
         trashRoot: URL? = nil,
-        removeErrors: [String: TestDedupeFileError] = [:],
         trashErrors: [String: TestDedupeFileError] = [:],
         moveErrors: [String: TestDedupeFileError] = [:],
         afterTrash: @escaping @Sendable (URL) -> Void = { _ in }
     ) {
         self.trashRoot = trashRoot
-        self.removeErrors = removeErrors
         self.trashErrors = trashErrors
         self.moveErrors = moveErrors
         self.afterTrash = afterTrash
-    }
-
-    func removeItem(at url: URL) throws {
-        if let error = removeErrors[url.path] {
-            throw error
-        }
-        try FileManager.default.removeItem(at: url)
     }
 
     func trashItem(at url: URL) throws -> URL? {

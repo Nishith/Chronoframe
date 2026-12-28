@@ -524,10 +524,6 @@ final class TrialRunIdentityTests: XCTestCase {
 private struct TrialRunIdentityFileOperations: DeduplicateFileOperations {
     let trashRoot: URL
 
-    func removeItem(at url: URL) throws {
-        try FileManager.default.removeItem(at: url)
-    }
-
     func trashItem(at url: URL) throws -> URL? {
         try FileManager.default.createDirectory(at: trashRoot, withIntermediateDirectories: true)
         let destination = trashRoot.appendingPathComponent(url.lastPathComponent)

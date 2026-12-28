@@ -1397,7 +1397,6 @@ public enum DeduplicateReceiptValidationError: LocalizedError, Equatable {
 }
 
 protocol DeduplicateFileOperations: Sendable {
-    func removeItem(at url: URL) throws
     func trashItem(at url: URL) throws -> URL?
     func moveItem(at sourceURL: URL, to destinationURL: URL) throws
     func createDirectory(at url: URL, withIntermediateDirectories createIntermediates: Bool) throws
@@ -1425,10 +1424,6 @@ extension DeduplicateFileOperations {
 }
 
 private struct FileManagerDeduplicateFileOperations: DeduplicateFileOperations {
-    func removeItem(at url: URL) throws {
-        try FileManager.default.removeItem(at: url)
-    }
-
     func trashItem(at url: URL) throws -> URL? {
         var trashURL: NSURL?
         try FileManager.default.trashItem(at: url, resultingItemURL: &trashURL)

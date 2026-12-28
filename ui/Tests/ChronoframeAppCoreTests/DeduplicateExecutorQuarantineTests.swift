@@ -17,7 +17,6 @@ final class DeduplicateExecutorQuarantineTests: XCTestCase {
 
         init(root: URL) { self.root = root }
 
-        func removeItem(at url: URL) throws { try FileManager.default.removeItem(at: url) }
         func createDirectory(at url: URL, withIntermediateDirectories createIntermediates: Bool) throws {
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: createIntermediates)
         }

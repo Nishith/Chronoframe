@@ -188,10 +188,6 @@ private final class TrashThenBreakJournalFileOps: DeduplicateFileOperations, @un
         try? FileManager.default.createDirectory(at: fakeTrash, withIntermediateDirectories: true)
     }
 
-    func removeItem(at url: URL) throws {
-        try FileManager.default.removeItem(at: url)
-    }
-
     func trashItem(at url: URL) throws -> URL? {
         let destination = fakeTrash.appendingPathComponent(url.lastPathComponent)
         try FileManager.default.moveItem(at: url, to: destination)
@@ -246,10 +242,6 @@ private final class MovingFileOpsThatRevokeLogsAfterFirstTrash: DeduplicateFileO
         self.logsDirectory = logsDirectory
         self.fakeTrash = tempDirectory.appendingPathComponent("fake-trash", isDirectory: true)
         try? FileManager.default.createDirectory(at: fakeTrash, withIntermediateDirectories: true)
-    }
-
-    func removeItem(at url: URL) throws {
-        try FileManager.default.removeItem(at: url)
     }
 
     func trashItem(at url: URL) throws -> URL? {
