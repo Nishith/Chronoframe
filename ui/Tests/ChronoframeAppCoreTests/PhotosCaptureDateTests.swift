@@ -413,8 +413,6 @@ final class PhotosCaptureDateTests: XCTestCase {
         XCTAssertEqual(receipt.sourceDateHints.values.first?.resolvedDate, .unknown)
         let configuration = RunConfiguration(mode: .preview, sourcePath: staging.path, sourceDateHints: receipt.sourceDateHints)
         XCTAssertEqual(try JSONDecoder().decode(RunConfiguration.self, from: JSONEncoder().encode(configuration)), configuration)
-        let legacy = try JSONDecoder().decode(RunConfiguration.self, from: Data(#"{"mode":"preview"}"#.utf8))
-        XCTAssertEqual(legacy.sourceDateHints, [:])
     }
 
     private func writeStill(at url: URL, date: String?, offset: String?) throws {

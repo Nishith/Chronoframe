@@ -156,14 +156,7 @@ final class CompanionPreviewTests: XCTestCase {
         }
     }
 
-    func testRunMetricsDecodesWithoutCompanionCounts() throws {
-        let old = Data(#"{"discoveredCount":4,"plannedCount":3,"copiedCount":2}"#.utf8)
-        let decoded = try JSONDecoder().decode(RunMetrics.self, from: old)
-        XCTAssertEqual(decoded.plannedCount, 3)
-        XCTAssertEqual(decoded.plannedCompanionCount, 0)
-        XCTAssertEqual(decoded.copiedCompanionCount, 0)
-        XCTAssertEqual(decoded.unresolvedCompanionCount, 0)
-
+    func testRunMetricsCompanionCountsRoundTrip() throws {
         let roundTrip = try JSONDecoder().decode(
             RunMetrics.self,
             from: JSONEncoder().encode(RunMetrics(plannedCompanionCount: 2, copiedCompanionCount: 1, unresolvedCompanionCount: 3))

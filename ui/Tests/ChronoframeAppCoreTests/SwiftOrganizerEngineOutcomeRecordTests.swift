@@ -255,10 +255,7 @@ final class SwiftOrganizerEngineOutcomeRecordTests: XCTestCase {
         XCTAssertEqual(record.items.first { $0.sourcePath == file.path }?.photosAssetIdentifier, "ASSET-2")
     }
 
-    func testRunConfigurationDecodesWithoutAssetIdentifiers() throws {
-        let legacy = try JSONDecoder().decode(RunConfiguration.self, from: Data(#"{"mode":"transfer"}"#.utf8))
-        XCTAssertEqual(legacy.sourceAssetIdentifiers, [:])
-
+    func testRunConfigurationAssetIdentifiersRoundTrip() throws {
         var configuration = RunConfiguration(mode: .transfer)
         configuration.sourceAssetIdentifiers = ["/staging/a.jpg": "ASSET-3"]
         let decoded = try JSONDecoder().decode(RunConfiguration.self, from: JSONEncoder().encode(configuration))

@@ -169,21 +169,6 @@ public struct DateHistogramBucket: Equatable, Codable, Sendable, Identifiable {
         self.plannedCount = plannedCount
         self.samplePaths = samplePaths
     }
-
-    private enum CodingKeys: String, CodingKey {
-        case key
-        case plannedCount
-        case samplePaths
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.key = try container.decode(String.self, forKey: .key)
-        self.plannedCount = try container.decode(Int.self, forKey: .plannedCount)
-        // samplePaths is new in this build; older receipts/snapshots may not
-        // carry it. Decode defensively so older artifacts still parse.
-        self.samplePaths = try container.decodeIfPresent([String].self, forKey: .samplePaths) ?? []
-    }
 }
 
 public struct RunMetrics: Equatable, Codable, Sendable {
@@ -262,42 +247,6 @@ public struct RunMetrics: Equatable, Codable, Sendable {
         self.unresolvedCompanionCount = unresolvedCompanionCount
         self.newFilesByMonth = newFilesByMonth
     }
-
-    private enum CodingKeys: String, CodingKey {
-        case discoveredCount, plannedCount, alreadyInDestinationCount, duplicateCount,
-             hashErrorCount, copiedCount, failedCount, errorCount, bytesCopied, bytesTotal,
-             speedMBps, etaSeconds,
-             revertedCount, skippedCount, missingCount, unavailableCount, movedCount,
-             dateHistogram,
-             plannedCompanionCount, copiedCompanionCount, unresolvedCompanionCount,
-             newFilesByMonth
-    }
-
-    public init(from decoder: Decoder) throws {
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.discoveredCount = try c.decodeIfPresent(Int.self, forKey: .discoveredCount) ?? 0
-        self.plannedCount = try c.decodeIfPresent(Int.self, forKey: .plannedCount) ?? 0
-        self.alreadyInDestinationCount = try c.decodeIfPresent(Int.self, forKey: .alreadyInDestinationCount) ?? 0
-        self.duplicateCount = try c.decodeIfPresent(Int.self, forKey: .duplicateCount) ?? 0
-        self.hashErrorCount = try c.decodeIfPresent(Int.self, forKey: .hashErrorCount) ?? 0
-        self.copiedCount = try c.decodeIfPresent(Int.self, forKey: .copiedCount) ?? 0
-        self.failedCount = try c.decodeIfPresent(Int.self, forKey: .failedCount) ?? 0
-        self.errorCount = try c.decodeIfPresent(Int.self, forKey: .errorCount) ?? 0
-        self.bytesCopied = try c.decodeIfPresent(Int64.self, forKey: .bytesCopied) ?? 0
-        self.bytesTotal = try c.decodeIfPresent(Int64.self, forKey: .bytesTotal) ?? 0
-        self.speedMBps = try c.decodeIfPresent(Double.self, forKey: .speedMBps) ?? 0
-        self.etaSeconds = try c.decodeIfPresent(Double.self, forKey: .etaSeconds)
-        self.revertedCount = try c.decodeIfPresent(Int.self, forKey: .revertedCount) ?? 0
-        self.skippedCount = try c.decodeIfPresent(Int.self, forKey: .skippedCount) ?? 0
-        self.missingCount = try c.decodeIfPresent(Int.self, forKey: .missingCount) ?? 0
-        self.unavailableCount = try c.decodeIfPresent(Int.self, forKey: .unavailableCount) ?? 0
-        self.movedCount = try c.decodeIfPresent(Int.self, forKey: .movedCount) ?? 0
-        self.dateHistogram = try c.decodeIfPresent([DateHistogramBucket].self, forKey: .dateHistogram) ?? []
-        self.plannedCompanionCount = try c.decodeIfPresent(Int.self, forKey: .plannedCompanionCount) ?? 0
-        self.copiedCompanionCount = try c.decodeIfPresent(Int.self, forKey: .copiedCompanionCount) ?? 0
-        self.unresolvedCompanionCount = try c.decodeIfPresent(Int.self, forKey: .unresolvedCompanionCount) ?? 0
-        self.newFilesByMonth = try c.decodeIfPresent([String: Int].self, forKey: .newFilesByMonth) ?? [:]
-    }
 }
 
 public struct RunArtifactPaths: Equatable, Codable, Sendable {
@@ -366,25 +315,6 @@ public struct RunConfiguration: Equatable, Codable, Sendable {
         self.eventSuggestionMode = eventSuggestionMode
         self.sourceDateHints = sourceDateHints
         self.sourceAssetIdentifiers = sourceAssetIdentifiers
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case mode, sourcePath, destinationPath, profileName, verifyCopies, parallelTransferEnabled, workerCount, folderStructure, eventSuggestionMode, sourceDateHints, sourceAssetIdentifiers
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.mode = try container.decode(RunMode.self, forKey: .mode)
-        self.sourcePath = try container.decodeIfPresent(String.self, forKey: .sourcePath) ?? ""
-        self.destinationPath = try container.decodeIfPresent(String.self, forKey: .destinationPath) ?? ""
-        self.profileName = try container.decodeIfPresent(String.self, forKey: .profileName)
-        self.verifyCopies = try container.decodeIfPresent(Bool.self, forKey: .verifyCopies) ?? true
-        self.parallelTransferEnabled = try container.decodeIfPresent(Bool.self, forKey: .parallelTransferEnabled) ?? false
-        self.workerCount = try container.decodeIfPresent(Int.self, forKey: .workerCount) ?? 8
-        self.folderStructure = try container.decodeIfPresent(FolderStructure.self, forKey: .folderStructure) ?? .yyyyMMDD
-        self.eventSuggestionMode = try container.decodeIfPresent(EventSuggestionMode.self, forKey: .eventSuggestionMode) ?? .off
-        self.sourceDateHints = try container.decodeIfPresent([String: SourceDateHint].self, forKey: .sourceDateHints) ?? [:]
-        self.sourceAssetIdentifiers = try container.decodeIfPresent([String: String].self, forKey: .sourceAssetIdentifiers) ?? [:]
     }
 }
 

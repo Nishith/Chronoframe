@@ -436,19 +436,6 @@ public struct ReviewOverride: Equatable, Codable, Sendable {
         self.batchID = batchID
     }
 
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        identity = try container.decode(FileIdentity.self, forKey: .identity)
-        sourcePath = try container.decode(String.self, forKey: .sourcePath)
-        captureDate = try container.decodeIfPresent(Date.self, forKey: .captureDate)
-        eventName = try container.decodeIfPresent(String.self, forKey: .eventName)
-        dateConflictAccepted = try container.decodeIfPresent(Bool.self, forKey: .dateConflictAccepted) ?? false
-        dateConflictAcceptedSource = try container.decodeIfPresent(DateResolutionSource.self, forKey: .dateConflictAcceptedSource)
-        updatedAt = try container.decode(Date.self, forKey: .updatedAt)
-        bucketTimeZoneOffsetSeconds = try container.decodeIfPresent(Int.self, forKey: .bucketTimeZoneOffsetSeconds)
-        batchID = try container.decodeIfPresent(UUID.self, forKey: .batchID)
-    }
-
     /// Whether a kept-date decision applies to `alternative`: the one it was
     /// made against, or, for a decision that recorded no source, any
     /// alternative that is not a Takeout offer. With no alternative there is

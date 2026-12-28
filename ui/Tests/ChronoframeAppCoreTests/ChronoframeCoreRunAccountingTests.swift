@@ -129,14 +129,7 @@ final class ChronoframeCoreRunAccountingTests: XCTestCase {
         XCTAssertEqual(roundTripped, withReceipt)
     }
 
-    func testRunMetricsDecodesWithoutNewFilesByMonth() throws {
-        let older = #"{"discoveredCount":4,"plannedCount":3}"#
-
-        let decoded = try JSONDecoder().decode(RunMetrics.self, from: Data(older.utf8))
-
-        XCTAssertEqual(decoded.discoveredCount, 4)
-        XCTAssertEqual(decoded.newFilesByMonth, [:])
-
+    func testRunMetricsNewFilesByMonthRoundTrips() throws {
         var metrics = RunMetrics()
         metrics.newFilesByMonth = ["2026-10": 12]
         let roundTripped = try JSONDecoder().decode(RunMetrics.self, from: JSONEncoder().encode(metrics))

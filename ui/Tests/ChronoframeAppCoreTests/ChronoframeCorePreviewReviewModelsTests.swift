@@ -115,22 +115,12 @@ final class ChronoframeCorePreviewReviewModelsTests: XCTestCase {
             )
         )
 
-        // Overrides and rows written before the field existed still decode.
-        let current = ReviewOverride(identity: identity, sourcePath: "/source/a.jpg", eventName: "Beach")
-        var legacyFields = try XCTUnwrap(
-            JSONSerialization.jsonObject(with: JSONEncoder().encode(current)) as? [String: Any]
-        )
-        legacyFields.removeValue(forKey: "dateConflictAccepted")
-        let legacyOverride = try JSONDecoder().decode(
-            ReviewOverride.self,
-            from: JSONSerialization.data(withJSONObject: legacyFields)
-        )
-        XCTAssertEqual(legacyOverride, current)
+        // Rows written before the field existed still decode.
         let legacyRow = #"{"sourcePath":"/source/a.jpg","dateSource":"photoMetadata","dateConfidence":"high","status":"ready","issues":[]}"#
         XCTAssertNil(try JSONDecoder().decode(PreviewReviewItem.self, from: Data(legacyRow.utf8)).dateConflictAccepted)
     }
 
-    func testReviewOverrideDecodesWithoutOffsetOrBatchID() throws {
+    func testReviewOverrideRoundTripsOffsetAndBatchID() throws {
         let identity = FileIdentity(size: 5, digest: "abc")
         let batchID = UUID()
         let current = ReviewOverride(
@@ -148,18 +138,6 @@ final class ChronoframeCorePreviewReviewModelsTests: XCTestCase {
         XCTAssertEqual(roundTripped, current)
         XCTAssertEqual(roundTripped.bucketTimeZoneOffsetSeconds, 18_000)
         XCTAssertEqual(roundTripped.batchID, batchID)
-
-        // JSON written before the fields existed decodes with both nil.
-        var legacyFields = try XCTUnwrap(
-            JSONSerialization.jsonObject(with: JSONEncoder().encode(current)) as? [String: Any]
-        )
-        legacyFields.removeValue(forKey: "bucketTimeZoneOffsetSeconds")
-        legacyFields.removeValue(forKey: "batchID")
-        let legacy = try JSONDecoder().decode(ReviewOverride.self, from: JSONSerialization.data(withJSONObject: legacyFields))
-        XCTAssertNil(legacy.bucketTimeZoneOffsetSeconds)
-        XCTAssertNil(legacy.batchID)
-        XCTAssertEqual(legacy.captureDate, current.captureDate)
-        XCTAssertEqual(legacy.eventName, "Beach")
 
         // The memberwise initializer defaults both to nil, so existing call sites are unchanged.
         let plain = ReviewOverride(identity: identity, sourcePath: "/source/a.jpg", eventName: "Beach")

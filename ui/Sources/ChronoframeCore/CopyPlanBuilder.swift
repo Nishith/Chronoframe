@@ -77,21 +77,6 @@ public struct CopyPlanResult: Equatable, Codable, Sendable {
         self.unresolvedCompanions = unresolvedCompanions
     }
 
-    private enum CodingKeys: String, CodingKey {
-        case transfers, counts, warningMessages, sequenceState, infoMessages, dateHistogram, unresolvedCompanions
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.transfers = try container.decode([PlannedTransfer].self, forKey: .transfers)
-        self.counts = try container.decode(CopyPlanCounts.self, forKey: .counts)
-        self.warningMessages = try container.decodeIfPresent([String].self, forKey: .warningMessages) ?? []
-        self.sequenceState = try container.decode(SequenceCounterState.self, forKey: .sequenceState)
-        self.infoMessages = try container.decodeIfPresent([String].self, forKey: .infoMessages) ?? []
-        self.dateHistogram = try container.decodeIfPresent([DateHistogramBucket].self, forKey: .dateHistogram) ?? []
-        self.unresolvedCompanions = try container.decodeIfPresent([UnresolvedCompanion].self, forKey: .unresolvedCompanions) ?? []
-    }
-
     public var transferCount: Int {
         transfers.count
     }
