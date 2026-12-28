@@ -11,17 +11,6 @@ import ChronoframeAppCore
 /// "high / medium / low" vocabulary (not the "Safe / Check / Risky" UI
 /// shorthand) so it reads consistently across surfaces.
 enum DeduplicateAccessibilityText {
-    // Built per call rather than cached in a `static let`: `ByteCountFormatter`
-    // is not `Sendable`, so a stored static would trip Swift 6 strict
-    // concurrency on this non-isolated enum. Label composition is not a hot
-    // path, so the allocation cost is negligible.
-    private static func formattedByteCount(_ byteCount: Int64) -> String {
-        let formatter = ByteCountFormatter()
-        formatter.allowedUnits = [.useMB, .useGB]
-        formatter.countStyle = .file
-        return formatter.string(fromByteCount: byteCount)
-    }
-
     // MARK: - Media-aware nouns
 
     /// Singular media noun ("photo" / "video" / "item") for a cluster — media-aware
@@ -276,7 +265,7 @@ enum DeduplicateAccessibilityText {
         cluster: DuplicateCluster,
         recoverableBytes: Int64
     ) -> String {
-        let bytes = formattedByteCount(recoverableBytes)
+        let bytes = DeduplicateByteCount.string(recoverableBytes)
         if let annotation = cluster.annotation {
             return String(localized: "\(String(bytes)) reclaimable. \(String(MatchReasonFormatter.oneLiner(annotation)))", bundle: .module)
         }

@@ -1222,13 +1222,6 @@ struct DeduplicateView: View {
         }
         return parts.joined(separator: " ")
     }
-
-    private var byteCountFormatter: ByteCountFormatter {
-        let formatter = ByteCountFormatter()
-        formatter.allowedUnits = [.useMB, .useGB]
-        formatter.countStyle = .file
-        return formatter
-    }
 }
 
 struct DeduplicateStatusCopy: Equatable {
@@ -1324,7 +1317,7 @@ extension DeduplicateView {
             // user toward the next step instead of printing that.
             return String(localized: "Accept a group's suggestion to select its extra copies.", bundle: .module)
         }
-        let formattedBytes = statusByteCountFormatter.string(fromByteCount: byteCount)
+        let formattedBytes = DeduplicateByteCount.string(byteCount)
         return String(localized: "≈ \(formattedBytes) recoverable", bundle: .module)
     }
 
@@ -1339,7 +1332,7 @@ extension DeduplicateView {
         let failed = summary.failedCount == 1
             ? String(localized: "1 item failed — see History for details.", bundle: .module)
             : String(localized: "\(summary.failedCount) items failed — see History for details.", bundle: .module)
-        let recovered = String(localized: "\(moved) · \(statusByteCountFormatter.string(fromByteCount: summary.bytesReclaimed)) recoverable", bundle: .module)
+        let recovered = String(localized: "\(moved) · \(DeduplicateByteCount.string(summary.bytesReclaimed)) recoverable", bundle: .module)
         return DeduplicateStatusCopy(
             message: (deferredFileCount ?? 0) > 0
                 ? recovered + "\n" + DeduplicateFooterCopy.waitingLine(deferredFileCount: deferredFileCount ?? 0)
@@ -1376,7 +1369,7 @@ extension DeduplicateView {
             : String(localized: "\(summary.failedCount) items could not be restored and were left as they are.", bundle: .module)
         let message: String?
         if summary.deletedCount > 0 {
-            message = String(localized: "\(restored) · \(statusByteCountFormatter.string(fromByteCount: summary.bytesReclaimed)) returned to the destination", bundle: .module)
+            message = String(localized: "\(restored) · \(DeduplicateByteCount.string(summary.bytesReclaimed)) returned to the destination", bundle: .module)
         } else if summary.failedCount == 0 {
             message = String(localized: "There was nothing left to move back from the Trash.", bundle: .module)
         } else {
@@ -1388,13 +1381,6 @@ extension DeduplicateView {
                 ? failed
                 : nil
         )
-    }
-
-    private static var statusByteCountFormatter: ByteCountFormatter {
-        let formatter = ByteCountFormatter()
-        formatter.allowedUnits = [.useMB, .useGB]
-        formatter.countStyle = .file
-        return formatter
     }
 }
 
@@ -1577,13 +1563,6 @@ private struct PausedDeduplicateReviewCard: View {
     let resume: () -> Void
     let discard: () -> Void
 
-    private static let bytesFormatter: ByteCountFormatter = {
-        let formatter = ByteCountFormatter()
-        formatter.allowedUnits = [.useMB, .useGB]
-        formatter.countStyle = .file
-        return formatter
-    }()
-
     var body: some View {
         MeridianSurfaceCard(
             style: .inner,
@@ -1639,7 +1618,7 @@ private struct PausedDeduplicateReviewCard: View {
         HStack(spacing: 16) {
             metric("\(groupCount)", label: groupCount == 1 ? "group" : "groups")
             metric("\(fileCount)", label: "selected")
-            metric(Self.bytesFormatter.string(fromByteCount: recoverableBytes), label: "recoverable")
+            metric(DeduplicateByteCount.string(recoverableBytes), label: "recoverable")
         }
         .fixedSize(horizontal: true, vertical: false)
     }
@@ -1673,13 +1652,6 @@ private struct PausedDeduplicateReviewCard: View {
 private struct DeduplicateRunHistoryRow: View {
     let record: DeduplicateFolderHistoryRecord
     let useFolder: () -> Void
-
-    private static let bytesFormatter: ByteCountFormatter = {
-        let formatter = ByteCountFormatter()
-        formatter.allowedUnits = [.useMB, .useGB, .useTB]
-        formatter.countStyle = .file
-        return formatter
-    }()
 
     private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -1747,7 +1719,7 @@ private struct DeduplicateRunHistoryRow: View {
     private var metrics: some View {
         HStack(spacing: 16) {
             metric("\(record.lastDeletedCount)", label: record.lastDeletedCount == 1 ? "file removed" : "files removed")
-            metric(Self.bytesFormatter.string(fromByteCount: record.lastBytesReclaimed), label: "saved")
+            metric(DeduplicateByteCount.string(record.lastBytesReclaimed), label: "saved")
             if record.runCount > 1 {
                 metric("\(record.runCount)", label: "runs")
             }

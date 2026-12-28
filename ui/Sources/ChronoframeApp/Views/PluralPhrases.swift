@@ -25,6 +25,14 @@ enum PluralPhrases {
         phrase(count, one: "1 copy", other: "%@ copies", bundle: bundle)
     }
 
+    static func days(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(count, one: "1 day", other: "%@ days", bundle: bundle)
+    }
+
+    static func years(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(count, one: "1 year", other: "%@ years", bundle: bundle)
+    }
+
     static func months(_ count: Int, bundle: Bundle = .module) -> String {
         phrase(count, one: "1 month", other: "%@ months", bundle: bundle)
     }

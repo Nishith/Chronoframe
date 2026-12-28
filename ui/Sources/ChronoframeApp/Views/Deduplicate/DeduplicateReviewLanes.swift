@@ -95,7 +95,7 @@ struct DeduplicateReviewLanes: Equatable {
         let fileText = files == 1
             ? String(localized: "1 file", bundle: .module)
             : String(localized: "\(files.formatted()) files", bundle: .module)
-        let byteText = Self.byteCountFormatter.string(fromByteCount: bytes)
+        let byteText = DeduplicateByteCount.string(bytes)
         if identicalGroupCount == 1 {
             return String(localized: "1 safe group is identical copies. Accept it now: \(fileText), \(byteText).", bundle: .module)
         }
@@ -109,13 +109,6 @@ struct DeduplicateReviewLanes: Equatable {
         case 1: return String(localized: "1 safe group is nearly identical. Look through it quickly.", bundle: .module)
         default: return String(localized: "\(nearlyIdenticalGroupCount.formatted()) safe groups are nearly identical. Look through them quickly.", bundle: .module)
         }
-    }
-
-    private static var byteCountFormatter: ByteCountFormatter {
-        let formatter = ByteCountFormatter()
-        formatter.allowedUnits = [.useMB, .useGB]
-        formatter.countStyle = .file
-        return formatter
     }
 
     var safeText: String? {

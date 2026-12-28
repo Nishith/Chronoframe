@@ -1,6 +1,74 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "1 day" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Tag"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 day"
+          }
+        }
+      }
+    },
+    "%@ days" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Tage"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ days"
+          }
+        }
+      }
+    },
+    "1 year" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Jahr"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 year"
+          }
+        }
+      }
+    },
+    "%@ years" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Jahre"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ years"
+          }
+        }
+      }
+    },
     "Some files were restored" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -21667,7 +21735,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ ähnlich, %@ Zeitabstand"
+            "value" : "%@ ähnlich, Zeitabstand: %@"
           }
         }
       }
@@ -21795,7 +21863,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mit %@ Zeitabstand aufgenommen"
+            "value" : "Zeitabstand der Aufnahmen: %@"
           }
         }
       }
@@ -21939,7 +22007,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "mit %@ Zeitabstand aufgenommen"
+            "value" : "Zeitabstand der Aufnahmen: %@"
           }
         }
       }
@@ -21971,7 +22039,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ visuell ähnlich, mit %@ Zeitabstand aufgenommen"
+            "value" : "%@ visuell ähnlich, Zeitabstand: %@"
           }
         }
       }
@@ -32541,7 +32609,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mögliche Übereinstimmung, %@ Zeitabstand — bitte prüfen"
+            "value" : "Mögliche Übereinstimmung, Zeitabstand: %@ — bitte prüfen"
           }
         }
       }
@@ -32573,7 +32641,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mögliche visuelle Übereinstimmung, mit %@ Zeitabstand aufgenommen — zur Bestätigung prüfen"
+            "value" : "Mögliche visuelle Übereinstimmung, Zeitabstand: %@ — zur Bestätigung prüfen"
           }
         }
       }

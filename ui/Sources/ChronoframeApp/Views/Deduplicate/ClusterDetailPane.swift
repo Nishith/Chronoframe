@@ -423,7 +423,7 @@ struct ClusterDetailPane: View {
                             .help(member.path)
                     }
 
-                    metaRow("Size", value: byteCountFormatter.string(fromByteCount: member.size))
+                    metaRow("Size", value: DeduplicateByteCount.string(member.size))
                     if let width = member.pixelWidth, let height = member.pixelHeight {
                         metaRow("Dimensions", value: "\(width) × \(height)")
                     }
@@ -578,7 +578,7 @@ struct ClusterDetailPane: View {
         var parts: [String] = [
             DeduplicateInspectorText.title(forCaptureDate: member.captureDate),
             String(localized: "File \(DeduplicateInspectorText.fileName(forPath: member.path))", bundle: .module),
-            String(localized: "Size \(byteCountFormatter.string(fromByteCount: member.size))", bundle: .module)
+            String(localized: "Size \(DeduplicateByteCount.string(member.size))", bundle: .module)
         ]
         if let width = member.pixelWidth, let height = member.pixelHeight {
             parts.append(String(localized: "Dimensions \(String(width)) by \(String(height))", bundle: .module))
@@ -931,13 +931,6 @@ struct ClusterDetailPane: View {
     private func finishResizingThumbnailStrip(by translation: CGFloat, availableHeight: CGFloat) {
         resizeThumbnailStrip(by: translation, availableHeight: availableHeight)
         dragStartThumbnailStripHeight = nil
-    }
-
-    private var byteCountFormatter: ByteCountFormatter {
-        let formatter = ByteCountFormatter()
-        formatter.allowedUnits = [.useKB, .useMB, .useGB]
-        formatter.countStyle = .file
-        return formatter
     }
 }
 

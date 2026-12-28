@@ -175,8 +175,16 @@ enum MatchReasonFormatter {
         if abs < 2 { return String(localized: "< 1s", bundle: .module) }
         if abs < 60 { return secondsText(abs, fractionDigits: 0, locale: locale) }
         if abs < 3600 { return decimal(String(localized: "%.1f min", bundle: .module), abs / 60, locale: locale) }
-        return decimal(String(localized: "%.1f hr", bundle: .module), abs / 3600, locale: locale)
+        if abs < secondsPerDay { return decimal(String(localized: "%.1f hr", bundle: .module), abs / 3600, locale: locale) }
+        // Longer gaps count whole days, months or years.
+        let secondsPerYear = 365.25 * secondsPerDay
+        let secondsPerMonth = secondsPerYear / 12
+        if abs < secondsPerMonth { return PluralPhrases.days(Int(abs / secondsPerDay)) }
+        if abs < secondsPerYear { return PluralPhrases.months(Int(abs / secondsPerMonth)) }
+        return PluralPhrases.years(Int(abs / secondsPerYear))
     }
+
+    private static let secondsPerDay: TimeInterval = 86_400
 
     /// "12s" / "1.5s": the number is formatted here and the unit comes from the
     /// shared `%@s` template ("12 s" in German).
