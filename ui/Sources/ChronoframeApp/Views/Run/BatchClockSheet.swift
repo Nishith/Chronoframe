@@ -29,7 +29,7 @@ struct BatchClockSheet: View {
         openSourceScope: @escaping BatchClockSheetModel.ScopeOpener = { .notNeeded }
     ) {
         dateLocale = .current
-        columns = .fitting(locale: .current)
+        columns = .fitting(locale: .current, movesTitle: BatchClockCopy.rowMoves)
         _model = StateObject(
             wrappedValue: BatchClockSheetModel(
                 items: items,
@@ -41,10 +41,10 @@ struct BatchClockSheet: View {
     }
 
     /// Lets a layout test lay out the sheet around a model it prepared, with the
-    /// dates of another language.
-    init(model: BatchClockSheetModel, dateLocale: Locale) {
+    /// dates and the "moves" title of another language.
+    init(model: BatchClockSheetModel, dateLocale: Locale, movesTitle: String) {
         self.dateLocale = dateLocale
-        columns = .fitting(locale: dateLocale)
+        columns = .fitting(locale: dateLocale, movesTitle: movesTitle)
         _model = StateObject(wrappedValue: model)
     }
 
@@ -89,20 +89,13 @@ struct BatchClockSheet: View {
 
             switch model.mode {
             case .shift:
-                HStack(alignment: .center, spacing: 16) {
-                    Picker("Direction", selection: $model.direction) {
-                        Text("Later").tag(BatchClockSheetModel.Direction.later)
-                        Text("Earlier").tag(BatchClockSheetModel.Direction.earlier)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 160)
-
-                    shiftField("Days", value: $model.days, limit: BatchClockCorrection.maxShiftSeconds / 86_400 + 1)
-                    shiftField("Hours", value: $model.hours, limit: BatchClockCorrection.maxShiftSeconds / 3_600 + 1)
-                    shiftField("Minutes", value: $model.minutes, limit: BatchClockCorrection.maxShiftSeconds / 60 + 1)
-                    shiftField("Seconds", value: $model.seconds, limit: BatchClockCorrection.maxShiftSeconds)
-                }
+                BatchClockShiftRow(
+                    direction: $model.direction,
+                    days: $model.days,
+                    hours: $model.hours,
+                    minutes: $model.minutes,
+                    seconds: $model.seconds
+                )
                 if model.shiftWasClamped {
                     Text(verbatim: BatchClockCopy.shiftClampedNote)
                         .scaledFont(.label)
@@ -118,21 +111,6 @@ struct BatchClockSheet: View {
                 .scaledFont(.label)
                 .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func shiftField(_ title: LocalizedStringKey, value: Binding<Int>, limit: Int) -> some View {
-        HStack(spacing: 4) {
-            TextField(title, value: value, format: .number)
-                .textFieldStyle(.roundedBorder)
-                .multilineTextAlignment(.trailing)
-                .monospacedDigit()
-                .frame(width: 84)
-            Stepper(title, value: value, in: 0...limit)
-                .labelsHidden()
-            Text(title)
-                .scaledFont(.label)
-                .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
         }
     }
 
@@ -226,8 +204,8 @@ struct BatchClockSheet: View {
                     .toggleStyle(.checkbox)
             }
 
-            // Comparing the two dates is what the sheet is for, so they keep their
-            // full width and File and the folder columns give way.
+            // The dates and the new folder are what the sheet is for, so they keep
+            // their full width and File and Folder Now give way.
             Table(model.visibleRows) {
                 TableColumn("File") { row in
                     fileCell(row)
@@ -248,6 +226,7 @@ struct BatchClockSheet: View {
                 TableColumn("New Folder") { row in
                     newFolderCell(row)
                 }
+                .width(min: columns.newFolder, ideal: columns.newFolder)
             }
             .frame(minHeight: 200, maxHeight: .infinity)
         }
@@ -264,6 +243,7 @@ struct BatchClockSheet: View {
             Text(verbatim: row.fileName)
                 .lineLimit(1)
                 .truncationMode(.middle)
+                .help(row.fileName)
             if let partner = model.partnerLabel(for: row) {
                 Text(verbatim: partner)
                     .scaledFont(.label)
@@ -294,7 +274,7 @@ struct BatchClockSheet: View {
     }
 
     private func newFolderCell(_ row: BatchClockPreviewRow) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: BatchClockColumnWidths.badgeSpacing) {
             Text(verbatim: model.newFolderText(for: row))
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -338,6 +318,59 @@ struct BatchClockSheet: View {
             .keyboardShortcut(.defaultAction)
             .disabled(!model.canApply)
             .accessibilityIdentifier(AccessibilityIdentifiers.batchClockApply)
+        }
+    }
+}
+
+/// The direction and the four amounts of a time shift. Whole fields move to a
+/// second line when they don't fit one, so a unit name never breaks.
+struct BatchClockShiftRow: View {
+    struct Titles {
+        var days: LocalizedStringKey = "Days"
+        var hours: LocalizedStringKey = "Hours"
+        var minutes: LocalizedStringKey = "Minutes"
+        var seconds: LocalizedStringKey = "Seconds"
+    }
+
+    @Binding var direction: BatchClockSheetModel.Direction
+    @Binding var days: Int
+    @Binding var hours: Int
+    @Binding var minutes: Int
+    @Binding var seconds: Int
+    var titles = Titles()
+
+    static let lineSpacing: CGFloat = 8
+
+    var body: some View {
+        FlowLayout(horizontalSpacing: 12, verticalSpacing: Self.lineSpacing) {
+            Picker("Direction", selection: $direction) {
+                Text("Later").tag(BatchClockSheetModel.Direction.later)
+                Text("Earlier").tag(BatchClockSheetModel.Direction.earlier)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 160)
+
+            shiftField(titles.days, value: $days, limit: BatchClockCorrection.maxShiftSeconds / 86_400 + 1)
+            shiftField(titles.hours, value: $hours, limit: BatchClockCorrection.maxShiftSeconds / 3_600 + 1)
+            shiftField(titles.minutes, value: $minutes, limit: BatchClockCorrection.maxShiftSeconds / 60 + 1)
+            shiftField(titles.seconds, value: $seconds, limit: BatchClockCorrection.maxShiftSeconds)
+        }
+    }
+
+    private func shiftField(_ title: LocalizedStringKey, value: Binding<Int>, limit: Int) -> some View {
+        HStack(spacing: 4) {
+            TextField(title, value: value, format: .number)
+                .textFieldStyle(.roundedBorder)
+                .multilineTextAlignment(.trailing)
+                .monospacedDigit()
+                .frame(width: 84)
+            Stepper(title, value: value, in: 0...limit)
+                .labelsHidden()
+            Text(title)
+                .scaledFont(.label)
+                .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
+                .fixedSize()
         }
     }
 }

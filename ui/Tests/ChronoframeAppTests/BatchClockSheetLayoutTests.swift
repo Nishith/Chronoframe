@@ -9,8 +9,8 @@ import SwiftUI
 import XCTest
 @testable import ChronoframeApp
 
-/// The Fix Camera Clock table at the sheet's smallest width and
-/// at a 1019 pt window (chronoframe-planning#117). These lay out the real
+/// The Fix Camera Clock table and shift fields at the sheet's smallest width and
+/// at a 1019 pt window (chronoframe-planning#117 and #118). These lay out the real
 /// views offscreen and read the frames; they do not look at pixels.
 @MainActor
 final class BatchClockSheetLayoutTests: XCTestCase {
@@ -21,6 +21,10 @@ final class BatchClockSheetLayoutTests: XCTestCase {
     private static let tableChrome: CGFloat = 100
     private static let legacyScrollerWidth: CGFloat = 17
 
+    private func germanString(_ key: String) throws -> String {
+        AppLocalization.string(key, bundle: try germanAppBundle())
+    }
+
     // MARK: - Measurements
 
     /// No month, day or time is wider than the width reserved for a date.
@@ -30,7 +34,7 @@ final class BatchClockSheetLayoutTests: XCTestCase {
         let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
         for identifier in Self.locales {
             let locale = Locale(identifier: identifier)
-            let reserved = BatchClockColumnWidths.fitting(locale: locale).date
+            let reserved = BatchClockColumnWidths.fitting(locale: locale, movesTitle: "Moves").date
             var widest: (width: CGFloat, text: String) = (0, "")
             for year in [2000, 2024, 2028] {
                 for month in 1...12 {
@@ -53,39 +57,55 @@ final class BatchClockSheetLayoutTests: XCTestCase {
         }
     }
 
+    /// The reserved New Folder width holds the folder and the badge SwiftUI draws.
+    func testReservedNewFolderWidthHoldsTheGermanFolderAndBadge() throws {
+        let moves = try germanString("Moves")
+        XCTAssertNotEqual(moves, "Moves")
+        let cell = HStack(spacing: BatchClockColumnWidths.badgeSpacing) {
+            Text(verbatim: "2028/08/28")
+            MeridianStatusBadge(title: moves, tint: .blue)
+        }
+        .fixedSize()
+        let drawn = NSHostingController(rootView: cell)
+            .sizeThatFits(in: CGSize(width: 2_000, height: 200)).width
+        let reserved = BatchClockColumnWidths.fitting(locale: Locale(identifier: "de_DE"), movesTitle: moves)
+        XCTAssertLessThanOrEqual(drawn, reserved.newFolder)
+    }
+
     /// The columns' minimum widths fit the sheet without scrolling sideways, even
     /// with an always-visible scroll bar, so the sheet need not grow.
-    func testColumnMinimumsFitTheNarrowestSheet() {
+    func testColumnMinimumsFitTheNarrowestSheet() throws {
         let available = BatchClockSheet.minimumWidth - 2 * DesignTokens.Layout.contentPadding
-        for identifier in Self.locales {
-            let columns = BatchClockColumnWidths.fitting(locale: Locale(identifier: identifier))
-            // New Folder has no minimum of its own here; it takes what is left.
-            let needed = columns.file + 2 * columns.date + 2 * columns.folderNow
-                + Self.tableChrome + Self.legacyScrollerWidth
-            XCTAssertLessThanOrEqual(needed, available, "\(identifier): \(columns)")
+        for moves in ["Moves", try germanString("Moves")] {
+            for identifier in Self.locales {
+                let columns = BatchClockColumnWidths.fitting(locale: Locale(identifier: identifier), movesTitle: moves)
+                let needed = columns.file + 2 * columns.date + columns.folderNow + columns.newFolder
+                    + Self.tableChrome + Self.legacyScrollerWidth
+                XCTAssertLessThanOrEqual(needed, available, "\(identifier), \(moves): \(columns)")
+            }
         }
     }
 
     // MARK: - The real table
 
     func testTableColumnsHoldEnglishDates() async throws {
-        try await assertTableFits(dateLocale: "en_US")
+        try await assertTableFits(dateLocale: "en_US", movesTitle: "Moves")
     }
 
-    func testTableColumnsHoldGermanDates() async throws {
+    func testTableColumnsHoldGermanDatesAndBadge() async throws {
         for identifier in ["de_DE", "de_US"] {
-            try await assertTableFits(dateLocale: identifier)
+            try await assertTableFits(dateLocale: identifier, movesTitle: try germanString("Moves"))
         }
     }
 
-    private func assertTableFits(dateLocale: String) async throws {
+    private func assertTableFits(dateLocale: String, movesTitle: String) async throws {
         let locale = Locale(identifier: dateLocale)
-        let required = BatchClockColumnWidths.fitting(locale: locale)
+        let required = BatchClockColumnWidths.fitting(locale: locale, movesTitle: movesTitle)
         let model = await preparedModel()
         for width in Self.widths {
-            let sheet = BatchClockSheet(model: model, dateLocale: locale)
+            let sheet = BatchClockSheet(model: model, dateLocale: locale, movesTitle: movesTitle)
                 .environment(\.locale, locale)
-            let tables = try await tableViews(in: sheet, width: width, name: dateLocale)
+            let tables = try await tableViews(in: sheet, width: width)
             let table = try XCTUnwrap(tables.first { $0.numberOfColumns == 5 }, "no preview table")
             let columns = table.tableColumns.map(\.width)
             let note = "\(dateLocale) at \(width): \(columns)"
@@ -93,6 +113,7 @@ final class BatchClockSheetLayoutTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(columns[1], required.date, "Date Now, \(note)")
             XCTAssertGreaterThanOrEqual(columns[2], required.date, "New Date, \(note)")
             XCTAssertGreaterThanOrEqual(columns[3], required.folderNow, "Folder Now, \(note)")
+            XCTAssertGreaterThanOrEqual(columns[4], required.newFolder, "New Folder, \(note)")
             let visible = try XCTUnwrap(table.enclosingScrollView).contentView.bounds.width
             XCTAssertLessThanOrEqual(table.frame.width, visible + 0.5, "scrolls sideways, \(note)")
         }
@@ -101,7 +122,7 @@ final class BatchClockSheetLayoutTests: XCTestCase {
     /// A long camera name with a five-digit count fits the camera list.
     func testCameraListHoldsALongNameWithAFiveDigitCount() async throws {
         let model = await preparedModel()
-        let sheet = BatchClockSheet(model: model, dateLocale: Locale(identifier: "en_US"))
+        let sheet = BatchClockSheet(model: model, dateLocale: Locale(identifier: "en_US"), movesTitle: "Moves")
         let lists = try await tableViews(in: sheet, width: BatchClockSheet.minimumWidth)
             .filter { $0.numberOfColumns == 1 }
         XCTAssertEqual(lists.count, 2)
@@ -114,6 +135,44 @@ final class BatchClockSheetLayoutTests: XCTestCase {
         for list in lists {
             XCTAssertGreaterThanOrEqual(list.tableColumns[0].width, needed)
         }
+    }
+
+    // MARK: - Shift fields
+
+    private var shiftRowWidth: CGFloat {
+        BatchClockSheet.minimumWidth - 2 * DesignTokens.Layout.contentPadding
+    }
+
+    private func germanShiftRow() throws -> BatchClockShiftRow {
+        // A key with no translation is drawn as it is, so these lay out the German words.
+        var titles = BatchClockShiftRow.Titles()
+        titles.days = LocalizedStringKey(try germanString("Days"))
+        titles.hours = LocalizedStringKey(try germanString("Hours"))
+        titles.minutes = LocalizedStringKey(try germanString("Minutes"))
+        titles.seconds = LocalizedStringKey(try germanString("Seconds"))
+        return BatchClockShiftRow(
+            direction: .constant(.later), days: .constant(3650), hours: .constant(23),
+            minutes: .constant(59), seconds: .constant(59), titles: titles
+        )
+    }
+
+    private func height(of view: some View, width: CGFloat) -> CGFloat {
+        NSHostingController(rootView: view).sizeThatFits(in: CGSize(width: width, height: 10_000)).height
+    }
+
+    func testShiftFieldsWithGermanUnitsFitOneLineInTheNarrowestSheet() throws {
+        let row = try germanShiftRow()
+        XCTAssertEqual(height(of: row, width: shiftRowWidth), height(of: row, width: 2_000))
+    }
+
+    /// With less room, whole fields move down; no unit name breaks.
+    func testShiftFieldsWrapBetweenFields() throws {
+        let row = try germanShiftRow()
+        let oneLine = height(of: row, width: 2_000)
+        let twoLines = height(of: row, width: 600)
+        XCTAssertEqual(twoLines, 2 * oneLine + BatchClockShiftRow.lineSpacing, accuracy: 1)
+        let drawn = NSHostingController(rootView: row).sizeThatFits(in: CGSize(width: 600, height: 10_000)).width
+        XCTAssertLessThanOrEqual(drawn, 600)
     }
 
     // MARK: - Helpers
@@ -149,7 +208,7 @@ final class BatchClockSheetLayoutTests: XCTestCase {
 
     /// Lays the view out in an offscreen window and returns its table views once
     /// the preview table has rows.
-    private func tableViews(in view: some View, width: CGFloat, name: String = "sheet") async throws -> [NSTableView] {
+    private func tableViews(in view: some View, width: CGFloat) async throws -> [NSTableView] {
         let host = NSHostingView(rootView: view)
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: width, height: 780),
@@ -165,15 +224,6 @@ final class BatchClockSheetLayoutTests: XCTestCase {
         try await Task.sleep(nanoseconds: 300_000_000)
         host.layoutSubtreeIfNeeded()
         let found = Self.tables(in: host)
-        // Off unless a directory is named: a picture for a person to look at.
-        if let directory = ProcessInfo.processInfo.environment["BATCH_CLOCK_RENDER_DIR"],
-           let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
-            host.cacheDisplay(in: host.bounds, to: bitmap)
-            let columns = found.first { $0.numberOfColumns == 5 }?.tableColumns.map(\.width) ?? []
-            print("RENDER \(name)-\(Int(width)) columns \(columns)")
-            try bitmap.representation(using: .png, properties: [:])?
-                .write(to: URL(fileURLWithPath: directory).appendingPathComponent("\(name)-\(Int(width)).png"))
-        }
         withExtendedLifetime(window) {}
         return found
     }
