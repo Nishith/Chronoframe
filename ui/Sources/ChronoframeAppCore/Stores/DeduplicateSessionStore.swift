@@ -1035,10 +1035,6 @@ public final class DeduplicateSessionStore: ObservableObject {
         savedReviewForCurrentFolder = nil
     }
 
-    public var hasRestoredChanges: Bool {
-        (restoredReview?.changedGroupCount ?? 0) > 0 || (restoredReview?.droppedDecisionCount ?? 0) > 0
-    }
-
     // MARK: - Private
 
     private func cancelStream() {
@@ -1311,15 +1307,6 @@ public final class DeduplicateSessionStore: ObservableObject {
 }
 
 extension DedupeDecisions {
-    /// The set of paths the user has chosen to keep within `cluster`,
-    /// falling back to the cluster's suggested keepers for any member with
-    /// no explicit decision.
-    public func keepersForCluster(_ cluster: DuplicateCluster) -> [String] {
-        cluster.members.compactMap { member in
-            effectiveDecision(for: member, in: cluster) == .keep ? member.path : nil
-        }
-    }
-
     /// What the plan does with `member`: its explicit decision, else the
     /// planner's default. Review panes use this for any member with no
     /// explicit decision so the screen never contradicts the plan.

@@ -944,7 +944,10 @@ final class DeduplicateSessionStoreTests: XCTestCase {
 
         // What the review shows with no explicit decision: the variant is Keep
         // even though the high-confidence cluster auto-selects its other members.
-        let keepers = DedupeDecisions().keepersForCluster(store.clusters[0])
+        let shown = store.clusters[0]
+        let keepers = shown.members
+            .filter { DedupeDecisions().effectiveDecision(for: $0, in: shown) == .keep }
+            .map(\.path)
         XCTAssertTrue(keepers.contains(fixture.variantPath))
         XCTAssertTrue(keepers.contains("/dest/other.jpg"))
         XCTAssertFalse(keepers.contains("/dest/x.jpg"))

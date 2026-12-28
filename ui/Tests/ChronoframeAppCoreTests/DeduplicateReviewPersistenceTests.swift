@@ -515,7 +515,6 @@ final class DeduplicateReviewPersistenceTests: XCTestCase {
         XCTAssertEqual(restoration.changedGroupCount, 0)
         XCTAssertFalse(restoration.settingsChanged)
         XCTAssertEqual(restoration.savedAt, fixedNow)
-        XCTAssertFalse(store.hasRestoredChanges)
         XCTAssertFalse(store.decisions.hardDelete)
         XCTAssertEqual(snapshotStore.saves.count, 0, "Restoring must not itself write a save.")
 
@@ -559,7 +558,6 @@ final class DeduplicateReviewPersistenceTests: XCTestCase {
         XCTAssertEqual(restoration.droppedDecisionCount, 1)
         XCTAssertEqual(restoration.restoredGroupCount, 0)
         XCTAssertEqual(restoration.changedGroupCount, 1)
-        XCTAssertTrue(store.hasRestoredChanges)
         XCTAssertTrue(store.reviewedDeletionPlan().items.isEmpty)
     }
 

@@ -65,10 +65,6 @@ public final class RunLogStore: ObservableObject {
         errorCountValue
     }
 
-    public var infoCount: Int {
-        max(0, visibleCount - warningCountValue - errorCountValue)
-    }
-
     public func clear() {
         guard visibleCount > 0 else {
             return

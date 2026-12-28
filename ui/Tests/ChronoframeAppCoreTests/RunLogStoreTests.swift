@@ -22,7 +22,7 @@ final class RunLogStoreTests: XCTestCase {
         store.append(issue: RunIssue(severity: .warning, message: "Slow destination scan"))
         store.append(issue: RunIssue(severity: .error, message: "Verification failed"))
 
-        XCTAssertEqual(store.infoCount, 1)
+        XCTAssertEqual(store.lines.count, 3)
         XCTAssertEqual(store.warningCount, 1)
         XCTAssertEqual(store.errorCount, 1)
     }
@@ -39,7 +39,6 @@ final class RunLogStoreTests: XCTestCase {
 
         XCTAssertEqual(store.errorCount, 1)
         XCTAssertEqual(store.warningCount, 0)
-        XCTAssertEqual(store.infoCount, 0)
         XCTAssertEqual(store.lines.count, 1)
         XCTAssertTrue(store.lines[0].hasPrefix("ERROR: Chronoframe could not copy this file"), store.lines[0])
         XCTAssertTrue(store.lines[0].contains("source was left untouched"), store.lines[0])
@@ -59,7 +58,6 @@ final class RunLogStoreTests: XCTestCase {
         XCTAssertEqual(store.lines.count, PreferencesStore.minimumLogCapacity)
         XCTAssertEqual(store.warningCount, 0)
         XCTAssertEqual(store.errorCount, PreferencesStore.minimumLogCapacity)
-        XCTAssertEqual(store.infoCount, 0)
     }
 
     func testByteBudgetAlsoTrimsOversizedBuffers() {

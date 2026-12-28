@@ -283,11 +283,6 @@ final class GuardianVerifyStoreTests: XCTestCase {
         XCTAssertEqual(store.libraryURL, otherLibrary)
         XCTAssertEqual(store.libraryIdentity, identityB)
         XCTAssertEqual(store.scheduleState.nextRunAt, now)
-
-        store.clearFolder()
-        XCTAssertEqual(store.phase, .noFolder)
-        XCTAssertNil(store.libraryURL)
-        XCTAssertNil(store.libraryIdentity)
     }
 
     func testVerifyStoresOutcomeAndReturnsToIdle() async {

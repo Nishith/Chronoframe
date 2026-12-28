@@ -94,15 +94,6 @@ public final class GuardianVerifyStore: ObservableObject {
         scheduleState = schedulePersistence.load(for: libraryIdentity)
     }
 
-    /// Forget the folder (the user has none selected).
-    public func clearFolder() {
-        discardFolderState()
-        libraryIdentity = nil
-        libraryURL = nil
-        scheduleState = GuardianScheduleState()
-        phase = .noFolder
-    }
-
     private func discardFolderState() {
         activeToken?.cancel()
         activeToken = nil
