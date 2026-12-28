@@ -218,7 +218,7 @@ private struct HealthCardView: View {
     private func isActionDisabled(_ action: LibraryHealthAction) -> Bool {
         guard runSessionStore.isRunning || runSessionStore.isCancelling else { return false }
         switch action {
-        case .runPreview, .refreshDestinationIndex, .reviewUnknownDates, .reorganizeDestination:
+        case .runPreview, .reviewUnknownDates, .reorganizeDestination:
             return true
         case .runDeduplicate, .openHistory:
             return false
@@ -259,8 +259,6 @@ private struct HealthCardView: View {
             return "clock.arrow.circlepath"
         case .reorganizeDestination:
             return "rectangle.3.offgrid"
-        case .refreshDestinationIndex:
-            return "arrow.clockwise"
         }
     }
 }

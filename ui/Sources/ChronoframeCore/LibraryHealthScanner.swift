@@ -12,7 +12,6 @@ public enum LibraryHealthAction: String, Codable, Sendable, CaseIterable {
     case runDeduplicate
     case openHistory
     case reorganizeDestination
-    case refreshDestinationIndex
 
     public var title: String {
         switch self {
@@ -26,8 +25,6 @@ public enum LibraryHealthAction: String, Codable, Sendable, CaseIterable {
             return "Open History"
         case .reorganizeDestination:
             return "Reorganize Destination"
-        case .refreshDestinationIndex:
-            return "Refresh Destination Index"
         }
     }
 }

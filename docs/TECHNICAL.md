@@ -336,7 +336,7 @@ Health cards cover:
 - History & Revert Safety from audit receipts.
 - Structure Drift for destination files that do not match the selected Chronoframe layout.
 
-Recommended actions can jump to Preview, Review Unknown Dates, Deduplicate, History, Reorganize Destination, or Refresh Destination Index.
+Recommended actions can jump to Preview, Review Unknown Dates, Deduplicate, History, or Reorganize Destination.
 
 ## Verify
 

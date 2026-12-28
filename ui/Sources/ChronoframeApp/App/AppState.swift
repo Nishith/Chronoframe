@@ -1521,7 +1521,7 @@ final class AppState: ObservableObject {
 
     func performLibraryHealthAction(_ action: LibraryHealthAction) {
         switch action {
-        case .runPreview, .refreshDestinationIndex, .reviewUnknownDates:
+        case .runPreview, .reviewUnknownDates:
             guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
             navigate(to: .organize(.run))
             Task { await startPreview() }

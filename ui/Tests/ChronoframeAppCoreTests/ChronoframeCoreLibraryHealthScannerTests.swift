@@ -148,7 +148,6 @@ final class ChronoframeCoreLibraryHealthScannerTests: XCTestCase {
                 "Run Deduplicate",
                 "Open History",
                 "Reorganize Destination",
-                "Refresh Destination Index",
             ]
         )
     }
@@ -282,7 +281,7 @@ final class ChronoframeCoreLibraryHealthScannerTests: XCTestCase {
         )
         XCTAssertEqual(
             LibraryHealthAction.allCases.map(\.rawValue),
-            ["runPreview", "reviewUnknownDates", "runDeduplicate", "openHistory", "reorganizeDestination", "refreshDestinationIndex"]
+            ["runPreview", "reviewUnknownDates", "runDeduplicate", "openHistory", "reorganizeDestination"]
         )
     }
 
