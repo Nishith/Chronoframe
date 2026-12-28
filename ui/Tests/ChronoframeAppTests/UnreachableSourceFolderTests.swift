@@ -124,6 +124,19 @@ final class UnreachableSourceFolderTests: XCTestCase {
         XCTAssertTrue(appState.canStartRun)
     }
 
+    /// Back, but now overlapping the destination: it can't join the run, and it
+    /// must not vanish from the screen either.
+    func testAReturningFolderThatCannotJoinTheListStaysListed() async throws {
+        let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: true)
+        harness.setupStore.destinationPath = try makeFolder("Gamma/Organized").path
+
+        harness.folderAccessService.bookmarkResolutionFailures = []
+        await appState.recheckSourceReachability()
+
+        XCTAssertEqual(harness.setupStore.unreachableSources.map(\.name), ["Gamma"])
+        XCTAssertFalse(appState.canStartRun)
+    }
+
     func testAFolderThatGoesAwayWhileTheAppIsOpenBlocksThePreview() async throws {
         let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: false)
 

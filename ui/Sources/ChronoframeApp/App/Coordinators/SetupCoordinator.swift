@@ -378,10 +378,6 @@ final class SetupCoordinator {
     private func applySourceItems(_ list: SourceItemList, persist: Bool = true) async -> Bool {
         let items = list.items
         let previousStagingDirectory = stagingDirectory
-        if persist {
-            // A folder chosen again is no longer unreachable.
-            forgetUnreachable(paths: Set(items.map(\.path)))
-        }
 
         if items.isEmpty {
             removeStagingDirectory(previousStagingDirectory)
@@ -402,6 +398,8 @@ final class SetupCoordinator {
             setupStore.sourceURL = url
             setupStore.clearDroppedSource()
             if persist {
+                // A folder chosen again is no longer unreachable.
+                forgetUnreachable(paths: [url.path])
                 preferencesStore.lastManualSourcePath = url.path
                 await bookmarkPathResolver.persistBookmark(for: url, role: .source, profileName: nil)
                 if unreachableSavedItems.isEmpty {
@@ -426,6 +424,7 @@ final class SetupCoordinator {
             setupStore.droppedSourceLabel = SourceItemList.summaryLabel(count: items.count)
             setupStore.droppedSourceItemCount = items.count
             if persist {
+                forgetUnreachable(paths: Set(items.map(\.path)))
                 // The saved list, not `lastManualSourcePath` (which never holds
                 // a staging path), is what launch restores for a staged list.
                 await persistSavedList(items)
@@ -632,12 +631,13 @@ final class SetupCoordinator {
         let listed = setupStore.sourceItems
         let lost = listed.filter { !FileManager.default.fileExists(atPath: $0.path) }
 
+        let lostBookmarks = lost.map { savedBookmark(forPath: $0.path) }
         var stillUnreachable: [FolderBookmark] = []
-        var found: [URL] = []
+        var found: [(bookmark: FolderBookmark, url: URL)] = []
         // A listed folder that was only moved or renamed is followed, as at launch.
-        for bookmark in unreachableSavedItems + lost.map({ savedBookmark(forPath: $0.path) }) {
+        for bookmark in unreachableSavedItems + lostBookmarks {
             if let url = resolveSavedSourceItem(bookmark, mounting: .never).url {
-                found.append(url)
+                found.append((bookmark, url))
             } else {
                 stillUnreachable.append(bookmark)
             }
@@ -652,16 +652,22 @@ final class SetupCoordinator {
         var accessed: [URL] = []
         defer { for url in accessed { url.stopAccessingSecurityScopedResource() } }
         var list = SourceItemList(items: listed.filter { !lost.contains($0) })
-        for url in found {
+        for (bookmark, url) in found {
             if url.startAccessingSecurityScopedResource() { accessed.append(url) }
             do {
                 try list.add(url, destinationPath: setupStore.destinationPath)
             } catch {
                 setTransientErrorMessage(error.localizedDescription)
+                // It can't join the run, so it stays listed rather than vanish.
+                stillUnreachable.append(bookmark)
             }
         }
-        unreachableSavedItems = stillUnreachable
-        await applySourceItems(list, persist: false)
+        // If the list can't be rebuilt, no folder may drop out of both lists.
+        if await applySourceItems(list, persist: false) {
+            unreachableSavedItems = stillUnreachable
+        } else {
+            unreachableSavedItems += lostBookmarks
+        }
         bookmarkPathResolver.retainManualScopedAccess(mounting: .never)
     }
 
