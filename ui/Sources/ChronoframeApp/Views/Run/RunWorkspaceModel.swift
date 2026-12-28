@@ -820,25 +820,52 @@ struct RunWorkspaceModel {
         return "\(speed) · \(eta)"
     }
 
-    var phaseEntries: [RunPhaseTimelineEntry] {
-        RunPhase.allCases.map { phase in
-            let state: RunPhaseTimelineEntry.State
-            guard let currentPhase = context.currentPhase else {
-                state = .pending
-                return RunPhaseTimelineEntry(phase: phase, state: state)
-            }
+    /// The stages a run of this kind goes through, in order. A copy never
+    /// enters undo or layout change, and those have one stage each.
+    private var runStages: [RunPhase] {
+        let planning: [RunPhase] = [.discovery, .sourceHashing, .destinationIndexing, .classification]
+        switch context.currentMode ?? .transfer {
+        case .preview: return planning
+        case .transfer: return planning + [.copy]
+        case .revert: return [.revert]
+        case .reorganize: return [.reorganize]
+        }
+    }
 
-            let currentIndex = RunPhase.allCases.firstIndex(of: currentPhase) ?? 0
-            let phaseIndex = RunPhase.allCases.firstIndex(of: phase) ?? 0
-            if phaseIndex < currentIndex {
+    /// Whether the run got all the way through. A failed or stopped run shows
+    /// where it stopped, and so does an undo that has to be repeated or that
+    /// removed nothing.
+    private var endedSuccessfully: Bool {
+        switch context.status {
+        case .dryRunFinished, .finished, .nothingToCopy, .revertEmpty, .reorganized, .nothingToReorganize:
+            return true
+        case .reverted:
+            return outcomeMetrics.unavailableCount == 0 && undoProblem != .nothingRemoved
+        case .idle, .preflighting, .running, .cancelled, .failed:
+            return false
+        }
+    }
+
+    var phaseEntries: [RunPhaseTimelineEntry] {
+        let order = RunPhase.allCases
+        let currentIndex = context.currentPhase.flatMap { order.firstIndex(of: $0) }
+        return runStages.map { phase in
+            let state: RunPhaseTimelineEntry.State
+            if endedSuccessfully {
                 state = .complete
-            } else if phase == currentPhase {
-                state = .current
+            } else if let currentIndex, let phaseIndex = order.firstIndex(of: phase), phaseIndex <= currentIndex {
+                state = phaseIndex < currentIndex ? .complete : .current
             } else {
                 state = .pending
             }
             return RunPhaseTimelineEntry(phase: phase, state: state)
         }
+    }
+
+    /// What VoiceOver reads for the stage strip.
+    var phaseStripAccessibilityValue: String {
+        let entries = phaseEntries
+        return TimelinePlurals.phasesComplete(entries.filter { $0.state == .complete }.count, of: entries.count)
     }
 
     var phaseStripTooltip: String {
