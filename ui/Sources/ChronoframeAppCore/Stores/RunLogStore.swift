@@ -24,6 +24,13 @@ public final class RunLogStore: ObservableObject {
     public static let estimatedBytesPerConfiguredLine = 512
     private static let compactionThreshold = 512
 
+    /// Announced at most this often: every change redraws the Run screen, and a
+    /// run can report thousands of warnings in a burst (chronoframe-planning#95).
+    /// Lines and counts are always current; only the announcement waits.
+    private static let announceInterval: Duration = .milliseconds(100)
+    private var lastAnnouncement: ContinuousClock.Instant?
+    private var announcementTask: Task<Void, Never>?
+
     @Published private var revision = 0
     @Published public var capacity: Int {
         didSet {
@@ -79,7 +86,7 @@ public final class RunLogStore: ObservableObject {
         bufferedByteCount = 0
         warningCountValue = 0
         errorCountValue = 0
-        revision &+= 1
+        announceNow()
     }
 
     public func append(_ line: String) {
@@ -126,6 +133,31 @@ public final class RunLogStore: ObservableObject {
         }
 
         trimIfNeeded()
+        announceSoon()
+    }
+
+    private func announceSoon() {
+        guard announcementTask == nil else { return }
+        guard let lastAnnouncement else {
+            announceNow()
+            return
+        }
+        let next = lastAnnouncement + Self.announceInterval
+        guard next > .now else {
+            announceNow()
+            return
+        }
+        announcementTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(until: next, clock: .continuous)
+            guard !Task.isCancelled else { return }
+            self?.announceNow()
+        }
+    }
+
+    private func announceNow() {
+        announcementTask?.cancel()
+        announcementTask = nil
+        lastAnnouncement = .now
         revision &+= 1
     }
 

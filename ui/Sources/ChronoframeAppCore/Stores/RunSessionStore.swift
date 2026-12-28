@@ -180,6 +180,8 @@ public final class RunSessionStore: ObservableObject {
     /// The newest progress not shown yet. Counts are running totals, so an
     /// older one is safe to drop.
     private var pendingProgress: RunEvent?
+    /// Errors logged since the last publish, not yet in `metrics`.
+    private var pendingErrorCount = 0
     private var progressFlushTask: Task<Void, Never>?
     /// Monotonic token used to drop events from cancelled or replaced
     /// stream tasks. A long-running engine task may yield one more event
@@ -780,27 +782,38 @@ public final class RunSessionStore: ObservableObject {
         consume(.issue(RunIssue(severity: .warning, message: message)))
     }
 
-    /// Merges bursts of progress; every other event is applied at once and in
-    /// order, after the progress that came before it.
+    /// Merges bursts of progress and of issues; every other event is applied at
+    /// once and in order, after what came before it. An undo that keeps every
+    /// file reports both for each one, so an issue must not force the progress
+    /// before it onto the screen (chronoframe-planning#95).
     private func consume(_ event: RunEvent) {
-        guard case .phaseProgress = event else {
+        switch event {
+        case .phaseProgress:
+            pendingProgress = event
+            publishPendingSoon()
+        case let .issue(issue):
+            logStore.append(issue: issue)
+            guard issue.severity == .error else { return }
+            pendingErrorCount += 1
+            publishPendingSoon()
+        default:
             flushPendingProgress()
             if case .phaseStarted = event { lastProgressPublish = nil }
             apply(event)
-            return
         }
+    }
 
-        let now = ContinuousClock.now
-        guard let lastProgressPublish, now - lastProgressPublish < Self.progressPublishInterval else {
-            discardPendingProgress()
-            lastProgressPublish = now
-            apply(event)
-            return
-        }
-
-        pendingProgress = event
+    private func publishPendingSoon() {
         guard progressFlushTask == nil else { return }
+        guard let lastProgressPublish else {
+            flushPendingProgress()
+            return
+        }
         let nextPublish = lastProgressPublish + Self.progressPublishInterval
+        guard nextPublish > .now else {
+            flushPendingProgress()
+            return
+        }
         progressFlushTask = Task { @MainActor [weak self] in
             try? await Task.sleep(until: nextPublish, clock: .continuous)
             guard !Task.isCancelled else { return }
@@ -809,16 +822,20 @@ public final class RunSessionStore: ObservableObject {
     }
 
     private func flushPendingProgress() {
-        guard let event = pendingProgress else { return }
+        let event = pendingProgress
+        let errors = pendingErrorCount
+        guard event != nil || errors > 0 else { return }
         discardPendingProgress()
         lastProgressPublish = .now
-        apply(event)
+        if errors > 0 { metrics.errorCount += errors }
+        if let event { apply(event) }
     }
 
     private func discardPendingProgress() {
         progressFlushTask?.cancel()
         progressFlushTask = nil
         pendingProgress = nil
+        pendingErrorCount = 0
     }
 
     private func apply(_ event: RunEvent) {
@@ -979,11 +996,8 @@ public final class RunSessionStore: ObservableObject {
         case let .dateHistogram(buckets):
             metrics.dateHistogram = buckets
 
-        case let .issue(issue):
-            if issue.severity == .error {
-                metrics.errorCount += 1
-            }
-            logStore.append(issue: issue)
+        case .issue:
+            break // Logged and counted in `consume`.
 
         case let .prompt(message):
             prompt = RunPrompt(

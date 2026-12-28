@@ -950,6 +950,42 @@ final class RunSessionStoreTests: XCTestCase {
         XCTAssertLessThan(updates, 500, "Progress must not be published once per file")
     }
 
+    /// An undo of a renamed folder reports a warning and a progress step for each
+    /// file it keeps. The warnings must not force each step onto the screen
+    /// (chronoframe-planning#95).
+    @MainActor
+    func testWarningsBetweenProgressStepsAreMergedToo() async throws {
+        let (store, _, continuation) = try await startedCopy()
+        var updates = 0
+        let observation = store.objectWillChange.sink { _ in updates += 1 }
+        defer { observation.cancel() }
+
+        let total = 2_000
+        continuation.yield(.phaseStarted(phase: .revert, total: total))
+        for count in 1...total {
+            continuation.yield(.issue(RunIssue(severity: count.isMultiple(of: 2) ? .warning : .error, message: "Kept file \(count)")))
+            continuation.yield(.phaseProgress(phase: .revert, completed: count, total: total, copiedCount: nil, bytesCopied: nil, bytesTotal: nil, currentFilePath: nil))
+        }
+        continuation.yield(.phaseCompleted(phase: .revert, result: RunPhaseResult(revertedCount: 0, skippedCount: total)))
+
+        let finished = await waitForCondition(timeoutNanoseconds: 20_000_000_000) { store.metrics.skippedCount == total }
+        XCTAssertTrue(finished)
+        XCTAssertEqual(store.metrics.errorCount, total / 2)
+        XCTAssertLessThan(updates, 500, "Warnings must not publish once per file")
+        continuation.finish()
+    }
+
+    @MainActor
+    func testAFailureRightAfterABurstOfErrorsCountsThemAll() async throws {
+        let (store, _, continuation) = try await startedCopy()
+        for count in 1...40 { continuation.yield(.issue(RunIssue(severity: .error, message: "Problem \(count)"))) }
+        continuation.finish(throwing: CocoaError(.fileWriteUnknown))
+
+        let failed = await waitForCondition { store.status == .failed }
+        XCTAssertTrue(failed)
+        XCTAssertEqual(store.summary?.metrics.errorCount, 40)
+    }
+
     /// A long pause after a burst (one large video) must not leave the count behind.
     @MainActor
     func testTheLastProgressOfABurstIsShownWithoutAnotherEvent() async throws {

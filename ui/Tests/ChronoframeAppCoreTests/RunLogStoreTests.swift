@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import ChronoframeAppCore
 
@@ -13,6 +14,31 @@ final class RunLogStoreTests: XCTestCase {
         XCTAssertEqual(store.lines.count, PreferencesStore.minimumLogCapacity)
         XCTAssertEqual(store.lines.first, "line 1")
         XCTAssertEqual(store.lines.last, "line \(PreferencesStore.minimumLogCapacity)")
+    }
+
+    /// chronoframe-planning#95: each change redraws the Run screen, so a burst of
+    /// warnings is announced a few times, not once per line. No line is lost.
+    func testABurstOfWarningsIsAnnouncedAFewTimesAndKeepsEveryLine() async throws {
+        let store = RunLogStore(capacity: 2_000)
+        var changes = 0
+        let observation = store.objectWillChange.sink { changes += 1 }
+        defer { observation.cancel() }
+
+        for index in 1...1_500 {
+            store.append(issue: RunIssue(severity: .warning, message: "Kept file \(index)"))
+        }
+        XCTAssertEqual(store.warningCount, 1_500)
+        XCTAssertEqual(store.lines.count, 1_500)
+        XCTAssertTrue(store.lines.last?.contains("1500") == true)
+        let duringBurst = changes
+        XCTAssertGreaterThan(duringBurst, 0, "The first line shows at once")
+        XCTAssertLessThan(duringBurst, 150)
+
+        // The last lines are announced without waiting for another one.
+        for _ in 0..<100 where changes == duringBurst {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertGreaterThan(changes, duringBurst)
     }
 
     func testSeverityCountersTrackRenderedLines() {
