@@ -1,6 +1,176 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "Can't be reached" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't be reached"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht erreichbar"
+          }
+        }
+      }
+    },
+    "Can't be reached. It is in the Trash." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can't be reached. It is in the Trash."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht erreichbar. Der Ordner liegt im Papierkorb."
+          }
+        }
+      }
+    },
+    "Folder can't be reached" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folder can't be reached"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ordner nicht erreichbar"
+          }
+        }
+      }
+    },
+    "Folders can't be reached" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folders can't be reached"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mehrere Ordner nicht erreichbar"
+          }
+        }
+      }
+    },
+    "Reconnect or remove “%@”" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnect or remove “%@”"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbinde „%@“ erneut oder entferne den Ordner"
+          }
+        }
+      }
+    },
+    "Reconnect or remove the folders that can't be reached" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnect or remove the folders that can't be reached"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbinde die nicht erreichbaren Ordner erneut oder entferne sie"
+          }
+        }
+      }
+    },
+    "“%@” is in the Trash. Put it back or remove it from the list to see a preview." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” is in the Trash. Put it back or remove it from the list to see a preview."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ liegt im Papierkorb. Lege den Ordner zurück oder entferne ihn aus der Liste, um eine Vorschau zu sehen."
+          }
+        }
+      }
+    },
+    "“%@” can't be reached. Reconnect it or remove it from the list to see a preview." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” can't be reached. Reconnect it or remove it from the list to see a preview."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ ist nicht erreichbar. Verbinde den Ordner erneut oder entferne ihn aus der Liste, um eine Vorschau zu sehen."
+          }
+        }
+      }
+    },
+    "These folders can't be reached: %@. Reconnect them or remove them from the list to see a preview." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These folders can't be reached: %@. Reconnect them or remove them from the list to see a preview."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Ordner sind nicht erreichbar: %@. Verbinde sie erneut oder entferne sie aus der Liste, um eine Vorschau zu sehen."
+          }
+        }
+      }
+    },
+    "Reconnect or remove the folder that can't be reached first" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnect or remove the folder that can't be reached first"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbinde zuerst den nicht erreichbaren Ordner erneut oder entferne ihn"
+          }
+        }
+      }
+    },
     "%1$@ in %2$@ changed or went missing since the last check. Nothing in the folder was changed." : {
       "extractionState" : "manual",
       "localizations" : {

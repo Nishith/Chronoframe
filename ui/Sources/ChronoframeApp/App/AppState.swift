@@ -92,6 +92,7 @@ final class AppState: ObservableObject {
     /// renamed in Finder is noticed before the next removal.
     private var activationObserver: NSObjectProtocol?
     private var volumeMountObserver: NSObjectProtocol?
+    private var volumeUnmountObserver: NSObjectProtocol?
     /// Resets any non-committing Deduplicate review and stale Guardian report when the shared Organize destination changes (INV-23/24/25/35).
     private var setupDestinationObserver: AnyCancellable?
     private var historyDestinationObserver: AnyCancellable?
@@ -399,6 +400,7 @@ final class AppState: ObservableObject {
                 // Passive re-read: never mount a share for it (CF-25). An
                 // unreadable list pauses removal until a scan or commit reads it.
                 self?.refreshDeduplicateFolderRulesIfChanged(mounting: .never)
+                self?.scheduleSourceReachabilityRecheck()
             }
         }
         // The card asks the person to plug the drive in, which does not bring the app to the
@@ -410,6 +412,16 @@ final class AppState: ObservableObject {
         ) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.refreshDeduplicateFolderRulesIfChanged(mounting: .never)
+                self?.scheduleSourceReachabilityRecheck()
+            }
+        }
+        volumeUnmountObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didUnmountNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.scheduleSourceReachabilityRecheck()
             }
         }
         // INV-35: when Deduplicate shares the Organize destination, switching
@@ -470,6 +482,12 @@ final class AppState: ObservableObject {
             self.photosImportStore.refreshResumableImport(destination: currentDestinationCapture())
         }
         self.menuBarManager = MenuBarStatusManager(appState: self)
+    }
+
+    private func scheduleSourceReachabilityRecheck() {
+        Task { @MainActor [weak self] in
+            await self?.recheckSourceReachability()
+        }
     }
 
     private func reportTrashedFolders() {
@@ -564,8 +582,22 @@ final class AppState: ObservableObject {
     var canStartRun: Bool {
         hasActiveWatchedImport
             || hasActivePhotosImport
-            || setupStore.usingProfile
-            || (!setupStore.sourcePath.isEmpty && !setupStore.destinationPath.isEmpty)
+            || canStartSetupRun
+    }
+
+    /// Whether Setup's own folders can be previewed or copied. An import carries
+    /// its own source, so this is separate from `canStartRun`.
+    var canStartSetupRun: Bool {
+        setupStore.usingProfile
+            || (!setupStore.sourcePath.isEmpty
+                && !setupStore.destinationPath.isEmpty
+                && setupStore.blockingUnreachableSources.isEmpty)
+    }
+
+    /// Why Setup's folders can't be previewed or copied: a listed folder can't
+    /// be reached (chronoframe-planning#127).
+    var unreachableSourceMessage: String? {
+        UnreachableSourceText.blockMessage(setupStore.blockingUnreachableSources)
     }
 
     /// What the Fix Camera Clock sheet needs to preview the folders a correction
@@ -694,6 +726,20 @@ final class AppState: ObservableObject {
         await setupCoordinator.removeSourceItem(url)
     }
 
+    func removeUnreachableSource(_ folder: UnreachableSourceFolder) async {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
+        runCoordinator.invalidateWatchedImportContext()
+        await setupCoordinator.removeUnreachableSource(atPath: folder.path)
+    }
+
+    /// Looks again at the listed folders after a drive appears or goes, or the
+    /// app comes back from Finder. A pending import keeps its preview.
+    func recheckSourceReachability() async {
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling,
+              !hasActiveWatchedImport, !hasActivePhotosImport else { return }
+        await setupCoordinator.recheckSourceReachability()
+    }
+
     func selectSourceFolder(_ url: URL) async {
         guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         runCoordinator.invalidateWatchedImportContext()
@@ -761,6 +807,12 @@ final class AppState: ObservableObject {
         }
         isStartingPreview = true
         defer { isStartingPreview = false }
+        // A drive unplugged since launch must not be left out quietly.
+        await setupCoordinator.recheckSourceReachability()
+        if let message = unreachableSourceMessage {
+            transientErrorMessage = message
+            return
+        }
         await previewReviewStore.resetAfterPendingWrites()
         guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         await runCoordinator.startPreview()
@@ -775,6 +827,16 @@ final class AppState: ObservableObject {
         if previewReviewStore.isStale || previewReviewStore.hasPendingWrites {
             transientErrorMessage = String(localized: "Rebuild the preview before copying so Chronoframe copies exactly the corrected plan.", bundle: .module)
             return
+        }
+        if !hasActiveWatchedImport, !hasActivePhotosImport {
+            let listed = setupStore.sourceItems
+            await setupCoordinator.recheckSourceReachability()
+            if let message = unreachableSourceMessage {
+                transientErrorMessage = message
+                return
+            }
+            // A folder that came back was not in the preview, which is now gone.
+            guard setupStore.sourceItems == listed else { return }
         }
         await runCoordinator.startTransfer()
     }

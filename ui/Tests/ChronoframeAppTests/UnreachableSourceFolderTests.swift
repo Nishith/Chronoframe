@@ -1,0 +1,294 @@
+import Foundation
+import XCTest
+#if canImport(ChronoframeAppCore)
+import ChronoframeAppCore
+#endif
+@testable import ChronoframeApp
+
+/// chronoframe-planning#127: a saved source folder that can't be reached is
+/// listed, and nothing is previewed or copied while it is.
+@MainActor
+final class UnreachableSourceFolderTests: XCTestCase {
+    private var harness: AppStateHarness!
+    private var root: URL!
+
+    override func setUp() async throws {
+        harness = AppStateHarness()
+        let base = FileManager.default.temporaryDirectory
+            .appendingPathComponent("unreachable-source-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        root = base.resolvingSymlinksInPath()
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: root)
+        harness = nil
+    }
+
+    func testASavedFolderThatCannotBeReachedIsListedAndBlocksPreviewAndCopy() async throws {
+        let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: true)
+
+        let model = setupModel()
+        XCTAssertFalse(appState.canStartRun)
+        XCTAssertFalse(model.canStartRun)
+        XCTAssertNotEqual(model.heroBadgeTitle, "Ready to preview")
+        XCTAssertTrue(model.readinessMessage.contains("“Gamma”"), model.readinessMessage)
+        XCTAssertFalse(model.sourcePathHelper.contains("2 folders"), model.sourcePathHelper)
+
+        await appState.startPreview()
+        await appState.startTransfer()
+
+        XCTAssertTrue(harness.engine.preflightConfigurations.isEmpty, "Nothing may be planned or copied")
+    }
+
+    func testListShowsTheReachableFoldersAndTheUnreachableOne() async throws {
+        let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: true)
+
+        let model = setupModel()
+        XCTAssertEqual(model.context.sourceItems.map(\.name), ["Alpha", "Beta"])
+        XCTAssertEqual(model.context.unreachableSources.map(\.name), ["Gamma"])
+        XCTAssertEqual(UnreachableSourceText.rowStatus(model.context.unreachableSources[0]), "Can't be reached")
+        XCTAssertEqual(model.sourcePathHelper, "")
+        XCTAssertEqual(model.heroBadgeTitle, "Folder can't be reached")
+        XCTAssertEqual(model.nextStepSummary, "Reconnect or remove “Gamma”")
+        XCTAssertEqual(
+            model.readinessMessage,
+            "“Gamma” can't be reached. Reconnect it or remove it from the list to see a preview."
+        )
+        XCTAssertEqual(appState.unreachableSourceMessage, model.readinessMessage)
+    }
+
+    func testRemovingTheUnreachableFolderUnblocksAndStaysRemoved() async throws {
+        let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: true)
+
+        await appState.removeUnreachableSource(harness.setupStore.unreachableSources[0])
+
+        XCTAssertTrue(harness.setupStore.unreachableSources.isEmpty)
+        XCTAssertTrue(appState.canStartRun)
+        let model = setupModel()
+        XCTAssertTrue(model.canStartRun)
+        XCTAssertEqual(model.heroBadgeTitle, "Ready to preview")
+        XCTAssertEqual(
+            model.sourcePathHelper,
+            "Chronoframe reads these 2 folders together and never changes what is in them."
+        )
+        XCTAssertEqual(harness.preferencesStore.manualSourceItemPaths.map(Self.name), ["Alpha", "Beta"])
+        XCTAssertNil(harness.preferencesStore.bookmark(for: "manual.sourceItem.2"))
+
+        await appState.startPreview()
+        XCTAssertFalse(harness.engine.preflightConfigurations.isEmpty, "A preview may run again")
+    }
+
+    func testRemovingTheLastReachableFolderKeepsTheUnreachableOneListed() async throws {
+        let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: true)
+
+        for url in harness.setupStore.sourceItems {
+            await appState.removeSourceItem(url)
+        }
+
+        XCTAssertTrue(harness.setupStore.sourceItems.isEmpty)
+        XCTAssertEqual(harness.setupStore.unreachableSources.map(\.name), ["Gamma"])
+        XCTAssertEqual(harness.preferencesStore.manualSourceItemPaths.map(Self.name), ["Gamma"])
+    }
+
+    func testAFolderInTheTrashIsListedAndReportedAsSuch() async throws {
+        harness.folderAccessService.resolvedBookmarks["manual.sourceItem.2"] = ResolvedFolderBookmark(
+            url: URL(fileURLWithPath: "/Users/someone/.Trash/Gamma"),
+            refreshedBookmark: nil
+        )
+
+        let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: false, expectedReachable: 2)
+
+        let folder = try XCTUnwrap(harness.setupStore.unreachableSources.first)
+        XCTAssertTrue(folder.isInTrash)
+        XCTAssertEqual(UnreachableSourceText.rowStatus(folder), "Can't be reached. It is in the Trash.")
+        XCTAssertEqual(
+            appState.transientErrorMessage,
+            "“Gamma” is in the Trash, so Chronoframe stopped using it. Put it back, then choose it again."
+        )
+        XCTAssertEqual(
+            setupModel().readinessMessage,
+            "“Gamma” is in the Trash. Put it back or remove it from the list to see a preview."
+        )
+        XCTAssertFalse(appState.canStartRun)
+    }
+
+    func testReconnectingTheFolderUnblocks() async throws {
+        let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: true)
+
+        harness.folderAccessService.bookmarkResolutionFailures = []
+        await appState.recheckSourceReachability()
+
+        XCTAssertTrue(harness.setupStore.unreachableSources.isEmpty)
+        XCTAssertEqual(harness.setupStore.sourceItems.map(\.lastPathComponent), ["Alpha", "Beta", "Gamma"])
+        XCTAssertTrue(appState.canStartRun)
+    }
+
+    func testAFolderThatGoesAwayWhileTheAppIsOpenBlocksThePreview() async throws {
+        let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: false)
+
+        try FileManager.default.removeItem(at: root.appendingPathComponent("Gamma"))
+        await appState.startPreview()
+
+        XCTAssertTrue(harness.engine.preflightConfigurations.isEmpty)
+        XCTAssertEqual(harness.setupStore.sourceItems.map(\.lastPathComponent), ["Alpha", "Beta"])
+        XCTAssertEqual(harness.setupStore.unreachableSources.map(\.name), ["Gamma"])
+        XCTAssertEqual(
+            appState.transientErrorMessage,
+            "“Gamma” can't be reached. Reconnect it or remove it from the list to see a preview."
+        )
+    }
+
+    /// One plain folder is saved on its own, not in the folder list.
+    func testTheOnlyFolderIsListedAsUnreachableAndBlocks() async throws {
+        let missing = root.appendingPathComponent("Card", isDirectory: true)
+        harness.preferencesStore.lastManualSourcePath = missing.path
+        harness.preferencesStore.lastManualDestinationPath = try makeFolder("Library").path
+
+        let appState = harness.makeAppState()
+
+        XCTAssertEqual(harness.setupStore.unreachableSources.map(\.name), ["Card"])
+        XCTAssertEqual(harness.setupStore.sourcePath, "")
+        XCTAssertFalse(appState.canStartRun)
+
+        await appState.removeUnreachableSource(harness.setupStore.unreachableSources[0])
+
+        XCTAssertTrue(harness.setupStore.unreachableSources.isEmpty)
+        XCTAssertEqual(harness.preferencesStore.lastManualSourcePath, "")
+    }
+
+    /// A single folder on an unplugged drive: its saved bookmark no longer
+    /// resolves, and it comes back when the drive does.
+    func testTheOnlyFolderComesBackWhenItsDriveDoes() async throws {
+        let card = try makeFolder("Card")
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "manual.source", path: "/Volumes/NotConnected/Card", data: Data([0x01]))
+        )
+        harness.preferencesStore.lastManualSourcePath = "/Volumes/NotConnected/Card"
+        harness.preferencesStore.lastManualDestinationPath = try makeFolder("Library").path
+        harness.folderAccessService.bookmarkResolutionFailures = ["manual.source"]
+
+        let appState = harness.makeAppState()
+        XCTAssertEqual(harness.setupStore.unreachableSources.map(\.name), ["Card"])
+        XCTAssertFalse(appState.canStartRun)
+
+        harness.folderAccessService.bookmarkResolutionFailures = []
+        harness.folderAccessService.resolvedBookmarks["manual.source"] = ResolvedFolderBookmark(
+            url: card,
+            refreshedBookmark: nil
+        )
+        await appState.recheckSourceReachability()
+
+        XCTAssertTrue(harness.setupStore.unreachableSources.isEmpty)
+        XCTAssertEqual(harness.setupStore.sourcePath, card.path)
+        XCTAssertTrue(appState.canStartRun)
+    }
+
+    func testSeveralUnreachableFoldersAreAllNamed() {
+        let folders = [
+            UnreachableSourceFolder(path: "/Volumes/Card/DCIM"),
+            UnreachableSourceFolder(path: "/Users/someone/Old Phone", isInTrash: true),
+        ]
+
+        XCTAssertEqual(
+            UnreachableSourceText.blockMessage(folders),
+            "These folders can't be reached: DCIM, Old Phone. Reconnect them or remove them from the list to see a preview."
+        )
+        XCTAssertEqual(UnreachableSourceText.badge(folders), "Folders can't be reached")
+        XCTAssertEqual(
+            UnreachableSourceText.nextStep(folders),
+            "Reconnect or remove the folders that can't be reached"
+        )
+        XCTAssertNil(UnreachableSourceText.blockMessage([]))
+    }
+
+    func testAProfileReadsItsOwnFolderSoTheHiddenListBlocksNothing() {
+        harness.setupStore.setUnreachableSources([UnreachableSourceFolder(path: "/Volumes/Card")])
+        harness.setupStore.selectedProfileName = "travel"
+
+        XCTAssertTrue(harness.setupStore.blockingUnreachableSources.isEmpty)
+    }
+
+    func testRunScreenNamesTheFolder() async throws {
+        let appState = try await launchWithThreeSavedFolders(thirdFailsToResolve: true)
+
+        let model = RunWorkspaceModel(
+            runSessionStore: harness.runSessionStore,
+            runLogStore: harness.runLogStore,
+            historyStore: harness.historyStore,
+            canStartRun: appState.canStartRun,
+            blockedSourceMessage: appState.unreachableSourceMessage
+        )
+
+        XCTAssertEqual(model.heroState.title, "Folder can't be reached")
+        XCTAssertEqual(model.heroState.message, appState.unreachableSourceMessage)
+        XCTAssertEqual(model.heroState.primaryAction, .setup)
+    }
+
+    func testGermanWording() throws {
+        try requireCompiledGermanStrings()
+        let german = try XCTUnwrap(
+            AppLocalization.resourceBundle.path(forResource: "de", ofType: "lproj").flatMap(Bundle.init(path:))
+        )
+        for key in [
+            "Can't be reached",
+            "Can't be reached. It is in the Trash.",
+            "Folder can't be reached",
+            "Folders can't be reached",
+            "Reconnect or remove “%@”",
+            "Reconnect or remove the folders that can't be reached",
+            "Reconnect or remove the folder that can't be reached first",
+            "“%@” is in the Trash. Put it back or remove it from the list to see a preview.",
+            "“%@” can't be reached. Reconnect it or remove it from the list to see a preview.",
+            "These folders can't be reached: %@. Reconnect them or remove them from the list to see a preview.",
+        ] {
+            XCTAssertNotEqual(german.localizedString(forKey: key, value: nil, table: nil), key, key)
+        }
+    }
+
+    // MARK: - Fixtures
+
+    private static func name(_ path: String) -> String {
+        URL(fileURLWithPath: path).lastPathComponent
+    }
+
+    private func makeFolder(_ name: String) throws -> URL {
+        let url = root.appendingPathComponent(name, isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        return url
+    }
+
+    private func setupModel() -> SetupScreenModel {
+        SetupScreenModel(
+            setupStore: harness.setupStore,
+            preferencesStore: harness.preferencesStore,
+            isRunInProgress: false
+        )
+    }
+
+    /// Saves three source folders and a destination, then launches the app.
+    private func launchWithThreeSavedFolders(
+        thirdFailsToResolve: Bool,
+        expectedReachable: Int? = nil
+    ) async throws -> AppState {
+        let folders = try ["Alpha", "Beta", "Gamma"].map(makeFolder)
+        let destination = try makeFolder("Library")
+        for (index, folder) in folders.enumerated() {
+            let key = "manual.sourceItem.\(index)"
+            harness.preferencesStore.storeBookmark(
+                FolderBookmark(key: key, path: folder.path, data: Data(folder.path.utf8))
+            )
+        }
+        harness.preferencesStore.manualSourceItemPaths = folders.map(\.path)
+        harness.preferencesStore.lastManualDestinationPath = destination.path
+        if thirdFailsToResolve {
+            harness.folderAccessService.bookmarkResolutionFailures.insert("manual.sourceItem.2")
+        }
+
+        let appState = harness.makeAppState()
+        let expected = expectedReachable ?? (thirdFailsToResolve ? 2 : 3)
+        let restored = await waitForCondition { self.harness.setupStore.sourceItems.count == expected }
+        XCTAssertTrue(restored)
+        return appState
+    }
+}

@@ -4,6 +4,25 @@ import ChronoframeCore
 import Foundation
 import Combine
 
+/// A saved source folder that can't be reached right now. It stays listed, and
+/// nothing is previewed or copied until it is back or removed.
+public struct UnreachableSourceFolder: Identifiable, Equatable, Sendable {
+    public let path: String
+    public let isInTrash: Bool
+
+    public init(path: String, isInTrash: Bool = false) {
+        self.path = path
+        self.isInTrash = isInTrash
+    }
+
+    public var id: String { path }
+
+    public var name: String {
+        let name = URL(fileURLWithPath: path).lastPathComponent
+        return name.isEmpty ? path : name
+    }
+}
+
 @MainActor
 public final class SetupStore: ObservableObject {
     @Published public var sourcePath: String
@@ -23,6 +42,10 @@ public final class SetupStore: ObservableObject {
     /// The folders the user has listed to organize. Independent of the selected
     /// profile, which stays single-folder (D-CLP-21).
     @Published public private(set) var sourceItems: [URL] = []
+
+    /// Saved folders of that list that can't be reached, kept apart from
+    /// `sourceItems`, which holds only what a run would read.
+    @Published public private(set) var unreachableSources: [UnreachableSourceFolder] = []
 
     public init(
         sourcePath: String = "",
@@ -46,6 +69,17 @@ public final class SetupStore: ObservableObject {
 
     public func setSourceItems(_ items: [URL]) {
         sourceItems = items
+    }
+
+    public func setUnreachableSources(_ folders: [UnreachableSourceFolder]) {
+        guard folders != unreachableSources else { return }
+        unreachableSources = folders
+    }
+
+    /// The folders that stop a preview or copy. A selected profile reads its own
+    /// folder, so the hidden list stops nothing while one is active.
+    public var blockingUnreachableSources: [UnreachableSourceFolder] {
+        usingProfile ? [] : unreachableSources
     }
 
     public var usingDroppedSource: Bool {

@@ -137,6 +137,8 @@ struct RunWorkspaceContext {
     /// resolved one (#81).
     var requestedDestinationRoot: String
     var canStartRun: Bool
+    /// Why Setup's folders can't be previewed, when a listed one can't be reached.
+    var blockedSourceMessage: String?
     var previewReviewIsStale: Bool
     var previewReviewSummary: PreviewReviewSummary
     var previewReviewPath: String?
@@ -181,7 +183,8 @@ struct RunWorkspaceContext {
         organizeAllowanceRemaining: Int? = nil,
         usedFreeTestBatch: Bool = false,
         requestedDestinationRoot: String = "",
-        sourceFolders: [String] = []
+        sourceFolders: [String] = [],
+        blockedSourceMessage: String? = nil
     ) {
         self.status = status
         self.currentMode = currentMode
@@ -199,6 +202,7 @@ struct RunWorkspaceContext {
         self.currentSourceRoot = currentSourceRoot
         self.sourceFolders = sourceFolders
         self.canStartRun = canStartRun
+        self.blockedSourceMessage = blockedSourceMessage
         self.previewReviewIsStale = previewReviewIsStale
         self.previewReviewSummary = previewReviewSummary
         self.previewReviewPath = previewReviewPath
@@ -234,7 +238,8 @@ struct RunWorkspaceModel {
         canStartRun: Bool,
         previewReviewStore: PreviewReviewStore? = nil,
         photosEditedVersionCounts: PhotosImportEditedVersionCounts? = nil,
-        organizeAllowanceRemaining: Int? = nil
+        organizeAllowanceRemaining: Int? = nil,
+        blockedSourceMessage: String? = nil
     ) {
         self.init(
             context: RunWorkspaceContext(
@@ -267,7 +272,8 @@ struct RunWorkspaceModel {
                 organizeAllowanceRemaining: organizeAllowanceRemaining,
                 usedFreeTestBatch: runSessionStore.runUsedFreeTestBatch,
                 requestedDestinationRoot: runSessionStore.requestedConfiguration?.destinationPath ?? "",
-                sourceFolders: runSessionStore.requestedSourceFolders
+                sourceFolders: runSessionStore.requestedSourceFolders,
+                blockedSourceMessage: blockedSourceMessage
             )
         )
     }
@@ -396,6 +402,17 @@ struct RunWorkspaceModel {
     var heroState: RunHeroState {
         switch context.status {
         case .idle:
+            if !context.canStartRun, let blocked = context.blockedSourceMessage {
+                return RunHeroState(
+                    title: String(localized: "Folder can't be reached", bundle: .module),
+                    message: blocked,
+                    badgeTitle: String(localized: "Not started", bundle: .module),
+                    badgeSymbol: "exclamationmark.triangle",
+                    heroSymbol: "eye",
+                    tone: .idle,
+                    primaryAction: .setup
+                )
+            }
             return RunHeroState(
                 title: context.canStartRun ? String(localized: "Preview the plan first", bundle: .module) : String(localized: "Choose your folders first", bundle: .module),
                 message: context.canStartRun

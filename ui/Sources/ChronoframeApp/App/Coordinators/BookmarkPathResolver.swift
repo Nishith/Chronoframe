@@ -53,6 +53,11 @@ final class BookmarkPathResolver {
         return true
     }
 
+    /// The folder is back where it was saved, or was removed from the list.
+    func forgetTrashed(path: String) {
+        trashedFolderPaths.removeAll { $0 == path }
+    }
+
     init(
         preferencesStore: PreferencesStore,
         folderAccessService: any FolderAccessServicing
@@ -187,6 +192,12 @@ final class BookmarkPathResolver {
         }
 
         retainScopedAccess(forProfileName: profileName, mounting: mounting)
+    }
+
+    /// Reopens session access to the manual folders, after one that could not be
+    /// reached at launch is back.
+    func retainManualScopedAccess(mounting: BookmarkMounting) {
+        retainScopedAccess(forProfileName: nil, mounting: mounting)
     }
 
     private func retainScopedAccess(forProfileName profileName: String?, mounting: BookmarkMounting = .allowed) {

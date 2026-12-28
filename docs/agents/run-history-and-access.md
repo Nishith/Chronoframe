@@ -12,6 +12,10 @@ Undo checks that the folder holding the copies can be reached before it takes th
 
 `ui/Packaging/Chronoframe.entitlements` enables the App Sandbox with user-selected read/write file access and security-scoped bookmarks for Developer ID distribution. Organize and dedupe rely on stored folder bookmarks; keep scoped access lifecycle changes synchronized across both flows so one mutating path is not sandbox-ready while another is not.
 
+## Saved source folders that can't be reached
+
+A saved source folder that can't be reached (unplugged drive, deleted, or in the Trash) is never left out quietly. `SetupCoordinator` keeps it in the saved list and publishes it as `SetupStore.unreachableSources`; Setup lists it with a remove button, and Setup preview and copy stay blocked (`blockingUnreachableSources`, `AppState.canStartSetupRun`, `RunCoordinator`) until it is back or removed. There is no "continue without it". Listed folders are looked at again at launch, before a preview or copy, when the app becomes active and when a volume mounts or unmounts. A selected profile and the Watched Sources and Photos imports read their own source, so the hidden list does not block them.
+
 ## History access
 
 History owns a per-load destination security scope, including recovery and indexing. Destination bookmarks are also retained persistently by archive root under `history.destination.<base64 canonical path>` in `PreferencesStore`, independently of the current manual/profile/dedupe destination, so changing Setup during a captured run does not revoke later receipt access. Receipt detail sheets hold a scope while visible and verification holds a separate lease through completion. History refresh failures preserve the same archive's loaded snapshot; permission failures show **Reconnect your archive folder → Choose Folder…**, not empty-history claims. Reconnection must select the same canonical root, preserve Setup/profile selection, save refreshed access and reload automatically. A different root is rejected with an explanation; never silently retarget a recovery action.

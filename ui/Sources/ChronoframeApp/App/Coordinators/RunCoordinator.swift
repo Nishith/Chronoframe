@@ -116,6 +116,8 @@ final class RunCoordinator {
     func startPreview() async {
         guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
         guard canStartRun() else { return }
+        // `canStartRun` is also true during an import; Setup's list is not.
+        guard setupStore.blockingUnreachableSources.isEmpty else { return }
         lastTransferOrigin = nil
         // A Setup-driven preview replaces any pending import (watched or Photos).
         activeWatchedImportContext = nil
@@ -212,7 +214,7 @@ final class RunCoordinator {
             await startPhotosTransfer(context: context, batch: batch)
             return
         }
-        guard canStartRun() else { return }
+        guard canStartRun(), setupStore.blockingUnreachableSources.isEmpty else { return }
         photosImportEditedVersionCounts = nil
         navigate(.organize(.run))
         let configuration = setupStore.makeConfiguration(preferences: preferencesStore, mode: .transfer)

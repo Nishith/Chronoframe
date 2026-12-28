@@ -9,6 +9,8 @@ struct CurrentRunView: View {
     @ObservedObject private var runSessionStore: RunSessionStore
     @ObservedObject private var runLogStore: RunLogStore
     @ObservedObject private var historyStore: HistoryStore
+    /// The idle message names a source folder that can't be reached.
+    @ObservedObject private var setupStore: SetupStore
     @ObservedObject private var previewReviewStore: PreviewReviewStore
     /// Observed so the free-limit lines follow the allowance as it is read and spent.
     @ObservedObject private var trialStatusStore: TrialStatusStore
@@ -23,6 +25,7 @@ struct CurrentRunView: View {
         self._runSessionStore = ObservedObject(wrappedValue: appState.runSessionStore)
         self._runLogStore = ObservedObject(wrappedValue: appState.runLogStore)
         self._historyStore = ObservedObject(wrappedValue: appState.historyStore)
+        self._setupStore = ObservedObject(wrappedValue: appState.setupStore)
         self._previewReviewStore = ObservedObject(wrappedValue: appState.previewReviewStore)
         self._trialStatusStore = ObservedObject(wrappedValue: appState.trialStatusStore)
     }
@@ -39,7 +42,8 @@ struct CurrentRunView: View {
                 status: trialStatusStore.status,
                 meter: .organize,
                 isAppStoreChannel: appState.isAppStoreChannel
-            )
+            ),
+            blockedSourceMessage: appState.unreachableSourceMessage
         )
     }
 

@@ -236,6 +236,7 @@ struct SetupSourceStepSection: View {
     let chooseSource: () -> Void
     let addSource: ([URL]) -> Void
     let removeSource: (URL) -> Void
+    let removeUnreachableSource: (UnreachableSourceFolder) -> Void
 
     @State private var isTargeted = false
     @State private var isHovered = false
@@ -258,7 +259,7 @@ struct SetupSourceStepSection: View {
             stepState: model.sourceStepState
         ) {
             VStack(alignment: .leading, spacing: 12) {
-                if !sourceIsReady {
+                if !sourceIsReady && (model.context.unreachableSources.isEmpty || model.context.sourceItems.isEmpty) {
                     dropZone
                         .transition(.opacity.combined(with: .scale(scale: 0.97)))
                         .motion(Motion.filmic, value: sourceIsReady)
@@ -271,6 +272,14 @@ struct SetupSourceStepSection: View {
                                 rows: model.context.sourceItems,
                                 canRemove: canRemoveItems,
                                 remove: removeSource
+                            )
+                        }
+
+                        if !model.context.unreachableSources.isEmpty {
+                            SetupUnreachableSourceList(
+                                folders: model.context.unreachableSources,
+                                canRemove: canRemoveItems,
+                                remove: removeUnreachableSource
                             )
                         }
 
@@ -396,6 +405,58 @@ private struct SetupSourceItemList: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityIdentifiers.setupSourceItems)
+    }
+}
+
+private struct SetupUnreachableSourceList: View {
+    let folders: [UnreachableSourceFolder]
+    let canRemove: Bool
+    let remove: (UnreachableSourceFolder) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(folders.enumerated()), id: \.element.id) { index, folder in
+                HStack(alignment: .center, spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .foregroundStyle(DesignTokens.ColorSystem.statusWarning)
+                        .frame(width: 18)
+                        .accessibilityHidden(true)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(folder.name)
+                            .scaledFont(.body)
+                            .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text(((folder.path as NSString).deletingLastPathComponent as NSString).abbreviatingWithTildeInPath)
+                            .scaledFont(.label)
+                            .foregroundStyle(DesignTokens.ColorSystem.captionText)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text(UnreachableSourceText.rowStatus(folder))
+                            .scaledFont(.label)
+                            .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .help(folder.path)
+                    .accessibilityElement(children: .combine)
+
+                    Spacer(minLength: 8)
+
+                    Button {
+                        remove(folder)
+                    } label: {
+                        Image(systemName: "minus.circle")
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(!canRemove)
+                    .accessibilityLabel("Remove \(folder.name) from the folders to organize")
+                    .accessibilityIdentifier(AccessibilityIdentifiers.setupUnreachableSourceRemovePrefix + String(index))
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(AccessibilityIdentifiers.setupUnreachableSources)
     }
 }
 
@@ -620,7 +681,16 @@ struct SetupReadinessSection: View {
         .disabled(!model.canStartRun || isRunInProgress)
         .accessibilityIdentifier(AccessibilityIdentifiers.previewButton)
         .accessibilityLabel("Preview plan")
-        .accessibilityHint(model.canStartRun ? "Builds the plan without copying anything" : "Add a folder and choose a destination first")
+        .accessibilityHint(previewHint)
+    }
+
+    private var previewHint: LocalizedStringKey {
+        if model.canStartRun {
+            return "Builds the plan without copying anything"
+        }
+        return model.context.unreachableSources.isEmpty
+            ? "Add a folder and choose a destination first"
+            : "Reconnect or remove the folder that can't be reached first"
     }
 
     private var copySettingsButton: some View {
@@ -639,8 +709,10 @@ private struct SetupPreflightChecklist: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 8)], spacing: 8) {
                 preflightItem(
                     title: "Folders to organize",
-                    value: model.context.sourcePath.isEmpty ? "Needed" : "Ready",
-                    isReady: !model.context.sourcePath.isEmpty,
+                    value: !model.context.unreachableSources.isEmpty
+                        ? String(localized: "Can't be reached", bundle: .module)
+                        : model.context.sourcePath.isEmpty ? "Needed" : "Ready",
+                    isReady: !model.context.sourcePath.isEmpty && model.context.unreachableSources.isEmpty,
                     systemImage: "folder"
                 )
                 preflightItem(
