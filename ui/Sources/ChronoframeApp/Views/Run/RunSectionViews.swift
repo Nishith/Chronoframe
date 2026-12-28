@@ -93,7 +93,9 @@ struct RunHeroSection: View {
 
                 SummaryLine(title: "Now", value: model.nowSummaryValue)
                 SummaryLine(title: "Problems", value: model.issueSummaryValue, valueColor: model.issueTone.color)
-                SummaryLine(title: "From", value: model.sourceSummaryValue)
+                if model.showsSourceLine {
+                    SummaryLine(title: "From", value: model.sourceSummaryValue)
+                }
                 SummaryLine(title: "To", value: model.destinationSummaryValue)
             }
         } actions: {

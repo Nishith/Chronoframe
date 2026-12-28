@@ -15,11 +15,12 @@ final class UndoResultScreenTests: XCTestCase {
         metrics: RunMetrics = RunMetrics(),
         stopReason: RunStopReason? = nil,
         error: String? = nil,
-        task: String = "Revert complete"
+        task: String = "Revert complete",
+        mode: RunMode = .revert
     ) -> RunWorkspaceModel {
         RunWorkspaceModel(
             context: RunWorkspaceContext(
-                status: status, currentMode: .revert, currentTaskTitle: task, currentPhase: nil,
+                status: status, currentMode: mode, currentTaskTitle: task, currentPhase: nil,
                 progress: 0, metrics: metrics,
                 summary: RunSummary(
                     status: status, title: "", metrics: metrics,
@@ -72,6 +73,29 @@ final class UndoResultScreenTests: XCTestCase {
         XCTAssertEqual(result.heroState.message, "The copies in that receipt are no longer there, so there was nothing to remove.")
         XCTAssertEqual(result.nowSummaryValue, "Nothing to undo")
         XCTAssertEqual(spoken(result), "Nothing to undo.")
+    }
+
+    /// While it runs, an undo must not look like a new copy (chronoframe-planning#96).
+    func testARunningUndoNeverReadsAsACopy() {
+        let undo = model(status: .running, task: "Undoing…")
+        XCTAssertEqual(undo.heroState.title, "Undoing the copy")
+        XCTAssertEqual(undo.heroState.badgeTitle, "Undoing")
+        XCTAssertEqual(undo.heroState.message, "You can keep using your Mac. Your originals are not changed.")
+        XCTAssertFalse(undo.showsTimeline)
+        XCTAssertFalse(undo.showsSourceLine)
+
+        let layout = model(status: .running, task: "Undoing the layout change…", mode: .reorganize)
+        XCTAssertEqual(layout.heroState.title, "Undoing the layout change…")
+        XCTAssertEqual(layout.heroState.badgeTitle, "Moving files")
+        XCTAssertFalse(layout.showsTimeline)
+        XCTAssertFalse(layout.showsSourceLine)
+
+        // A copy is unchanged.
+        let copy = model(status: .running, task: "Copying", mode: .transfer)
+        XCTAssertEqual(copy.heroState.title, "Copying your photos")
+        XCTAssertEqual(copy.heroState.badgeTitle, "Copying")
+        XCTAssertTrue(copy.showsTimeline)
+        XCTAssertTrue(copy.showsSourceLine)
     }
 
     func testUndoThatRemovedSomethingKeepsTodaysWording() {

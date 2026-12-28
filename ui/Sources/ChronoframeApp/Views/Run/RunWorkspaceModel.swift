@@ -432,6 +432,17 @@ struct RunWorkspaceModel {
                     primaryAction: .cancel
                 )
             }
+            if mode == .revert || mode == .reorganize {
+                return RunHeroState(
+                    title: mode == .revert ? String(localized: "Undoing the copy", bundle: .module) : context.currentTaskTitle,
+                    message: String(localized: "You can keep using your Mac. Your originals are not changed.", bundle: .module),
+                    badgeTitle: mode == .revert ? String(localized: "Undoing", bundle: .module) : String(localized: "Moving files", bundle: .module),
+                    badgeSymbol: "arrow.triangle.2.circlepath",
+                    heroSymbol: "bolt.horizontal.circle",
+                    tone: .active,
+                    primaryAction: .cancel
+                )
+            }
             return RunHeroState(
                 title: mode == .preview ? String(localized: "Building the preview", bundle: .module) : String(localized: "Copying your photos", bundle: .module),
                 message: mode == .preview
@@ -845,11 +856,19 @@ struct RunWorkspaceModel {
         ].joined(separator: "\n")
     }
 
+    /// Undo and layout changes work inside the library: they have no source
+    /// folder and date nothing (chronoframe-planning#96).
+    private var worksOnlyInLibrary: Bool {
+        context.currentMode == .revert || context.currentMode == .reorganize
+    }
+
     /// A run that ended before any file was dated has nothing to chart, and
     /// "No dated files found" would blame the folders for it (#81).
     var showsTimeline: Bool {
-        !(context.status == .failed && context.metrics.dateHistogram.isEmpty)
+        !worksOnlyInLibrary && !(context.status == .failed && context.metrics.dateHistogram.isEmpty)
     }
+
+    var showsSourceLine: Bool { !worksOnlyInLibrary }
 
     var showsPreviewReview: Bool {
         context.status == .dryRunFinished
