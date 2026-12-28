@@ -1097,7 +1097,7 @@ struct ReceiptDetailSheet: View {
                     LazyVStack(spacing: 8) {
                         ForEach(transfers) { item in
                             HStack(alignment: .center) {
-                                Image(systemName: isVideo(item.dest) ? "video" : "photo")
+                                Image(systemName: MediaLibraryRules.isVideoFile(path: item.dest) ? "video" : "photo")
                                     .foregroundStyle(DesignTokens.ColorSystem.captionText)
                                     .frame(width: 20)
 
@@ -1197,13 +1197,6 @@ struct ReceiptDetailSheet: View {
             actionRole: RunHistoryView.confirmationActionRole(for: entry),
             message: RunHistoryView.confirmationMessage(for: entry)
         )
-    }
-
-    private func isVideo(_ path: String) -> Bool {
-        // Single source of truth for video classification so newly supported
-        // formats (e.g. .avi/.mkv/.wmv/.3gp) are recognized here too, instead
-        // of drifting from `MediaLibraryRules.videoExtensions`.
-        MediaLibraryRules.isVideoFile(path: path)
     }
 
     @ViewBuilder
