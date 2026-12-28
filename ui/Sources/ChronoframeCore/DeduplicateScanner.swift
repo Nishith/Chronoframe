@@ -594,19 +594,6 @@ public final class DeduplicateScanner: @unchecked Sendable {
         return roots
     }
 
-    fileprivate static func imageDimensions(at url: URL) -> (width: Int, height: Int)? {
-        guard
-            let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
-        else {
-            return nil
-        }
-        let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue
-        let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue
-        guard let width, let height else { return nil }
-        return (width, height)
-    }
-
     private static func processIdentityHashes(
         paths: [String],
         cacheIndex: [String: FileCacheRecord],
@@ -1124,7 +1111,7 @@ struct DefaultDedupeImageAnalyzer: DedupeImageAnalyzing {
         let width = (properties?[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue
         let height = (properties?[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue
         let captureDate = properties.flatMap(captureDate(from:))
-        let dhash = thumbnailDHash(from: source)
+        let dhash = PerceptualHash.dhash(from: source)
 
         return DedupeImageMetadata(
             pixelWidth: width,
@@ -1152,20 +1139,6 @@ struct DefaultDedupeImageAnalyzer: DedupeImageAnalyzing {
         }
 
         return nil
-    }
-
-    private static func thumbnailDHash(from source: CGImageSource) -> UInt64? {
-        let options: [CFString: Any] = [
-            kCGImageSourceShouldCache: false,
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: 64,
-        ]
-        guard let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
-            return nil
-        }
-        return PerceptualHash.dhash(from: thumbnail)
     }
 
     private static func visionAnalysis(at url: URL) -> DedupeVisionAnalysis {

@@ -15,6 +15,11 @@ public enum PerceptualHash {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
             return nil
         }
+        return dhash(from: source)
+    }
+
+    /// The thumbnail-then-hash step, for a caller that already has the source open.
+    static func dhash(from source: CGImageSource) -> UInt64? {
         let options: [CFString: Any] = [
             kCGImageSourceShouldCache: false,
             kCGImageSourceCreateThumbnailFromImageAlways: true,
