@@ -78,7 +78,9 @@ A: Yes. In the **Review** tab on the **Preview & Copy** screen, change an item's
 <!-- takeout:begin -->
 **Q: Can Chronoframe use the capture dates from a Google Takeout?**
 
-A: Yes, as a suggestion. A Google Takeout export puts a small `.json` file beside each photo. Chronoframe reads only two things from it: the date the photo was taken and the file name recorded in it. When that date falls more than one calendar day from the date Chronoframe found, the photo appears under **Conflicting dates** in **Preview & Copy**. When Chronoframe found no date at all, it appears under **Unknown date**. Its row then offers a **Use Google Takeout Date** button. Nothing changes until you press that button for that photo, and you can undo your choice.
+A: Yes, as a suggestion. A Google Takeout export puts a small `.json` file beside each photo. Chronoframe reads only two things from it: the date the photo was taken and the file name recorded in it. When that date falls more than one calendar day from the date Chronoframe found, the photo appears under **Conflicting Dates** in **Preview & Copy**, and its row offers a **Use Google Takeout Date** button. Nothing changes until you press that button for that photo, and you can undo your choice.
+
+When Chronoframe finds no date inside the photo or in its name, it shows the file's own date, with low confidence. In a Takeout that file date is usually the day the export was made or unzipped, so the photo is planned into that day. It also appears under **Conflicting Dates** when the Takeout date differs by more than a day. Press **Use Google Takeout Date** on the photo to use the date Google recorded. There is no button that does this for every photo at once.
 
 Chronoframe also copies the matched `.json` beside its photo, named after the photo's new name plus `.json` (or `.supplemental-metadata.json`). It is verified and listed in the receipt like the photo, and undo takes the `.json` away with its photo as long as the `.json` is unchanged.
 

@@ -780,10 +780,15 @@ recorded in it, nothing else. The file is opened read-only, links are never
 followed, and only a regular file of at most 1 MiB is read. The source folder
 is not changed.
 
-The date is a suggestion (INV-38). It appears in **Preview & Copy** under **Conflicting
-dates** or **Unknown date**, and it never selects a folder or a file name on its
-own. Nothing changes until you press **Use Google Takeout Date** on that photo,
-which saves an ordinary date choice that you can undo.
+The date is a suggestion (INV-38). It is offered in **Preview & Copy**, under
+**Conflicting Dates** when it differs by more than a day from the date Chronoframe
+found, and it never selects a folder or a file name on its own.
+
+When Chronoframe finds no date inside the photo or in its name, it shows the
+file's own date, with low confidence. In a Takeout that file date is usually the
+day the export was made or unzipped, so the photo is planned into that day.
+Nothing changes until you press **Use Google Takeout Date** on that photo, which
+saves an ordinary date choice that you can undo.
 
 The matched `.json` is copied beside its photo as a companion, named after the
 photo's new name plus `.json` or `.supplemental-metadata.json`. It is copied
