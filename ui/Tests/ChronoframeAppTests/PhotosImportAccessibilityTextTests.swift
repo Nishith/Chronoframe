@@ -46,21 +46,6 @@ final class PhotosImportAccessibilityTextTests: XCTestCase {
         XCTAssertTrue(label.hasPrefix("Item"))
     }
 
-    func testAlbumLabelSingularAndPlural() {
-        XCTAssertEqual(
-            PhotosImportAccessibilityText.albumLabel(
-                PhotosAlbumSummary(id: "x", title: "Trip", kind: .userAlbum, approximateCount: 1)
-            ),
-            "Trip, 1 item"
-        )
-        XCTAssertEqual(
-            PhotosImportAccessibilityText.albumLabel(
-                PhotosAlbumSummary(id: "x", title: "Trip", kind: .userAlbum, approximateCount: 4)
-            ),
-            "Trip, 4 items"
-        )
-    }
-
     func testImportButtonLabelReflectsSelection() {
         XCTAssertTrue(PhotosImportAccessibilityText.importButtonLabel(selectedCount: 0).contains("Select"))
         XCTAssertEqual(PhotosImportAccessibilityText.importButtonLabel(selectedCount: 1), "Review and import 1 selected item")

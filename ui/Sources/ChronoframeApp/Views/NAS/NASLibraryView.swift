@@ -47,7 +47,6 @@ enum NASLibraryCopy {
     static let grouping = "Grouping identical copies…"
     static let summaryTitle = "Folder summary"
     static let previewUnavailable = "A preview couldn't be made for this file."
-    static let groupsTitle = "Identical copies"
 
     /// The text of the state banner for each workspace state.
     static func bannerText(for state: NASWorkspaceState) -> String {

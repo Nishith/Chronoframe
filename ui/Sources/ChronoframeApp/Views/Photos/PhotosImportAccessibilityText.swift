@@ -4,7 +4,7 @@ import ChronoframeAppCore
 #endif
 
 /// Composes the spoken VoiceOver descriptions for the Photos import surfaces —
-/// the authorization gate, album picker, asset cells, and the import button.
+/// the authorization gate, asset cells, and the import button.
 ///
 /// Kept as pure functions (no view state) so the wording is unit-testable
 /// without a running UI or a real Photos library.
@@ -43,12 +43,6 @@ enum PhotosImportAccessibilityText {
         }
         parts.append(isSelected ? String(localized: "Selected", bundle: .module) : String(localized: "Not selected", bundle: .module))
         return parts.joined(separator: ", ")
-    }
-
-    /// Spoken label for an album row in the picker.
-    static func albumLabel(_ album: PhotosAlbumSummary) -> String {
-        let noun = album.approximateCount == 1 ? String(localized: "item", bundle: .module) : String(localized: "items", bundle: .module)
-        return "\(album.title), \(album.approximateCount) \(noun)"
     }
 
     /// Spoken label for the primary import button, reflecting the selection.
