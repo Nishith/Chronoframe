@@ -90,6 +90,9 @@ final class UndoResultScreenTests: XCTestCase {
         XCTAssertFalse(layout.showsTimeline)
         XCTAssertFalse(layout.showsSourceLine)
 
+        let blankLayout = model(status: .running, task: "   ", mode: .reorganize)
+        XCTAssertEqual(blankLayout.heroState.title, "Moving files")
+
         // A copy is unchanged.
         let copy = model(status: .running, task: "Copying", mode: .transfer)
         XCTAssertEqual(copy.heroState.title, "Copying your photos")

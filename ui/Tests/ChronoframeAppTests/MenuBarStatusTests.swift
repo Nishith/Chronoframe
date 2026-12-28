@@ -32,4 +32,11 @@ final class MenuBarStatusTests: XCTestCase {
         XCTAssertNotEqual(status(.finished, pending: 1), status(.finished, pending: 2))
         XCTAssertEqual(status(.finished, progress: 0.2), status(.idle, progress: 1), "Idle looks the same after any run")
     }
+
+    func testNonFiniteOrOutOfRangeProgressIsClamped() {
+        XCTAssertEqual(status(progress: .nan), status(progress: 0))
+        XCTAssertEqual(status(progress: .infinity), status(progress: 0))
+        XCTAssertEqual(status(progress: -0.5), status(progress: 0))
+        XCTAssertEqual(status(progress: 1.5), status(progress: 1))
+    }
 }

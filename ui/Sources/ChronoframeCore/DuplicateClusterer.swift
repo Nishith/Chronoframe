@@ -197,8 +197,14 @@ public enum DuplicateClusterer {
     }
 
     private static func isListedBefore(_ lhs: DuplicateCluster, _ rhs: DuplicateCluster) -> Bool {
-        guard let lhsFirst = lhs.members.first, let rhsFirst = rhs.members.first else { return false }
-        return isListedBefore(lhsFirst, rhsFirst)
+        switch (lhs.members.first, rhs.members.first) {
+        case let (lhsFirst?, rhsFirst?):
+            return isListedBefore(lhsFirst, rhsFirst)
+        case (nil, _?):
+            return true
+        default:
+            return false
+        }
     }
 
     static func clusterKind(for members: [PhotoCandidate], burstWindowSeconds: Int) -> ClusterKind {

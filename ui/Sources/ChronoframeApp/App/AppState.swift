@@ -473,7 +473,7 @@ final class AppState: ObservableObject {
     }
 
     private func reportTrashedFolders() {
-        let messages = bookmarkPathResolver.trashedFolderPaths.map { path in
+        let messages = bookmarkPathResolver.takeTrashedFolderPaths().map { path in
             AppLocalization.format(
                 "“%@” is in the Trash, so Chronoframe stopped using it. Put it back, then choose it again.",
                 URL(fileURLWithPath: path).lastPathComponent

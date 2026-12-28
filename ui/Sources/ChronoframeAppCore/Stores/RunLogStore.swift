@@ -41,7 +41,7 @@ public final class RunLogStore: ObservableObject {
             }
 
             trimIfNeeded()
-            revision &+= 1
+            announceNow()
         }
     }
 
@@ -90,7 +90,10 @@ public final class RunLogStore: ObservableObject {
         warningCountValue = 0
         errorCountValue = 0
         keptInfoCount = 0
-        announceNow()
+        announcementTask?.cancel()
+        announcementTask = nil
+        lastAnnouncement = nil
+        revision &+= 1
     }
 
     public func append(_ line: String) {
@@ -175,7 +178,7 @@ public final class RunLogStore: ObservableObject {
             bufferedByteCount -= removedEntry.byteCount
 
             if case .info = removedEntry.severity {
-                keptInfoCount -= 1
+                keptInfoCount = max(0, keptInfoCount - 1)
             }
 
             headIndex += 1

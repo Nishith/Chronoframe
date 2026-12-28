@@ -361,6 +361,67 @@ final class AppStateTests: XCTestCase {
         XCTAssertNil(appState.transientErrorMessage)
     }
 
+    /// Restoring a previously trashed folder and reselecting it must keep the
+    /// folder selected even after switching to a profile and clearing it.
+    @MainActor
+    func testReselectingRestoredFolderSurvivesProfileSwitch() async throws {
+        let parent = FileManager.default.temporaryDirectory
+            .appendingPathComponent("restored-trash-\(UUID().uuidString)", isDirectory: true)
+        let restoredFolder = parent.appendingPathComponent("Old Library", isDirectory: true)
+        try FileManager.default.createDirectory(at: restoredFolder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: parent) }
+
+        let harness = AppStateHarness()
+        harness.preferencesStore.lastManualDestinationPath = restoredFolder.path
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "manual.destination", path: restoredFolder.path, data: Data([0x07]))
+        )
+        harness.folderAccessService.resolvedBookmarks["manual.destination"] = ResolvedFolderBookmark(
+            url: URL(fileURLWithPath: "/Users/someone/.Trash/Old Library"), refreshedBookmark: nil
+        )
+
+        let appState = harness.makeAppState()
+        appState.setupStore.updateProfiles([
+            Profile(name: "Travel", sourcePath: "/tmp/travel-src", destinationPath: "/tmp/travel-dst")
+        ])
+        XCTAssertEqual(appState.setupStore.destinationPath, "")
+
+        // User restores the folder from Trash and selects it again.
+        harness.folderAccessService.resolvedBookmarks["manual.destination"] = ResolvedFolderBookmark(
+            url: restoredFolder, refreshedBookmark: nil
+        )
+        await appState.selectDestinationFolder(restoredFolder)
+        XCTAssertEqual(appState.setupStore.destinationPath, restoredFolder.path)
+        XCTAssertEqual(harness.preferencesStore.lastManualDestinationPath, restoredFolder.path)
+
+        // Switching to a profile and back to manual paths must keep the restored destination.
+        appState.useProfile(named: "Travel")
+        appState.clearSelectedProfile()
+        XCTAssertEqual(appState.setupStore.destinationPath, restoredFolder.path)
+        XCTAssertEqual(harness.preferencesStore.lastManualDestinationPath, restoredFolder.path)
+    }
+
+    @MainActor
+    func testProfileRestoreForgetsTrashedSourceAndDestination() {
+        let harness = AppStateHarness()
+        saveTrashedFolder(harness, key: "profile.Trip.source", name: "Trip Card")
+        saveTrashedFolder(harness, key: "profile.Trip.destination", name: "Trip Library")
+
+        let appState = harness.makeAppState()
+        appState.setupStore.updateProfiles([
+            Profile(
+                name: "Trip",
+                sourcePath: "/Users/someone/Desktop/Trip Card",
+                destinationPath: "/Users/someone/Desktop/Trip Library"
+            )
+        ])
+        appState.useProfile(named: "Trip")
+
+        XCTAssertEqual(appState.setupStore.sourcePath, "")
+        XCTAssertNil(appState.setupStore.sourceURL)
+        XCTAssertEqual(appState.setupStore.destinationPath, "")
+    }
+
     @MainActor
     private func saveTrashedFolder(_ harness: AppStateHarness, key: String, name: String) {
         harness.preferencesStore.storeBookmark(

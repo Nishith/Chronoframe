@@ -335,6 +335,7 @@ public final class RunSessionStore: ObservableObject {
             return
         }
         resetSessionState(mode: .revert)
+        self.securityScope = securityScope
         do {
             try UndoDestinationUnreachableError.check(destinationRoot: destinationRoot, operation: .removeCopies)
             let root = URL(fileURLWithPath: destinationRoot, isDirectory: true)
@@ -348,7 +349,6 @@ public final class RunSessionStore: ObservableObject {
             handleUndoStartFailure(error, destinationRoot: destinationRoot)
             return
         }
-        self.securityScope = securityScope
         status = .running
         currentTaskTitle = CoreL10n.text("Undoing…")
         artifacts = RunArtifactPaths(
@@ -396,6 +396,7 @@ public final class RunSessionStore: ObservableObject {
             return
         }
         resetSessionState(mode: .reorganize)
+        self.securityScope = securityScope
         requestedConfiguration = RunConfiguration(mode: .reorganize, sourcePath: "", destinationPath: destinationRoot)
         do {
             let root = URL(fileURLWithPath: destinationRoot, isDirectory: true)
@@ -413,7 +414,6 @@ public final class RunSessionStore: ObservableObject {
             handleFailure(error: error)
             return
         }
-        self.securityScope = securityScope
         status = .running
         currentTaskTitle = CoreL10n.text("Reorganizing…")
         artifacts = RunArtifactPaths(destinationRoot: destinationRoot)
@@ -453,6 +453,7 @@ public final class RunSessionStore: ObservableObject {
             return
         }
         resetSessionState(mode: .reorganize)
+        self.securityScope = securityScope
         requestedConfiguration = RunConfiguration(mode: .reorganize, sourcePath: "", destinationPath: destinationRoot)
         do {
             try UndoDestinationUnreachableError.check(destinationRoot: destinationRoot, operation: .undoLayoutChange)
@@ -471,7 +472,6 @@ public final class RunSessionStore: ObservableObject {
             handleUndoStartFailure(error, destinationRoot: destinationRoot)
             return
         }
-        self.securityScope = securityScope
         status = .running
         currentTaskTitle = CoreL10n.text("Undoing the layout change…")
         artifacts = RunArtifactPaths(
@@ -644,6 +644,7 @@ public final class RunSessionStore: ObservableObject {
         streamTask?.cancel()
         streamTask = nil
         discardPendingProgress()
+        lastProgressPublish = nil
         currentRunEpoch &+= 1
 
         // Phase 1: a pending confirm-prompt was previously left in
@@ -674,6 +675,7 @@ public final class RunSessionStore: ObservableObject {
         streamTask?.cancel()
         streamTask = nil
         discardPendingProgress()
+        lastProgressPublish = nil
         currentRunEpoch &+= 1
         currentRunToken = UUID()
         preparedRun?.lease.release()
@@ -1033,7 +1035,8 @@ public final class RunSessionStore: ObservableObject {
                 metrics: finalMetrics,
                 artifacts: summary.artifacts,
                 failureMessage: summary.failureMessage,
-                copiedBatchSourcePaths: summary.copiedBatchSourcePaths
+                copiedBatchSourcePaths: summary.copiedBatchSourcePaths,
+                stopReason: summary.stopReason
             )
             metrics = finalMetrics
             artifacts = summary.artifacts

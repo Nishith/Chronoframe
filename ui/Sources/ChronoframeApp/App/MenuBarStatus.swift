@@ -20,7 +20,8 @@ enum MenuBarStatus: Equatable {
         pendingEstimate: Int
     ) {
         if runStatus == .running {
-            self = .organizing(percent: Int((progress * 100).rounded()), phase: phase)
+            let clamped = progress.isFinite ? min(max(progress, 0), 1) : 0
+            self = .organizing(percent: Int((clamped * 100).rounded()), phase: phase)
         } else if deduplicateStatus == .committing {
             self = .trashing
         } else {

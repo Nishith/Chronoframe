@@ -41,6 +41,19 @@ final class RunLogStoreTests: XCTestCase {
         XCTAssertGreaterThan(changes, duringBurst)
     }
 
+    func testFirstLineAfterClearAnnouncesImmediately() {
+        let store = RunLogStore(capacity: 200)
+        store.append("previous run")
+        store.clear()
+
+        var changes = 0
+        let observation = store.objectWillChange.sink { changes += 1 }
+        defer { observation.cancel() }
+
+        store.append("first line of next run")
+        XCTAssertEqual(changes, 1)
+    }
+
     func testSeverityCountersTrackRenderedLines() {
         let store = RunLogStore(capacity: PreferencesStore.minimumLogCapacity)
 

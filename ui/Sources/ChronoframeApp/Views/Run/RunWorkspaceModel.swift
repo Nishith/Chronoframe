@@ -433,8 +433,12 @@ struct RunWorkspaceModel {
                 )
             }
             if mode == .revert || mode == .reorganize {
+                let trimmedTask = context.currentTaskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                let reorganizeTitle = trimmedTask.isEmpty
+                    ? String(localized: "Moving files", bundle: .module)
+                    : context.currentTaskTitle
                 return RunHeroState(
-                    title: mode == .revert ? String(localized: "Undoing the copy", bundle: .module) : context.currentTaskTitle,
+                    title: mode == .revert ? String(localized: "Undoing the copy", bundle: .module) : reorganizeTitle,
                     message: String(localized: "You can keep using your Mac. Your originals are not changed.", bundle: .module),
                     badgeTitle: mode == .revert ? String(localized: "Undoing", bundle: .module) : String(localized: "Moving files", bundle: .module),
                     badgeSymbol: "arrow.triangle.2.circlepath",

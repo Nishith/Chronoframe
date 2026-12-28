@@ -78,4 +78,12 @@ final class UndoUnreachableDestinationTests: XCTestCase {
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: missing.path))
     }
+
+    func testUserFacingErrorMessagePreservesUndoUnreachableWording() {
+        let error = UndoDestinationUnreachableError(operation: .removeCopies)
+        XCTAssertEqual(
+            UserFacingErrorMessage.message(for: error, context: .run),
+            error.errorDescription
+        )
+    }
 }
