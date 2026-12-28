@@ -868,7 +868,7 @@ final class DeduplicateTests: XCTestCase {
             ClusterConfidenceScorer.score(
                 cluster: nearCluster,
                 matchReason: MatchReason(timeDeltaSeconds: 2, averageVisionDistance: 0.05, kind: .nearDuplicate),
-                warnings: [.textOverlayDetected]
+                warnings: [.significantExposureDifference]
             ),
             .low
         )

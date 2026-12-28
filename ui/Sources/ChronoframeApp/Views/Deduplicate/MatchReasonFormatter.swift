@@ -76,8 +76,6 @@ enum MatchReasonFormatter {
             return decimal(String(localized: "Different framing (%.0f%% crop difference)", bundle: .module), delta * 100, locale: locale)
         case .largeTimeGap(let seconds):
             return String(localized: "Taken \(String(formattedTimeDelta(seconds, locale: locale))) apart", bundle: .module)
-        case .textOverlayDetected:
-            return String(localized: "Text overlay detected in one version", bundle: .module)
         case .significantExposureDifference:
             return String(localized: "Significant exposure difference", bundle: .module)
         }

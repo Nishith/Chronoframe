@@ -82,7 +82,6 @@ public enum SafetyWarning: Sendable, Equatable {
     case differentPeople(faceCountDelta: Int)
     case differentFraming(cropDelta: Double)
     case largeTimeGap(seconds: TimeInterval)
-    case textOverlayDetected
     case significantExposureDifference
 }
 

@@ -141,10 +141,6 @@ final class MatchReasonFormatterBranchTests: XCTestCase {
             "Different number of faces detected (±2)"
         )
         XCTAssertEqual(
-            MatchReasonFormatter.warningSummary(.textOverlayDetected),
-            "Text overlay detected in one version"
-        )
-        XCTAssertEqual(
             MatchReasonFormatter.warningSummary(.significantExposureDifference),
             "Significant exposure difference"
         )
