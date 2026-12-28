@@ -582,17 +582,34 @@ public struct RevertExecutor: Sendable {
             ))
         }
 
-        // Close the data fd explicitly so the empty-parent cleanup below
+        // Close the data fd explicitly so the empty-folder cleanup below
         // does not hold it open across a possible rmdir.
         _ = Darwin.close(fd)
         didClose = true
 
-        // 7. Best-effort empty-parent cleanup, unchanged in spirit.
-        if let contents = try? fileManager.contentsOfDirectory(atPath: parentPath),
-           contents.isEmpty {
-            try? fileManager.removeItem(at: parentURL)
-        }
+        // 7. Best-effort cleanup of the folders this removal left empty.
+        removeEmptiedFolders(from: parentURL, boundaryPath: boundaryPath)
 
         return .reverted
+    }
+
+    /// Removes `folder` and then each folder above it, only while it is empty,
+    /// stopping below the destination root. `rmdir` fails on a folder that holds
+    /// anything at all, hidden files included, so nothing is ever removed with
+    /// its contents. A link anywhere below the root leaves every folder in
+    /// place: it is neither removed nor followed. Failures are ignored.
+    private func removeEmptiedFolders(from folder: URL, boundaryPath: String) {
+        var candidates: [String] = []
+        var current = folder
+        while SafePathContainment.resolvedPath(for: current, treatAsDirectory: true)
+            .hasPrefix(boundaryPath + "/") {
+            var info = stat()
+            guard lstat(current.path, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR else { return }
+            candidates.append(current.path)
+            current.deleteLastPathComponent()
+        }
+        for path in candidates {
+            guard rmdir(path) == 0 else { return }
+        }
     }
 }

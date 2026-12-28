@@ -428,6 +428,136 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: nestedDir.path), "Empty parent directory should be removed")
     }
 
+    // MARK: - Emptied folders (chronoframe-planning#120)
+
+    /// Writes a file at `path` under `root` and returns its receipt entry. The
+    /// entry names the path as given, so a test can spell it through a link.
+    private func copied(_ path: String, under root: URL) throws -> RevertReceiptTransfer {
+        let url = root.appendingPathComponent(path)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(path.utf8).write(to: url)
+        let identity = try FileIdentityHasher().hashIdentity(at: url)
+        return RevertReceiptTransfer(source: "/src/\(url.lastPathComponent)", dest: url.path, hash: identity.rawValue)
+    }
+
+    private func exists(_ path: String, under root: URL) -> Bool {
+        FileManager.default.fileExists(atPath: root.appendingPathComponent(path).path)
+    }
+
+    private func isLink(_ path: String, under root: URL) -> Bool {
+        (try? FileManager.default.destinationOfSymbolicLink(atPath: root.appendingPathComponent(path).path)) != nil
+    }
+
+    private func revert(_ transfers: [RevertReceiptTransfer], boundary: URL) -> RevertExecutionResult {
+        RevertExecutor().revert(receipt: RevertReceipt(transfers: transfers), destinationBoundary: boundary)
+    }
+
+    private func makeLibrary() throws -> URL {
+        let library = temporaryDirectoryURL.appendingPathComponent("library", isDirectory: true)
+        try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
+        return library
+    }
+
+    // AGENTS-INVARIANT: 8
+    func testRevertRemovesEveryFolderItEmptiedButNeverTheDestination() throws {
+        let library = try makeLibrary()
+        let transfers = [
+            try copied("2024/03/05/a.jpg", under: library),
+            try copied("2024/04/01/b.jpg", under: library),
+            try copied("2023/12/31/c.jpg", under: library),
+        ]
+
+        let result = revert(transfers, boundary: library)
+
+        XCTAssertEqual(result.revertedCount, 3)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: library.path), [])
+        XCTAssertTrue(exists("", under: library), "The destination folder itself stays")
+    }
+
+    func testRevertKeepsAFolderThatHoldsAnythingAndItsParents() throws {
+        let library = try makeLibrary()
+        let transfers = [
+            try copied("2024/03/05/a.jpg", under: library),
+            try copied("2022/01/02/b.jpg", under: library),
+        ]
+        try Data("finder".utf8).write(to: library.appendingPathComponent("2024/03/.DS_Store"))
+        try Data("mine".utf8).write(to: library.appendingPathComponent("2022/01/notes.txt"))
+
+        let result = revert(transfers, boundary: library)
+
+        XCTAssertEqual(result.revertedCount, 2)
+        XCTAssertEqual(result.skippedCount, 0)
+        XCTAssertFalse(exists("2024/03/05", under: library))
+        XCTAssertTrue(exists("2024/03/.DS_Store", under: library), "A hidden file counts as content")
+        XCTAssertFalse(exists("2022/01/02", under: library))
+        XCTAssertTrue(exists("2022/01/notes.txt", under: library))
+    }
+
+    // AGENTS-INVARIANT: 8
+    func testRevertNeverRemovesOrFollowsALinkedFolder() throws {
+        let library = try makeLibrary()
+        try FileManager.default.createDirectory(
+            at: library.appendingPathComponent("real"), withIntermediateDirectories: true
+        )
+        try FileManager.default.createSymbolicLink(
+            at: library.appendingPathComponent("link"),
+            withDestinationURL: library.appendingPathComponent("real")
+        )
+        try FileManager.default.createDirectory(
+            at: library.appendingPathComponent("other"), withIntermediateDirectories: true
+        )
+        try FileManager.default.createSymbolicLink(
+            at: library.appendingPathComponent("shortcut"),
+            withDestinationURL: library.appendingPathComponent("other")
+        )
+        let transfers = [
+            // A link further up the path, and a link as the file's own folder.
+            try copied("link/05/a.jpg", under: library),
+            try copied("shortcut/b.jpg", under: library),
+        ]
+
+        let result = revert(transfers, boundary: library)
+
+        XCTAssertEqual(result.revertedCount, 2)
+        XCTAssertTrue(isLink("link", under: library))
+        XCTAssertTrue(exists("real/05", under: library), "Nothing is removed by way of a link")
+        XCTAssertTrue(isLink("shortcut", under: library))
+        XCTAssertTrue(exists("other", under: library))
+    }
+
+    // AGENTS-INVARIANT: 8
+    func testRevertLeavesFoldersOutsideTheDestinationAlone() throws {
+        let library = try makeLibrary()
+        let sibling = temporaryDirectoryURL.appendingPathComponent("library-2", isDirectory: true)
+        let transfers = [try copied("2024/03/a.jpg", under: sibling)]
+        try FileManager.default.createDirectory(
+            at: sibling.appendingPathComponent("2024/04"), withIntermediateDirectories: true
+        )
+
+        let result = revert(transfers, boundary: library)
+
+        XCTAssertEqual(result.skippedCount, 1)
+        XCTAssertTrue(exists("2024/03/a.jpg", under: sibling))
+        XCTAssertTrue(exists("2024/04", under: sibling))
+    }
+
+    /// The person's destination may itself be a link; folders inside it are
+    /// still cleared, and neither the link nor its target goes.
+    // AGENTS-INVARIANT: 8
+    func testRevertThroughALinkedDestinationStopsAtTheDestination() throws {
+        let library = try makeLibrary()
+        let link = temporaryDirectoryURL.appendingPathComponent("linked-library")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: library)
+        let transfers = [try copied("2024/03/05/a.jpg", under: link)]
+
+        let result = revert(transfers, boundary: link)
+
+        XCTAssertEqual(result.revertedCount, 1)
+        XCTAssertFalse(exists("2024", under: library))
+        XCTAssertTrue(exists("", under: library))
+        XCTAssertNotNil(try? FileManager.default.destinationOfSymbolicLink(atPath: link.path))
+    }
+
     func testRevertLeavesNonEmptyParentDirectoryAlone() throws {
         let dir = temporaryDirectoryURL.appendingPathComponent("multi", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
