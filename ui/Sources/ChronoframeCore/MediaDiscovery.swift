@@ -14,6 +14,18 @@ public enum DropManifestLookup: Equatable, Sendable {
 /// not compile in the single-target Xcode build.
 public typealias StagedDropManifestLookup = DropManifestLookup
 
+/// Reads whether iCloud Drive has evicted `url`'s contents. A value that can't
+/// be read counts as not evicted.
+func resourceValuesReportICloudDataless(_ url: URL) -> Bool {
+    do {
+        let values = try url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
+        if let status = values.ubiquitousItemDownloadingStatus {
+            return status == .notDownloaded
+        }
+    } catch {}
+    return false
+}
+
 public enum MediaDiscovery {
     public struct DirectoryIssue: Equatable, Sendable {
         public var path: String
@@ -325,13 +337,7 @@ public enum MediaDiscovery {
 
     #if DEBUG
     nonisolated(unsafe) public static var isICloudDatalessProvider: @Sendable (URL) -> Bool = { url in
-        do {
-            let values = try url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
-            if let status = values.ubiquitousItemDownloadingStatus {
-                return status == .notDownloaded
-            }
-        } catch {}
-        return false
+        resourceValuesReportICloudDataless(url)
     }
     #endif
 
@@ -339,13 +345,7 @@ public enum MediaDiscovery {
         #if DEBUG
         return isICloudDatalessProvider(url)
         #else
-        do {
-            let values = try url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
-            if let status = values.ubiquitousItemDownloadingStatus {
-                return status == .notDownloaded
-            }
-        } catch {}
-        return false
+        return resourceValuesReportICloudDataless(url)
         #endif
     }
 

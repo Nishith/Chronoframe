@@ -199,13 +199,7 @@ public struct FileIdentityHasher: Sendable {
 
     #if DEBUG
     public var isICloudDatalessProvider: @Sendable (URL) -> Bool = { url in
-        do {
-            let values = try url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
-            if let status = values.ubiquitousItemDownloadingStatus {
-                return status == .notDownloaded
-            }
-        } catch {}
-        return false
+        resourceValuesReportICloudDataless(url)
     }
     #endif
 
@@ -213,13 +207,7 @@ public struct FileIdentityHasher: Sendable {
         #if DEBUG
         return isICloudDatalessProvider(url)
         #else
-        do {
-            let values = try url.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
-            if let status = values.ubiquitousItemDownloadingStatus {
-                return status == .notDownloaded
-            }
-        } catch {}
-        return false
+        return resourceValuesReportICloudDataless(url)
         #endif
     }
 }
