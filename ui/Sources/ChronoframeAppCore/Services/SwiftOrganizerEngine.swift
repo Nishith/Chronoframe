@@ -74,8 +74,7 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
             configuration: resolvedConfiguration,
             resolvedSourcePath: resolvedConfiguration.sourcePath,
             resolvedDestinationPath: resolvedConfiguration.destinationPath,
-            pendingJobCount: pendingJobs,
-            profilesFilePath: profilesRepository.profilesFileURL().path
+            pendingJobCount: pendingJobs
         )
     }
 

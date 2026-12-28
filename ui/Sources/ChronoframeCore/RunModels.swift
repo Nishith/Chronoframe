@@ -294,20 +294,17 @@ public struct RunPreflight: Equatable, Codable, Sendable {
     public var resolvedSourcePath: String
     public var resolvedDestinationPath: String
     public var pendingJobCount: Int
-    public var profilesFilePath: String?
 
     public init(
         configuration: RunConfiguration,
         resolvedSourcePath: String,
         resolvedDestinationPath: String,
-        pendingJobCount: Int = 0,
-        profilesFilePath: String? = nil
+        pendingJobCount: Int = 0
     ) {
         self.configuration = configuration
         self.resolvedSourcePath = resolvedSourcePath
         self.resolvedDestinationPath = resolvedDestinationPath
         self.pendingJobCount = pendingJobCount
-        self.profilesFilePath = profilesFilePath
     }
 }
 
