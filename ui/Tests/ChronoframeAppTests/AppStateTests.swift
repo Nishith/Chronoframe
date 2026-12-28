@@ -2476,10 +2476,18 @@ final class AppStateTests: XCTestCase {
         }
         XCTAssertEqual(access.scopedAccessRequests.count, requests, "no second start")
 
+        // Closing the sheet's scope must not stop the access Setup holds.
+        scope.close()
+        XCTAssertEqual(access.openScopedAccessKeys, session)
+
+        guard case let .opened(second) = state.batchClockSourceAccess() else {
+            return XCTFail("the session's access still covers both folders")
+        }
+
         // The list changes while the sheet is still reading: its access stays.
         await state.removeSourceItem(fixture.folders[1])
         XCTAssertTrue(session.allSatisfy(access.openScopedAccessKeys.contains))
-        scope.close()
+        second.close()
         XCTAssertFalse(session.contains { access.openScopedAccessKeys.contains($0) }, "released with the sheet's work")
     }
 
