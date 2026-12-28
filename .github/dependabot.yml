@@ -12,15 +12,3 @@ updates:
       github-actions:
         patterns:
           - "*"
-
-  - package-ecosystem: "swift"
-    directory: "/ui"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "09:30"
-      timezone: "America/Los_Angeles"
-    groups:
-      swift-packages:
-        patterns:
-          - "*"
