@@ -19,26 +19,9 @@ public struct PhotoQualityScore: Sendable, Equatable {
 }
 
 public enum PhotoQualityScorer {
-    /// Compute sharpness, face score, and a normalized composite for the
-    /// image at `url`. Failures fall back to a low (but non-zero) sharpness
+    /// Compute sharpness and a normalized composite for the image at `url`,
+    /// given its face score. Failures fall back to a low (but non-zero) sharpness
     /// reading so the candidate still participates in clustering.
-    public static func score(
-        at url: URL,
-        sizeBytes: Int64,
-        pixelWidth: Int?,
-        pixelHeight: Int?
-    ) -> PhotoQualityScore {
-        let context = CIContext(options: [.useSoftwareRenderer: false])
-        let sharpness = sharpnessLaplacian(at: url, ciContext: context) ?? 0.05
-        return score(
-            sharpness: sharpness,
-            faceScore: detectFaceScore(at: url),
-            sizeBytes: sizeBytes,
-            pixelWidth: pixelWidth,
-            pixelHeight: pixelHeight
-        )
-    }
-
     static func score(
         at url: URL,
         sizeBytes: Int64,
@@ -128,11 +111,6 @@ public enum PhotoQualityScorer {
     /// Variance of a Laplacian-filtered grayscale downscale, normalized into
     /// 0…1. Higher = sharper. Uses a short-side downscale to bound work for
     /// very large RAWs.
-    public static func sharpnessLaplacian(at url: URL) -> Double? {
-        let context = CIContext(options: [.useSoftwareRenderer: false])
-        return sharpnessLaplacian(at: url, ciContext: context)
-    }
-
     static func sharpnessLaplacian(at url: URL, ciContext: CIContext) -> Double? {
         guard let source = CIImage(contentsOf: url) else { return nil }
 
@@ -189,17 +167,6 @@ public enum PhotoQualityScorer {
     /// Returns a 0…1 score per photo based on Vision face detection: faces
     /// that include landmarks (open-eye proxy) score higher. Returns nil if
     /// no faces are present.
-    public static func detectFaceScore(at url: URL) -> Double? {
-        let request = VNDetectFaceLandmarksRequest()
-        let handler = VNImageRequestHandler(url: url, options: [:])
-        do {
-            try handler.perform([request])
-        } catch {
-            return nil
-        }
-        return faceScore(from: request.results)
-    }
-
     static func faceScore(from faces: [VNFaceObservation]?) -> Double? {
         guard let faces, !faces.isEmpty else { return nil }
         var total: Double = 0

@@ -54,7 +54,14 @@ final class DeduplicateTests: XCTestCase {
         let invalidURL = temporaryDirectory.appendingPathComponent("not-an-image.jpg")
         try Data("not image data".utf8).write(to: invalidURL)
 
-        let score = PhotoQualityScorer.score(at: invalidURL, sizeBytes: 0, pixelWidth: nil, pixelHeight: nil)
+        let score = PhotoQualityScorer.score(
+            at: invalidURL,
+            sizeBytes: 0,
+            pixelWidth: nil,
+            pixelHeight: nil,
+            ciContext: CIContext(options: [.useSoftwareRenderer: false]),
+            faceScore: nil
+        )
 
         XCTAssertEqual(score.sharpness, 0.05, accuracy: 0.0001)
         XCTAssertNil(score.faceScore)
@@ -69,12 +76,16 @@ final class DeduplicateTests: XCTestCase {
         let imageURL = temporaryDirectory.appendingPathComponent("checker.png")
         try writePNG(makeCheckerboardImage(), to: imageURL)
 
-        let sharpness = try XCTUnwrap(PhotoQualityScorer.sharpnessLaplacian(at: imageURL))
+        let context = CIContext(options: [.useSoftwareRenderer: false])
+
+        let sharpness = try XCTUnwrap(PhotoQualityScorer.sharpnessLaplacian(at: imageURL, ciContext: context))
         let score = PhotoQualityScorer.score(
             at: imageURL,
             sizeBytes: 16_384,
             pixelWidth: 32,
-            pixelHeight: 32
+            pixelHeight: 32,
+            ciContext: context,
+            faceScore: nil
         )
 
         XCTAssertGreaterThanOrEqual(sharpness, 0)
@@ -113,7 +124,6 @@ final class DeduplicateTests: XCTestCase {
         XCTAssertNil(noFace.faceScore)
         XCTAssertEqual(withFace.faceScore, 1.0)
         XCTAssertGreaterThan(withFace.composite, noFace.composite)
-        XCTAssertNil(PhotoQualityScorer.detectFaceScore(at: imageURL))
     }
 
     func testPhotoQualityScorerFaceScoreHandlesEmptyAndDetectedFaces() throws {
