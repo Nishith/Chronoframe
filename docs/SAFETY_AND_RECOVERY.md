@@ -873,7 +873,8 @@ Chronoframe stores support artifacts inside the selected destination:
 - `.organize_logs/dedupe_audit_receipt_*.json` — deduplicate receipts.
 - `.organize_logs/dedupe_restore_record_*.json` — which files a restore has put
   back. It only tells History that a cleanup was restored; it never decides what
-  a restore moves.
+  a restore moves. Removing a cleanup from History moves it to the Trash with
+  its receipt.
 - `.organize_logs/dedupe_audit_receipt_*.json.spool` — append-only deduplicate
   recovery journal retained only when needed.
 - `.organize_logs/reorganize_audit_receipt_*.json` — reorganize receipts.
