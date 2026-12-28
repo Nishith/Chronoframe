@@ -647,9 +647,11 @@ public final class PreviewReviewStore: ObservableObject {
             completion: { [weak self] result in
                 guard let self else { return }
                 if case .success = result {
-                    // The Edit menu must not offer to undo (or later redo) this batch again.
-                    if let target = self.batchUndoTargets.removeValue(forKey: targetID) {
-                        self.undoManager?.removeAllActions(withTarget: target)
+                    // The Edit menu must not offer to undo or redo this batch again, and a
+                    // row edit's step may hold a date it just undid. A preview loaded
+                    // meanwhile has already dropped both.
+                    if self.destinationRoot == destinationRoot {
+                        self.clearUndoHistory()
                     }
                     self.batchMessage = nil
                 }

@@ -892,6 +892,28 @@ final class PreviewReviewBatchTests: XCTestCase {
     }
 
     // AGENTS-INVARIANT: 36
+    func testTheButtonUndoDropsRowEditStepsThatHoldTheUndoneDate() throws {
+        let items = itemsWithSuggestions(2)
+        let store = try makeLoadedStoreSynchronously(items)
+        let manager = UndoManager()
+        store.undoManager = manager
+        let batchPreview = preview(store, .shift(seconds: 7_200))
+        _ = runAsync { await store.applyBatch(batchPreview, correction: .shift(seconds: 7_200)) }
+        // A row edit on a corrected row: its Undo step holds the corrected date.
+        _ = runAsync { await store.acceptSuggestion(for: store.items[0]) }
+        _ = runAsync { await store.undoLastBatch() }
+        XCTAssertNil(try savedOverride(items[0])?.captureDate)
+
+        manager.undo()
+        _ = runAsync { await store.drainPendingPersists() }
+
+        XCTAssertNil(try savedOverride(items[0])?.captureDate, "the undone correction came back")
+        XCTAssertEqual(store.items[0].dateSource, .photoMetadata)
+        XCTAssertFalse(manager.canUndo)
+        XCTAssertFalse(manager.canRedo)
+    }
+
+    // AGENTS-INVARIANT: 36
     func testAnUndoThatCannotUpdateTheRowsWithdrawsTheEditMenuRedo() throws {
         let store = try makeLoadedStoreSynchronously(makeItems(2))
         let manager = UndoManager()
