@@ -606,6 +606,55 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
         XCTAssertNotNil(try? FileManager.default.destinationOfSymbolicLink(atPath: link.path))
     }
 
+    /// Clearing folders must not change how a later entry is counted: through a
+    /// linked destination, a missing file whose folder is gone no longer
+    /// resolves to a path inside the destination.
+    // AGENTS-INVARIANT: 8
+    func testRevertCountsAMissingFileAsMissingWhenItsFolderIsEmptiedThroughALinkedDestination() throws {
+        let library = try makeLibrary()
+        let link = temporaryDirectoryURL.appendingPathComponent("linked-library")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: library)
+        let present = try copied("2024/3/a.jpg", under: link)
+        let gone = try copied("2024/x.jpg", under: link)
+        try FileManager.default.removeItem(atPath: gone.dest)
+        let issues = Recorder<RunIssue>()
+
+        let result = RevertExecutor().revert(
+            receipt: RevertReceipt(transfers: [present, gone]),
+            observer: RevertExecutionObserver(onIssue: { issues.append($0) }),
+            destinationBoundary: link
+        )
+
+        XCTAssertEqual(result.revertedCount, 1)
+        XCTAssertEqual(result.missingCount, 1)
+        XCTAssertEqual(result.skippedCount, 0)
+        XCTAssertEqual(issues.values.map(\.message), [])
+        XCTAssertFalse(exists("2024", under: library), "Emptied folders still go")
+        XCTAssertTrue(exists("", under: library))
+        XCTAssertTrue(isLink("linked-library", under: temporaryDirectoryURL))
+    }
+
+    // AGENTS-INVARIANT: 8
+    func testRevertCancelledPartWayStillClearsTheFoldersItEmptied() throws {
+        let library = try makeLibrary()
+        let transfers = [
+            try copied("2024/03/a.jpg", under: library),
+            try copied("2023/12/b.jpg", under: library),
+        ]
+        let flag = AtomicFlag()
+
+        let result = RevertExecutor().revert(
+            receipt: RevertReceipt(transfers: transfers),
+            observer: RevertExecutionObserver(onTaskProgress: { _, _ in flag.set(true) }),
+            destinationBoundary: library,
+            isCancelled: { flag.value }
+        )
+
+        XCTAssertEqual(result.revertedCount, 1)
+        XCTAssertFalse(exists("2024", under: library))
+        XCTAssertTrue(exists("2023/12/b.jpg", under: library))
+    }
+
     func testRevertLeavesNonEmptyParentDirectoryAlone() throws {
         let dir = temporaryDirectoryURL.appendingPathComponent("multi", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

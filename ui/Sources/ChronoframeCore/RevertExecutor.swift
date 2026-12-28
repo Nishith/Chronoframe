@@ -352,6 +352,10 @@ public struct RevertExecutor: Sendable {
         var skippedCount = 0
         var missingCount = 0
         var unavailableCount = 0
+        // Folders that lost a file, cleared only once every entry is counted:
+        // a missing file under a folder already removed can read as outside a
+        // linked destination.
+        var foldersRemovedFrom: Set<URL> = []
 
         // When the destination itself cannot be reached (drive not mounted),
         // every path under it reads as missing; none of them is known to be gone.
@@ -418,12 +422,18 @@ public struct RevertExecutor: Sendable {
             ) {
             case .reverted:
                 revertedPaths.append(destinationPath)
+                foldersRemovedFrom.insert(destinationURL.deletingLastPathComponent())
             case let .skipped(issue):
                 skippedCount += 1
                 observer.onIssue(issue)
             }
 
             observer.onTaskProgress(revertedPaths.count + skippedCount, transfers.count)
+        }
+
+        // Also reached after a cancel, for what was removed before it.
+        for folder in foldersRemovedFrom {
+            removeEmptiedFolders(from: folder, boundaryPath: boundaryPath)
         }
 
         return RevertExecutionResult(
@@ -472,8 +482,7 @@ public struct RevertExecutor: Sendable {
                 message: "Could not open \(destinationPath): \(String(cString: strerror(code)))"
             ))
         }
-        var didClose = false
-        defer { if !didClose { _ = Darwin.close(fd) } }
+        defer { _ = Darwin.close(fd) }
 
         // 2. fstat the fd. Must be a regular file (defensive — O_NOFOLLOW
         // already rules out symlinks, but the descriptor could still be a
@@ -581,14 +590,6 @@ public struct RevertExecutor: Sendable {
                 message: "Could not remove \(destinationPath): \(String(cString: strerror(code)))"
             ))
         }
-
-        // Close the data fd explicitly so the empty-folder cleanup below
-        // does not hold it open across a possible rmdir.
-        _ = Darwin.close(fd)
-        didClose = true
-
-        // 7. Best-effort cleanup of the folders this removal left empty.
-        removeEmptiedFolders(from: parentURL, boundaryPath: boundaryPath)
 
         return .reverted
     }
