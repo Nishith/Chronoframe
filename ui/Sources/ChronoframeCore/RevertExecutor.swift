@@ -375,7 +375,7 @@ public struct RevertExecutor: Sendable {
                 observer.onIssue(
                     RunIssue(
                         severity: .warning,
-                        message: "Refusing to revert path outside destination: \(destinationPath)"
+                        message: "Undo did not remove a path outside the destination: \(destinationPath)"
                     )
                 )
                 observer.onTaskProgress(revertedPaths.count + skippedCount, transfers.count)
@@ -464,7 +464,7 @@ public struct RevertExecutor: Sendable {
             if code == ELOOP {
                 return .skipped(RunIssue(
                     severity: .warning,
-                    message: "Refusing to revert symlink at destination: \(destinationPath)"
+                    message: "Undo did not remove a symlink at the destination: \(destinationPath)"
                 ))
             }
             return .skipped(RunIssue(
@@ -489,7 +489,7 @@ public struct RevertExecutor: Sendable {
         guard (fdStat.st_mode & S_IFMT) == S_IFREG else {
             return .skipped(RunIssue(
                 severity: .warning,
-                message: "Refusing to revert non-regular file at destination: \(destinationPath)"
+                message: "Undo did not remove a non-regular file at the destination: \(destinationPath)"
             ))
         }
 
@@ -522,7 +522,7 @@ public struct RevertExecutor: Sendable {
         if !isStillInside {
             return .skipped(RunIssue(
                 severity: .warning,
-                message: "Refusing to revert path outside destination (post-hash re-check): \(destinationPath)"
+                message: "Undo did not remove a path outside the destination (post-hash re-check): \(destinationPath)"
             ))
         }
 
@@ -563,7 +563,7 @@ public struct RevertExecutor: Sendable {
             // remove something other than what we hashed.
             return .skipped(RunIssue(
                 severity: .warning,
-                message: "Refusing to revert: destination entry changed during revert: \(destinationPath)"
+                message: "Undo did not remove a destination entry that changed during undo: \(destinationPath)"
             ))
         }
 

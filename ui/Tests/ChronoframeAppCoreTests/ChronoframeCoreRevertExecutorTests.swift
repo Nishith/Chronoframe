@@ -186,7 +186,7 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
         XCTAssertEqual(result.revertedCount, 0)
         XCTAssertEqual(result.skippedCount, 1)
         XCTAssertTrue(
-            issues.values.first?.message.contains("destination entry changed") == true,
+            issues.values.first?.message.contains("destination entry that changed during undo") == true,
             "Expected inode-swap refusal, got: \(issues.values.first?.message ?? "<no issue>")"
         )
         // The (swapped-in) imposter file must remain — we refused to touch it.
@@ -385,7 +385,7 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
         // (directories, FIFOs, sockets) via `fstat` before attempting to hash,
         // producing a clearer message than the legacy path.
         XCTAssertTrue(
-            issues.values.first?.message.contains("non-regular file") == true,
+            issues.values.first?.message.hasPrefix("Undo did not remove a non-regular file") == true,
             "Got: \(issues.values.first?.message ?? "<no issue>")"
         )
     }
@@ -743,7 +743,7 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
             FileManager.default.fileExists(atPath: outsideURL.path),
             "File outside the destination boundary must not be deleted, even on hash match"
         )
-        XCTAssertTrue(issues.values.first?.message.contains("Refusing to revert path outside destination") == true)
+        XCTAssertTrue(issues.values.first?.message.contains("Undo did not remove a path outside the destination") == true)
     }
 
     func testRevertWithBoundaryStillRemovesFilesInsideTheBoundary() throws {
@@ -799,7 +799,7 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
         XCTAssertEqual(result.revertedCount, 0)
         XCTAssertEqual(result.skippedCount, 1)
         XCTAssertTrue(FileManager.default.fileExists(atPath: outsideURL.path))
-        XCTAssertTrue(issues.values.first?.message.contains("outside destination") == true)
+        XCTAssertTrue(issues.values.first?.message.contains("outside the destination") == true)
     }
 
     /// The boundary is a required argument, so there is no caller that can skip
@@ -882,7 +882,7 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
             "File must be preserved when the TOCTOU re-check detects boundary escape"
         )
         XCTAssertTrue(
-            issues.values.first?.message.contains("post-hash re-check") == true,
+            issues.values.first?.message.hasPrefix("Undo did not remove a path outside the destination (post-hash re-check)") == true,
             "Observer must receive the TOCTOU-specific warning message"
         )
     }
