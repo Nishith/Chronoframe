@@ -56,6 +56,9 @@ public final class DeduplicateSessionStore: ObservableObject {
     /// Called once a restore's stream has ended, so the folder lock is released
     /// and History can be read again. nil by default.
     public var onRevertFinished: (@MainActor () -> Void)?
+    /// Called when a cleanup is added to the recent folders, while the folder's
+    /// security scope is still open.
+    public var onRunRecorded: (@MainActor (_ folderPath: String, _ records: [DeduplicateFolderHistoryRecord]) -> Void)?
     @Published public private(set) var lastErrorMessage: String?
     @Published public private(set) var issues: [DeduplicateIssue] = []
     @Published public private(set) var preparedCommitPlan: DeduplicationPlan?
@@ -1264,6 +1267,7 @@ public final class DeduplicateSessionStore: ObservableObject {
                     summary: summary,
                     completedAt: Date()
                 )
+                onRunRecorded?(destinationPath, runHistory)
                 // A commit that moved nothing has not used up the review, so it stays for the next scan.
                 if !preparedPlanIsFreeBatch && summary.deletedCount > 0 {
                     reviewSnapshotStore.remove(folderPath: destinationPath)

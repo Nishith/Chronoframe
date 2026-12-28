@@ -23150,6 +23150,22 @@
         }
       }
     },
+    "Choose this folder again to let Chronoframe open it." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose this folder again to let Chronoframe open it."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wähle diesen Ordner erneut, damit Chronoframe ihn öffnen kann."
+          }
+        }
+      }
+    },
     "Only this folder is scanned for duplicates." : {
       "localizations" : {
         "en" : {

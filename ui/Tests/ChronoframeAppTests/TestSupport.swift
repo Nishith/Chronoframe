@@ -111,6 +111,7 @@ final class AppStateHarness {
         photosImportStore: PhotosImportStore? = nil,
         watchedSourcesStore: WatchedSourcesStore? = nil,
         guardianStore: GuardianStore? = nil,
+        deduplicateSessionStore: DeduplicateSessionStore? = nil,
         performInitialBootstrap: Bool = true,
         restoreBookmarksDuringBootstrap: Bool = true,
         entitlementStore: EntitlementStore? = nil,
@@ -123,7 +124,7 @@ final class AppStateHarness {
             runLogStore: self.runLogStore,
             historyStore: self.historyStore,
             runSessionStore: self.runSessionStore,
-            deduplicateSessionStore: self.deduplicateSessionStore,
+            deduplicateSessionStore: deduplicateSessionStore ?? self.deduplicateSessionStore,
             watchedSourcesStore: watchedSourcesStore,
             photosImportStore: photosImportStore ?? PhotosImportStore(
                 access: AppStatePhotosAccessStub(),
