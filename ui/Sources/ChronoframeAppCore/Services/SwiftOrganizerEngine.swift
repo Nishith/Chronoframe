@@ -1603,18 +1603,11 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
     /// audit-receipt prefix, ending `.json`, containing the run ID; the last
     /// when sorted (FRX C-03).
     nonisolated static func receiptURL(runID: UUID, logsDirectoryPath: String?) -> URL? {
-        guard let logsPath = logsDirectoryPath else { return nil }
-        let logsURL = URL(fileURLWithPath: logsPath, isDirectory: true)
-        let prefix = EngineArtifactLayout.chronoframeDefault.auditReceiptPrefix
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: logsURL.path)) ?? []
-        guard let name = names.sorted().last(where: {
-            $0.hasPrefix(prefix) && $0.hasSuffix(".json") && $0.contains(runID.uuidString)
-        }) else { return nil }
-        return logsURL.appendingPathComponent(name)
+        receiptURLs(runID: runID, logsDirectoryPath: logsDirectoryPath).last
     }
 
     /// Every audit receipt of `runID` in `logsDirectoryPath`: the same names
-    /// `receiptURL` considers, all of them, sorted by name (find-and-account C-03).
+    /// `receiptURL` picks from, all of them, sorted by name (find-and-account C-03).
     nonisolated static func receiptURLs(runID: UUID, logsDirectoryPath: String?) -> [URL] {
         guard let logsPath = logsDirectoryPath else { return [] }
         let logsURL = URL(fileURLWithPath: logsPath, isDirectory: true)
