@@ -23166,6 +23166,70 @@
         }
       }
     },
+    "Discard 1 saved choice?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard 1 saved choice?"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 gespeicherte Entscheidung verwerfen?"
+          }
+        }
+      }
+    },
+    "Discard %lld saved choices?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard %lld saved choices?"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld gespeicherte Entscheidungen verwerfen?"
+          }
+        }
+      }
+    },
+    "Discard the saved review?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discard the saved review?"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gespeicherte Prüfung verwerfen?"
+          }
+        }
+      }
+    },
+    "Your photos aren't touched. The next scan starts again from Chronoframe's suggestions." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your photos aren't touched. The next scan starts again from Chronoframe's suggestions."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Fotos bleiben unverändert. Der nächste Scan beginnt wieder mit den Vorschlägen von Chronoframe."
+          }
+        }
+      }
+    },
     "Only this folder is scanned for duplicates." : {
       "localizations" : {
         "en" : {

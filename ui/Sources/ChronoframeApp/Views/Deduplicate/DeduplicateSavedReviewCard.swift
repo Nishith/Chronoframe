@@ -9,6 +9,7 @@ struct DeduplicateSavedReviewCard: View {
     /// Starts a scan; the restore happens when the scan completes.
     let resume: () -> Void
     let discard: () -> Void
+    @State private var isConfirmingDiscard = false
 
     var body: some View {
         MeridianSurfaceCard(style: .inner, tint: DesignTokens.ColorSystem.accentAction) {
@@ -28,17 +29,35 @@ struct DeduplicateSavedReviewCard: View {
                 }
                 HStack(spacing: 8) {
                     Spacer(minLength: 0)
-                    Button(role: .destructive, action: discard) {
+                    Button(role: .destructive) {
+                        isConfirmingDiscard = true
+                    } label: {
                         Text(LocalizedStringKey(DeduplicateReviewCopy.discardButtonTitle), bundle: .module)
                     }
                     .accessibilityIdentifier(AccessibilityIdentifiers.dedupeSavedReviewDiscard)
+                    .layoutProbe(.deduplicateDiscardSavedReview)
                     Button(action: resume) {
                         Text(LocalizedStringKey(DeduplicateReviewCopy.resumeButtonTitle), bundle: .module)
                     }
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier(AccessibilityIdentifiers.dedupeSavedReviewResume)
+                    .layoutProbe(.deduplicateResumeSavedReview)
                 }
             }
+        }
+        .confirmationDialog(
+            DeduplicateReviewCopy.discardTitle(choices: snapshot.reviewedDecisionCount),
+            isPresented: $isConfirmingDiscard,
+            titleVisibility: .visible
+        ) {
+            Button(role: .destructive, action: discard) {
+                Text(LocalizedStringKey(DeduplicateReviewCopy.discardButtonTitle), bundle: .module)
+            }
+            Button(role: .cancel) {} label: {
+                Text("Cancel", bundle: .module)
+            }
+        } message: {
+            Text(LocalizedStringKey(DeduplicateReviewCopy.discardMessage), bundle: .module)
         }
     }
 }

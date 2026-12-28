@@ -224,24 +224,41 @@ struct DeduplicateView: View {
                     // user should have to make here.
                 }
 
-                HStack {
-                    Spacer()
-                    Button {
-                        startScan()
-                    } label: {
-                        Label("Start Scan", systemImage: "magnifyingglass")
-                            .padding(.horizontal, 4)
-                    }
-                    .keyboardShortcut(.return, modifiers: .command)
-                    .buttonStyle(.borderedProminent)
-                    .disabled(appState.deduplicateDestinationPath.isEmpty)
-                    .popoverTip(DeduplicateWorkspaceTip(), arrowEdge: .top)
-                }
             }
             .padding(DesignTokens.Layout.contentPadding)
             .frame(maxWidth: DesignTokens.Layout.contentMaxWidth, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .center)
         }
+        // Pinned: a few recent folders and cards put it below the fold, and the
+        // screen then showed no way to start.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            startScanBar
+        }
+    }
+
+    private var startScanBar: some View {
+        VStack(spacing: 0) {
+            Divider()
+            HStack {
+                Spacer()
+                Button {
+                    startScan()
+                } label: {
+                    Label("Start Scan", systemImage: "magnifyingglass")
+                        .padding(.horizontal, 4)
+                }
+                .keyboardShortcut(.return, modifiers: .command)
+                .buttonStyle(.borderedProminent)
+                .disabled(appState.deduplicateDestinationPath.isEmpty)
+                .popoverTip(DeduplicateWorkspaceTip(), arrowEdge: .top)
+                .layoutProbe(.deduplicateStartScan)
+            }
+            .padding(.horizontal, DesignTokens.Layout.contentPadding)
+            .padding(.vertical, DesignTokens.Spacing.sm)
+            .frame(maxWidth: DesignTokens.Layout.contentMaxWidth)
+            .frame(maxWidth: .infinity)
+        }
+        .background(DesignTokens.ColorSystem.panel)
     }
 
     @ViewBuilder
@@ -386,12 +403,7 @@ struct DeduplicateView: View {
                 reviewBody(for: geometry.size)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 Divider()
-                commitFooter(
-                    condensedTrustSummary: DeduplicateReviewLayout.usesCondensedTrustSummary(
-                        forAvailableHeight: geometry.size.height,
-                        mode: DeduplicateReviewLayout.mode(forWidth: geometry.size.width)
-                    )
-                )
+                commitFooter
             }
             .quickLookPreview($selectedDedupeItemURL)
             .background {
@@ -526,7 +538,7 @@ struct DeduplicateView: View {
         )
     }
 
-    private func commitFooter(condensedTrustSummary: Bool) -> some View {
+    private var commitFooter: some View {
         let plan = sessionStore.reviewedDeletionPlan()
         let toDelete = plan.count
         let bytes = plan.totalBytes
@@ -541,12 +553,14 @@ struct DeduplicateView: View {
         let freeRemaining = dedupeAllowanceRemaining
 
         return VStack(alignment: .leading, spacing: 10) {
+            // One line at every window height: as cards the three safeguards took
+            // about 200pt from the group list and the preview.
             TrustProofSurface(items: TrustProofModel.deduplicateSafetySummary(
                 reviewedGroups: reviewedCount,
                 unreviewedGroups: unreviewedCount,
                 willDeleteCount: toDelete,
                 isRemovalPaused: sessionStore.protectionBlock != nil
-            ), isCondensed: condensedTrustSummary)
+            ), isCondensed: true)
             .padding(.horizontal, DesignTokens.Spacing.md)
 
             Divider()
@@ -581,6 +595,7 @@ struct DeduplicateView: View {
                 commitFooterCompact(toDelete: toDelete, bytes: bytes, hardDelete: hardDelete, editedVersionsKept: editedVersionsKept, protectedKept: protectedKept)
             }
         }
+        .layoutProbe(.deduplicateCommitFooter)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityIdentifiers.dedupeCommitFooter)
         .padding(DesignTokens.Spacing.md)
@@ -1410,18 +1425,6 @@ enum DeduplicateReviewLayout {
 
     /// The one-point `Divider` between the list and the preview.
     private static let dividerHeight: CGFloat = 1
-
-    /// Whether the commit footer shows its safeguards as one line rather than
-    /// cards. The cards take about 200pt, which at the minimum window height
-    /// left the photo preview a ~70pt sliver.
-    static func usesCondensedTrustSummary(forAvailableHeight height: CGFloat, mode: Mode) -> Bool {
-        switch mode {
-        case .wide:
-            height < DesignTokens.DeduplicateLayout.condensedTrustSummaryBelowHeight
-        case .compact:
-            height < DesignTokens.DeduplicateLayout.compactCondensedTrustSummaryBelowHeight
-        }
-    }
 }
 
 enum CommitFooterButtonDensity {

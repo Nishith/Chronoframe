@@ -74,6 +74,7 @@ struct ClusterDetailPane: View {
                 .accessibilityLabel("No duplicate group selected")
             }
         }
+        .layoutProbe(.deduplicateDetail)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityIdentifiers.dedupeReviewDetail)
     }
@@ -88,10 +89,6 @@ struct ClusterDetailPane: View {
             let stripHeight = DeduplicateDetailPreviewLayout.clampedThumbnailStripHeight(
                 thumbnailStripHeight,
                 availableHeight: geometry.size.height
-            )
-            let previewHeight = max(
-                0,
-                geometry.size.height - stripHeight - DeduplicateDetailPreviewLayout.resizeHandleHeight
             )
             let isWideLayout = geometry.size.width >= 450
             VStack(spacing: 0) {
@@ -109,9 +106,15 @@ struct ClusterDetailPane: View {
                         detailContentCompact(focused: focused, cluster: cluster, review: review)
                     }
                 }
-                .frame(height: previewHeight)
-                // Never draw over the group list above or under the strip below.
+                // The preview takes what the bars below leave; they keep their own height.
+                .frame(minHeight: 0, maxHeight: .infinity)
+                // Never draw over the group list above or the bars below.
                 .clipped()
+
+                if let focused {
+                    decisionBar(for: focused, cluster: cluster, review: review)
+                        .layoutPriority(1)
+                }
 
                 PreviewResizeHandle(
                     dragChanged: { translation in
@@ -191,19 +194,24 @@ struct ClusterDetailPane: View {
     }
 
     private func detailContentCompact(focused: PhotoCandidate?, cluster: DuplicateCluster, review: DeduplicateProtectedReview) -> some View {
-        scrollableWhenConstrained {
-            VStack(spacing: 0) {
-                // The banner carries its own gutters, so it sits outside the
-                // padded stack to stay aligned with the wide layout.
-                warningBanner(for: cluster)
-                VStack(spacing: DesignTokens.Spacing.md) {
-                    preview(for: focused, cluster: cluster, review: review)
-                        .frame(maxWidth: .infinity, minHeight: 200, maxHeight: .infinity)
-                    if let focused {
-                        metadataPanel(for: focused, cluster: cluster, review: review)
+        GeometryReader { region in
+            scrollableWhenConstrained {
+                VStack(spacing: 0) {
+                    // The banner carries its own gutters, so it sits outside the
+                    // padded stack to stay aligned with the wide layout.
+                    warningBanner(for: cluster)
+                    VStack(spacing: DesignTokens.Spacing.md) {
+                        preview(for: focused, cluster: cluster, review: review)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: DeduplicateDetailPreviewLayout.compactPreviewHeight(
+                                forRegionHeight: region.size.height
+                            ))
+                        if let focused {
+                            metadataPanel(for: focused, cluster: cluster, review: review)
+                        }
                     }
+                    .padding(DesignTokens.Spacing.md)
                 }
-                .padding(DesignTokens.Spacing.md)
             }
         }
     }
@@ -456,24 +464,6 @@ struct ClusterDetailPane: View {
                 .accessibilityValue(metadataAccessibilityValue(for: member, cluster: cluster))
                 .accessibilityAddTraits(.isImage)
 
-                Button {
-                    onPreview?(member.path)
-                } label: {
-                    Image(systemName: "eye")
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .help("Preview in Quick Look")
-                .accessibilityLabel("Preview \(DeduplicateAccessibilityText.mediaNoun(member)) in Quick Look")
-
-                Divider().padding(.vertical, 2)
-
-                protectionRow(for: member, review: review)
-
-                decisionControls(for: member, cluster: cluster, review: review)
-
-                protectThisFolderButton(for: member, review: review)
-
                 if let annotation = cluster.annotation {
                     Divider().padding(.vertical, 2)
                     reasoningSection(annotation: annotation, cluster: cluster)
@@ -608,6 +598,66 @@ struct ClusterDetailPane: View {
         return parts.joined(separator: ", ")
     }
 
+    /// Keep / Delete and the other actions on the selected file. Pinned under the
+    /// preview, so no window height scrolls them away.
+    private func decisionBar(for member: PhotoCandidate, cluster: DuplicateCluster, review: DeduplicateProtectedReview) -> some View {
+        VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
+            protectionRow(for: member, review: review)
+
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: DesignTokens.Spacing.md) {
+                    decisionControls(for: member, cluster: cluster, review: review)
+                        .fixedSize()
+                    Spacer(minLength: 0)
+                    fileActions(for: member, cluster: cluster, review: review)
+                }
+                VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
+                    decisionControls(for: member, cluster: cluster, review: review)
+                        .fixedSize()
+                    fileActions(for: member, cluster: cluster, review: review)
+                }
+            }
+        }
+        .padding(.horizontal, DesignTokens.Spacing.md)
+        .padding(.vertical, DesignTokens.Spacing.sm)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .foregroundStyle(DesignTokens.ColorSystem.textOnImageStage)
+        .background(DesignTokens.ColorSystem.imageStage)
+        // The stage is dark in both appearances; in light mode the segments drew
+        // dark titles on it.
+        .environment(\.colorScheme, .dark)
+    }
+
+    private func fileActions(for member: PhotoCandidate, cluster: DuplicateCluster, review: DeduplicateProtectedReview) -> some View {
+        HStack(spacing: DesignTokens.Spacing.sm) {
+            protectThisFolderButton(for: member, review: review)
+
+            if cluster.members.count >= 2 {
+                Button {
+                    showingComparisonOverlay = true
+                } label: {
+                    Label("Compare", systemImage: "rectangle.on.rectangle")
+                        .scaledFont(.label)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .keyboardShortcut("c", modifiers: [])
+                .layoutProbe(.deduplicateCompare)
+            }
+
+            Button {
+                onPreview?(member.path)
+            } label: {
+                Image(systemName: "eye")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .help("Preview in Quick Look")
+            .accessibilityLabel("Preview \(DeduplicateAccessibilityText.mediaNoun(member)) in Quick Look")
+        }
+        .fixedSize()
+    }
+
     private func decisionControls(for member: PhotoCandidate, cluster: DuplicateCluster, review: DeduplicateProtectedReview) -> some View {
         let current = review.effectiveDecision(for: member, in: cluster, decisions: sessionStore.decisions)
         let allowsDelete = review.offersDelete(for: member)
@@ -629,6 +679,7 @@ struct ClusterDetailPane: View {
         .labelsHidden()
         // A protected member's Delete choice is not available; the whole control rests on Keep.
         .disabled(!allowsDelete)
+        .layoutProbe(.deduplicateDecision)
         .accessibilityIdentifier(AccessibilityIdentifiers.dedupeDecisionControl)
     }
 
@@ -656,6 +707,7 @@ struct ClusterDetailPane: View {
             .buttonStyle(.bordered)
             .controlSize(.small)
             .accessibilityIdentifier(AccessibilityIdentifiers.dedupeProtectThisFolderButton)
+            .layoutProbe(.deduplicateProtectFolder)
         }
     }
 
@@ -864,17 +916,6 @@ struct ClusterDetailPane: View {
             }
         }
 
-        if cluster.members.count >= 2 {
-            Button {
-                showingComparisonOverlay = true
-            } label: {
-                Label("Compare", systemImage: "rectangle.on.rectangle")
-                    .scaledFont(.label)
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .keyboardShortcut("c", modifiers: [])
-        }
     }
 
     private func confidenceBadge(_ level: ConfidenceLevel) -> some View {
@@ -982,6 +1023,14 @@ enum DeduplicateDetailPreviewLayout {
     static let resizeHandleHeight: CGFloat = 10
     static let minimumThumbnailSize: CGFloat = 88
     static let maximumThumbnailSize: CGFloat = 240
+    static let minimumCompactPreviewHeight: CGFloat = 80
+
+    /// The narrow pane's preview: the whole image in a short region, and in a tall one
+    /// most of it, leaving the file's details showing below.
+    static func compactPreviewHeight(forRegionHeight height: CGFloat) -> CGFloat {
+        let inset = 2 * DesignTokens.Spacing.md
+        return max(minimumCompactPreviewHeight, min(height - inset, max(200, height * 0.6)))
+    }
     private static let thumbnailVerticalChrome: CGFloat = 38
 
     static func thumbnailStripHeightBounds(forAvailableHeight availableHeight: CGFloat) -> ClosedRange<CGFloat> {
