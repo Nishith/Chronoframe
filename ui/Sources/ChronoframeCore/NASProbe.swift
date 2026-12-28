@@ -452,14 +452,6 @@ public struct NASProbe: Sendable {
         return NASProbeResult(id: "P06", status: passed ? .pass : .fail, detail: detail)
     }
 
-    private static func scalarString(_ handle: OpaquePointer?, _ sql: String) -> String? {
-        var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(handle, sql, -1, &statement, nil) == SQLITE_OK else { return nil }
-        defer { sqlite3_finalize(statement) }
-        guard sqlite3_step(statement) == SQLITE_ROW, let text = sqlite3_column_text(statement, 0) else { return nil }
-        return String(cString: text)
-    }
-
     // MARK: P07
 
     /// One reader connection running `SELECT count(*)` on its own thread.
