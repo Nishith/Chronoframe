@@ -210,15 +210,6 @@ final class SetupScreenModelTests: XCTestCase {
         XCTAssertEqual(SetupPrimaryAction.preview.title, "Preview Plan")
     }
 
-    func testModeAndConfigurationSummariesUseFolderWording() {
-        let model = SetupScreenModel(context: context(sourcePath: "/Volumes/Card", destinationPath: "/Volumes/Trips"))
-        XCTAssertEqual(model.modeSummaryValue, "Folders you chose")
-        XCTAssertEqual(model.configurationSummary, "Folders you chose")
-        let dropped = SetupScreenModel(context: context(sourcePath: "/Volumes/Card", dropped: true))
-        XCTAssertEqual(dropped.modeSummaryValue, "Folders you chose")
-        XCTAssertEqual(dropped.configurationSummary, "Folders you chose")
-    }
-
     func testNoUserVisibleSetupStringContainsBannedWord() {
         let profile = Profile(name: "Travel", sourcePath: "/Volumes/Card", destinationPath: "/Volumes/Trips")
         let contexts: [SetupScreenContext] = [
@@ -246,9 +237,6 @@ final class SetupScreenModelTests: XCTestCase {
                 model.sourceStepState.title,
                 model.destinationStepState.title,
                 model.destinationSummaryValue,
-                model.modeSummaryValue,
-                model.configurationSummary,
-                model.safetySummary,
                 model.readinessMessage,
                 model.sourcePathHelper,
                 model.destinationPathHelper,
@@ -319,8 +307,6 @@ final class SetupScreenModelTests: XCTestCase {
 
         XCTAssertEqual(model.primaryAction, .preview)
         XCTAssertEqual(model.heroBadgeTitle, "Profile ready")
-        XCTAssertEqual(model.modeSummaryValue, "Saved profile: Travel")
-        XCTAssertEqual(model.configurationSummary, "Using the saved profile Travel")
         XCTAssertTrue(model.canStartRun)
     }
 

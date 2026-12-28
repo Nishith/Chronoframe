@@ -202,13 +202,6 @@ struct SetupScreenModel {
             || (!context.sourcePath.isEmpty && !context.destinationPath.isEmpty)
     }
 
-    var displayedSourcePath: String {
-        if context.usingDroppedSource {
-            return context.droppedSourceLabel ?? context.sourcePath
-        }
-        return context.sourcePath
-    }
-
     var sourceStepState: SetupStepState {
         if context.usingDroppedSource || !context.sourcePath.isEmpty {
             return .ready("", .success)
@@ -274,13 +267,6 @@ struct SetupScreenModel {
         return context.destinationPath.isEmpty ? String(localized: "Needed", bundle: .module) : String(localized: "Ready", bundle: .module)
     }
 
-    var modeSummaryValue: String {
-        if context.activeProfile != nil {
-            return String(localized: "Saved profile: \(String(context.selectedProfileName))", bundle: .module)
-        }
-        return String(localized: "Folders you chose", bundle: .module)
-    }
-
     var nextStepSummary: String {
         if context.sourcePath.isEmpty {
             return String(localized: "Add the folders to organize", bundle: .module)
@@ -289,23 +275,6 @@ struct SetupScreenModel {
             return String(localized: "Choose where the copies go", bundle: .module)
         }
         return String(localized: "Preview the plan", bundle: .module)
-    }
-
-    var configurationSummary: String {
-        if context.activeProfile != nil {
-            return String(localized: "Using the saved profile \(String(context.selectedProfileName))", bundle: .module)
-        }
-        return String(localized: "Folders you chose", bundle: .module)
-    }
-
-    var performanceSummary: String {
-        PluralPhrases.workers(context.workerCount)
-    }
-
-    var safetySummary: String {
-        context.verifyCopies
-            ? String(localized: "Verification is enabled after copy", bundle: .module)
-            : String(localized: "Verification is disabled for faster throughput", bundle: .module)
     }
 
     var readinessMessage: String {
@@ -356,9 +325,5 @@ struct SetupScreenModel {
             return .chooseDestination
         }
         return .preview
-    }
-
-    var primaryActionDisabled: Bool {
-        context.isRunInProgress
     }
 }
