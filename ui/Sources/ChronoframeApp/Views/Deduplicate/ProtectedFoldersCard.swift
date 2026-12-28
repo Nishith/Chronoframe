@@ -48,12 +48,7 @@ struct ProtectedFoldersCardModel: Equatable {
     }
 
     /// A scan, a commit or a restore is running: the card is disabled.
-    var isBusy: Bool {
-        switch status {
-        case .scanning, .committing, .reverting: return true
-        default: return false
-        }
-    }
+    var isBusy: Bool { status.isWorking }
 
     var showsRows: Bool { !isUnreadable && !isRootUnreachable }
 

@@ -33,6 +33,14 @@ public final class DeduplicateSessionStore: ObservableObject {
         /// say "Restored N files" instead of "Removed N photos".
         case reverted
         case failed(String)
+
+        /// A scan, a commit or a restore is running.
+        public var isWorking: Bool {
+            switch self {
+            case .scanning, .committing, .reverting: return true
+            default: return false
+            }
+        }
     }
 
     @Published public private(set) var status: Status = .idle {
@@ -186,10 +194,7 @@ public final class DeduplicateSessionStore: ObservableObject {
     }
 
     public var isWorking: Bool {
-        switch status {
-        case .scanning, .committing, .reverting: return true
-        default: return false
-        }
+        status.isWorking
     }
 
     // MARK: - Protected folders (C-06)
