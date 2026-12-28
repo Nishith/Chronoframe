@@ -60,7 +60,7 @@ final class BatchClockSheetModel: ObservableObject {
         case unavailable
     }
 
-    typealias ScopeOpener = @MainActor () -> SourceAccess
+    typealias ScopeOpener = @MainActor () async -> SourceAccess
     typealias PreviewComputer = @Sendable (
         [PreviewReviewItem], BatchClockSelection, BatchClockCorrection, [String: [String]], BatchClockContext
     ) -> BatchClockPreview
@@ -243,7 +243,7 @@ final class BatchClockSheetModel: ObservableObject {
         // Reading pair metadata needs the source folder open in the sandbox.
         // Without that access the pairs would be missed and could be split, so
         // the batch is blocked instead.
-        let access = openSourceScope()
+        let access = await openSourceScope()
         if case .unavailable = access {
             blockedMessage = BatchClockCopy.sourceUnavailable
             isPreparing = false

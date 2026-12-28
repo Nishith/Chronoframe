@@ -191,27 +191,41 @@ enum SavedSourceDisk {
     }
 }
 
-/// Asks the disk whether paths are there, off the main actor and off the
-/// cooperative pool. A path whose server never answers holds one thread, not
-/// one for every check.
+/// Asks the disk whether paths are there, or can be opened, off the main actor
+/// and off the cooperative pool. A path whose server never answers holds one
+/// thread for each question, not one for every check.
 final class SourcePresenceCheck: @unchecked Sendable {
     static let shared = SourcePresenceCheck()
 
+    private enum Question: Hashable {
+        case exists(String)
+        case canOpen(String)
+    }
+
     private let lock = NSLock()
-    private var waiting: [String: [CheckedContinuation<Bool, Never>]] = [:]
+    private var waiting: [Question: [CheckedContinuation<Bool, Never>]] = [:]
 
     func exists(_ path: String) async -> Bool {
+        await ask(.exists(path)) { FileManager.default.fileExists(atPath: path) }
+    }
+
+    /// `SavedSourceDisk.canRead`.
+    func canOpen(_ path: String) async -> Bool {
+        await ask(.canOpen(path)) { SavedSourceDisk.canRead(path) }
+    }
+
+    private func ask(_ question: Question, _ look: @escaping @Sendable () -> Bool) async -> Bool {
         await withCheckedContinuation { continuation in
             let isFirst = lock.withLock {
-                waiting[path, default: []].append(continuation)
-                return waiting[path]?.count == 1
+                waiting[question, default: []].append(continuation)
+                return waiting[question]?.count == 1
             }
             guard isFirst else { return }
             DispatchQueue.global(qos: .userInitiated).async {
-                let exists = FileManager.default.fileExists(atPath: path)
-                let waiters = self.lock.withLock { self.waiting.removeValue(forKey: path) ?? [] }
+                let answer = look()
+                let waiters = self.lock.withLock { self.waiting.removeValue(forKey: question) ?? [] }
                 for waiter in waiters {
-                    waiter.resume(returning: exists)
+                    waiter.resume(returning: answer)
                 }
             }
         }

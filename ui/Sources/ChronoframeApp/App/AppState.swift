@@ -653,7 +653,7 @@ final class AppState: ObservableObject {
     /// can be had the sheet is blocked rather than computing without pairs.
     /// Several chosen folders are each opened; their staging folder says nothing
     /// about them.
-    func batchClockSourceAccess() -> BatchClockSheetModel.SourceAccess {
+    func batchClockSourceAccess() async -> BatchClockSheetModel.SourceAccess {
         if let context = runCoordinator.activeWatchedImportContext {
             return watchedImportSecurityScope(for: context).map { .opened($0) } ?? .unavailable
         }
@@ -662,7 +662,7 @@ final class AppState: ObservableObject {
         }
         let chosen = previewReviewStore.sourceFolders
         if !chosen.isEmpty {
-            return batchClockAccess(toChosenFolders: chosen)
+            return await batchClockAccess(toChosenFolders: chosen)
         }
         let root = (previewReviewStore.sourceRoot ?? setupStore.sourcePath)
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -680,27 +680,34 @@ final class AppState: ObservableObject {
     /// session already holds is not started again; the others are opened with
     /// the bookmarks that cover them. Each must then open, or the sheet is
     /// blocked: pairs in a folder that can't be read are missed without a word
-    /// (chronoframe-planning#138).
-    private func batchClockAccess(toChosenFolders folders: [String]) -> BatchClockSheetModel.SourceAccess {
+    /// (chronoframe-planning#138). The disk is asked off the main actor and only
+    /// for so long, and nothing is mounted (#127).
+    private func batchClockAccess(toChosenFolders folders: [String]) async -> BatchClockSheetModel.SourceAccess {
         let saved = activeSourceBookmarkKeys().compactMap { preferencesStore.bookmark(for: $0) }
+        // Held from here, so a change to the list meanwhile can't close it.
         let session = bookmarkPathResolver.sessionAccess
         var held: SecurityScopedFolderAccess?
         var needed: [FolderBookmark] = []
+        var toOpen: [String] = []
         for folder in folders {
-            if let session,
-               session.paths.contains(where: { Self.path(folder, isInsideOrEqualTo: $0) }),
-               SavedSourceDisk.canRead(folder) {
+            // No answer: the folder must not be touched here either.
+            guard let isOpen = await batchClockCanOpen(folder) else { return .unavailable }
+            if isOpen, let session, session.paths.contains(where: { Self.savedPath(folder, isInsideOrEqualTo: $0) }) {
                 held = session.access
                 continue
             }
-            for bookmark in saved where Self.path(folder, isInsideOrEqualTo: bookmark.path) && !needed.contains(bookmark) {
+            toOpen.append(folder)
+            for bookmark in saved
+            where Self.savedPath(folder, isInsideOrEqualTo: bookmark.path) && !needed.contains(bookmark) {
                 needed.append(bookmark)
             }
         }
-        let opened = needed.isEmpty ? nil : folderAccessService.scopedAccess(for: needed)
-        guard folders.allSatisfy(SavedSourceDisk.canRead) else {
-            opened?.close()
-            return .unavailable
+        let opened = needed.isEmpty ? nil : folderAccessService.scopedAccess(for: needed, mounting: .never)
+        for folder in toOpen {
+            guard await batchClockCanOpen(folder) == true else {
+                opened?.close()
+                return .unavailable
+            }
         }
         guard held != nil || opened != nil else { return .notNeeded }
         return .opened(SecurityScopedFolderAccess(onClose: { _ in
@@ -708,6 +715,18 @@ final class AppState: ObservableObject {
             // Held until here: a change to the list replaces the session's access.
             held = nil
         }))
+    }
+
+    /// nil when the folder doesn't answer within `sourceProbeTimeout`.
+    private func batchClockCanOpen(_ path: String) async -> Bool? {
+        let probe = batchClockFolderProbe
+        return await SourcePresenceCheck.answer(within: sourceProbeTimeout) { await probe(path) }
+    }
+
+    /// By the saved strings alone, so no disk is touched: chosen folders and
+    /// their bookmarks are both saved with links resolved.
+    private static func savedPath(_ path: String, isInsideOrEqualTo folder: String) -> Bool {
+        path == folder || path.hasPrefix(folder == "/" ? "/" : folder + "/")
     }
 
     private static func path(_ path: String, isInsideOrEqualTo folder: String) -> Bool {
@@ -794,6 +813,11 @@ final class AppState: ObservableObject {
             // An import may have started while the disk was answering.
             return !self.hasActiveWatchedImport && !self.hasActivePhotosImport
         }
+    }
+
+    /// Whether the camera-clock sheet can open a chosen folder; tests replace it.
+    var batchClockFolderProbe: @Sendable (String) async -> Bool = { path in
+        await SourcePresenceCheck.shared.canOpen(path)
     }
 
     /// How the recheck asks which folders are on disk; tests replace it.

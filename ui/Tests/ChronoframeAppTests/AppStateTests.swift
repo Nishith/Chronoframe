@@ -2367,7 +2367,7 @@ final class AppStateTests: XCTestCase {
         )
 
         // Setup's bookmark does not cover the preview's source, and nothing else opens it.
-        guard case .unavailable = state.batchClockSourceAccess() else {
+        guard case .unavailable = await state.batchClockSourceAccess() else {
             return XCTFail("the sheet must be blocked, not given the wrong folder's access")
         }
         XCTAssertTrue(harness.folderAccessService.scopedAccessRequests.isEmpty)
@@ -2376,7 +2376,7 @@ final class AppStateTests: XCTestCase {
         harness.preferencesStore.storeBookmark(
             FolderBookmark(key: "manual.sourceItem.0", path: "/Volumes/Card", data: Data("card".utf8))
         )
-        if case .opened = state.batchClockSourceAccess() {} else {
+        if case .opened = await state.batchClockSourceAccess() {} else {
             XCTFail("a bookmark for the card should be opened")
         }
         XCTAssertEqual(harness.folderAccessService.scopedAccessRequests.last?.contains("manual.source"), false)
@@ -2389,7 +2389,7 @@ final class AppStateTests: XCTestCase {
             sourceRoot: readableSource.path,
             folderStructure: .yyyyMMDD
         )
-        if case .notNeeded = state.batchClockSourceAccess() {} else {
+        if case .notNeeded = await state.batchClockSourceAccess() {} else {
             XCTFail("a readable source needs no scope")
         }
     }
@@ -2412,13 +2412,14 @@ final class AppStateTests: XCTestCase {
         }
         await fixture.load(into: state.previewReviewStore)
 
-        guard case let .opened(scope) = state.batchClockSourceAccess() else {
+        guard case let .opened(scope) = await state.batchClockSourceAccess() else {
             return XCTFail("the chosen folders must be opened")
         }
         XCTAssertEqual(
             harness.folderAccessService.openScopedAccessKeys.flatMap { $0 }.sorted(),
             ["manual.sourceItem.0", "manual.sourceItem.1"]
         )
+        XCTAssertEqual(harness.folderAccessService.mountingRequests.map(\.mounting), [.never, .never], "nothing is mounted")
         scope.close()
         XCTAssertTrue(harness.folderAccessService.openScopedAccessKeys.isEmpty, "every start needs its stop")
     }
@@ -2438,7 +2439,7 @@ final class AppStateTests: XCTestCase {
 
         // No bookmark covers the second folder, and the app may not open it.
         try fixture.deny(fixture.folders[1])
-        guard case .unavailable = state.batchClockSourceAccess() else {
+        guard case .unavailable = await state.batchClockSourceAccess() else {
             return XCTFail("pairs in the second folder would be missed")
         }
         XCTAssertTrue(harness.folderAccessService.openScopedAccessKeys.isEmpty, "nothing stays open when blocked")
@@ -2448,7 +2449,7 @@ final class AppStateTests: XCTestCase {
         harness.preferencesStore.storeBookmark(
             FolderBookmark(key: "manual.sourceItem.1", path: second.path, data: Data(second.path.utf8))
         )
-        guard case .unavailable = state.batchClockSourceAccess() else {
+        guard case .unavailable = await state.batchClockSourceAccess() else {
             return XCTFail("a bookmark that opens nothing must not count")
         }
         XCTAssertTrue(harness.folderAccessService.openScopedAccessKeys.isEmpty)
@@ -2471,7 +2472,7 @@ final class AppStateTests: XCTestCase {
         XCTAssertFalse(session.isEmpty, "Setup holds access to the listed folders")
         let requests = access.scopedAccessRequests.count
 
-        guard case let .opened(scope) = state.batchClockSourceAccess() else {
+        guard case let .opened(scope) = await state.batchClockSourceAccess() else {
             return XCTFail("the session's access covers both folders")
         }
         XCTAssertEqual(access.scopedAccessRequests.count, requests, "no second start")
@@ -2480,7 +2481,7 @@ final class AppStateTests: XCTestCase {
         scope.close()
         XCTAssertEqual(access.openScopedAccessKeys, session)
 
-        guard case let .opened(second) = state.batchClockSourceAccess() else {
+        guard case let .opened(second) = await state.batchClockSourceAccess() else {
             return XCTFail("the session's access still covers both folders")
         }
 
@@ -2511,16 +2512,78 @@ final class AppStateTests: XCTestCase {
         await fixture.load(into: state.previewReviewStore)
 
         // The removed folder can still be read, so only the kept one needs opening.
-        guard case let .opened(scope) = state.batchClockSourceAccess() else {
+        guard case let .opened(scope) = await state.batchClockSourceAccess() else {
             return XCTFail("both of the preview's folders can be read")
         }
         XCTAssertEqual(harness.folderAccessService.scopedAccessRequests, [["manual.sourceItem.0"]])
         scope.close()
 
         try fixture.deny(fixture.folders[1])
-        guard case .unavailable = state.batchClockSourceAccess() else {
+        guard case .unavailable = await state.batchClockSourceAccess() else {
             return XCTFail("the removed folder's files are still in the preview")
         }
+    }
+
+    /// A share that has stopped answering must not freeze the window
+    /// (chronoframe-planning#127): the sheet gives up, and touches nothing more.
+    // AGENTS-INVARIANT: 36
+    @MainActor
+    func testBatchClockSourceAccessGivesUpOnASilentFolderWithoutHoldingTheMainActor() async throws {
+        let fixture = try StagedClockPreview()
+        defer { fixture.remove() }
+        let harness = AppStateHarness()
+        let state = harness.makeAppState(performInitialBootstrap: false)
+        for (index, folder) in fixture.folders.enumerated() {
+            harness.preferencesStore.storeBookmark(
+                FolderBookmark(key: "manual.sourceItem.\(index)", path: folder.path, data: Data(folder.path.utf8))
+            )
+        }
+        await fixture.load(into: state.previewReviewStore)
+        let share = SlowFolder("A")
+        state.sourceProbeTimeout = .milliseconds(500)
+        state.batchClockFolderProbe = { path in await share.isPresent(path) }
+        let answer = BatchClockAccessAnswer()
+
+        let asking = Task { @MainActor in
+            if case .unavailable = await state.batchClockSourceAccess() {
+                answer.isBlocked = true
+            }
+            answer.hasArrived = true
+        }
+        // This runs on the main actor while the question is still unanswered.
+        await share.waitUntilAsked(times: 1)
+        XCTAssertFalse(answer.hasArrived)
+
+        await asking.value
+        XCTAssertTrue(answer.isBlocked, "no answer is no access")
+        XCTAssertTrue(harness.folderAccessService.scopedAccessRequests.isEmpty)
+        await share.wake()
+    }
+
+    // AGENTS-INVARIANT: 36
+    @MainActor
+    func testBatchClockSourceAccessReleasesWhatItOpenedWhenAFolderThenStaysSilent() async throws {
+        let fixture = try StagedClockPreview()
+        defer { fixture.remove() }
+        let harness = AppStateHarness()
+        let state = harness.makeAppState(performInitialBootstrap: false)
+        for (index, folder) in fixture.folders.enumerated() {
+            harness.preferencesStore.storeBookmark(
+                FolderBookmark(key: "manual.sourceItem.\(index)", path: folder.path, data: Data(folder.path.utf8))
+            )
+        }
+        await fixture.load(into: state.previewReviewStore)
+        let share = ShareThatStopsOnceOpened()
+        state.sourceProbeTimeout = .milliseconds(200)
+        state.batchClockFolderProbe = { path in await share.canOpen(path) }
+
+        guard case .unavailable = await state.batchClockSourceAccess() else {
+            return XCTFail("a folder that never answers can't be read for pairs")
+        }
+
+        XCTAssertEqual(harness.folderAccessService.scopedAccessRequests.count, 1)
+        XCTAssertTrue(harness.folderAccessService.openScopedAccessKeys.isEmpty)
+        await share.wake()
     }
 
     /// PR #321: the preview after an unlock follows the finished copy, never whatever
@@ -4386,5 +4449,27 @@ private struct StagedClockPreview {
             try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
         }
         try? FileManager.default.removeItem(at: directory)
+    }
+}
+
+@MainActor
+private final class BatchClockAccessAnswer {
+    var hasArrived = false
+    var isBlocked = false
+}
+
+/// Not readable before its bookmark is opened, then silent.
+private actor ShareThatStopsOnceOpened {
+    private var asked: Set<String> = []
+    private let gate = Gate()
+
+    func canOpen(_ path: String) async -> Bool {
+        if asked.insert(path).inserted { return false }
+        await gate.wait()
+        return true
+    }
+
+    func wake() async {
+        await gate.open()
     }
 }

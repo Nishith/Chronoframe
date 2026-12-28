@@ -125,7 +125,7 @@ struct PreviewReviewPanel: View {
                     items: store.items,
                     context: context,
                     store: store,
-                    openSourceScope: { appState.batchClockSourceAccess() }
+                    openSourceScope: { await appState.batchClockSourceAccess() }
                 )
             }
         }
