@@ -317,7 +317,7 @@ public struct UnlockSheetModel: Equatable, Sendable {
 
     /// `"2026-10"` as "October 2026" in the current locale. A key that is not
     /// `yyyy-MM` is shown as it is rather than guessed at.
-    private static func monthYearName(forKey key: String) -> String {
+    public static func monthYearName(forKey key: String) -> String {
         let parts = key.split(separator: "-")
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "UTC") ?? calendar.timeZone

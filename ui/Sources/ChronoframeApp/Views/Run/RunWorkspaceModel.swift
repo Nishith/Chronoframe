@@ -974,7 +974,7 @@ enum RunFreeCopyText {
                 PluralPhrases.files(planned)
             )
             guard let suggested else { return counts }
-            let month = monthYearName(forKey: suggested.key)
+            let month = UnlockSheetModel.monthYearName(forKey: suggested.key)
             let advice = suggested.fits
                 ? String(
                     format: AppLocalization.string("The newest month that fits is %1$@: %2$@."),
@@ -994,35 +994,16 @@ enum RunFreeCopyText {
 
     /// `Copy {Month Year} Free…`
     static func copyButtonTitle(for option: FreeMonthOption) -> String {
-        AppLocalization.format("Copy %@ Free…", monthYearName(forKey: option.key))
+        AppLocalization.format("Copy %@ Free…", UnlockSheetModel.monthYearName(forKey: option.key))
     }
 
     /// `{Month Year} · {fileCount} files`
     static func menuTitle(for option: FreeMonthOption) -> String {
-        "\(monthYearName(forKey: option.key)) · \(PluralPhrases.files(option.fileCount))"
+        "\(UnlockSheetModel.monthYearName(forKey: option.key)) · \(PluralPhrases.files(option.fileCount))"
     }
 
     /// A month that does not fit is disabled unless it is the suggested one.
     static func isMenuOptionEnabled(_ option: FreeMonthOption, suggested: FreeMonthOption?) -> Bool {
         option.fits || option.key == suggested?.key
-    }
-
-    /// `"2026-10"` as "October 2026" in the current locale; a key that is not
-    /// `yyyy-MM` is shown as it is.
-    static func monthYearName(forKey key: String) -> String {
-        let parts = key.split(separator: "-")
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = TimeZone(identifier: "UTC") ?? calendar.timeZone
-        guard parts.count == 2,
-              let year = Int(parts[0]), let month = Int(parts[1]),
-              let date = calendar.date(from: DateComponents(year: year, month: month, day: 1))
-        else { return key }
-
-        let formatter = DateFormatter()
-        formatter.locale = .current
-        formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone
-        formatter.setLocalizedDateFormatFromTemplate("MMMMyyyy")
-        return formatter.string(from: date)
     }
 }
