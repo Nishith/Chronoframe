@@ -388,10 +388,6 @@ final class RunWorkspaceModelTests: XCTestCase {
         let quiet = heroModel(status: .failed)
         XCTAssertEqual(quiet.issueSummaryValue, "No problems reported")
         XCTAssertEqual(
-            quiet.issueWorkspaceSummary,
-            "No warnings or errors have been reported yet. If something changes, this view will pull the important problems out of the full activity log."
-        )
-        XCTAssertEqual(
             heroModel(status: .failed).sourceSummaryValue,
             "Your folders will appear here once you choose them."
         )

@@ -896,12 +896,6 @@ struct RunWorkspaceModel {
             }
     }
 
-    var issueWorkspaceSummary: String {
-        issueEntries.isEmpty
-            ? String(localized: "No warnings or errors have been reported yet. If something changes, this view will pull the important problems out of the full activity log.", bundle: .module)
-            : String(localized: "Warnings and errors are separated here so you can review the most important problems without scanning the entire activity log.", bundle: .module)
-    }
-
     var reportPath: String? {
         context.summary?.artifacts.reportPath
     }
@@ -929,30 +923,11 @@ struct RunWorkspaceModel {
         }
     }
 
-    func lineTone(for line: String) -> RunWorkspaceTone {
-        tone(for: line)
-    }
-
-    func phaseAccessibilityLabel(for phase: RunPhase) -> String {
-        guard let currentPhase = context.currentPhase else {
-            return String(localized: "Phase \(String(phase.displayTitle)): not started", bundle: .module)
-        }
-        let currentIndex = RunPhase.allCases.firstIndex(of: currentPhase) ?? 0
-        let phaseIndex = RunPhase.allCases.firstIndex(of: phase) ?? 0
-        if phaseIndex < currentIndex {
-            return String(localized: "Phase \(String(phase.displayTitle)): complete", bundle: .module)
-        } else if phase == currentPhase {
-            return String(localized: "Phase \(String(phase.displayTitle)): in progress", bundle: .module)
-        } else {
-            return String(localized: "Phase \(String(phase.displayTitle)): pending", bundle: .module)
-        }
-    }
-
     private func isIssueLine(_ line: String) -> Bool {
         line.hasPrefix("ERROR:") || line.hasPrefix("WARNING:") || line.hasPrefix("⚠")
     }
 
-    private func tone(for line: String) -> RunWorkspaceTone {
+    func tone(for line: String) -> RunWorkspaceTone {
         if line.hasPrefix("ERROR:") {
             return .danger
         }

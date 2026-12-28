@@ -737,7 +737,7 @@ struct RunConsolePanel: View {
                             ForEach(model.consoleEntries, id: \.id) { entry in
                                 Text(entry.text)
                                     .font(.system(size: DesignTokens.Layout.consoleFontSize, weight: .regular, design: .monospaced))
-                                    .foregroundStyle(model.lineTone(for: entry.text).color)
+                                    .foregroundStyle(model.tone(for: entry.text).color)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .textSelection(.enabled)
                             }
