@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import XCTest
 @testable import ChronoframeAppCore
@@ -907,6 +908,85 @@ final class RunSessionStoreTests: XCTestCase {
         XCTAssertEqual(store.currentTaskTitle, "Copying file 10 of 10…")
 
         continuation.finish()
+    }
+
+    // MARK: - Progress bursts (chronoframe-planning#87)
+
+    @MainActor
+    private func startedCopy() async throws -> (RunSessionStore, MockOrganizerEngine, AsyncThrowingStream<RunEvent, Error>.Continuation) {
+        let configuration = RunConfiguration(mode: .transfer, sourcePath: "/tmp/source", destinationPath: tempDestinationURL.path)
+        let preflight = RunPreflight(configuration: configuration, resolvedSourcePath: configuration.sourcePath, resolvedDestinationPath: configuration.destinationPath)
+        let engine = MockOrganizerEngine(preflightResult: .success(preflight), startMode: .pending)
+        let store = RunSessionStore(engine: engine, logStore: logStore, historyStore: historyStore)
+        await store.requestRun(mode: .transfer, configuration: configuration)
+        store.confirmPrompt()
+        let started = await waitForCondition { engine.pendingContinuation != nil }
+        XCTAssertTrue(started)
+        return (store, engine, try XCTUnwrap(engine.pendingContinuation))
+    }
+
+    private func copied(_ count: Int, of total: Int) -> RunEvent {
+        .phaseProgress(phase: .copy, completed: count, total: total, copiedCount: count, bytesCopied: count * 1_000, bytesTotal: total * 1_000, currentFilePath: "/tmp/source/\(count).jpg")
+    }
+
+    /// Thousands of small files finish faster than the screen can redraw, so
+    /// their progress is merged instead of redrawn one file at a time.
+    @MainActor
+    func testABurstOfCopyProgressIsMergedAndTheRunStillFinishes() async throws {
+        let (store, _, continuation) = try await startedCopy()
+        var updates = 0
+        let observation = store.$progress.dropFirst().sink { _ in updates += 1 }
+        defer { observation.cancel() }
+
+        let total = 5_000
+        continuation.yield(.phaseStarted(phase: .copy, total: total))
+        for count in 1...total { continuation.yield(copied(count, of: total)) }
+        continuation.yield(.complete(RunSummary(status: .finished, title: "Done", metrics: RunMetrics(plannedCount: total, copiedCount: total), artifacts: RunArtifactPaths(destinationRoot: tempDestinationURL.path))))
+        continuation.finish()
+
+        let finished = await waitForCondition(timeoutNanoseconds: 20_000_000_000) { store.status == .finished }
+        XCTAssertTrue(finished)
+        XCTAssertEqual(store.metrics.copiedCount, total)
+        XCTAssertLessThan(updates, 500, "Progress must not be published once per file")
+    }
+
+    /// A long pause after a burst (one large video) must not leave the count behind.
+    @MainActor
+    func testTheLastProgressOfABurstIsShownWithoutAnotherEvent() async throws {
+        let (store, _, continuation) = try await startedCopy()
+        continuation.yield(.phaseStarted(phase: .copy, total: 100))
+        for count in 1...40 { continuation.yield(copied(count, of: 100)) }
+
+        let caughtUp = await waitForCondition { store.metrics.copiedCount == 40 }
+        XCTAssertTrue(caughtUp)
+        XCTAssertEqual(store.currentTaskTitle, "Copying file 41 of 100…")
+        continuation.finish()
+    }
+
+    @MainActor
+    func testStoppingRightAfterABurstReportsTheLatestCount() async throws {
+        let (store, engine, continuation) = try await startedCopy()
+        engine.finishPendingStreamOnCancel = false
+        continuation.yield(.phaseStarted(phase: .copy, total: 100))
+        for count in 1...40 { continuation.yield(copied(count, of: 100)) }
+        store.cancelCurrentRun()
+        continuation.finish()
+
+        let cancelled = await waitForCondition { store.status == .cancelled }
+        XCTAssertTrue(cancelled)
+        XCTAssertEqual(store.summary?.metrics.copiedCount, 40)
+    }
+
+    @MainActor
+    func testAFailureRightAfterABurstReportsTheLatestCount() async throws {
+        let (store, _, continuation) = try await startedCopy()
+        continuation.yield(.phaseStarted(phase: .copy, total: 100))
+        for count in 1...40 { continuation.yield(copied(count, of: 100)) }
+        continuation.finish(throwing: CocoaError(.fileWriteUnknown))
+
+        let failed = await waitForCondition { store.status == .failed }
+        XCTAssertTrue(failed)
+        XCTAssertEqual(store.summary?.metrics.copiedCount, 40)
     }
 
     // MARK: - Cancellation timing variants

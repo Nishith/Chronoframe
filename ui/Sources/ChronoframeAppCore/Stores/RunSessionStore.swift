@@ -172,6 +172,15 @@ public final class RunSessionStore: ObservableObject {
     private var copySpeedLastSampleDate = Date()
     private var copySpeedLastBytes = 0
     private var currentPhaseStartDate: Date?
+    /// Progress is published at most this often. Every update redraws the Run
+    /// screen, and thousands of small files finish faster than it can redraw,
+    /// which left the screen minutes behind the copy (chronoframe-planning#87).
+    private static let progressPublishInterval: Duration = .milliseconds(100)
+    private var lastProgressPublish: ContinuousClock.Instant?
+    /// The newest progress not shown yet. Counts are running totals, so an
+    /// older one is safe to drop.
+    private var pendingProgress: RunEvent?
+    private var progressFlushTask: Task<Void, Never>?
     /// Monotonic token used to drop events from cancelled or replaced
     /// stream tasks. A long-running engine task may yield one more event
     /// after `cancel()` is called but before its `for try await` loop
@@ -630,6 +639,7 @@ public final class RunSessionStore: ObservableObject {
         directOperationCancellation = nil
         streamTask?.cancel()
         streamTask = nil
+        discardPendingProgress()
         currentRunEpoch &+= 1
 
         // Phase 1: a pending confirm-prompt was previously left in
@@ -659,6 +669,7 @@ public final class RunSessionStore: ObservableObject {
         }
         streamTask?.cancel()
         streamTask = nil
+        discardPendingProgress()
         currentRunEpoch &+= 1
         currentRunToken = UUID()
         preparedRun?.lease.release()
@@ -767,7 +778,48 @@ public final class RunSessionStore: ObservableObject {
         consume(.issue(RunIssue(severity: .warning, message: message)))
     }
 
+    /// Merges bursts of progress; every other event is applied at once and in
+    /// order, after the progress that came before it.
     private func consume(_ event: RunEvent) {
+        guard case .phaseProgress = event else {
+            flushPendingProgress()
+            if case .phaseStarted = event { lastProgressPublish = nil }
+            apply(event)
+            return
+        }
+
+        let now = ContinuousClock.now
+        guard let lastProgressPublish, now - lastProgressPublish < Self.progressPublishInterval else {
+            discardPendingProgress()
+            lastProgressPublish = now
+            apply(event)
+            return
+        }
+
+        pendingProgress = event
+        guard progressFlushTask == nil else { return }
+        let nextPublish = lastProgressPublish + Self.progressPublishInterval
+        progressFlushTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(until: nextPublish, clock: .continuous)
+            guard !Task.isCancelled else { return }
+            self?.flushPendingProgress()
+        }
+    }
+
+    private func flushPendingProgress() {
+        guard let event = pendingProgress else { return }
+        discardPendingProgress()
+        lastProgressPublish = .now
+        apply(event)
+    }
+
+    private func discardPendingProgress() {
+        progressFlushTask?.cancel()
+        progressFlushTask = nil
+        pendingProgress = nil
+    }
+
+    private func apply(_ event: RunEvent) {
         // Buffered progress still updates counts while stopping, but must not
         // replace the stopping title with an apparently active phase.
         defer {
@@ -1020,6 +1072,7 @@ public final class RunSessionStore: ObservableObject {
     /// closed rather than hanging in `.running` with an open security scope.
     private func finishCancelledStreamIfNeeded() {
         guard status == .running else { return }
+        flushPendingProgress()
         if isCancelling {
             consume(.complete(RunSummary(
                 status: .cancelled,
@@ -1376,6 +1429,7 @@ public final class RunSessionStore: ObservableObject {
     }
 
     private func handleFailure(message: String, logMessage: String? = nil, stopReason: RunStopReason? = nil) {
+        flushPendingProgress()
         isCancelling = false
         prompt = nil
         directOperationCancellation = nil

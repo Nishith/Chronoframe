@@ -2175,6 +2175,8 @@ final class MenuBarStatusManager: NSObject {
     private weak var appState: AppState?
     private var statusItem: NSStatusItem?
     private var cancellables = Set<AnyCancellable>()
+    /// What the item, its menu and the Dock icon show now.
+    private var shownStatus: MenuBarStatus?
 
     init(appState: AppState) {
         self.appState = appState
@@ -2222,6 +2224,18 @@ final class MenuBarStatusManager: NSObject {
 
         let runStatus = appState.runSessionStore.status
         let deduplicateStatus = appState.deduplicateSessionStore.status
+
+        // The stores announce every change; redrawing the Dock icon and the
+        // menu for each one kept the main thread busy (chronoframe-planning#87).
+        let menuBarStatus = MenuBarStatus(
+            runStatus: runStatus,
+            progress: appState.runSessionStore.progress,
+            phase: appState.runSessionStore.currentPhase,
+            deduplicateStatus: deduplicateStatus,
+            pendingEstimate: appState.watchedSourcesStore.totalPendingEstimate
+        )
+        guard menuBarStatus != shownStatus else { return }
+        shownStatus = menuBarStatus
 
         if runStatus == .running {
             let progressStr = String(format: "%.0f%%", appState.runSessionStore.progress * 100)
