@@ -3,12 +3,9 @@ import Foundation
 public struct DryRunPlanningResult: Equatable, Sendable {
     public var discoveredSourceCount: Int
     public var destinationIndexedCount: Int
-    public var sourceHashedCount: Int
     public var copyPlan: CopyPlanResult
     public var previewReviewItems: [PreviewReviewItem]
     public var previewReviewSummary: PreviewReviewSummary
-    public var phaseSequence: [String]
-    public var completeStatus: String
     /// Companion source path to owner source path for planned companion
     /// transfers. In memory only; used to keep companions with their owner
     /// when a plan is reduced.
@@ -21,11 +18,8 @@ public struct DryRunPlanningResult: Equatable, Sendable {
     public init(
         discoveredSourceCount: Int,
         destinationIndexedCount: Int,
-        sourceHashedCount: Int,
         copyPlan: CopyPlanResult,
         previewReviewItems: [PreviewReviewItem] = [],
-        phaseSequence: [String] = Self.defaultPhaseSequence,
-        completeStatus: String = Self.dryRunFinishedStatus,
         companionOwners: [String: String] = [:],
         exclusions: RunDiscoveryExclusions = RunDiscoveryExclusions(),
         takeout: TakeoutPlanSummary = TakeoutPlanSummary()
@@ -35,12 +29,9 @@ public struct DryRunPlanningResult: Equatable, Sendable {
         self.takeout = takeout
         self.discoveredSourceCount = discoveredSourceCount
         self.destinationIndexedCount = destinationIndexedCount
-        self.sourceHashedCount = sourceHashedCount
         self.copyPlan = copyPlan
         self.previewReviewItems = previewReviewItems
         self.previewReviewSummary = PreviewReviewSummary(items: previewReviewItems)
-        self.phaseSequence = phaseSequence
-        self.completeStatus = completeStatus
     }
 
     public var transfers: [PlannedTransfer] {
@@ -66,22 +57,6 @@ public struct DryRunPlanningResult: Equatable, Sendable {
     public var dateHistogram: [DateHistogramBucket] {
         copyPlan.dateHistogram
     }
-
-    public static let dryRunFinishedStatus = "dry_run_finished"
-
-    public static let defaultPhaseSequence = [
-        "startup",
-        "discovery:start",
-        "discovery:complete",
-        "dest_hash:start",
-        "dest_hash:complete",
-        "src_hash:start",
-        "src_hash:complete",
-        "classification:start",
-        "classification:complete",
-        "copy_plan_ready",
-        "complete",
-    ]
 }
 
 /// Collects what discovery leaves out while it runs. The directory-issue
@@ -614,7 +589,6 @@ public struct DryRunPlanner: Sendable {
         return DryRunPlanningResult(
             discoveredSourceCount: discoveredSourceCount,
             destinationIndexedCount: destinationIndex.indexedFileCount,
-            sourceHashedCount: discoveredSourceCount,
             copyPlan: CopyPlanResult(
                 transfers: transfers,
                 counts: counts,
@@ -1097,7 +1071,6 @@ public struct DryRunPlanner: Sendable {
         return DryRunPlanningResult(
             discoveredSourceCount: discoveredSourceCount,
             destinationIndexedCount: destinationIndex.indexedFileCount,
-            sourceHashedCount: discoveredSourceCount,
             copyPlan: CopyPlanResult(
                 transfers: transfers,
                 counts: counts,

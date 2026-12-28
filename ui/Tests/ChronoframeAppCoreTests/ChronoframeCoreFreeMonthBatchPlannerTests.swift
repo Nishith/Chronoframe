@@ -26,7 +26,6 @@ final class ChronoframeCoreFreeMonthBatchPlannerTests: XCTestCase {
         DryRunPlanningResult(
             discoveredSourceCount: transfers.count,
             destinationIndexedCount: 0,
-            sourceHashedCount: transfers.count,
             copyPlan: CopyPlanResult(
                 transfers: transfers,
                 counts: CopyPlanCounts(newCount: transfers.filter { !$0.isDuplicate }.count),

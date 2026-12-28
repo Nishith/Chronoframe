@@ -157,7 +157,6 @@ final class CompanionPlanningTests: CompanionFixtureTestCase {
         let result = try await DryRunPlanner().planAsync(sourceRoot: sourceRoot, destinationRoot: destinationRoot)
 
         XCTAssertEqual(result.discoveredSourceCount, 1)
-        XCTAssertEqual(result.sourceHashedCount, 1)
         XCTAssertEqual(result.counts, CopyPlanCounts(alreadyInDestinationCount: 0, newCount: 1, duplicateCount: 0, hashErrorCount: 0))
         XCTAssertEqual(result.warningMessages, [])
         XCTAssertEqual(result.dateHistogram.map(\.plannedCount).reduce(0, +), 1)

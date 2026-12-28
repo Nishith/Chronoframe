@@ -215,7 +215,6 @@ final class FreeTestBatchPlannerTests: XCTestCase {
         let result = DryRunPlanningResult(
             discoveredSourceCount: 4,
             destinationIndexedCount: 0,
-            sourceHashedCount: 4,
             copyPlan: CopyPlanResult(
                 transfers: transfers,
                 counts: CopyPlanCounts(newCount: 4),
@@ -284,7 +283,6 @@ final class FreeTestBatchPlanReductionTests: XCTestCase {
         DryRunPlanningResult(
             discoveredSourceCount: 40,
             destinationIndexedCount: 5,
-            sourceHashedCount: 40,
             copyPlan: CopyPlanResult(
                 transfers: transfers,
                 counts: CopyPlanCounts(

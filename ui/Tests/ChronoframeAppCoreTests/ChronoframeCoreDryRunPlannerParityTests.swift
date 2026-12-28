@@ -376,7 +376,7 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
             512,
             "Source hashes should be durable before the source-hash phase completes."
         )
-        XCTAssertEqual(result.sourceHashedCount, 600)
+        XCTAssertEqual(result.discoveredSourceCount, 600)
         XCTAssertEqual(
             try normalizedCacheRows(namespace: .source, destinationRoot: destinationRoot, sourceRoot: sourceRoot).count,
             600
@@ -511,16 +511,13 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
             folderStructure: folderStructure
         )
 
-        XCTAssertEqual(result.phaseSequence, expected.phaseSequence, scenario)
         XCTAssertEqual(result.discoveredSourceCount, expected.counts.discoveryFound, scenario)
         XCTAssertEqual(result.destinationIndexedCount, expected.counts.destHashTotal, scenario)
-        XCTAssertEqual(result.sourceHashedCount, expected.counts.srcHashTotal, scenario)
         XCTAssertEqual(result.counts.alreadyInDestinationCount, expected.counts.classificationAlreadyInDestination, scenario)
         XCTAssertEqual(result.counts.newCount, expected.counts.classificationNew, scenario)
         XCTAssertEqual(result.counts.duplicateCount, expected.counts.classificationDuplicates, scenario)
         XCTAssertEqual(result.counts.hashErrorCount, expected.counts.classificationErrors, scenario)
         XCTAssertEqual(result.transfers.count, expected.counts.copyPlanReady, scenario)
-        XCTAssertEqual(result.completeStatus, expected.counts.completeStatus, scenario)
         XCTAssertEqual(result.warningMessages, expected.warningMessages, scenario)
 
         XCTAssertEqual(
@@ -797,13 +794,11 @@ private struct SeedDestinationCacheRow: Decodable {
 }
 
 private struct ExpectedOutput: Decodable, Equatable {
-    var phaseSequence: [String]
     var counts: ExpectedCounts
     var warningMessages: [String]
     var reportRows: [ExpectedReportRow]
 
     private enum CodingKeys: String, CodingKey {
-        case phaseSequence = "phase_sequence"
         case counts
         case warningMessages = "warning_messages"
         case reportRows = "report_rows"
@@ -813,24 +808,20 @@ private struct ExpectedOutput: Decodable, Equatable {
 private struct ExpectedCounts: Decodable, Equatable {
     var discoveryFound: Int
     var destHashTotal: Int
-    var srcHashTotal: Int
     var classificationAlreadyInDestination: Int
     var classificationNew: Int
     var classificationDuplicates: Int
     var classificationErrors: Int
     var copyPlanReady: Int
-    var completeStatus: String
 
     private enum CodingKeys: String, CodingKey {
         case discoveryFound = "discovery_found"
         case destHashTotal = "dest_hash_total"
-        case srcHashTotal = "src_hash_total"
         case classificationAlreadyInDestination = "classification_already_in_dst"
         case classificationNew = "classification_new"
         case classificationDuplicates = "classification_dups"
         case classificationErrors = "classification_errors"
         case copyPlanReady = "copy_plan_ready"
-        case completeStatus = "complete_status"
     }
 }
 

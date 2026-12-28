@@ -7,7 +7,6 @@ final class DryRunPlannerExtraTests: XCTestCase {
         let result = DryRunPlanningResult(
             discoveredSourceCount: 1,
             destinationIndexedCount: 1,
-            sourceHashedCount: 1,
             copyPlan: CopyPlanResult(
                 transfers: [],
                 counts: CopyPlanCounts(),
