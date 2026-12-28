@@ -105,8 +105,9 @@ public extension DeduplicateConfiguration {
             String(treatRawJpegPairsAsUnit),
             String(treatLivePhotoPairsAsUnit),
             String(enableExactDuplicateGroup),
-            String(autoAcceptHighConfidence),
-            String(detectEditVariants),
+            // Two removed settings, kept as literals so saved reviews keep their fingerprint.
+            "false",
+            "true",
             sources,
             String(perceptualVideoMatchingEnabled),
             String(video.durationToleranceSeconds),

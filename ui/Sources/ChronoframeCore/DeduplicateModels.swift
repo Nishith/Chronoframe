@@ -119,11 +119,6 @@ public struct DeduplicateConfiguration: Equatable, Sendable {
 
     // MARK: Feature flags (Phase 2+)
 
-    /// Automatically accept high-confidence clusters without manual review.
-    public var autoAcceptHighConfidence: Bool
-    /// Run edit-variant detection on near-duplicate clusters to distinguish
-    /// intentional edits (crops, exposure adjustments) from true duplicates.
-    public var detectEditVariants: Bool
     /// Additional folders to scan alongside the destination (cross-folder
     /// dedup). Empty by default for single-folder behavior.
     public var additionalSources: [CrossFolderSource]
@@ -157,8 +152,6 @@ public struct DeduplicateConfiguration: Equatable, Sendable {
         treatLivePhotoPairsAsUnit: Bool = true,
         enableExactDuplicateGroup: Bool = true,
         workerCount: Int = 4,
-        autoAcceptHighConfidence: Bool = false,
-        detectEditVariants: Bool = true,
         additionalSources: [CrossFolderSource] = [],
         perceptualVideoMatchingEnabled: Bool = false,
         videoPerceptualMatchConfiguration: VideoPerceptualMatchConfiguration = VideoPerceptualMatchConfiguration(),
@@ -173,8 +166,6 @@ public struct DeduplicateConfiguration: Equatable, Sendable {
         self.treatLivePhotoPairsAsUnit = treatLivePhotoPairsAsUnit
         self.enableExactDuplicateGroup = enableExactDuplicateGroup
         self.workerCount = workerCount
-        self.autoAcceptHighConfidence = autoAcceptHighConfidence
-        self.detectEditVariants = detectEditVariants
         self.additionalSources = additionalSources
         self.perceptualVideoMatchingEnabled = perceptualVideoMatchingEnabled
         self.videoPerceptualMatchConfiguration = videoPerceptualMatchConfiguration
