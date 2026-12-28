@@ -26,11 +26,4 @@ public enum TrialLedgerPaths {
     public static func ledgerURL() -> URL {
         stateDirectory().appendingPathComponent("ledger.db")
     }
-
-    public static func ensureStateDirectory() throws {
-        try FileManager.default.createDirectory(
-            at: stateDirectory(),
-            withIntermediateDirectories: true
-        )
-    }
 }

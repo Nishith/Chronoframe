@@ -165,10 +165,5 @@ final class NASStartupTests: XCTestCase {
         XCTAssertEqual(NASPaths.libraryDirectory("U1").path, rootPath + "/libraries/U1")
         XCTAssertEqual(NASPaths.assessmentStoreURL("U1").path, rootPath + "/libraries/U1/assessment.db")
         XCTAssertEqual(NASPaths.leaseDirectory.path, rootPath + "/leases")
-
-        try NASPaths.ensureDirectories(for: "U1")
-        XCTAssertTrue(FileManager.default.fileExists(atPath: NASPaths.libraryDirectory("U1").path))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: NASPaths.leaseDirectory.path))
-        try NASPaths.ensureDirectories(for: nil)
     }
 }

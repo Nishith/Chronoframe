@@ -32,12 +32,4 @@ public enum NASPaths {
         root.appendingPathComponent("leases", isDirectory: true)
     }
 
-    public static func ensureDirectories(for uuid: String?) throws {
-        let fileManager = FileManager.default
-        try fileManager.createDirectory(at: root, withIntermediateDirectories: true)
-        try fileManager.createDirectory(at: leaseDirectory, withIntermediateDirectories: true)
-        if let uuid {
-            try fileManager.createDirectory(at: libraryDirectory(uuid), withIntermediateDirectories: true)
-        }
-    }
 }
