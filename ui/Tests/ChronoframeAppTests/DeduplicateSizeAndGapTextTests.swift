@@ -24,13 +24,19 @@ final class DeduplicateSizeAndGapTextTests: XCTestCase {
     func testLongTimeGapsReadInDaysMonthsAndYears() {
         let day: TimeInterval = 86_400
         let cases: [(seconds: TimeInterval, expected: String)] = [
+            (59.6, "1.0 min"),
+            (59.98 * 60, "1.0 hr"),
             (23 * 3_600, "23.0 hr"),
+            (23.97 * 3_600, "1 day"),
             (day, "1 day"),
+            (47 * 3_600, "2 days"),
             (29 * day, "29 days"),
             (31 * day, "1 month"),
-            (5_519.4 * 3_600, "7 months"),
-            (364 * day, "11 months"),
+            (5_519.4 * 3_600, "8 months"),
+            (340 * day, "11 months"),
+            (364 * day, "1 year"),
             (366 * day, "1 year"),
+            (1.99 * 365.25 * day, "2 years"),
             (800 * day, "2 years"),
         ]
         for gap in cases {
