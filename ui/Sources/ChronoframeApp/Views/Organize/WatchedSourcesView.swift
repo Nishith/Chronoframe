@@ -15,9 +15,6 @@ struct WatchedSourceRowModel: Equatable {
     var statusText: String {
         switch state.availability {
         case .available:
-            if state.isChecking && state.pendingEstimate == nil {
-                return String(localized: "Checking…", bundle: .module)
-            }
             guard let estimate = state.pendingEstimate else {
                 return String(localized: "Checking…", bundle: .module)
             }

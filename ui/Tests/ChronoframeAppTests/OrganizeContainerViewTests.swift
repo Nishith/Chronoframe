@@ -4,11 +4,6 @@ import XCTest
 
 @MainActor
 final class OrganizeContainerViewTests: XCTestCase {
-    func testNextActionBannerStaysOutOfTopChrome() {
-        XCTAssertFalse(OrganizeContainerView.showsNextActionBanner(setupIsIncomplete: true))
-        XCTAssertFalse(OrganizeContainerView.showsNextActionBanner(setupIsIncomplete: false))
-    }
-
     func testTabsFollowDisplayOrder() {
         XCTAssertEqual(OrganizeContainerView.tabs, OrganizeSubSection.displayOrder)
         XCTAssertEqual(OrganizeContainerView.tabs, [.setup, .run, .history, .sources, .health])

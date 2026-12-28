@@ -13,13 +13,6 @@ struct OrganizeContainerView: View {
         self.appState = appState
     }
 
-    /// Each organize workspace already carries its own primary action and
-    /// status. Keeping an additional banner in the top chrome competes with
-    /// the tab strip and navigation title at constrained widths.
-    static func showsNextActionBanner(setupIsIncomplete: Bool) -> Bool {
-        false
-    }
-
     static let tabs: [OrganizeSubSection] = OrganizeSubSection.displayOrder
 
     static func showsDividerBefore(_ tab: OrganizeSubSection) -> Bool {
