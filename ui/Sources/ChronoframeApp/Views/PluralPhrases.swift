@@ -300,6 +300,23 @@ enum PluralPhrases {
         )
     }
 
+    // MARK: Undo results
+
+    static func copiesRemoved(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(count, one: "Removed 1 copy.", other: "Removed %@ copies.", bundle: bundle)
+    }
+
+    /// The revert reports one number for every copy it left in place, so the
+    /// sentence names both reasons.
+    static func copiesKeptByUndo(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(
+            count,
+            one: "Kept 1 copy that changed since the copy or couldn't be removed.",
+            other: "Kept %@ copies that changed since the copy or couldn't be removed.",
+            bundle: bundle
+        )
+    }
+
     private static func phrase(_ count: Int, one: String, other: String, locale: Locale? = nil, bundle: Bundle) -> String {
         count == 1
             ? AppLocalization.string(one, bundle: bundle)

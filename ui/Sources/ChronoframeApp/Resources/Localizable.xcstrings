@@ -33180,6 +33180,74 @@
         }
       }
     },
+    "Removed 1 copy." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removed 1 copy."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Kopie wurde entfernt."
+          }
+        }
+      }
+    },
+    "Removed %@ copies." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removed %@ copies."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Kopien wurden entfernt."
+          }
+        }
+      }
+    },
+    "Kept 1 copy that changed since the copy or couldn't be removed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kept 1 copy that changed since the copy or couldn't be removed."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Kopie wurde behalten, weil sie seit dem Kopieren geändert wurde oder nicht entfernt werden konnte."
+          }
+        }
+      }
+    },
+    "Kept %@ copies that changed since the copy or couldn't be removed." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kept %@ copies that changed since the copy or couldn't be removed."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Kopien wurden behalten, weil sie seit dem Kopieren geändert wurden oder nicht entfernt werden konnten."
+          }
+        }
+      }
+    },
     "1 copy" : {
       "extractionState" : "manual",
       "localizations" : {

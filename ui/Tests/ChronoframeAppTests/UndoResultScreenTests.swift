@@ -108,4 +108,47 @@ final class UndoResultScreenTests: XCTestCase {
         // Unreachable copies still win over kept ones.
         XCTAssertEqual(model(metrics: RunMetrics(skippedCount: 2, unavailableCount: 1)).heroState.title, "Undo not finished")
     }
+
+    // MARK: - Removed and kept counts (chronoframe-planning#121)
+
+    private let keptOne = "Kept 1 copy that changed since the copy or couldn't be removed."
+
+    func testFinishedUndoSaysHowManyCopiesWereRemovedAndKept() {
+        let result = model(metrics: RunMetrics(revertedCount: 400, skippedCount: 3))
+        let expected = "Removed 400 copies. Kept 3 copies that changed since the copy or couldn't be removed."
+        XCTAssertEqual(result.heroState.message, expected)
+        XCTAssertEqual(result.outcomeSummaryMessage, expected)
+
+        let one = model(metrics: RunMetrics(revertedCount: 1, skippedCount: 1))
+        XCTAssertEqual(one.outcomeSummaryMessage, "Removed 1 copy. \(keptOne)")
+    }
+
+    func testNothingIsSaidAboutKeptCopiesWhenNoneWereKept() {
+        let result = model(metrics: RunMetrics(revertedCount: 400))
+        XCTAssertEqual(result.heroState.message, "Removed 400 copies.")
+        XCTAssertEqual(result.outcomeSummaryMessage, "Removed 400 copies.")
+    }
+
+    func testAnUndoHidesTheCopyTiles() {
+        XCTAssertFalse(model(metrics: RunMetrics(revertedCount: 4)).showsCopyTiles)
+        XCTAssertFalse(model(status: .running).showsCopyTiles)
+        XCTAssertFalse(model(status: .failed).showsCopyTiles)
+        XCTAssertTrue(model(status: .finished, mode: .transfer).showsCopyTiles)
+        XCTAssertTrue(model(status: .dryRunFinished, mode: .preview).showsCopyTiles)
+    }
+
+    func testRemovedAndKeptPhrasesAreGermanInGerman() throws {
+        let german = try germanAppBundle()
+        XCTAssertEqual(PluralPhrases.copiesRemoved(1, bundle: german), "1 Kopie wurde entfernt.")
+        XCTAssertEqual(PluralPhrases.copiesRemoved(4, bundle: german), "4 Kopien wurden entfernt.")
+        XCTAssertEqual(
+            PluralPhrases.copiesKeptByUndo(1, bundle: german),
+            "1 Kopie wurde behalten, weil sie seit dem Kopieren geändert wurde oder nicht entfernt werden konnte."
+        )
+        XCTAssertEqual(
+            PluralPhrases.copiesKeptByUndo(3, bundle: german),
+            "3 Kopien wurden behalten, weil sie seit dem Kopieren geändert wurden oder nicht entfernt werden konnten."
+        )
+    }
+
 }

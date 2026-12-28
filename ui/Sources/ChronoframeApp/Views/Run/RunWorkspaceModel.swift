@@ -322,6 +322,14 @@ struct RunWorkspaceModel {
         String(localized: "The copies in that receipt are no longer there, so there was nothing to remove.", bundle: .module)
     }
 
+    /// What a finished undo did, in the counts the revert reported.
+    private var undoResultMessage: String {
+        let metrics = outcomeMetrics
+        let removed = PluralPhrases.copiesRemoved(metrics.revertedCount)
+        guard metrics.skippedCount > 0 else { return removed }
+        return removed + " " + PluralPhrases.copiesKeptByUndo(metrics.skippedCount)
+    }
+
     var hasOutcomeIssues: Bool {
         outcomeMetrics.failedCount > 0 || outcomeMetrics.errorCount > 0
             || outcomeMetrics.hashErrorCount > 0 || context.issueCount > 0
@@ -617,7 +625,7 @@ struct RunWorkspaceModel {
         case .reverted:
             return RunHeroState(
                 title: String(localized: "Undo complete", bundle: .module),
-                message: String(localized: "Chronoframe removed the copies listed in that receipt. Copies changed since then were kept.", bundle: .module),
+                message: undoResultMessage,
                 badgeTitle: String(localized: "Undone", bundle: .module),
                 badgeSymbol: "arrow.uturn.backward.circle.fill",
                 heroSymbol: "arrow.uturn.backward.circle.fill",
@@ -901,6 +909,10 @@ struct RunWorkspaceModel {
 
     var showsSourceLine: Bool { !worksOnlyInLibrary }
 
+    /// An undo copies nothing, so the copy counts would all read zero
+    /// (chronoframe-planning#121).
+    var showsCopyTiles: Bool { context.currentMode != .revert }
+
     var showsPreviewReview: Bool {
         context.status == .dryRunFinished
     }
@@ -966,7 +978,7 @@ struct RunWorkspaceModel {
         case .reverted where undoProblem == .alreadyGone:
             return copiesAlreadyGoneMessage
         case .reverted:
-            return String(localized: "Copies changed since the original copy were kept.", bundle: .module)
+            return undoResultMessage
         case .reorganized:
             return String(localized: "Files were moved into the chosen layout and a receipt was saved.", bundle: .module)
         case .nothingToReorganize:

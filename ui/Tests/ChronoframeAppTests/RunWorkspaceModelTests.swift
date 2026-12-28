@@ -167,6 +167,7 @@ final class RunWorkspaceModelTests: XCTestCase {
         copied: Int = 0,
         planned: Int = 0,
         alreadyInDestination: Int = 0,
+        removed: Int = 0,
         lastError: String? = nil
     ) -> RunWorkspaceModel {
         RunWorkspaceModel(
@@ -176,7 +177,7 @@ final class RunWorkspaceModelTests: XCTestCase {
                 currentTaskTitle: "",
                 currentPhase: nil,
                 progress: 0,
-                metrics: RunMetrics(plannedCount: planned, alreadyInDestinationCount: alreadyInDestination, copiedCount: copied),
+                metrics: RunMetrics(plannedCount: planned, alreadyInDestinationCount: alreadyInDestination, copiedCount: copied, revertedCount: removed),
                 summary: nil,
                 lastErrorMessage: lastError,
                 warningCount: 0,
@@ -230,7 +231,7 @@ final class RunWorkspaceModelTests: XCTestCase {
                     badge: "Needs attention"),
             HeroRow(label: "reverted", status: .reverted, mode: nil, canStart: true,
                     title: "Undo complete",
-                    message: "Chronoframe removed the copies listed in that receipt. Copies changed since then were kept.",
+                    message: "Removed 64,212 copies.",
                     badge: "Undone"),
             HeroRow(label: "revertEmpty", status: .revertEmpty, mode: nil, canStart: true,
                     title: "Nothing to undo",
@@ -246,7 +247,7 @@ final class RunWorkspaceModelTests: XCTestCase {
                     badge: "Up to date"),
         ]
         for row in rows {
-            let model = heroModel(status: row.status, mode: row.mode, canStart: row.canStart, copied: 64_212, alreadyInDestination: 64_212)
+            let model = heroModel(status: row.status, mode: row.mode, canStart: row.canStart, copied: 64_212, alreadyInDestination: 64_212, removed: 64_212)
             let hero = model.heroState
             XCTAssertEqual(hero.title, row.title, row.label)
             XCTAssertEqual(hero.message, row.message, row.label)
@@ -388,8 +389,8 @@ final class RunWorkspaceModelTests: XCTestCase {
         // No metrics means nothing was found in the library, which is not "up to date".
         XCTAssertEqual(heroModel(status: .nothingToCopy).outcomeSummaryMessage, "No files to copy were found.")
         XCTAssertEqual(
-            heroModel(status: .reverted).outcomeSummaryMessage,
-            "Copies changed since the original copy were kept."
+            heroModel(status: .reverted, removed: 2).outcomeSummaryMessage,
+            "Removed 2 copies."
         )
         XCTAssertEqual(
             heroModel(status: .reorganized).outcomeSummaryMessage,
@@ -1036,14 +1037,11 @@ final class RunWorkspaceModelTests: XCTestCase {
             "1 copy could not be checked because the drive or folder can't be reached. Nothing there was removed. Reconnect it and choose Undo again."
         )
 
-        // Nothing unavailable: today's wording is unchanged.
+        // Nothing unavailable: the undo says what it removed.
         let clean = outcomeModel(status: .reverted, metrics: RunMetrics(revertedCount: 4), outcomeRecordPath: nil)
-        XCTAssertEqual(clean.outcomeSummaryMessage, "Copies changed since the original copy were kept.")
+        XCTAssertEqual(clean.outcomeSummaryMessage, "Removed 4 copies.")
         XCTAssertEqual(clean.heroState.title, "Undo complete")
-        XCTAssertEqual(
-            clean.heroState.message,
-            "Chronoframe removed the copies listed in that receipt. Copies changed since then were kept."
-        )
+        XCTAssertEqual(clean.heroState.message, "Removed 4 copies.")
     }
 
     @MainActor
