@@ -1054,6 +1054,7 @@ public final class RunSessionStore: ObservableObject {
             }
             // Record this source path in the per-destination "completed sources" log
             // before refreshing, so the refresh re-reads the updated file.
+            var stagedSources: [String]?
             if finalSummary.status == .finished || finalSummary.status == .nothingToCopy {
                 let sourcePath = lastPreflight?.resolvedSourcePath
                     ?? lastPreflight?.configuration.sourcePath
@@ -1061,7 +1062,11 @@ public final class RunSessionStore: ObservableObject {
                 // Don't record drag-and-drop staging dirs: their paths are
                 // ephemeral (cleared on next launch) so "Use as source
                 // again" would be broken and the entry would look like gibberish.
-                if !DroppedItemStager.isStagingPath(sourcePath) {
+                // Several folders are staged together, so the folders behind
+                // the staging one are recorded instead (below).
+                if DroppedItemStager.isStagingPath(sourcePath) {
+                    stagedSources = requestedSourceFolders
+                } else {
                     historyStore.recordSuccessfulTransfer(
                         sourcePath: sourcePath,
                         destinationRoot: finalSummary.artifacts.destinationRoot,
@@ -1074,6 +1079,14 @@ public final class RunSessionStore: ObservableObject {
             let completionEpoch = currentRunEpoch
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                if let stagedSources {
+                    await self.historyStore.recordStagedTransfer(
+                        chosenItems: stagedSources,
+                        outcomeRecordPath: finalSummary.artifacts.outcomeRecordPath,
+                        destinationRoot: refreshRoot,
+                        copiedCount: finalSummary.metrics.copiedCount
+                    )
+                }
                 await self.historyStore.loadEntries()
                 guard self.currentRunEpoch == completionEpoch else { return }
                 self.closeSecurityScope()

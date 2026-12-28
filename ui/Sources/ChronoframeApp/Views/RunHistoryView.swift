@@ -315,7 +315,7 @@ struct RunHistoryView: View {
                 ? String(localized: "Choose a destination in Organize › Choose Folders, then a preview will create the first report here.", bundle: .module)
                 : String(localized: "Start a preview or copy to build the first entries in this archive.", bundle: .module)
         }
-        return PluralPhrases.historySummary(reports: historyStore.entries.count, folders: historyStore.transferredSources.count)
+        return PluralPhrases.historySummary(reports: historyStore.entries.count, folders: historyStore.reusableSources.count)
     }
 
     // MARK: - Hero strip (P1.3)
@@ -608,7 +608,7 @@ struct RunHistoryView: View {
                 message: "Folders from completed copies into this destination."
             )
 
-            if historyStore.transferredSources.isEmpty {
+            if historyStore.reusableSources.isEmpty {
                 if historyUnavailable {
                     unavailableHistoryState
                 } else {
@@ -621,7 +621,7 @@ struct RunHistoryView: View {
             } else {
                 DarkroomPanel(variant: .panel) {
                     VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(historyStore.transferredSources.enumerated()), id: \.element.id) { index, record in
+                        ForEach(Array(historyStore.reusableSources.enumerated()), id: \.element.id) { index, record in
                             if index != 0 {
                                 Rectangle()
                                     .fill(DesignTokens.ColorSystem.hairline)
