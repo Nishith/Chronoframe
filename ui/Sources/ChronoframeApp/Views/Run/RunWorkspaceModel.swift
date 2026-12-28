@@ -76,8 +76,6 @@ struct RunMetricTileModel: Identifiable, Equatable {
     let id: String
     let title: String
     let value: String
-    let caption: String
-    let tone: RunWorkspaceTone
 }
 
 struct RunIssueLineModel: Identifiable, Equatable {
@@ -865,77 +863,22 @@ struct RunWorkspaceModel {
             RunMetricTileModel(
                 id: "ready-review",
                 title: String(localized: "Ready", bundle: .module),
-                value: abbreviated(summary.readyCount),
-                caption: String(localized: "Ready to copy.", bundle: .module),
-                tone: .ready
+                value: abbreviated(summary.readyCount)
             ),
             RunMetricTileModel(
                 id: "attention-review",
                 title: String(localized: "Needs Attention", bundle: .module),
-                value: abbreviated(summary.needsAttentionCount),
-                caption: String(localized: "No date, an unsure date, or unreadable.", bundle: .module),
-                tone: summary.needsAttentionCount > 0 ? .warning : .success
+                value: abbreviated(summary.needsAttentionCount)
             ),
             RunMetricTileModel(
                 id: "unknown-review",
                 title: String(localized: "No Date", bundle: .module),
-                value: abbreviated(summary.unknownDateCount),
-                caption: String(localized: "Go to the Unknown_Date folder unless you set a date.", bundle: .module),
-                tone: summary.unknownDateCount > 0 ? .warning : .success
+                value: abbreviated(summary.unknownDateCount)
             ),
             RunMetricTileModel(
                 id: "dupe-review",
                 title: String(localized: "Exact Copies", bundle: .module),
-                value: abbreviated(summary.duplicateCount),
-                caption: String(localized: "Exact copies, set aside in the Duplicate folder.", bundle: .module),
-                tone: summary.duplicateCount > 0 ? .warning : .muted
-            ),
-        ]
-    }
-
-    var metrics: [RunMetricTileModel] {
-        [
-            RunMetricTileModel(
-                id: "discovered",
-                title: String(localized: "Found", bundle: .module),
-                value: abbreviated(context.metrics.discoveredCount),
-                caption: String(localized: "Photos and videos in your folders.", bundle: .module),
-                tone: .accent
-            ),
-            RunMetricTileModel(
-                id: "planned",
-                title: String(localized: "To Copy", bundle: .module),
-                value: abbreviated(context.metrics.plannedCount),
-                caption: String(localized: "New files in the plan.", bundle: .module),
-                tone: .ready
-            ),
-            RunMetricTileModel(
-                id: "already",
-                title: String(localized: "Already There", bundle: .module),
-                value: abbreviated(context.metrics.alreadyInDestinationCount),
-                caption: String(localized: "Skipped because the same file is already in the library.", bundle: .module),
-                tone: .success
-            ),
-            RunMetricTileModel(
-                id: "duplicates",
-                title: String(localized: "Exact Copies", bundle: .module),
-                value: abbreviated(context.metrics.duplicateCount),
-                caption: String(localized: "Set aside in the Duplicate folder.", bundle: .module),
-                tone: .warning
-            ),
-            RunMetricTileModel(
-                id: "issues",
-                title: String(localized: "Problems", bundle: .module),
-                value: abbreviated(problemCount),
-                caption: String(localized: "Warnings and files that could not be copied or checked.", bundle: .module),
-                tone: issueTone
-            ),
-            RunMetricTileModel(
-                id: "copied",
-                title: String(localized: "Copied", bundle: .module),
-                value: abbreviated(context.metrics.copiedCount),
-                caption: String(localized: "Files copied so far.", bundle: .module),
-                tone: .success
+                value: abbreviated(summary.duplicateCount)
             ),
         ]
     }

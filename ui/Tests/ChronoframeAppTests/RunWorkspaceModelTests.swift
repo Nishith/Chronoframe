@@ -318,26 +318,9 @@ final class RunWorkspaceModelTests: XCTestCase {
         }
     }
 
-    func testMetricTileTitlesMatchContract() {
-        let tiles = heroModel(status: .dryRunFinished).metrics
-        XCTAssertEqual(tiles.map(\.title), ["Found", "To Copy", "Already There", "Exact Copies", "Problems", "Copied"])
-        XCTAssertEqual(tiles.map(\.caption), [
-            "Photos and videos in your folders.",
-            "New files in the plan.",
-            "Skipped because the same file is already in the library.",
-            "Set aside in the Duplicate folder.",
-            "Warnings and files that could not be copied or checked.",
-            "Files copied so far.",
-        ])
-
+    func testPreviewReviewTileTitlesMatchContract() {
         let review = heroModel(status: .dryRunFinished).previewReviewSummaryTiles
         XCTAssertEqual(review.map(\.title), ["Ready", "Needs Attention", "No Date", "Exact Copies"])
-        XCTAssertEqual(review.map(\.caption), [
-            "Ready to copy.",
-            "No date, an unsure date, or unreadable.",
-            "Go to the Unknown_Date folder unless you set a date.",
-            "Exact copies, set aside in the Duplicate folder.",
-        ])
     }
 
     func testTabTitlesMatchContract() {
