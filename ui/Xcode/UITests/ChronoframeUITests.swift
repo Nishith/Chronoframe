@@ -132,7 +132,8 @@ final class ChronoframeUITests: XCTestCase {
     ///
     /// Hard-fails by default; see `accessibilityAuditAllowlist` for verified
     /// platform false positives and `CHRONOFRAME_A11Y_AUDIT_WARN_ONLY` for local
-    /// exploratory runs.
+    /// exploratory runs. A complete run also fails on a baseline entry that no
+    /// finding matched, so `A11yBaseline.json` can only shrink.
     @available(macOS 14.0, *)
     func testAccessibilityAuditAcrossScenarios() async {
         await MainActor.run {
@@ -157,6 +158,9 @@ final class ChronoframeUITests: XCTestCase {
                 .sufficientElementDescription,
             ]
 
+            var matchedBaselineEntries: Set<Int> = []
+            var auditedScenarios: Set<Scenario> = []
+
             for scenario in Self.requestedAuditScenarios {
                 let app = Self.launchApp(scenario)
                 guard Self.waitForScenarioReady(scenario, in: app) else {
@@ -174,6 +178,13 @@ final class ChronoframeUITests: XCTestCase {
                     try app.performAccessibilityAudit(for: auditTypes) { issue in
                         let logLine = Self.auditLogLine(for: issue, scenario: scenario)
                         NSLog("%@", logLine)
+                        // Recorded before any skip below: a finding that is also
+                        // clipped or re-measured still shows its entry is in use.
+                        matchedBaselineEntries.formUnion(Self.baselineEntryIndices(
+                            matching: Self.auditFingerprint(for: issue),
+                            scenario: scenario,
+                            in: baselineEntries
+                        ))
                         // Pixels outside the window are never drawn, so the contrast
                         // audit has nothing to sample and reports a failure for
                         // text that has scrolled below the fold of a short window.
@@ -223,6 +234,9 @@ final class ChronoframeUITests: XCTestCase {
                         NSLog("%@ (suppressed in warn mode)", message)
                     }
                 }
+                if !auditThrew {
+                    auditedScenarios.insert(scenario)
+                }
                 if !auditThrew, !unmatchedIssues.isEmpty {
                     let message = """
                     Accessibility audit found \(unmatchedIssues.count) unmatched issue(s) for \(scenario.rawValue):
@@ -236,7 +250,49 @@ final class ChronoframeUITests: XCTestCase {
                 }
                 app.terminate()
             }
+
+            let staleEntries = Self.staleBaselineEntries(
+                baselineEntries,
+                matched: matchedBaselineEntries,
+                auditedScenarios: auditedScenarios,
+                environment: ProcessInfo.processInfo.environment
+            )
+            if !staleEntries.isEmpty {
+                XCTFail(Self.staleBaselineMessage(staleEntries))
+            }
         }
+    }
+
+    /// The baseline entries no finding matched, once every scenario has been
+    /// audited as CI audits it. A partial run proves nothing about an entry, so
+    /// it reports none: fewer scenarios, warn-only mode, or a changed
+    /// appearance or visible size.
+    private static func staleBaselineEntries(
+        _ entries: [A11yBaselineEntry],
+        matched: Set<Int>,
+        auditedScenarios: Set<Scenario>,
+        environment: [String: String]
+    ) -> [A11yBaselineEntry] {
+        guard auditedScenarios == Set(Scenario.allCases),
+              auditFailsBuild(environment: environment),
+              environment["CHRONOFRAME_UI_TEST_APPEARANCE"] == nil,
+              environment["CHRONOFRAME_UI_TEST_VISIBLE_SIZE"] == nil else {
+            return []
+        }
+        return entries.indices.filter { !matched.contains($0) }.map { entries[$0] }
+    }
+
+    private static func staleBaselineMessage(_ entries: [A11yBaselineEntry]) -> String {
+        let lines = entries.map { entry in
+            let target = [entry.identifier, entry.label, entry.value]
+                .filter { !$0.isEmpty }
+                .joined(separator: " / ")
+            return "- [\(entry.scenario)] \(entry.auditType) \(entry.role) \"\(target)\": \(entry.detailedDescription)"
+        }
+        return """
+        \(entries.count) A11yBaseline.json entry(ies) matched no finding in this complete run. Remove them:
+        \(lines.joined(separator: "\n"))
+        """
     }
 
     /// WCAG AA for normal-size text.
@@ -467,6 +523,54 @@ final class ChronoframeUITests: XCTestCase {
         let empty = temporaryDirectory.appendingPathComponent("Empty.json")
         try Data("[]".utf8).write(to: empty)
         XCTAssertEqual(try Self.loadA11yBaselineEntries(from: empty).count, 0)
+    }
+
+    func testAccessibilityAuditBaselineRatchetNamesOnlyEntriesNoFindingMatched() {
+        let used = A11yBaselineEntry(
+            scenario: Scenario.setupReady.rawValue,
+            auditType: "contrast",
+            role: "staticText",
+            identifier: "",
+            label: "",
+            value: "Next",
+            compactDescription: "Contrast failed",
+            detailedDescription: "Contrast failed for Next"
+        )
+        let fixed = A11yBaselineEntry(
+            scenario: Scenario.healthDashboard.rawValue,
+            auditType: "contrast",
+            role: "staticText",
+            identifier: "",
+            label: "",
+            value: "Fixed long ago",
+            compactDescription: "Contrast failed",
+            detailedDescription: "Contrast failed for Fixed long ago"
+        )
+        let entries = [used, fixed]
+        let finding = A11yAuditFingerprint(
+            auditType: "contrast",
+            role: "staticText",
+            identifier: "",
+            label: "",
+            value: "Next",
+            compactDescription: "Contrast failed",
+            detailedDescription: "Contrast failed for Next"
+        )
+
+        XCTAssertEqual(Self.baselineEntryIndices(matching: finding, scenario: .setupReady, in: entries), [0])
+        XCTAssertEqual(Self.baselineEntryIndices(matching: finding, scenario: .historyPopulated, in: entries), [])
+
+        let everyScenario = Set(Scenario.allCases)
+        func stale(audited: Set<Scenario>, environment: [String: String]) -> [String] {
+            Self.staleBaselineEntries(entries, matched: [0], auditedScenarios: audited, environment: environment)
+                .map(\.value)
+        }
+        XCTAssertEqual(stale(audited: everyScenario, environment: [:]), ["Fixed long ago"])
+        XCTAssertEqual(stale(audited: [.setupReady], environment: [:]), [])
+        XCTAssertEqual(stale(audited: everyScenario.subtracting([.healthDashboard]), environment: [:]), [])
+        XCTAssertEqual(stale(audited: everyScenario, environment: ["CHRONOFRAME_A11Y_AUDIT_WARN_ONLY": "1"]), [])
+        XCTAssertEqual(stale(audited: everyScenario, environment: ["CHRONOFRAME_UI_TEST_APPEARANCE": "dark"]), [])
+        XCTAssertEqual(stale(audited: everyScenario, environment: ["CHRONOFRAME_UI_TEST_VISIBLE_SIZE": "1024x720"]), [])
     }
 
     func testAccessibilityAuditBaselineRequiresExactScenarioAndSpecificFingerprint() {
@@ -1740,24 +1844,38 @@ final class ChronoframeUITests: XCTestCase {
             return true
         }
 
-        return baselineEntries.contains { entry in
-            guard entry.scenario == scenario.rawValue,
-                  entry.auditType == issue.auditType,
-                  roleMatches(entry.role, issue.role) else {
+        return !baselineEntryIndices(matching: issue, scenario: scenario, in: baselineEntries).isEmpty
+    }
+
+    private static func baselineEntryIndices(
+        matching issue: A11yAuditFingerprint,
+        scenario: Scenario,
+        in entries: [A11yBaselineEntry]
+    ) -> [Int] {
+        entries.indices.filter { baselineEntry(entries[$0], matches: issue, scenario: scenario) }
+    }
+
+    private static func baselineEntry(
+        _ entry: A11yBaselineEntry,
+        matches issue: A11yAuditFingerprint,
+        scenario: Scenario
+    ) -> Bool {
+        guard entry.scenario == scenario.rawValue,
+              entry.auditType == issue.auditType,
+              roleMatches(entry.role, issue.role) else {
+            return false
+        }
+
+        if !entry.identifier.isEmpty || !issue.identifier.isEmpty {
+            guard entry.identifier == issue.identifier else {
                 return false
             }
-
-            if !entry.identifier.isEmpty || !issue.identifier.isEmpty {
-                guard entry.identifier == issue.identifier else {
-                    return false
-                }
-                return hasStableTextualFingerprint(entry: entry, issue: issue)
-            }
-
-            return labelMatches(entry.label, issue.label) &&
-                   valueMatches(entry.value, issue.value) &&
-                   descriptionMatches(entry: entry, issue: issue)
+            return hasStableTextualFingerprint(entry: entry, issue: issue)
         }
+
+        return labelMatches(entry.label, issue.label) &&
+               valueMatches(entry.value, issue.value) &&
+               descriptionMatches(entry: entry, issue: issue)
     }
 
     private static func isSystemOwnedAccessibilityAuditIssue(
