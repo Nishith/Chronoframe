@@ -1762,8 +1762,10 @@ final class ChronoframeUITests: XCTestCase {
         case .seeEveryFile:
             let seeEveryFile = button(identifier: "run.outcome.seeEveryFile", in: app)
             guard seeEveryFile.waitForExistence(timeout: 15) else { return false }
-            if !seeEveryFile.isHittable { app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: -300) }
-            seeEveryFile.click()
+            // The button is the last thing in the scroll view and can sit on the window's
+            // bottom edge, where a click lands on the resize border instead.
+            app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: -300)
+            seeEveryFile.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).click()
             return element(identifier: "run.outcome.detail.list", in: app).waitForExistence(timeout: 10)
         case .findAPhoto:
             let findTab = app.radioButtons["Find a Photo"]
