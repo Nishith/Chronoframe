@@ -30,8 +30,9 @@ You are the orchestrator for the Chronoframe plan in <PLAN_DIR>. Work unattended
 4. Run the plan's gates yourself exactly as written.
 5. Keep PROGRESS.md current after every step. After any context compaction, re-read docs/plan/next-half/AGENT_RULES.md, <PLAN_DIR>/PROGRESS.md and <PLAN_DIR>/BLOCKED.md before doing anything else, and continue from the first WP that is not done.
 6. Stop only when: the final gate is done; or every remaining WP depends on an open BLOCKED.md item; or WP-00 cannot create or switch to <BRANCH>. Never push, never open a pull request, never touch untracked files you didn't create, never mark a hardware row as passed, never edit StoreKit, purchase, or any *Capability.isEnabled release value.
-7. Record the run's result in the plan's tracker issue (its checklist and State section), then replace <PLAN_DIR>/PROGRESS.md with a one-line pointer to the tracker, as AGENTS.md "Work Tracking" describes, in your last commit.
-8. Finish with a final message that has: commits made (hash and title), each gate's commands with exit codes, per WP "compiled", "tested" and "verified" status reported separately, open BLOCKED.md items with your recommendation, and the owner checklist from <PLAN_DIR>/EVIDENCE_LEDGER.md with its exact commands.
+7. A passed final gate finishes the feature: run the scripted agent exploratory pass on it now, before the owner session, not at release freeze. It drives the real app, so AGENTS.md "Needs The Owner's OK" applies (a test window, test folders, the owner nearby). If I'm not there, say in your final message that the pass is still to run.
+8. Record the run's result in the plan's tracker issue (its checklist and State section), then replace <PLAN_DIR>/PROGRESS.md with a one-line pointer to the tracker, as AGENTS.md "Work Tracking" describes, in your last commit.
+9. Finish with a final message that has: commits made (hash and title), each gate's commands with exit codes, per WP "compiled", "tested" and "verified" status reported separately, open BLOCKED.md items with your recommendation, and the owner checklist from <PLAN_DIR>/EVIDENCE_LEDGER.md with its exact commands.
 ```
 
 ## Resume prompt
