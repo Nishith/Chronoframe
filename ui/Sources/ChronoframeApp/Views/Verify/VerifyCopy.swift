@@ -67,6 +67,8 @@ enum VerifyCopy {
     static let never = "Never"
     /// Spoken label for the findings filter, whose visible label is hidden.
     static let filterLabel = "Filter findings"
+    /// Spoken label for the findings table, which has no visible title.
+    static let findingsTableLabel = "Findings"
 
     // MARK: Actions
 
@@ -128,7 +130,7 @@ enum VerifyCopy {
         fileColumn, statusColumn, lastVerifiedColumn, changeFoundColumn,
         filterAll, filterChanged, filterMissing, filterCouldNotCheck, filterNotTracked, never,
         markExpectedButton, markExpectedConfirmTitle, markExpectedConfirmButton, exportButton,
-        scheduleToggle, everyWeek, everyMonth, scheduleIntervalLabel, filterLabel,
+        scheduleToggle, everyWeek, everyMonth, scheduleIntervalLabel, filterLabel, findingsTableLabel,
         receiptMatchesTemplate, receiptMatchesTemplateOne, receiptMismatchesTemplate, receiptMismatchesTemplateOne,
         trackingConfirmTemplate, trackingConfirmTemplateOne,
         trackedTemplate, lastCheckedTemplate, nextCheckTemplate,
@@ -231,8 +233,23 @@ enum VerifyCopy {
     /// changed, date unchanged". A reason that only repeats the status is left out.
     static func statusText(kind: GuardianVerifyRowKind, status: GuardianIntegrityStatus) -> String {
         let title = AppLocalization.string(kindTitle(kind))
-        guard let detail = detail(for: status), detail != title else { return title }
+        guard let detail = reason(kind: kind, status: status) else { return title }
         return "\(title). \(detail)"
+    }
+
+    /// The reason shown under the status. None where it would only say the status
+    /// again ("Missing" under "Missing", "Not tracked yet" under "Not tracked").
+    static func reason(kind: GuardianVerifyRowKind, status: GuardianIntegrityStatus) -> String? {
+        switch (kind, status) {
+        case (.missing, .missing), (.notTracked, .new): return nil
+        default: return detail(for: status)
+        }
+    }
+
+    /// A row's file name and the folder it is in, so the name can have its own line.
+    static func fileLines(_ relativePath: String) -> (name: String, folder: String?) {
+        guard let slash = relativePath.lastIndex(of: "/") else { return (relativePath, nil) }
+        return (String(relativePath[relativePath.index(after: slash)...]), String(relativePath[..<slash]))
     }
 
     /// The date and the time of a table date on separate lines; "Never" alone when

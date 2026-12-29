@@ -122,6 +122,96 @@ final class ChronoframeCoreDeduplicateReviewRestorerTests: XCTestCase {
         XCTAssertEqual(result.droppedDecisionCount, 3)
     }
 
+    /// planning#103: one file of an exact pair is edited. The other did not change, it only
+    /// stopped having a duplicate, and there is no group left to look at again.
+    // AGENTS-INVARIANT: 29
+    func testOneChangedFileInATwoFileGroupCountsOneChangeAndNoGroupToLookAt() {
+        let fixture = makeFixture()
+        let saved = snapshot(
+            decisions: [
+                DeduplicateSavedDecision(path: "/lib/a1.jpg", identity: identity("a1"), decision: .keep),
+                DeduplicateSavedDecision(path: "/lib/a2.jpg", identity: identity("a2"), decision: .delete),
+            ],
+            approvals: [DeduplicateSavedGroupApproval(groupKey: key(["a1", "a2"]), memberCount: 2)]
+        )
+
+        let result = DeduplicateReviewRestorer.restore(
+            snapshot: saved,
+            clusters: [fixture.clusterB],
+            scanSnapshot: DeduplicateScanSnapshot(
+                identitiesByPath: ["/lib/b1.jpg": identity("b1"), "/lib/b2.jpg": identity("b2")],
+                ungroupedIdentitiesByPath: ["/lib/a1.jpg": identity("a1-rotated"), "/lib/a2.jpg": identity("a2")]
+            ),
+            suggested: DedupeDecisions(byPath: ["/lib/b1.jpg": .keep, "/lib/b2.jpg": .delete]),
+            currentFingerprint: configuration.reviewFingerprint
+        )
+
+        XCTAssertEqual(result.droppedDecisionCount, 2)
+        XCTAssertEqual(result.unduplicatedDecisionCount, 1)
+        XCTAssertEqual(result.changedGroupCount, 0, "the group is gone, so there is nothing to look at again")
+        XCTAssertEqual(
+            result.decisions.byPath, ["/lib/b1.jpg": .keep, "/lib/b2.jpg": .delete],
+            "which choices are cleared does not change"
+        )
+        XCTAssertTrue(result.approvedClusterIDs.isEmpty)
+    }
+
+    /// The same through a real scan: the scan has to report identities for files in no group.
+    // AGENTS-INVARIANT: 29
+    func testRescanAfterEditingOneOfTwoCopiesReportsOneChangedFile() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("ReviewRestoreRescan-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let names = ["A.jpg", "B.jpg", "C.jpg", "D.jpg"]
+        for name in names {
+            let contents = name < "C" ? "edited pair" : "untouched pair"
+            try Data(contents.utf8).write(to: root.appendingPathComponent(name))
+        }
+        let scanner = DeduplicateScanner(imageAnalyzer: NoSimilarityImageAnalyzer())
+        let configuration = DeduplicateConfiguration(destinationPath: root.path)
+        func scan() async throws -> ([DuplicateCluster], DeduplicateScanSnapshot) {
+            var clusters: [DuplicateCluster] = []
+            var snapshot = DeduplicateScanSnapshot()
+            for try await event in scanner.scan(configuration: configuration) {
+                if case let .clusterDiscovered(cluster) = event { clusters.append(cluster) }
+                if case let .complete(summary) = event { snapshot = summary.scanSnapshot }
+            }
+            return (clusters, snapshot)
+        }
+
+        let (before, beforeSnapshot) = try await scan()
+        XCTAssertEqual(before.count, 2)
+        let saved = DeduplicateReviewRestorer.capture(
+            folderPath: root.path,
+            savedAt: savedAt,
+            configuration: configuration,
+            decisions: DedupeDecisions(byPath: Dictionary(uniqueKeysWithValues: before.flatMap { cluster in
+                cluster.members.map { ($0.path, DedupeDecision.keep) }
+            })),
+            approvedClusterIDs: Set(before.map(\.id)),
+            clusters: before,
+            scanSnapshot: beforeSnapshot,
+            focusClusterID: nil
+        )
+
+        try Data("edited pair, rotated".utf8).write(to: root.appendingPathComponent("A.jpg"))
+        let (after, afterSnapshot) = try await scan()
+        XCTAssertEqual(after.count, 1)
+        let result = DeduplicateReviewRestorer.restore(
+            snapshot: saved,
+            clusters: after,
+            scanSnapshot: afterSnapshot,
+            suggested: DedupeDecisions(),
+            currentFingerprint: configuration.reviewFingerprint
+        )
+
+        XCTAssertEqual(result.restoredDecisionCount, 2)
+        XCTAssertEqual(result.droppedDecisionCount, 2)
+        XCTAssertEqual(result.unduplicatedDecisionCount, 1)
+        XCTAssertEqual(result.changedGroupCount, 0)
+    }
+
     func testApprovalRestoresWhenMemberIdentitiesUnchanged() {
         let fixture = makeFixture()
         let saved = snapshot(
@@ -162,9 +252,13 @@ final class ChronoframeCoreDeduplicateReviewRestorerTests: XCTestCase {
 
     func testApprovalNotRestoredWhenMembershipGrew() {
         var fixture = makeFixture()
-        let saved = snapshot(approvals: [
-            DeduplicateSavedGroupApproval(groupKey: key(["a1", "a2"]), memberCount: 2),
-        ])
+        let saved = snapshot(
+            decisions: [
+                DeduplicateSavedDecision(path: "/lib/a1.jpg", identity: identity("a1"), decision: .keep),
+                DeduplicateSavedDecision(path: "/lib/a2.jpg", identity: identity("a2"), decision: .delete),
+            ],
+            approvals: [DeduplicateSavedGroupApproval(groupKey: key(["a1", "a2"]), memberCount: 2)]
+        )
         fixture.clusterA = cluster(["/lib/a1.jpg", "/lib/a2.jpg", "/lib/a3.jpg"], id: fixture.clusterA.id)
         var identities = fixture.scan.identitiesByPath
         identities["/lib/a3.jpg"] = identity("a3")
@@ -537,6 +631,20 @@ final class ChronoframeCoreDeduplicateReviewRestorerTests: XCTestCase {
         XCTAssertEqual(
             restore(chosen), ["/lib/a1.jpg": .keep, "/lib/a2.jpg": .delete],
             "a Delete from a reviewed group is the person's choice and still comes back"
+        )
+    }
+}
+
+private final class NoSimilarityImageAnalyzer: DedupeImageAnalyzing, @unchecked Sendable {
+    func analyze(url: URL, size: Int64) -> DedupeImageAnalysis {
+        DedupeImageAnalysis(
+            captureDate: nil,
+            pixelWidth: 32,
+            pixelHeight: 32,
+            dhash: nil,
+            featurePrintData: nil,
+            featurePrintFailureMessage: "fixture",
+            quality: PhotoQualityScore(composite: 0.5, sharpness: 0.5, faceScore: nil)
         )
     }
 }

@@ -43,6 +43,73 @@ final class DeduplicateRestoreStateTests: XCTestCase {
         XCTAssertNil(nothing.warning)
     }
 
+    /// History lists no per-file failures, so the screen must not send anyone there (planning#142).
+    func testCompletedCopyDoesNotPointAtHistoryDetailsThatDoNotExist() throws {
+        let one = DeduplicateView.completedStatusCopy(for: summary(restored: 3, failed: 1))
+        XCTAssertEqual(one.warning, "1 item could not be moved to the Trash and was not deleted.")
+        let many = DeduplicateView.completedStatusCopy(for: summary(restored: 0, failed: 200))
+        XCTAssertEqual(many.warning, "200 items could not be moved to the Trash and were not deleted.")
+
+        let german = try germanAppBundle()
+        XCTAssertEqual(
+            german.localizedString(
+                forKey: "1 item could not be moved to the Trash and was not deleted.", value: nil, table: nil
+            ),
+            "1 Element konnte nicht in den Papierkorb bewegt werden und wurde nicht gelöscht."
+        )
+        XCTAssertEqual(
+            german.localizedString(
+                forKey: "%lld items could not be moved to the Trash and were not deleted.", value: nil, table: nil
+            ),
+            "%lld Elemente konnten nicht in den Papierkorb bewegt werden und wurden nicht gelöscht."
+        )
+    }
+
+    /// When the record of a cleanup could not be saved, the engine's failure count is not a count of
+    /// files that stayed where they were, and History does have the unfinished record (planning#142).
+    func testAnUnsavedCleanupRecordIsNotReportedAsFilesThatDidNotMove() async throws {
+        let engine = RestoreStreamDeduplicateEngine()
+        let store = DeduplicateSessionStore(engine: engine)
+        let configuration = DeduplicateConfiguration(destinationPath: "/tmp/dedupe-commit")
+
+        store.commitReviewed(configuration: configuration)
+        engine.commitContinuation?.yield(.criticalReceiptFailure(errorMessage: "disk full"))
+        engine.commitContinuation?.yield(.complete(summary(restored: 3, failed: 1)))
+        engine.commitContinuation?.finish()
+        for _ in 0..<200 where store.status != .completed { try await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertEqual(store.status, .completed)
+        XCTAssertTrue(store.commitRecordIsIncomplete)
+
+        let copy = DeduplicateView.completedStatusCopy(
+            for: store.commitSummary, recordIsIncomplete: store.commitRecordIsIncomplete
+        )
+        let expected = "The record of this cleanup could not be completed, so some files may need your attention. Open History to check."
+        XCTAssertEqual(copy.warning, expected)
+        XCTAssertNotEqual(
+            try germanAppBundle().localizedString(forKey: expected, value: nil, table: nil), expected
+        )
+
+        store.commitReviewed(configuration: configuration)
+        XCTAssertFalse(store.commitRecordIsIncomplete, "the next cleanup starts clean")
+    }
+
+    func testCommitTellsItsOwnerWhenTheStreamHasEnded() async throws {
+        let engine = RestoreStreamDeduplicateEngine()
+        let store = DeduplicateSessionStore(engine: engine)
+        var finished = 0
+        store.onCommitFinished = { finished += 1 }
+
+        store.commitReviewed(configuration: DeduplicateConfiguration(destinationPath: "/tmp/dedupe-commit"))
+        engine.commitContinuation?.yield(.complete(summary(restored: 0, failed: 1)))
+        for _ in 0..<200 where store.status != .completed { try await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertEqual(store.status, .completed)
+        XCTAssertEqual(finished, 0, "The engine still holds the folder lock until its stream ends")
+
+        engine.commitContinuation?.finish()
+        for _ in 0..<200 where finished == 0 { try await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertEqual(finished, 1)
+    }
+
     func testRestoredCleanupIsNotOfferedAgain() {
         func entry(_ restoredAt: Date?) -> RunHistoryEntry {
             RunHistoryEntry(
@@ -78,6 +145,7 @@ final class DeduplicateRestoreStateTests: XCTestCase {
 @MainActor
 private final class RestoreStreamDeduplicateEngine: DeduplicateEngine {
     var continuation: AsyncThrowingStream<DeduplicateCommitEvent, Error>.Continuation?
+    var commitContinuation: AsyncThrowingStream<DeduplicateCommitEvent, Error>.Continuation?
 
     func scan(_ configuration: DeduplicateConfiguration) throws -> AsyncThrowingStream<DeduplicateEvent, Error> {
         AsyncThrowingStream { $0.finish() }
@@ -89,7 +157,7 @@ private final class RestoreStreamDeduplicateEngine: DeduplicateEngine {
         plan: DeduplicationPlan,
         configuration: DeduplicateConfiguration
     ) throws -> AsyncThrowingStream<DeduplicateCommitEvent, Error> {
-        AsyncThrowingStream { $0.finish() }
+        AsyncThrowingStream { self.commitContinuation = $0 }
     }
 
     func revert(receiptURL: URL, destinationRoot: String) throws -> AsyncThrowingStream<DeduplicateCommitEvent, Error> {

@@ -22,10 +22,29 @@ final class ChronoframeUITests: XCTestCase {
         case settingsDiagnostics
         case deduplicateReviewWide
         case deduplicateReviewCompact
+        case deduplicateReviewSmallestWindow
+        case deduplicateReviewLanes
         case deduplicateReviewProtected
+        case runPreviewOverAllowance
+        case photosImport
+        case guidedFirstRun
+        case verifyFindings
+        case fixCameraClock
         case cameraClockSheet
         case seeEveryFile
         case findAPhoto
+
+        /// The app's name for the state to launch. The camera-clock sheet has none of its
+        /// own: it is opened by hand from a preview that has rows to correct.
+        var appScenarioName: String {
+            self == .fixCameraClock ? "previewDateConflict" : rawValue
+        }
+
+        /// A development Mac may have finished onboarding already, which would hide the
+        /// guided setup.
+        var launchArguments: [String] {
+            self == .guidedFirstRun ? ["-didOnboard", "NO"] : []
+        }
 
         var opensSettingsOnLaunch: Bool {
             switch self {
@@ -140,6 +159,9 @@ final class ChronoframeUITests: XCTestCase {
     /// finding matched, so `A11yBaseline.json` can only shrink.
     @available(macOS 14.0, *)
     func testAccessibilityAuditAcrossScenarios() async {
+        // Report every finding in one run: stopping at the first hides the rest until
+        // it is fixed.
+        continueAfterFailure = true
         await MainActor.run {
             let auditFailsBuild = Self.auditFailsBuild
             let baselineEntries: [A11yBaselineEntry]
@@ -179,6 +201,7 @@ final class ChronoframeUITests: XCTestCase {
                 var auditThrew = false
                 do {
                     let auditWindowFrame = Self.auditWindow(for: scenario, in: app).frame
+                    let sheetElementFrames = Self.sheetElementFrames(for: scenario, in: app)
                     try app.performAccessibilityAudit(for: auditTypes) { issue in
                         let logLine = Self.auditLogLine(for: issue, scenario: scenario)
                         NSLog("%@", logLine)
@@ -199,6 +222,14 @@ final class ChronoframeUITests: XCTestCase {
                                   NSStringFromRect(auditWindowFrame), logLine)
                             return true
                         }
+                        // The audit also reads the window behind an open sheet. That text is
+                        // dimmed or covered, and out of reach until the sheet closes.
+                        if issue.auditType.contains(.contrast),
+                           let elementFrame = issue.element?.frame,
+                           Self.isBehindSheet(elementFrame: elementFrame, sheetElementFrames: sheetElementFrames) {
+                            NSLog("A11y audit skipped (element is behind the open sheet): %@", logLine)
+                            return true
+                        }
                         if Self.isAllowedAccessibilityAuditIssue(
                             issue,
                             scenario: scenario,
@@ -213,7 +244,18 @@ final class ChronoframeUITests: XCTestCase {
                         if issue.auditType.contains(.contrast),
                            let elementFrame = issue.element?.frame,
                            let capture = screenCapture,
-                           let ratio = Self.measuredContrastRatio(of: elementFrame, in: capture) {
+                           var ratio = Self.measuredContrastRatio(of: elementFrame, in: capture) {
+                            // The first screenshot was taken before the audit began.
+                            // Something passing over the text then (a tooltip, a late
+                            // redraw) also reads as low contrast, so look again before
+                            // calling it a failure.
+                            if ratio < Self.minimumTextContrastRatio,
+                               let retake = Self.captureScreen(),
+                               let second = Self.measuredContrastRatio(of: elementFrame, in: retake) {
+                                NSLog("A11y audit measured %.2f:1, then %.2f:1 on a new screenshot: %@",
+                                      ratio, second, logLine)
+                                ratio = second
+                            }
                             let measured = String(format: "%.2f", ratio)
                             if ratio >= Self.minimumTextContrastRatio {
                                 NSLog("A11y audit skipped (measured %@:1 from the screen pixels): %@",
@@ -451,6 +493,43 @@ final class ChronoframeUITests: XCTestCase {
     @MainActor
     private static func auditWindow(for scenario: Scenario, in app: XCUIApplication) -> XCUIElement {
         scenario.opensSettingsOnLaunch ? app.windows[settingsWindowIdentifier] : app.windows.firstMatch
+    }
+
+    /// Where everything in the scenario's open sheet is; nil when it opens none, or when the
+    /// sheet can't be read, so that nothing is skipped.
+    @MainActor
+    private static func sheetElementFrames(for scenario: Scenario, in app: XCUIApplication) -> [CGRect]? {
+        let sheetElement: XCUIElement
+        switch scenario {
+        case .fixCameraClock, .cameraClockSheet:
+            sheetElement = element(identifier: "batchClockSheet", in: app)
+        case .seeEveryFile:
+            sheetElement = app.sheets.firstMatch
+        default:
+            return nil
+        }
+        guard let sheet = try? sheetElement.snapshot() else { return nil }
+        func frames(in element: XCUIElementSnapshot) -> [CGRect] {
+            [element.frame] + element.children.flatMap(frames)
+        }
+        let found = frames(in: sheet)
+        return found.count > 1 ? found : nil
+    }
+
+    /// True when a sheet is open and the element is not one of the sheet's own.
+    private static func isBehindSheet(elementFrame: CGRect, sheetElementFrames: [CGRect]?) -> Bool {
+        guard let sheetElementFrames else { return false }
+        return !sheetElementFrames.contains { frame in
+            abs(frame.minX - elementFrame.minX) <= 1 && abs(frame.minY - elementFrame.minY) <= 1
+                && abs(frame.width - elementFrame.width) <= 1 && abs(frame.height - elementFrame.height) <= 1
+        }
+    }
+
+    func testOnlyTextOutsideTheOpenSheetCountsAsBehindIt() {
+        let sheet = [CGRect(x: 62, y: 77, width: 900, height: 703), CGRect(x: 367, y: 160, width: 29, height: 15)]
+        XCTAssertFalse(Self.isBehindSheet(elementFrame: CGRect(x: 367, y: 160, width: 29, height: 15), sheetElementFrames: sheet))
+        XCTAssertTrue(Self.isBehindSheet(elementFrame: CGRect(x: 625, y: 379, width: 51, height: 57), sheetElementFrames: sheet))
+        XCTAssertFalse(Self.isBehindSheet(elementFrame: CGRect(x: 625, y: 379, width: 51, height: 57), sheetElementFrames: nil))
     }
 
     /// True when any part of the element lies outside the window, where nothing
@@ -1533,8 +1612,7 @@ final class ChronoframeUITests: XCTestCase {
     /// group waits, and disabled once there is none left to accept.
     @MainActor
     func testDeduplicateAcceptIdenticalCopiesIsEnabledOnlyWhileIdenticalGroupsWait() {
-        // Six identical groups, two of them already accepted. This scenario has
-        // no case in `Scenario`, which would add it to the accessibility audit.
+        // Six identical groups, two of them already accepted.
         let app = Self.launchApp(scenarioNamed: "deduplicateReviewLanes")
         defer { app.terminate() }
 
@@ -1556,8 +1634,6 @@ final class ChronoframeUITests: XCTestCase {
 
     func testDeduplicateReviewKeepsActionsVisibleAtWideAndCompactSizes() async {
         await MainActor.run {
-            // The smallest shipping window has no case in `Scenario`, which would add it to
-            // the accessibility audit.
             for scenario in ["deduplicateReviewWide", "deduplicateReviewCompact", "deduplicateReviewSmallestWindow"] {
                 let app = Self.launchApp(scenarioNamed: scenario)
 
@@ -1618,7 +1694,7 @@ final class ChronoframeUITests: XCTestCase {
                 // region — not drawn over the group list or hidden behind the
                 // member strip. Existence alone missed this, since the
                 // clipped control stayed in the accessibility tree. The cluster
-                // now focused (index 1 in sampleDeduplicateClusters) carries
+                // now focused (index 2 in sampleDeduplicateClusters) carries
                 // safety warnings, so this also exercises the warning banner:
                 // it must not squeeze the scroll view holding Keep/Delete down
                 // to nothing at the compact size.
@@ -1674,17 +1750,24 @@ final class ChronoframeUITests: XCTestCase {
 
     @MainActor
     private static func launchApp(_ scenario: Scenario, additionalEnvironment: [String: String] = [:]) -> XCUIApplication {
-        let app = launchApp(scenarioNamed: scenario.rawValue, additionalEnvironment: additionalEnvironment)
+        let app = launchApp(
+            scenarioNamed: scenario.appScenarioName,
+            additionalEnvironment: additionalEnvironment,
+            additionalArguments: scenario.launchArguments
+        )
         if scenario.opensSettingsOnLaunch {
             ensureSettingsWindowExists(in: app)
         }
         return app
     }
 
-    /// Launches a scenario by the app's own name for it. For a scenario that
-    /// has no case in `Scenario`, and so is not part of the accessibility audit.
+    /// Launches a scenario by the app's own name for it.
     @MainActor
-    private static func launchApp(scenarioNamed scenarioName: String, additionalEnvironment: [String: String] = [:]) -> XCUIApplication {
+    private static func launchApp(
+        scenarioNamed scenarioName: String,
+        additionalEnvironment: [String: String] = [:],
+        additionalArguments: [String] = []
+    ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["CHRONOFRAME_UI_TEST_SCENARIO"] = scenarioName
         app.launchEnvironment["CHRONOFRAME_UI_TEST_DISABLE_NOTIFICATIONS"] = "1"
@@ -1699,6 +1782,7 @@ final class ChronoframeUITests: XCTestCase {
         }
         app.launchEnvironment.merge(additionalEnvironment) { _, new in new }
         app.launchArguments += ["--chronoframe-ui-test-scenario", scenarioName, "-AppleTimeZone", "UTC", "-TZ", "UTC", "-ApplePersistenceIgnoreState", "YES"]
+        app.launchArguments += additionalArguments
         app.launch()
         app.activate()
         ensurePrimaryWindowExists(in: app)
@@ -1743,12 +1827,38 @@ final class ChronoframeUITests: XCTestCase {
                 && element(identifier: "profileName-Meridian Travel", in: app).waitForExistence(timeout: 5)
         case .settingsSections, .settingsLayout, .settingsPerformance, .settingsDeduplicate, .settingsLicense, .settingsDiagnostics:
             return app.windows[settingsWindowIdentifier].waitForExistence(timeout: 5)
-        case .deduplicateReviewWide, .deduplicateReviewCompact:
+        case .deduplicateReviewWide, .deduplicateReviewCompact, .deduplicateReviewSmallestWindow:
             return element(identifier: "dedupeReviewClusterList", in: app).waitForExistence(timeout: 5)
                 && element(identifier: "dedupeCommitFooter", in: app).waitForExistence(timeout: 10)
+        case .deduplicateReviewLanes:
+            // The unlock button appears once the two accepted groups outrun the free removals.
+            return element(identifier: "dedupe.lanes", in: app).waitForExistence(timeout: 10)
+                && button(identifier: "dedupe.unlockAll", in: app).waitForExistence(timeout: 10)
         case .deduplicateReviewProtected:
             return element(identifier: "dedupeCommitFooter", in: app).waitForExistence(timeout: 10)
                 && element(identifier: "dedupeProtectedBadge", in: app).waitForExistence(timeout: 10)
+        case .runPreviewOverAllowance:
+            return button(identifier: "runFreeMonthCopy", in: app).waitForExistence(timeout: 10)
+                && button(identifier: "runUnlockEverything", in: app).waitForExistence(timeout: 5)
+        case .photosImport:
+            return element(identifier: "photosAssetCell-sample-asset-0", in: app).waitForExistence(timeout: 10)
+                && button(identifier: "photosImportButton", in: app).waitForExistence(timeout: 5)
+        case .guidedFirstRun:
+            return element(identifier: "guided.source.pictures", in: app).waitForExistence(timeout: 5)
+                && element(identifier: "guided.useFullSetup", in: app).waitForExistence(timeout: 5)
+        case .verifyFindings:
+            return element(identifier: "verify.findingsTable", in: app).waitForExistence(timeout: 10)
+        case .fixCameraClock:
+            let reviewTab = app.radioButtons["Review (1)"]
+            guard reviewTab.waitForExistence(timeout: 10) else { return false }
+            reviewTab.click()
+            let fixClock = button(identifier: "previewReviewFixClock", in: app)
+            // The review panel starts below the fold on a 768-point screen, where its
+            // buttons are not in the accessibility tree yet.
+            guard scrollIntoView(fixClock, in: app), waitUntilEnabled(fixClock) else { return false }
+            fixClock.click()
+            return element(identifier: "batchClockSheet", in: app).waitForExistence(timeout: 5)
+                && button(identifier: "batchClockApply", in: app).waitForExistence(timeout: 5)
         case .cameraClockSheet:
             let reviewTab = app.radioButtons.matching(NSPredicate(format: "label BEGINSWITH %@", "Review")).firstMatch
             guard reviewTab.waitForExistence(timeout: 15) else { return false }
@@ -2464,6 +2574,9 @@ final class ChronoframeUITests: XCTestCase {
             return "Watched Folders"
         case .historyPopulated:
             return nil
+        case .deduplicateReviewSmallestWindow, .deduplicateReviewLanes, .deduplicateReviewProtected,
+             .runPreviewOverAllowance, .photosImport, .guidedFirstRun, .verifyFindings, .fixCameraClock:
+            return nil
         case .profilesPopulated,
              .settingsSections,
              .settingsLayout,
@@ -2473,7 +2586,6 @@ final class ChronoframeUITests: XCTestCase {
              .settingsDiagnostics,
              .deduplicateReviewWide,
              .deduplicateReviewCompact,
-             .deduplicateReviewProtected,
              .cameraClockSheet,
              .seeEveryFile,
              .findAPhoto:
@@ -2483,10 +2595,10 @@ final class ChronoframeUITests: XCTestCase {
 
     private static func organizeTabIdentifier(for scenario: Scenario) -> String {
         switch scenario {
-        case .setupReady, .setupMultiFolder:
+        case .setupReady, .setupMultiFolder, .guidedFirstRun:
             return "organizeTab.setup"
         case .setupIncompleteRun, .runPreviewReview, .runCopyComplete, .previewDateConflict,
-             .cameraClockSheet, .seeEveryFile:
+             .runPreviewOverAllowance, .fixCameraClock, .cameraClockSheet, .seeEveryFile:
             return "organizeTab.run"
         case .findAPhoto:
             return "organizeTab.history"
@@ -2505,7 +2617,11 @@ final class ChronoframeUITests: XCTestCase {
              .settingsDiagnostics,
              .deduplicateReviewWide,
              .deduplicateReviewCompact,
-             .deduplicateReviewProtected:
+             .deduplicateReviewSmallestWindow,
+             .deduplicateReviewLanes,
+             .deduplicateReviewProtected,
+             .photosImport,
+             .verifyFindings:
             return "organizeTab.setup"
         }
     }

@@ -232,6 +232,7 @@ struct BatchClockSheet: View {
                 .width(min: columns.newFolder, ideal: columns.newFolder)
             }
             .frame(minHeight: 200, maxHeight: .infinity)
+            .accessibilityLabel("Preview")
         }
         .frame(maxHeight: .infinity)
     }
@@ -258,6 +259,7 @@ struct BatchClockSheet: View {
         .rowTint(for: row)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(model.accessibilityLabel(for: row, locale: dateLocale))
+        .accessibilityAddTraits(.isStaticText)
         .accessibilityIdentifier(AccessibilityIdentifiers.batchClockRow)
     }
 
@@ -412,6 +414,7 @@ private struct BatchClockFilterList: View {
             }
             .listStyle(.bordered)
             .frame(height: 110)
+            .accessibilityLabel(Text(title))
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
     }

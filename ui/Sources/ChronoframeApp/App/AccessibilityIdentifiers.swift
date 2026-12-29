@@ -50,6 +50,7 @@ enum AccessibilityIdentifiers {
     static let runOutcomeAddFolder = "runOutcomeAddFolder"
     static let runOutcomeUnlockRest = "runOutcomeUnlockRest"
     static let runOutcomeSeeEveryFile = "run.outcome.seeEveryFile"
+    static let runPreviewSeeEveryFile = "run.preview.seeEveryFile"
     static let runOutcomeDetailClose = "run.outcome.detail.close"
     static let runOutcomeDetailFilter = "run.outcome.detail.filter"
     static let runOutcomeDetailSearch = "run.outcome.detail.search"
@@ -268,7 +269,7 @@ enum AccessibilityIdentifiers {
         startTransferFromPreviewButton, runFreeMonthCopy, runFreeMonthMenu, runUnlockEverything,
         runWorkspaceTabs, runIdleOnboardingCard,
         runOutcomeSummaryCard, runOutcomeUndoCopy, runOutcomeAddFolder, runOutcomeUnlockRest,
-        runOutcomeSeeEveryFile, runOutcomeDetailClose, runOutcomeDetailFilter, runOutcomeDetailSearch,
+        runOutcomeSeeEveryFile, runPreviewSeeEveryFile, runOutcomeDetailClose, runOutcomeDetailFilter, runOutcomeDetailSearch,
         runOutcomeDetailRebuildPreview, runOutcomeDetailList,
         runPreviewSummary, previewReviewFilter,
         previewReviewFixClock, previewReviewUndoBatch,

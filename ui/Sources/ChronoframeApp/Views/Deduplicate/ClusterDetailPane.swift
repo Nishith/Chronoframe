@@ -96,7 +96,9 @@ struct ClusterDetailPane: View {
                 thumbnailStripHeight,
                 availableHeight: sharedHeight
             )
-            let isWideLayout = geometry.size.width >= 450
+            // Decided from the whole pane's size. The room left for the preview depends on the
+            // decision bar, whose own height depends on this choice.
+            let isWideLayout = DeduplicateDetailPreviewLayout.showsSideBySide(paneSize: geometry.size)
             VStack(spacing: 0) {
                 VStack(spacing: 0) {
                     if isWideLayout {
@@ -118,7 +120,9 @@ struct ClusterDetailPane: View {
                 .clipped()
 
                 if let focused {
-                    decisionBar(for: focused, cluster: cluster, review: review)
+                    // Stacked, the file's details are below the preview and often off screen,
+                    // so the bar names the file Keep and Delete act on.
+                    decisionBar(for: focused, cluster: cluster, review: review, namesFile: !isWideLayout)
                         .layoutPriority(1)
                         .onGeometryChange(for: CGFloat.self, of: \.size.height) { decisionBarHeight = $0 }
                 }
@@ -574,9 +578,22 @@ struct ClusterDetailPane: View {
 
     /// Keep / Delete and the other actions on the selected file. Pinned under the
     /// preview, so no window height scrolls them away.
-    private func decisionBar(for member: PhotoCandidate, cluster: DuplicateCluster, review: DeduplicateProtectedReview) -> some View {
+    private func decisionBar(for member: PhotoCandidate, cluster: DuplicateCluster, review: DeduplicateProtectedReview, namesFile: Bool) -> some View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
             protectionRow(for: member, review: review)
+
+            if namesFile {
+                HStack(spacing: DesignTokens.Spacing.sm) {
+                    Text(verbatim: DeduplicateInspectorText.fileName(forPath: member.path))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text(verbatim: DeduplicateByteCount.string(member.size))
+                        .fixedSize()
+                }
+                .scaledFont(.label)
+                .accessibilityElement(children: .combine)
+                .layoutProbe(.deduplicateSelectedFile)
+            }
 
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: DesignTokens.Spacing.md) {
@@ -834,6 +851,7 @@ struct ClusterDetailPane: View {
             .padding(8)
             .background(Color.orange.opacity(0.1))
             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .layoutProbe(.deduplicateWarningBanner)
             .padding(.horizontal, DesignTokens.Spacing.lg)
             .padding(.top, DesignTokens.Spacing.sm)
         }
@@ -998,6 +1016,15 @@ enum DeduplicateDetailPreviewLayout {
     static let minimumThumbnailSize: CGFloat = 88
     static let maximumThumbnailSize: CGFloat = 240
     static let minimumCompactPreviewHeight: CGFloat = 80
+    static let minimumSideBySideWidth: CGFloat = 450
+    /// Below this the preview region is shorter than the warning box and the side-by-side
+    /// content under it, and both were cut off.
+    static let minimumSideBySideHeight: CGFloat = 320
+
+    /// Preview beside the details, or everything stacked in one scroll view.
+    static func showsSideBySide(paneSize: CGSize) -> Bool {
+        paneSize.width >= minimumSideBySideWidth && paneSize.height >= minimumSideBySideHeight
+    }
 
     /// The narrow pane's preview: the whole image in a short region, and in a tall one
     /// most of it, leaving the file's details showing below.

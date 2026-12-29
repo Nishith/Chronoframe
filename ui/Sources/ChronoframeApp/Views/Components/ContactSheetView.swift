@@ -21,6 +21,8 @@ struct ContactSheetView: View {
     let sourcePath: String
     let sourceURL: URL?
     var cellSize: CGFloat = 92
+    /// Set when several folders are listed, so the empty state names the one read.
+    var listedFolderName: String? = nil
 
     @StateObject private var loader = ContactSheetLoader()
     @State private var columnWidth: CGFloat = 0
@@ -85,7 +87,7 @@ struct ContactSheetView: View {
         HStack(spacing: 10) {
             Image(systemName: "photo.on.rectangle.angled")
                 .foregroundStyle(.white.opacity(0.45))
-            Text(ContactSheetLayout.emptyResultMessage(foundMediaCount: loader.foundMediaCount))
+            Text(ContactSheetLayout.emptyResultMessage(foundMediaCount: loader.foundMediaCount, listedFolderName: listedFolderName))
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.white.opacity(0.72))
                 .fixedSize(horizontal: false, vertical: true)
@@ -155,7 +157,7 @@ struct ContactSheetView: View {
             return String(localized: "Contact sheet preview — no source selected.", bundle: .module)
         }
         if loader.didFinishLoading && loader.loadedThumbnailCount == 0 {
-            return String(localized: "Contact sheet preview — \(ContactSheetLayout.emptyResultMessage(foundMediaCount: loader.foundMediaCount))", bundle: .module)
+            return String(localized: "Contact sheet preview — \(ContactSheetLayout.emptyResultMessage(foundMediaCount: loader.foundMediaCount, listedFolderName: listedFolderName))", bundle: .module)
         }
         let visible = min(loader.loadedThumbnailCount, displayedTileCount)
         return PluralPhrases.contactSheetShowing(visible)
@@ -194,11 +196,14 @@ enum ContactSheetLayout {
     /// Copy for the collapsed empty state, distinguishing "this folder has no
     /// media" from "media exists but previews could not be generated" — the
     /// second is a signal worth surfacing, not hiding behind a generic line.
-    static func emptyResultMessage(foundMediaCount: Int, bundle: Bundle = .module) -> String {
+    static func emptyResultMessage(foundMediaCount: Int, listedFolderName: String? = nil, bundle: Bundle = .module) -> String {
         if foundMediaCount > 0 {
             return foundMediaCount == 1
                 ? String(localized: "Found 1 media file, but a preview couldn't be created for it.", bundle: bundle)
                 : String(localized: "Found \(String(foundMediaCount.formatted())) media files, but previews couldn't be created for them.", bundle: bundle)
+        }
+        if let listedFolderName {
+            return String(localized: "No photos or videos in “\(listedFolderName)” yet. Frames appear here as soon as Chronoframe can see them.", bundle: bundle)
         }
         return String(localized: "No photos or videos in this folder yet. Frames appear here as soon as Chronoframe can see them.", bundle: bundle)
     }

@@ -381,6 +381,7 @@ final class AppState: ObservableObject {
         self.deduplicateSessionStore.onRevertFinished = { [weak historyStore = self.historyStore] in
             Task { await historyStore?.loadEntries() }
         }
+        self.deduplicateSessionStore.onCommitFinished = self.deduplicateSessionStore.onRevertFinished
         self.historyStore.onEntriesLoaded = { [weak mediaLookupStore] entries, destinationRoot in
             await mediaLookupStore?.ingest(from: entries, destinationRoot: destinationRoot)
         }
@@ -1828,10 +1829,15 @@ final class AppState: ObservableObject {
         runCoordinator.openLogsDirectory()
     }
 
+    /// The folder Health checks; empty when none is chosen.
+    var libraryHealthDestination: String {
+        setupStore.destinationPath.isEmpty ? historyStore.destinationRoot : setupStore.destinationPath
+    }
+
     func refreshLibraryHealth() async {
-        let destination = setupStore.destinationPath.isEmpty
-            ? historyStore.destinationRoot
-            : setupStore.destinationPath
+        let destination = libraryHealthDestination
+        // No folder, no check: a result would describe nothing (chronoframe-planning#164).
+        guard !destination.isEmpty else { return }
         let scope = destinationSecurityScope(destinationRoot: destination)
         defer { scope?.close() }
         await libraryHealthStore.refresh(

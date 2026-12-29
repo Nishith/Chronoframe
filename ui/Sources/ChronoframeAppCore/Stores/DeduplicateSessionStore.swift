@@ -50,12 +50,21 @@ public final class DeduplicateSessionStore: ObservableObject {
     @Published public private(set) var currentPhase: DeduplicatePhase?
     @Published public private(set) var phaseCompleted: Int = 0
     @Published public private(set) var phaseTotal: Int = 0
-    @Published public private(set) var clusters: [DuplicateCluster] = []
-    @Published public private(set) var summary: DeduplicateSummary?
+    @Published public private(set) var clusters: [DuplicateCluster] = [] {
+        didSet { cachedReviewedPlan = nil }
+    }
+    @Published public private(set) var summary: DeduplicateSummary? {
+        didSet { cachedReviewedPlan = nil }
+    }
     @Published public private(set) var commitSummary: DeduplicateCommitSummary?
+    /// The engine could not save the record of this cleanup. Its failure count then includes the
+    /// record, so it is not a count of files that were not moved.
+    @Published public private(set) var commitRecordIsIncomplete = false
     /// Called once a restore's stream has ended, so the folder lock is released
     /// and History can be read again. nil by default.
     public var onRevertFinished: (@MainActor () -> Void)?
+    /// The same for a cleanup: its stream has ended, so History can show its receipt.
+    public var onCommitFinished: (@MainActor () -> Void)?
     /// Called when a cleanup is added to the recent folders, while the folder's
     /// security scope is still open.
     public var onRunRecorded: (@MainActor (_ folderPath: String, _ records: [DeduplicateFolderHistoryRecord]) -> Void)?
@@ -68,9 +77,14 @@ public final class DeduplicateSessionStore: ObservableObject {
     @Published public private(set) var issues: [DeduplicateIssue] = []
     @Published public private(set) var preparedCommitPlan: DeduplicationPlan?
     @Published public private(set) var runHistory: [DeduplicateFolderHistoryRecord]
-    @Published public var decisions: DedupeDecisions = DedupeDecisions()
+    @Published public var decisions: DedupeDecisions = DedupeDecisions() {
+        didSet { cachedReviewedPlan = nil }
+    }
     @Published public var approvedClusterIDs: Set<DuplicateCluster.ID> = [] {
-        didSet { recomputeLaneSummaries() }
+        didSet {
+            cachedReviewedPlan = nil
+            recomputeLaneSummaries()
+        }
     }
     @Published public private(set) var laneSummaries: [DeduplicateReviewLane: DeduplicateLaneSummary] = [:]
     @Published public var wantsFreeBatchConfirmation: Bool = false
@@ -86,7 +100,9 @@ public final class DeduplicateSessionStore: ObservableObject {
     @Published public var reviewFocusClusterID: UUID?
     public weak var undoManager: UndoManager?
     /// Non-nil means a protected-folder rule could not be honored: no removal plan, no commit (C-06).
-    @Published public private(set) var protectionBlock: DeduplicateProtectionBlock?
+    @Published public private(set) var protectionBlock: DeduplicateProtectionBlock? {
+        didSet { cachedReviewedPlan = nil }
+    }
 
     private func registerUndo(
         oldDecisions: DedupeDecisions,
@@ -142,11 +158,15 @@ public final class DeduplicateSessionStore: ObservableObject {
     /// (footer counts, recoverable bytes) and the actual commit always
     /// agree on which pair-as-unit toggles + similarity thresholds were
     /// in effect when the clusters were produced.
-    private var lastScanConfiguration: DeduplicateConfiguration?
+    private var lastScanConfiguration: DeduplicateConfiguration? {
+        didSet { cachedReviewedPlan = nil }
+    }
     /// The protected folders last applied by `applyFolderRules`. Kept apart from
     /// `lastScanConfiguration` so `isProtected` holds before any scan has started; the
     /// protection in force is the union of the two, never less than either (C-06).
-    private var appliedProtectedFolders: [String] = []
+    private var appliedProtectedFolders: [String] = [] {
+        didSet { cachedReviewedPlan = nil }
+    }
     /// Folder rules received while a commit runs; applied when it finishes (C-06 item 6).
     private var queuedFolderRules: (rules: ResolvedDeduplicateFolderRules, rootPath: String?)?
     /// True while the prepared commit plan is a free removal batch.
@@ -442,18 +462,35 @@ public final class DeduplicateSessionStore: ObservableObject {
         return Set(clusters.lazy.filter { !approved.contains($0.id) }.flatMap { $0.members.lazy.map(\.path) })
     }
 
+    /// The reviewed plan for display, which the review asks for on every render. Every stored
+    /// value the planner is given (`decisions`, `approvedClusterIDs`, `clusters`, `summary`, the
+    /// scan configuration, the protected folders and the protection block) clears it in `didSet`.
+    /// Not published: filling it during a render changes nothing a view observes.
+    private var cachedReviewedPlan: DeduplicationPlan?
+    /// Counts planner runs behind the reviewed plan; lets tests see the stored plan hold.
+    private(set) var reviewedPlanBuildCount = 0
+
     /// Deletion plan scoped to reviewed clusters only.
     public func reviewedDeletionPlan() -> DeduplicationPlan {
+        cachedReviewedPlan ?? buildReviewedDeletionPlan()
+    }
+
+    /// Always runs the planner. What a confirmation shows and a commit removes comes from here,
+    /// never from the stored copy.
+    private func buildReviewedDeletionPlan() -> DeduplicationPlan {
         guard protectionBlock == nil, let configuration = protectedScanConfiguration else {
             return DeduplicationPlan(items: [])
         }
-        return DeduplicationPlanner.plan(
+        reviewedPlanBuildCount += 1
+        let plan = DeduplicationPlanner.plan(
             decisions: decisions,
             clusters: reviewedClusters,
             configuration: configuration,
             snapshot: summary?.scanSnapshot ?? DeduplicateScanSnapshot(),
             fanoutProtectedPaths: unreviewedMemberPaths
         )
+        cachedReviewedPlan = plan
+        return plan
     }
 
     /// What the footer reports as kept because of protected folders (INV-35): the files the reviewed
@@ -536,7 +573,7 @@ public final class DeduplicateSessionStore: ObservableObject {
     }
 
     private func freezeReviewedCommitPlan() -> DeduplicationPlan {
-        let plan = reviewedDeletionPlan()
+        let plan = buildReviewedDeletionPlan()
         confirmedPlanWasInvalidated = false
         preparedCommitPlan = plan
         preparedPlanIsFreeBatch = false
@@ -618,6 +655,7 @@ public final class DeduplicateSessionStore: ObservableObject {
         cancelStream()
         self.securityScope = securityScope
         commitSummary = nil
+        commitRecordIsIncomplete = false
         lastRefusal = nil
         isHandlingRevert = false
         // Reset progress counters so the committing status view starts at a
@@ -647,11 +685,13 @@ public final class DeduplicateSessionStore: ObservableObject {
                     await MainActor.run { [weak self] in
                         guard let self, self.currentRunEpoch == epoch else { return }
                         self.finishCancelledCommitStreamIfNeeded()
+                        self.onCommitFinished?()
                     }
                 } catch {
                     await MainActor.run { [weak self] in
                         guard let self, self.currentRunEpoch == epoch else { return }
                         self.applyStreamError(error)
+                        self.onCommitFinished?()
                     }
                 }
             }
@@ -1317,6 +1357,7 @@ public final class DeduplicateSessionStore: ObservableObject {
             // End-of-run finalize failure. Surfaces once per run with
             // no per-item path attached.
             issues.append(DeduplicateIssue(severity: .error, message: message))
+            commitRecordIsIncomplete = true
         case let .complete(summary):
             discardUndoHistory()
             commitSummary = summary

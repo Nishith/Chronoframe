@@ -733,6 +733,57 @@
         }
       }
     },
+    "1 item could not be moved to the Trash and was not deleted." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Element konnte nicht in den Papierkorb bewegt werden und wurde nicht gelöscht."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 item could not be moved to the Trash and was not deleted."
+          }
+        }
+      }
+    },
+    "%lld items could not be moved to the Trash and were not deleted." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Elemente konnten nicht in den Papierkorb bewegt werden und wurden nicht gelöscht."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld items could not be moved to the Trash and were not deleted."
+          }
+        }
+      }
+    },
+    "The record of this cleanup could not be completed, so some files may need your attention. Open History to check." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Beleg für diese Bereinigung konnte nicht vollständig gespeichert werden. Einige Dateien brauchen eventuell deine Aufmerksamkeit. Öffne den Verlauf, um das zu prüfen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The record of this cleanup could not be completed, so some files may need your attention. Open History to check."
+          }
+        }
+      }
+    },
     "1 item could not be restored and was left as it is." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1969,6 +2020,23 @@
         }
       }
     },
+    "%lld files are no longer in a duplicate group, so their choices were cleared." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld files are no longer in a duplicate group, so their choices were cleared."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Dateien gehören zu keiner Duplikatgruppe mehr. Ihre Entscheidungen wurden daher verworfen."
+          }
+        }
+      }
+    },
     "%lld groups" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2147,6 +2215,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 Datei hat sich geändert. Ihre Entscheidung wurde daher verworfen."
+          }
+        }
+      }
+    },
+    "1 file is no longer in a duplicate group, so its choice was cleared." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 file is no longer in a duplicate group, so its choice was cleared."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Datei gehört zu keiner Duplikatgruppe mehr. Ihre Entscheidung wurde daher verworfen."
           }
         }
       }
@@ -3318,6 +3403,22 @@
         }
       }
     },
+    "Your folders are chosen. Add a destination, then come back here to preview and copy." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your folders are chosen. Add a destination, then come back here to preview and copy."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Ordner sind ausgewählt. Füge ein Ziel hinzu und komm dann hierher zurück, um eine Vorschau zu erstellen und zu kopieren."
+          }
+        }
+      }
+    },
     "Add the folders to organize and a destination, then come back here to preview and copy." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4225,7 +4326,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Änderung gefunden"
+            "value" : "Entdeckt am"
           }
         },
         "en" : {
@@ -5550,6 +5651,23 @@
         }
       }
     },
+    "Findings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ergebnisse"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Findings"
+          }
+        }
+      }
+    },
     "Filter findings" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -5828,7 +5946,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zuletzt überprüft"
+            "value" : "Zuletzt geprüft"
           }
         },
         "en" : {
@@ -14904,7 +15022,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Smart Events in Vorschau vorschlagen"
+            "value" : "Intelligente Ereignisse in der Vorschau vorschlagen"
           }
         }
       }
@@ -23738,6 +23856,23 @@
         }
       }
     },
+    "No photos or videos in “%@” yet. Frames appear here as soon as Chronoframe can see them." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In „%@“ sind noch keine Fotos oder Videos. Sobald Chronoframe welche findet, erscheinen sie hier."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No photos or videos in “%@” yet. Frames appear here as soon as Chronoframe can see them."
+          }
+        }
+      }
+    },
     "No photos or videos in this folder yet. Frames appear here as soon as Chronoframe can see them." : {
       "localizations" : {
         "en" : {
@@ -28662,7 +28797,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kopie"
+            "value" : "Kopiervorgang"
           }
         }
       }
@@ -28678,7 +28813,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kopien"
+            "value" : "Kopiervorgänge"
           }
         }
       }
@@ -34352,7 +34487,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "1 Kopie"
+            "value" : "1 Kopiervorgang"
           }
         }
       }
@@ -34369,7 +34504,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ Kopien"
+            "value" : "%@ Kopiervorgänge"
           }
         }
       }
@@ -34505,7 +34640,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Archivübersicht: %1$@ archiviert in %2$@."
+            "value" : "Archivübersicht: %1$@ archiviert, %2$@."
           }
         }
       }
@@ -34539,7 +34674,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zeitleiste mit %1$@ %2$@. Keine Auswahl."
+            "value" : "Zeitleiste: %1$@ %2$@. Keine Auswahl."
           }
         }
       }

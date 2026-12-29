@@ -1024,23 +1024,25 @@ enum UITestAppStateFactory {
                 ))
             }
 
-            // Cluster 1 carries safety warnings so the review UI's warning
-            // banner has a fixture to render against: it's the cluster that
-            // becomes focused after accepting cluster 0 in
-            // testDeduplicateReviewKeepsActionsVisibleAtWideAndCompactSizes,
-            // which checks that Keep/Delete stays reachable at compact size
-            // even with the banner present (BASH-08 follow-up).
-            let annotation: ClusterAnnotation? = index == 1
-                ? ClusterAnnotation(
+            // The review opens on index 1, the first burst. It is a safe group, so Accept &
+            // Next on it selects files to remove; review-only groups start with every photo on
+            // Keep (INV-06). Index 2 follows it and carries safety warnings, so the UI test
+            // checks that Keep/Delete stays reachable with the warning banner present (BASH-08
+            // follow-up). With protected folders the opening group carries the warnings instead.
+            let opensSafe = openingGroupFolders.isEmpty
+            let annotation: ClusterAnnotation?
+            switch index {
+            case 1 where opensSafe:
+                annotation = ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: kind))
+            case opensSafe ? 2 : 1:
+                annotation = ClusterAnnotation(
                     confidence: .medium,
                     matchReason: MatchReason(kind: kind),
                     warnings: [.differentFraming(cropDelta: 0.35), .largeTimeGap(seconds: 42)]
                 )
-                // Cluster 0 is a safe group, so Accept & Next on it selects files to remove;
-                // review-only groups start with every photo on Keep (INV-06).
-                : index == 0
-                    ? ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: kind))
-                    : nil
+            default:
+                annotation = nil
+            }
 
             clusters.append(DuplicateCluster(
                 id: UUID(uuidString: "00000000-0000-0000-0000-\(String(format: "%012d", index + 1))") ?? UUID(),

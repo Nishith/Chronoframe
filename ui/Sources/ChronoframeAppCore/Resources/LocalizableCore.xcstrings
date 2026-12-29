@@ -7236,6 +7236,70 @@
         }
       }
     },
+    "%lld of %lld duplicate left": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld of %lld duplicate left"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld von %2$lld Duplikat übrig"
+          }
+        }
+      }
+    },
+    "%lld of %lld duplicates left": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld of %lld duplicates left"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld von %2$lld Duplikaten übrig"
+          }
+        }
+      }
+    },
+    "%lld of %lld file left": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld of %lld file left"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld von %2$lld Datei übrig"
+          }
+        }
+      }
+    },
+    "%lld of %lld files left": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld of %lld files left"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld von %2$lld Dateien übrig"
+          }
+        }
+      }
+    },
     "file": {
       "localizations": {
         "en": {

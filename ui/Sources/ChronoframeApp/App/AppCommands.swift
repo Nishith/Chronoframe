@@ -138,7 +138,8 @@ struct AppCommands: Commands {
             runStatus: appState.runSessionStore.status,
             isRunning: appState.runSessionStore.isRunning,
             isCancelling: appState.runSessionStore.isCancelling,
-            previewIsStale: appState.previewReviewStore.isStale || appState.previewReviewStore.hasPendingWrites
+            previewIsStale: appState.previewReviewStore.isStale || appState.previewReviewStore.hasPendingWrites,
+            plannedCount: appState.runSessionStore.metrics.plannedCount
         )
     }
 
@@ -148,13 +149,16 @@ struct AppCommands: Commands {
         runStatus: RunStatus,
         isRunning: Bool,
         isCancelling: Bool,
-        previewIsStale: Bool
+        previewIsStale: Bool,
+        plannedCount: Int
     ) -> Bool {
         isOrganizeSelected
             && !isRunning
             && !isCancelling
             && runStatus == .dryRunFinished
-            && CommandEnablement.canStartCopying(hasFolders: canStartRun, previewIsStale: previewIsStale)
+            && RunWorkspaceModel.canStartCopying(
+                plannedCount: plannedCount, canStartRun: canStartRun, previewIsStale: previewIsStale
+            )
     }
 
     /// Organize → Stop must always stop the Organize run even when the user

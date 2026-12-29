@@ -27,11 +27,10 @@ enum CommandEnablement {
         hasFolders && !isRunInProgress
     }
 
-    /// Start Copying: there is something to read, and the preview on screen is still the plan
-    /// that would run. The button also needs something planned, which the menu command does not
-    /// ask yet (chronoframe-planning#89).
-    static func canStartCopying(hasFolders: Bool, previewIsStale: Bool) -> Bool {
-        hasFolders && !previewIsStale
+    /// Start Copying: something is planned, there is something to read, and the preview on
+    /// screen is still the plan that would run (chronoframe-planning#89).
+    static func canStartCopying(plannedCount: Int, hasFolders: Bool, previewIsStale: Bool) -> Bool {
+        plannedCount > 0 && hasFolders && !previewIsStale
     }
 
     /// Stop. A run that is already stopping can't be stopped again.

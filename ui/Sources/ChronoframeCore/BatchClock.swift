@@ -14,7 +14,12 @@ public struct BatchClockContext: Equatable, Sendable {
     public var sourceRoot: String
     /// The folders and files chosen together when `sourceRoot` is the staging
     /// folder that lists them; empty for a plain source folder.
-    public var sourceFolders: [String]
+    public var sourceFolders: [String] {
+        didSet { chosenFolders = PlanningPathBuilder.chosenFolderSet(sourceFolders) }
+    }
+    /// `sourceFolders` as the path builder compares them, worked out once and
+    /// not again for every row.
+    private(set) var chosenFolders: Set<String>
     public var destinationRoot: String
     public var folderStructure: FolderStructure
     public var namingRules: PlannerNamingRules
@@ -28,6 +33,7 @@ public struct BatchClockContext: Equatable, Sendable {
     ) {
         self.sourceRoot = sourceRoot
         self.sourceFolders = sourceFolders
+        self.chosenFolders = PlanningPathBuilder.chosenFolderSet(sourceFolders)
         self.destinationRoot = destinationRoot
         self.folderStructure = folderStructure
         self.namingRules = namingRules
@@ -441,6 +447,7 @@ public enum BatchClockPlanner {
             namingRules: rules,
             folderStructure: context.folderStructure,
             sourceRoot: context.sourceRoot,
+            chosenFolders: context.chosenFolders,
             eventNameOverride: eventName
         )
         return URL(fileURLWithPath: path).deletingLastPathComponent().path

@@ -252,8 +252,9 @@ final class ChronoframeCorePreviewReviewModelsTests: XCTestCase {
     func testTakeoutYearFoldersAreGenericNames() {
         let sourceRoot = "/library/source"
         let base = Date(timeIntervalSince1970: 1_700_000_000)
-        let generic = ["Photos from 2019", "photos from 2020", "Fotos von 2019", "Fotos de 2019", "Foto da 2019"]
-        let named = ["Photos from Grandma", "Photos from 2019 trip", "Fotos von Oma"]
+        let generic = ["Photos from 2019", "photos from 2020", "Fotos von 2019", "Fotos de 2019", "Foto da 2019",
+                       "Photos de 2011", "Foto_s van 2018"]
+        let named = ["Photos from Grandma", "Photos from 2019 trip", "Fotos von Oma", "Photos de Paris"]
         let candidates = (generic + named).map {
             candidate("/library/source/\($0)/a.jpg", root: sourceRoot, date: base, bucket: "2023-11-14")
         }

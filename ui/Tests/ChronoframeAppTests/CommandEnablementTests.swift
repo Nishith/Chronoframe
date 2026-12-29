@@ -161,14 +161,18 @@ final class CommandEnablementTests: XCTestCase {
 
     // MARK: - Start Copying
 
-    func testStartCopyingNeedsFoldersAndAPreviewThatIsCurrent() {
-        for hasFolders in Self.bools {
-            for previewIsStale in Self.bools {
-                XCTAssertEqual(
-                    CommandEnablement.canStartCopying(hasFolders: hasFolders, previewIsStale: previewIsStale),
-                    hasFolders && !previewIsStale,
-                    "folders \(hasFolders) stale \(previewIsStale)"
-                )
+    func testStartCopyingNeedsSomethingPlannedFoldersAndAPreviewThatIsCurrent() {
+        for plannedCount in [0, 1, 40] {
+            for hasFolders in Self.bools {
+                for previewIsStale in Self.bools {
+                    XCTAssertEqual(
+                        CommandEnablement.canStartCopying(
+                            plannedCount: plannedCount, hasFolders: hasFolders, previewIsStale: previewIsStale
+                        ),
+                        plannedCount > 0 && hasFolders && !previewIsStale,
+                        "planned \(plannedCount) folders \(hasFolders) stale \(previewIsStale)"
+                    )
+                }
             }
         }
     }
@@ -219,8 +223,9 @@ final class CommandEnablementTests: XCTestCase {
         assertStartCopying(of: appState, harness: harness, is: true)
     }
 
-    /// The preview says nothing needs copying: the button is off and the command is not.
-    func testStartCopyingCommandAndButtonDisagreeWhenNothingIsPlanned() async {
+    /// The preview says nothing needs copying: the button and the command are both off
+    /// (chronoframe-planning#89).
+    func testStartCopyingCommandAndButtonAreBothOffWhenNothingIsPlanned() async {
         let harness = AppStateHarness()
         harness.engine.startMode = .events([
             .complete(RunSummary(
@@ -240,9 +245,7 @@ final class CommandEnablementTests: XCTestCase {
 
         let button = runModel(of: appState, harness: harness).canStartTransferFromPreview
         XCTAssertFalse(button)
-        XCTExpectFailure("Start Copying menu command stays on with nothing planned, chronoframe-planning#89") {
-            XCTAssertEqual(AppCommands.canStartCopyingCommand(for: appState), button)
-        }
+        XCTAssertEqual(AppCommands.canStartCopyingCommand(for: appState), button)
     }
 
     func testStartCopyingButtonAndMenuCommandAskOneRule() throws {

@@ -6,10 +6,22 @@ import SwiftUI
 struct HealthDashboardView: View {
     @ObservedObject var appState: AppState
     @ObservedObject private var healthStore: LibraryHealthStore
+    /// Both can hold the destination a check would use.
+    @ObservedObject private var setupStore: SetupStore
+    @ObservedObject private var historyStore: HistoryStore
 
     init(appState: AppState) {
         self.appState = appState
         self._healthStore = ObservedObject(wrappedValue: appState.libraryHealthStore)
+        self._setupStore = ObservedObject(wrappedValue: appState.setupStore)
+        self._historyStore = ObservedObject(wrappedValue: appState.historyStore)
+    }
+
+    var hasDestination: Bool { !appState.libraryHealthDestination.isEmpty }
+
+    /// With no destination, an earlier result is about a folder no longer chosen.
+    var shownSummary: LibraryHealthSummary? {
+        hasDestination ? healthStore.summary : nil
     }
 
     var body: some View {
@@ -35,7 +47,7 @@ struct HealthDashboardView: View {
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(healthStore.isRefreshing)
+                    .disabled(healthStore.isRefreshing || !hasDestination)
                     .accessibilityIdentifier(AccessibilityIdentifiers.refreshLibraryHealthButton)
                 }
 
@@ -43,7 +55,7 @@ struct HealthDashboardView: View {
                     ProgressView("Checking library health...")
                 }
 
-                if let summary = healthStore.summary {
+                if let summary = shownSummary {
                     if summary.hasOrganizedHistory {
                         LibraryHealthHero(summary: summary)
                     }
@@ -62,6 +74,14 @@ struct HealthDashboardView: View {
                     // First scan with no prior summary: show skeleton cards so the
                     // layout settles in place rather than popping in after a spinner.
                     HealthDashboardSkeleton()
+                } else if !hasDestination {
+                    EmptyStateView(
+                        title: "No Health Check Yet",
+                        message: "Run a check to see files with no date, exact copies, unfinished copies and files outside the layout.",
+                        systemImage: "heart.text.square",
+                        actionLabel: "Choose Folders",
+                        action: { appState.navigate(to: .organize(.setup)) }
+                    )
                 } else {
                     EmptyStateView(
                         title: "No Health Check Yet",
@@ -78,30 +98,33 @@ struct HealthDashboardView: View {
         }
         .darkroom()
         .navigationTitle("Health")
-        .task {
+        .task(id: hasDestination) {
             // Only auto-refresh on first reach when there's no prior
             // outcome to display. A previous refresh that failed should
             // surface its error and let the user retry explicitly via
             // the "Check Library" button, not silently re-fire on every
             // navigation tap.
-            if healthStore.summary == nil && healthStore.errorMessage == nil {
+            if hasDestination, healthStore.summary == nil, healthStore.errorMessage == nil {
                 await appState.refreshLibraryHealth()
             }
         }
     }
 
     private var hasNoOrganizedHistory: Bool {
-        if let summary = healthStore.summary {
+        if let summary = shownSummary {
             return !summary.hasOrganizedHistory
         }
         return false
     }
 
     private var heroMessage: MeridianMessage {
+        if !hasDestination {
+            return "Choose a destination folder before checking library health."
+        }
         if hasNoOrganizedHistory {
             return "Nothing has been organized into this folder yet. Health checks become useful after your first copy."
         }
-        switch healthStore.summary?.overallSeverity {
+        switch shownSummary?.overallSeverity {
         case .good:
             return "The destination looks ready. Use the recommendations below for routine review."
         case .critical:
@@ -115,7 +138,7 @@ struct HealthDashboardView: View {
 
     private var badgeTitle: String {
         if hasNoOrganizedHistory { return "Not started" }
-        switch healthStore.summary?.overallSeverity {
+        switch shownSummary?.overallSeverity {
         case .good:
             return "Healthy"
         case .critical:
@@ -129,7 +152,7 @@ struct HealthDashboardView: View {
 
     private var badgeSymbol: String {
         if hasNoOrganizedHistory { return "circle.dashed" }
-        switch healthStore.summary?.overallSeverity {
+        switch shownSummary?.overallSeverity {
         case .good:
             return "checkmark.circle.fill"
         case .critical:
@@ -143,7 +166,7 @@ struct HealthDashboardView: View {
 
     private var badgeTint: Color {
         if hasNoOrganizedHistory { return DesignTokens.Status.idle }
-        switch healthStore.summary?.overallSeverity {
+        switch shownSummary?.overallSeverity {
         case .good:
             return DesignTokens.Status.ready
         case .critical:
@@ -156,17 +179,14 @@ struct HealthDashboardView: View {
     }
 
     private var destinationSummary: String {
-        if let destinationRoot = healthStore.summary?.destinationRoot, !destinationRoot.isEmpty {
+        if let destinationRoot = shownSummary?.destinationRoot, !destinationRoot.isEmpty {
             return destinationRoot
         }
-        if !appState.setupStore.destinationPath.isEmpty {
-            return appState.setupStore.destinationPath
-        }
-        return appState.historyStore.destinationRoot.isEmpty ? String(localized: "Choose a destination in Organize › Choose Folders", bundle: .module) : appState.historyStore.destinationRoot
+        return hasDestination ? appState.libraryHealthDestination : String(localized: "Choose a destination in Organize › Choose Folders", bundle: .module)
     }
 
-    private var lastCheckSummary: String {
-        guard let generatedAt = healthStore.summary?.generatedAt else {
+    var lastCheckSummary: String {
+        guard let generatedAt = shownSummary?.generatedAt else {
             return String(localized: "Not checked yet", bundle: .module)
         }
         return generatedAt.formatted(date: .abbreviated, time: .shortened)
