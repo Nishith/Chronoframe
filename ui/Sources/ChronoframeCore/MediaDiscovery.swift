@@ -271,7 +271,7 @@ public enum MediaDiscovery {
         do {
             children = try FileManager.default.contentsOfDirectory(
                 at: directoryURL,
-                includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey, .ubiquitousItemDownloadingStatusKey],
+                includingPropertiesForKeys: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .isPackageKey, .ubiquitousItemDownloadingStatusKey],
                 options: []
             )
         } catch {
@@ -296,7 +296,7 @@ public enum MediaDiscovery {
 
             let isDirectory: Bool
             do {
-                let resourceValues = try child.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey, .ubiquitousItemDownloadingStatusKey])
+                let resourceValues = try child.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .isPackageKey, .ubiquitousItemDownloadingStatusKey])
                 if resourceValues.isSymbolicLink == true || resourceValues.isPackage == true {
                     onExcluded?(RunExcludedItem(path: child.path, reason: .symlinkOrPackage))
                     continue
@@ -311,6 +311,10 @@ public enum MediaDiscovery {
                     continue
                 }
                 isDirectory = resourceValues.isDirectory == true
+                if !isDirectory, resourceValues.isRegularFile != true {
+                    onExcluded?(RunExcludedItem(path: child.path, reason: resourceValues.isRegularFile == nil ? .attributesUnreadable : .unsupportedType))
+                    continue
+                }
             } catch {
                 onExcluded?(RunExcludedItem(path: child.path, reason: .attributesUnreadable))
                 continue
@@ -475,6 +479,13 @@ public enum MediaDiscovery {
                 continue
             }
 
+            if !item.isDirectory {
+                let regular = try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile
+                guard regular == true else {
+                    onExcluded?(RunExcludedItem(path: url.path, reason: regular == nil ? .attributesUnreadable : .unsupportedType))
+                    continue
+                }
+            }
             if item.isDirectory {
                 try walk(
                     directoryURL: url,

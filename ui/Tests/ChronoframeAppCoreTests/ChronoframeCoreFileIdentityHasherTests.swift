@@ -70,6 +70,22 @@ final class ChronoframeCoreFileIdentityHasherTests: XCTestCase {
         )
     }
 
+    // AGENTS-INVARIANT: 23
+    func testHashRejectsPipeSwappedInAfterDiscoveryWithoutWaitingForWriter() throws {
+        let url = try writeFile(named: "replaced.jpg", contents: "")
+        try FileManager.default.removeItem(at: url)
+        XCTAssertEqual(mkfifo(url.path, 0o600), 0)
+
+        let watchdog = PipeWatchdog(pipe: url)
+        XCTAssertThrowsError(try FileIdentityHasher().hashIdentity(at: url, knownSize: 0))
+        XCTAssertFalse(watchdog.stop(), "hash blocked opening a pipe")
+
+        let fd = Darwin.open(url.path, O_RDONLY | O_NONBLOCK)
+        XCTAssertGreaterThanOrEqual(fd, 0)
+        defer { Darwin.close(fd) }
+        XCTAssertThrowsError(try FileIdentityHasher().hashIdentity(descriptor: fd, size: 0))
+    }
+
     func testHashIdentityFromDescriptorMatchesPathHash() throws {
         let fileURL = try writeFile(named: "descriptor.jpg", contents: "alpha")
         let descriptor = Darwin.open(fileURL.path, O_RDONLY | O_CLOEXEC)

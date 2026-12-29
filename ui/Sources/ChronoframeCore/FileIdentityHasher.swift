@@ -95,7 +95,8 @@ public struct FileIdentityHasher: Sendable {
         // FileHandle.readData can raise Objective-C exceptions on read failures,
         // which Swift cannot catch. POSIX read keeps failures in the throwing path.
         let descriptor = path.withCString { pointer in
-            Darwin.open(pointer, O_RDONLY | O_CLOEXEC | O_NOFOLLOW)
+            // A FIFO swapped in after discovery must not wait for a writer.
+            Darwin.open(pointer, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
         }
         guard descriptor >= 0 else {
             throw Self.posixReadError(code: errno, path: path, operation: "open")
@@ -120,6 +121,15 @@ public struct FileIdentityHasher: Sendable {
     }
 
     private static func hashDigest(descriptor: Int32, size: Int64, path: String) throws -> String {
+        // A nonblocking FIFO with no writer reads like an empty file. Check the
+        // descriptor we will read, even when the caller already supplied a size.
+        var status = stat()
+        guard fstat(descriptor, &status) == 0 else {
+            throw posixReadError(code: errno, path: path, operation: "read")
+        }
+        guard (status.st_mode & S_IFMT) == S_IFREG else {
+            throw posixReadError(code: EINVAL, path: path, operation: "read")
+        }
         var hasher = BLAKE2bHasher()
         hasher.update(Data(String(size).utf8))
         var buffer = [UInt8](repeating: 0, count: chunkByteCount)

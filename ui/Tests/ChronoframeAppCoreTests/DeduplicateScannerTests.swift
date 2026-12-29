@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import XCTest
 @testable import ChronoframeCore
@@ -39,6 +40,36 @@ final class DeduplicateScannerTests: XCTestCase {
         let summary = try XCTUnwrap(finalSummary)
         XCTAssertEqual(summary.clusterCounts[.exactDuplicate], 1)
     }
+
+    #if DEBUG
+    // AGENTS-INVARIANT: 15
+    func testScannerDoesNotReopenAPipeForImageAnalysisAfterHashing() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let photo = directory.appendingPathComponent("replaced.jpg")
+        try Data("photo".utf8).write(to: photo)
+        var hasher = FileIdentityHasher()
+        hasher.onPathHash = { url in
+            guard url.lastPathComponent == photo.lastPathComponent else { return }
+            XCTAssertEqual(unlink(photo.path), 0)
+            XCTAssertEqual(mkfifo(photo.path, 0o600), 0)
+        }
+        let analyzer = CountingDedupeImageAnalyzer()
+        let scanner = DeduplicateScanner(identityHasher: hasher, imageAnalyzer: analyzer)
+        let watchdog = PipeWatchdog(pipe: photo)
+        defer { XCTAssertFalse(watchdog.stop(), "scan blocked reading a pipe") }
+        var completed = false
+        for try await event in scanner.scan(configuration: DeduplicateConfiguration(destinationPath: directory.path)) {
+            if case .complete = event { completed = true }
+        }
+        XCTAssertTrue(completed)
+        XCTAssertEqual(analyzer.callCount, 0)
+        var info = stat()
+        XCTAssertEqual(lstat(photo.path, &info), 0)
+        XCTAssertEqual(info.st_mode & S_IFMT, S_IFIFO)
+    }
+    #endif
 
     func testScannerDiscoversCr3AndRw2RawFiles() async throws {
         let temporaryDirectory = URL(fileURLWithPath: NSTemporaryDirectory())

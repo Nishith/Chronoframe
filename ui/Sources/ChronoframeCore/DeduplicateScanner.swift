@@ -221,7 +221,7 @@ public final class DeduplicateScanner: @unchecked Sendable {
                     batchedAttrs.reserveCapacity(imagePaths.count)
                     for path in imagePaths {
                         var st = stat()
-                        if lstat(path, &st) == 0 {
+                        if lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG {
                             batchedAttrs[path] = FileAttrs(
                                 size: Int64(st.st_size),
                                 mtime: Double(st.st_mtimespec.tv_sec) + Double(st.st_mtimespec.tv_nsec) / 1_000_000_000
@@ -231,10 +231,12 @@ public final class DeduplicateScanner: @unchecked Sendable {
 
                     for (offset, path) in imagePaths.enumerated() {
                         if cancelFlag.get() { continuation.finish(); return }
+                        // A photo replaced by a pipe after discovery must not
+                        // reach ImageIO, even if hashing already rejected it.
+                        guard let attrs = batchedAttrs[path] else { continue }
                         let url = URL(fileURLWithPath: path)
-                        let attrs = batchedAttrs[path]
-                        let size = attrs?.size ?? 0
-                        let mtime = attrs?.mtime ?? 0
+                        let size = attrs.size
+                        let mtime = attrs.mtime
                         let pairedPath = pairs[path].map { pair in
                             pair.primaryPath == path ? pair.secondaryPath : pair.primaryPath
                         }
@@ -894,7 +896,7 @@ public final class DeduplicateScanner: @unchecked Sendable {
         for path in candidatePaths {
             if cancelFlag.get() { break }
             var st = stat()
-            guard lstat(path, &st) == 0 else {
+            guard lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else {
                 metrics.decodeFailed += 1
                 reportProgress()
                 continue

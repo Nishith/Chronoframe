@@ -597,7 +597,7 @@ private final class NoProfiles: ProfilesRepositorying {
 /// Opening a pipe nobody writes to blocks for good. Asking to write without waiting succeeds only when
 /// something has it open to read, and frees it, so a hang becomes a failure instead of a stuck suite.
 /// It steps in only after a long stall: looking at a pipe without waiting on it is fine.
-private final class PipeWatchdog: @unchecked Sendable {
+final class PipeWatchdog: @unchecked Sendable {
     private let lock = NSLock()
     private var stopped = false
     private var freedAReader = false
