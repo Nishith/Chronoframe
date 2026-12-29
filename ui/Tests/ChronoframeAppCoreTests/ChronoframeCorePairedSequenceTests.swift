@@ -285,3 +285,18 @@ final class ChronoframeCorePairedSequenceTests: XCTestCase {
         return formatter
     }()
 }
+
+extension ChronoframeCorePairedSequenceTests {
+    // AGENTS-INVARIANT: 37
+    func testReview21PartialMonthPair() throws {
+        let (source, destination) = try writePairSource()
+        let planner = DryRunPlanner()
+        let initial = try planner.plan(sourceRoot: source, destinationRoot: destination)
+        let chosen = FreeMonthBatchPlanner.select(from: initial, monthKey: "2024-06", limit: 1)
+        XCTAssertTrue(chosen.isEmpty, "One place cannot fit the first pair")
+        let pair = FreeMonthBatchPlanner.select(from: initial, monthKey: "2024-06", limit: 2)
+        XCTAssertEqual(pair.count, 2)
+        XCTAssertTrue(pair.allSatisfy { $0.sourcePath.contains("103000") })
+        XCTAssertEqual(Set(pair.map { URL(fileURLWithPath: $0.destinationPath).deletingPathExtension() }).count, 1)
+    }
+}
