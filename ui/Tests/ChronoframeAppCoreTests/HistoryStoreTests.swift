@@ -70,6 +70,23 @@ final class HistoryStoreTests: XCTestCase {
         XCTAssertEqual(callCount, 0)
     }
 
+    /// Taking the lock makes the folder's log directory, and with it a new, empty folder where the
+    /// person's library used to be (chronoframe-planning#168).
+    func testReadingHistoryOfADeletedFolderDoesNotMakeItAgain() async throws {
+        let parent = FileManager.default.temporaryDirectory
+            .appendingPathComponent("HistoryDeleted-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let library = parent.appendingPathComponent("Library", isDirectory: true)
+        let store = HistoryStore()
+
+        await store.refresh(destinationRoot: library.path)
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: library.path))
+        XCTAssertTrue(store.entries.isEmpty)
+        XCTAssertNil(store.lastRefreshError)
+    }
+
     func testChangingArchiveClearsPreviousSnapshot() {
         let entry = RunHistoryEntry(kind: .runLog, title: "Old", path: "/old/log", createdAt: .now)
         let store = HistoryStore(entries: [entry], destinationRoot: "/old")
