@@ -283,6 +283,20 @@ final class LivePathPlannerNamingTests: XCTestCase {
         XCTAssertTrue(existing?.hasSuffix("/Events/2024-05-01_004.jpg") == true, "\(existing ?? "none")")
     }
 
+    func testSourceCacheRowsNeverCountAsDestinationFiles() async throws {
+        let database = try OrganizerDatabase(url: destination.appendingPathComponent(".organize_cache.db"))
+        try database.saveCacheRecords([FileCacheRecord(
+            namespace: .source, path: "/src/2024-01-01_007.jpg",
+            identity: FileIdentity(size: 1, digest: "a"), size: 1, modificationTime: 0
+        )])
+        database.close()
+        try write("new", to: source, "IMG_20240101_010101.jpg")
+
+        let result = try await plan()
+
+        XCTAssertEqual(relativeDestinations(result), ["2024/01/01/2024-01-01_001.jpg"])
+    }
+
     // MARK: - Helpers
 
     private func write(_ contents: String, to folder: URL, _ relativePath: String) throws {
