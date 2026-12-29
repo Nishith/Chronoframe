@@ -149,10 +149,10 @@ final class RunHistoryViewTests: XCTestCase {
         XCTAssertFalse(HistoryFilter.reports.matches(makeEntry(kind: .auditReceipt)))
     }
 
-    private func makeEntry(kind: RunHistoryEntryKind) -> RunHistoryEntry {
+    private func makeEntry(kind: RunHistoryEntryKind, title: String = "Receipt") -> RunHistoryEntry {
         RunHistoryEntry(
             kind: kind,
-            title: "Receipt",
+            title: title,
             path: "/Volumes/Dest/.organize_logs/receipt.json",
             relativePath: ".organize_logs/receipt.json",
             fileSizeBytes: 100,
@@ -223,6 +223,51 @@ final class RunHistoryViewTests: XCTestCase {
 
         let filteredNone = RunHistoryView.filterEntries(allEntries, filter: .all, searchText: "", selectedTimelineMonth: nil)
         XCTAssertEqual(filteredNone.count, 4)
+    }
+
+    /// Report and receipt rows carried the indexer's English `entry.title`
+    /// above a German subtitle (planning#146).
+    func testRowTitleAndOpenLabelAreGermanForFixedKinds() throws {
+        let de = try germanAppBundle()
+        let expected: [(RunHistoryEntryKind, String)] = [
+            (.dryRunReport, "Vorschaubericht"),
+            (.auditReceipt, "Prüfbeleg"),
+            (.dedupeAuditReceipt, "Duplikatbeleg"),
+            (.reorganizeAuditReceipt, "Neuordnungsbeleg"),
+            (.runLog, "Vorgangsprotokoll"),
+            (.queueDatabase, "Warteschlangendatenbank"),
+            (.runOutcome, "Kopierzusammenfassung"),
+        ]
+        for (kind, german) in expected {
+            let entry = makeEntry(kind: kind, title: kind.title)
+            XCTAssertEqual(RunHistoryView.rowTitle(for: entry, bundle: de), german, kind.rawValue)
+            XCTAssertEqual(
+                RunHistoryView.openAccessibilityLabel(for: entry, bundle: de),
+                "\(german) öffnen",
+                kind.rawValue
+            )
+        }
+    }
+
+    /// CSV and JSON files have no fixed name; the row keeps the file's own.
+    func testRowTitleKeepsTheFileNameForCSVAndJSONArtifacts() throws {
+        let de = try germanAppBundle()
+        for kind in [RunHistoryEntryKind.csvArtifact, .jsonArtifact] {
+            let entry = makeEntry(kind: kind, title: "Run Log")
+            XCTAssertEqual(RunHistoryView.rowTitle(for: entry, bundle: de), "Run Log", kind.rawValue)
+            XCTAssertEqual(RunHistoryView.openAccessibilityLabel(for: entry, bundle: de), "Run Log öffnen", kind.rawValue)
+        }
+    }
+
+    func testSearchMatchesTheGermanTitleShownAndStillMatchesEnglish() throws {
+        let de = try germanAppBundle()
+        let entry = makeEntry(kind: .dryRunReport, title: RunHistoryEntryKind.dryRunReport.title)
+        for query in ["vorschaubericht", "Dry Run"] {
+            let found = RunHistoryView.filterEntries(
+                [entry], filter: .all, searchText: query, selectedTimelineMonth: nil, bundle: de
+            )
+            XCTAssertEqual(found, [entry], query)
+        }
     }
 
     /// The reconnect body names the archive folder, so the sentence is a
