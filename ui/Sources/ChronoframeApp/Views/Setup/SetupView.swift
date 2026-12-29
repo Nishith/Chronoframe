@@ -129,7 +129,7 @@ struct SetupView: View {
                                     }
 
                                     if !setupStore.sourcePath.isEmpty {
-                                        SetupContactSheetSection(sourcePath: contactSheetPath, sourceURL: contactSheetURL)
+                                        SetupContactSheetSection(sourcePath: contactSheetPath, sourceURL: contactSheetURL, listedFolderName: contactSheetListedName)
                                     }
 
                                     if screenModel.showsSavedSetupSection {
@@ -189,7 +189,7 @@ struct SetupView: View {
                                 .id("destinationSection")
 
                                 if !setupStore.sourcePath.isEmpty {
-                                    SetupContactSheetSection(sourcePath: contactSheetPath, sourceURL: contactSheetURL)
+                                    SetupContactSheetSection(sourcePath: contactSheetPath, sourceURL: contactSheetURL, listedFolderName: contactSheetListedName)
                                 }
 
                                 if screenModel.showsSavedSetupSection {
@@ -260,6 +260,12 @@ struct SetupView: View {
         .motion(.easeInOut(duration: Motion.Duration.fast), value: isDropTargeted)
     }
 
+    /// The folder the contact sheet read, named only when several items are
+    /// listed; with one, "this folder" is clear.
+    static func contactSheetFolderName(listed: [URL], shown: URL?) -> String? {
+        listed.count > 1 ? shown?.lastPathComponent : nil
+    }
+
     /// A staged source is a manifest directory with nothing to show, so the
     /// contact sheet reads the first listed folder instead.
     private var contactSheetFolder: URL? {
@@ -273,6 +279,10 @@ struct SetupView: View {
 
     private var contactSheetURL: URL? {
         contactSheetFolder ?? setupStore.sourceURL
+    }
+
+    private var contactSheetListedName: String? {
+        Self.contactSheetFolderName(listed: setupStore.sourceItems, shown: contactSheetFolder)
     }
 
     private var dropZone: SetupDropZone {

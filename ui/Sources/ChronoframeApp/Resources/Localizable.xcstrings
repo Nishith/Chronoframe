@@ -14920,7 +14920,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Smart Events in Vorschau vorschlagen"
+            "value" : "Intelligente Ereignisse in der Vorschau vorschlagen"
           }
         }
       }
@@ -23754,6 +23754,23 @@
         }
       }
     },
+    "No photos or videos in “%@” yet. Frames appear here as soon as Chronoframe can see them." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In „%@“ sind noch keine Fotos oder Videos. Sobald Chronoframe welche findet, erscheinen sie hier."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No photos or videos in “%@” yet. Frames appear here as soon as Chronoframe can see them."
+          }
+        }
+      }
+    },
     "No photos or videos in this folder yet. Frames appear here as soon as Chronoframe can see them." : {
       "localizations" : {
         "en" : {
@@ -28678,7 +28695,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kopie"
+            "value" : "Kopiervorgang"
           }
         }
       }
@@ -28694,7 +28711,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kopien"
+            "value" : "Kopiervorgänge"
           }
         }
       }
@@ -34368,7 +34385,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "1 Kopie"
+            "value" : "1 Kopiervorgang"
           }
         }
       }
@@ -34385,7 +34402,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ Kopien"
+            "value" : "%@ Kopiervorgänge"
           }
         }
       }
@@ -34521,7 +34538,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Archivübersicht: %1$@ archiviert in %2$@."
+            "value" : "Archivübersicht: %1$@ archiviert, %2$@."
           }
         }
       }
@@ -34555,7 +34572,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zeitleiste mit %1$@ %2$@. Keine Auswahl."
+            "value" : "Zeitleiste: %1$@ %2$@. Keine Auswahl."
           }
         }
       }

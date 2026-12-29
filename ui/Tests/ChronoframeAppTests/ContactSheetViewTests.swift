@@ -125,6 +125,25 @@ final class ContactSheetViewTests: XCTestCase {
         )
     }
 
+    /// With several folders only the first listed one is read, so "this folder"
+    /// pointed at nothing; the message names it instead.
+    func testEmptyResultMessageNamesTheFolderItReadWhenSeveralAreListed() throws {
+        XCTAssertEqual(
+            ContactSheetLayout.emptyResultMessage(foundMediaCount: 0, listedFolderName: "Trips"),
+            "No photos or videos in “Trips” yet. Frames appear here as soon as Chronoframe can see them."
+        )
+        XCTAssertEqual(
+            ContactSheetLayout.emptyResultMessage(foundMediaCount: 0, listedFolderName: "Reisen", bundle: try germanAppBundle()),
+            "In „Reisen“ sind noch keine Fotos oder Videos. Sobald Chronoframe welche findet, erscheinen sie hier."
+        )
+        let folder = URL(fileURLWithPath: "/Volumes/Card/Trips", isDirectory: true)
+        let other = URL(fileURLWithPath: "/Volumes/Card/Home", isDirectory: true)
+        XCTAssertEqual(SetupView.contactSheetFolderName(listed: [folder, other], shown: folder), "Trips")
+        XCTAssertNil(SetupView.contactSheetFolderName(listed: [folder], shown: folder), "one folder is \"this folder\"")
+        XCTAssertNil(SetupView.contactSheetFolderName(listed: [], shown: folder))
+        XCTAssertNil(SetupView.contactSheetFolderName(listed: [folder, other], shown: nil))
+    }
+
     /// A count of 1 says "a preview … for it", and a large count gets the
     /// locale's grouping like every other count in the app.
     func testEmptyResultMessageSingularAndGroupedCounts() throws {

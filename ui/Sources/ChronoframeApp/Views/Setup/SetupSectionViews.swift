@@ -111,6 +111,7 @@ struct SetupHeroSection: View {
 struct SetupContactSheetSection: View {
     let sourcePath: String
     let sourceURL: URL?
+    var listedFolderName: String? = nil
 
     var body: some View {
         MeridianSurfaceCard(style: .standard) {
@@ -122,7 +123,7 @@ struct SetupContactSheetSection: View {
                         : "The first photos Chronoframe found in your folders."
                 )
 
-                ContactSheetView(sourcePath: sourcePath, sourceURL: sourceURL)
+                ContactSheetView(sourcePath: sourcePath, sourceURL: sourceURL, listedFolderName: listedFolderName)
             }
         }
     }
