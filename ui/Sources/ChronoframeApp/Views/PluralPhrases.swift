@@ -328,6 +328,6 @@ enum PluralPhrases {
     private static func phrase(_ count: Int, one: String, other: String, locale: Locale? = nil, bundle: Bundle) -> String {
         count == 1
             ? AppLocalization.string(one, bundle: bundle)
-            : AppLocalization.format(other, count.formatted(.number.locale(locale ?? .current)), bundle: bundle)
+            : AppLocalization.format(other, CountText.string(count, locale: locale ?? .current), bundle: bundle)
     }
 }

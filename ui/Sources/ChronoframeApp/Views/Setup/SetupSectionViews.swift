@@ -211,6 +211,7 @@ struct SetupSavedSetupSection: View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
                 Button("Refresh Profiles", action: refreshProfiles)
+                    .disabled(!model.canChangeSetup)
                 Button("Manage Profiles", action: openProfiles)
 
                 if setupStore.usingProfile {
@@ -220,6 +221,7 @@ struct SetupSavedSetupSection: View {
 
             Menu("Profile Actions") {
                 Button("Refresh Profiles", action: refreshProfiles)
+                    .disabled(!model.canChangeSetup)
                 Button("Manage Profiles", action: openProfiles)
 
                 if setupStore.usingProfile {
@@ -295,7 +297,7 @@ struct SetupSourceStepSection: View {
                             accessibilityIdentifier: "chooseSourceButton",
                             action: chooseSource
                         )
-                            .disabled(model.context.isRunInProgress)
+                            .disabled(!model.canChangeSetup)
                             .accessibilityIdentifier(AccessibilityIdentifiers.chooseSourceButton)
                             .accessibilityHint("Opens a folder picker. You can pick more than one folder.")
                     }
@@ -500,6 +502,7 @@ struct SetupDestinationStepSection: View {
                                 accessibilityIdentifier: "chooseDestinationButton",
                                 action: chooseDestination
                             )
+                                .disabled(!model.canChangeSetup)
                                 .accessibilityIdentifier(AccessibilityIdentifiers.chooseDestinationButton)
                                 .accessibilityHint("Opens a folder picker to choose where the organized copies go")
                         }
@@ -516,6 +519,7 @@ struct SetupDestinationStepSection: View {
                                 accessibilityIdentifier: "chooseDestinationButton",
                                 action: chooseDestination
                             )
+                                .disabled(!model.canChangeSetup)
                                 .accessibilityIdentifier(AccessibilityIdentifiers.chooseDestinationButton)
                                 .accessibilityHint("Opens a folder picker to choose where the organized copies go")
                         }
@@ -610,7 +614,6 @@ struct SetupReadinessSection: View {
     let model: SetupScreenModel
     let preview: () -> Void
     let openSettings: () -> Void
-    let isRunInProgress: Bool
 
     @State private var showsSafetyDetails = false
 
@@ -678,7 +681,7 @@ struct SetupReadinessSection: View {
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent)
-        .disabled(!model.canStartRun || isRunInProgress || model.context.isCheckingSourceFolders)
+        .disabled(!model.canPreview || model.context.isCheckingSourceFolders)
         .accessibilityIdentifier(AccessibilityIdentifiers.previewButton)
         .accessibilityLabel("Preview plan")
         .accessibilityHint(previewHint)

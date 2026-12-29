@@ -148,7 +148,7 @@ struct PreviewReviewPanel: View {
         } label: {
             Label("Rebuild Preview", systemImage: "arrow.triangle.2.circlepath")
         }
-        .disabled(!appState.canStartRun)
+        .disabled(!appState.canPreview)
 
         Button {
             isShowingFixClock = true

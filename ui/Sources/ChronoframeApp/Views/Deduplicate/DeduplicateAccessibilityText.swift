@@ -109,21 +109,28 @@ enum DeduplicateAccessibilityText {
         }
     }
 
-    static func suggestedKeeperName(in cluster: DuplicateCluster) -> String? {
-        guard let keeperID = cluster.suggestedKeeperIDs.first,
-              let keeper = cluster.members.first(where: { $0.id == keeperID }) else {
+    /// `isSuggestedKeeper` is the review's own answer (`DeduplicateSessionStore.isSuggestedKeeper`),
+    /// so VoiceOver names the file the star is on.
+    static func suggestedKeeperName(
+        in cluster: DuplicateCluster,
+        isSuggestedKeeper: (PhotoCandidate) -> Bool
+    ) -> String? {
+        guard let keeper = cluster.members.first(where: isSuggestedKeeper) else {
             return nil
         }
         return AccessibilityPathFormatter.formatFilename(URL(fileURLWithPath: keeper.path).lastPathComponent)
     }
 
-    static func clusterRowLabel(cluster: DuplicateCluster) -> String {
+    static func clusterRowLabel(
+        cluster: DuplicateCluster,
+        isSuggestedKeeper: (PhotoCandidate) -> Bool
+    ) -> String {
         var parts: [String] = [
             String(localized: "\(AppLocalization.string(cluster.kind.title)) group", bundle: .module),
             memberCountPhrase(cluster),
             String(localized: "\(String(confidenceLabel(cluster.annotation?.confidence))) confidence", bundle: .module)
         ]
-        if let keeper = suggestedKeeperName(in: cluster) {
+        if let keeper = suggestedKeeperName(in: cluster, isSuggestedKeeper: isSuggestedKeeper) {
             parts.append(String(localized: "suggested keeper \(String(keeper))", bundle: .module))
         }
         if let annotation = cluster.annotation, annotation.videoEvidence != nil {
@@ -150,14 +157,15 @@ enum DeduplicateAccessibilityText {
     static func rapidTriageLabel(
         cluster: DuplicateCluster,
         currentIndex: Int,
-        totalCount: Int
+        totalCount: Int,
+        isSuggestedKeeper: (PhotoCandidate) -> Bool
     ) -> String {
         var parts = [
             String(localized: "Group \(String(currentIndex + 1)) of \(String(totalCount))", bundle: .module),
             memberCountPhrase(cluster),
             String(localized: "\(String(confidenceLabel(cluster.annotation?.confidence))) confidence", bundle: .module)
         ]
-        if let keeper = suggestedKeeperName(in: cluster) {
+        if let keeper = suggestedKeeperName(in: cluster, isSuggestedKeeper: isSuggestedKeeper) {
             parts.append(String(localized: "suggested keeper \(String(keeper))", bundle: .module))
         }
         if let annotation = cluster.annotation, annotation.videoEvidence != nil {

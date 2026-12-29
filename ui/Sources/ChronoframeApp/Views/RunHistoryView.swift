@@ -37,10 +37,7 @@ enum HistoryFilter: String, CaseIterable, Identifiable {
         case .reports:
             return entry.kind == .dryRunReport || entry.kind == .csvArtifact || entry.kind == .runOutcome
         case .receipts:
-            return entry.kind == .auditReceipt
-                || entry.kind == .dedupeAuditReceipt
-                || entry.kind == .reorganizeAuditReceipt
-                || entry.kind == .jsonArtifact
+            return entry.kind.isRunReceipt || entry.kind == .jsonArtifact
         case .logs:
             return entry.kind == .runLog || entry.kind == .queueDatabase
         case .other:
@@ -55,10 +52,7 @@ enum HistoryFilter: String, CaseIterable, Identifiable {
         case .reports:
             return entry.kind == .dryRunReport || entry.kind == .csvArtifact || entry.kind == .runOutcome
         case .receipts:
-            return entry.kind == .auditReceipt
-                || entry.kind == .dedupeAuditReceipt
-                || entry.kind == .reorganizeAuditReceipt
-                || entry.kind == .jsonArtifact
+            return entry.kind.isRunReceipt || entry.kind == .jsonArtifact
         case .logs:
             return entry.kind == .runLog || entry.kind == .queueDatabase
         }
@@ -543,11 +537,7 @@ struct RunHistoryView: View {
 
     private var filteredRecoveryReceipts: [RunHistoryEntry] {
         historyStore.entries
-            .filter {
-                $0.kind == .auditReceipt
-                    || $0.kind == .dedupeAuditReceipt
-                    || $0.kind == .reorganizeAuditReceipt
-            }
+            .filter(\.kind.isRunReceipt)
             .sorted { $0.createdAt > $1.createdAt }
     }
 
@@ -824,7 +814,7 @@ struct RunHistoryView: View {
                 .frame(width: 20, alignment: .leading)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(entry.title)
+                Text(verbatim: Self.rowTitle(for: entry))
                     .scaledFont(.body)
                     .fontWeight(.medium)
                     .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
@@ -866,7 +856,7 @@ struct RunHistoryView: View {
                 .frame(maxWidth: 260, alignment: .trailing)
 
             Button("Open") {
-                if entry.kind == .auditReceipt || entry.kind == .dedupeAuditReceipt || entry.kind == .reorganizeAuditReceipt {
+                if entry.kind.isRunReceipt {
                     selectedReceiptEntry = entry
                 } else if entry.kind == .runOutcome {
                     selectedOutcomeEntry = entry
@@ -876,7 +866,7 @@ struct RunHistoryView: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
-            .accessibilityLabel("Open \(entry.title)")
+            .accessibilityLabel(Text(verbatim: Self.openAccessibilityLabel(for: entry)))
             .accessibilityIdentifier(AccessibilityIdentifiers.openArtifact(entry.id))
 
             Menu {
@@ -891,8 +881,7 @@ struct RunHistoryView: View {
                 ShareLink(item: RunArtifactShare.fileURL(for: entry)) {
                     Text("Share…")
                 }
-                if Self.offersUndo(for: entry),
-                   entry.kind == .auditReceipt || entry.kind == .dedupeAuditReceipt || entry.kind == .reorganizeAuditReceipt {
+                if Self.offersUndo(for: entry), entry.kind.isRunReceipt {
                     Divider()
                     Button("Undo…") {
                         pendingRevertEntry = entry
@@ -914,7 +903,7 @@ struct RunHistoryView: View {
             .fixedSize()
             .accessibilityActionsMenu(
                 labelTemplate: "Actions for %@",
-                subject: entry.title,
+                subject: Self.rowTitle(for: entry),
                 hint: "Reveal, undo, or move this file to Trash."
             )
         }
@@ -931,11 +920,28 @@ struct RunHistoryView: View {
         )
     }
 
+    /// The name a History row shows. The fixed kinds use the translated kind
+    /// title (`entry.title` is English); CSV and JSON files keep the title
+    /// made from their file name.
+    static func rowTitle(for entry: RunHistoryEntry, bundle: Bundle = AppLocalization.resourceBundle) -> String {
+        switch entry.kind {
+        case .csvArtifact, .jsonArtifact:
+            return entry.title
+        case .dryRunReport, .auditReceipt, .dedupeAuditReceipt, .reorganizeAuditReceipt, .runLog, .queueDatabase, .runOutcome:
+            return AppLocalization.string(entry.kind.title, bundle: bundle)
+        }
+    }
+
+    static func openAccessibilityLabel(for entry: RunHistoryEntry, bundle: Bundle = AppLocalization.resourceBundle) -> String {
+        AppLocalization.format("Open %@", rowTitle(for: entry, bundle: bundle), bundle: bundle)
+    }
+
     static func filterEntries(
         _ entries: [RunHistoryEntry],
         filter: HistoryFilter,
         searchText: String,
-        selectedTimelineMonth: String?
+        selectedTimelineMonth: String?,
+        bundle: Bundle = AppLocalization.resourceBundle
     ) -> [RunHistoryEntry] {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM"
@@ -950,6 +956,7 @@ struct RunHistoryView: View {
                 return entry.title.lowercased().contains(query)
                     || entry.relativePath.lowercased().contains(query)
                     || entry.kind.title.lowercased().contains(query)
+                    || AppLocalization.string(entry.kind.title, bundle: bundle).lowercased().contains(query)
             }
             .filter { entry in
                 guard let monthFilter = selectedTimelineMonth else { return true }
@@ -1126,7 +1133,7 @@ struct ReceiptDetailSheet: View {
                                 Spacer()
 
                                 if let size = item.sizeBytes {
-                                    Text(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
+                                    Text(ByteSizeText.string(size))
                                         .font(.caption)
                                         .foregroundStyle(DesignTokens.ColorSystem.captionText)
                                 }

@@ -197,7 +197,7 @@ struct RunHeroSection: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(!appState.canStartRun)
+            .disabled(!appState.canPreview)
             .accessibilityHint(appState.canStartRun ? "Builds the plan without copying anything" : "Choose your folders first")
 
         case .transfer:
@@ -227,7 +227,7 @@ struct RunHeroSection: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(appState.runSessionStore.isCancelling)
+            .disabled(!appState.canStopRun)
             .accessibilityHint("Stops now. Files already copied stay in place")
 
         case .openDestination:
@@ -266,7 +266,7 @@ struct RunProgressSurface: View {
             VStack(alignment: .leading, spacing: 12) {
                 if isCopying {
                     HStack(alignment: .lastTextBaseline, spacing: 8) {
-                        Text(model.context.metrics.copiedCount.formatted())
+                        Text(CountText.string(model.context.metrics.copiedCount))
                             .scaledFont(.display)
                             .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
                             .contentTransition(.numericText())
@@ -405,32 +405,32 @@ struct RunTickerSection: View {
         return [
             TickerRow.Entry(
                 id: "discovered",
-                value: metrics.discoveredCount.formatted(),
+                value: CountText.string(metrics.discoveredCount),
                 label: "found",
                 tone: .neutral
             ),
             TickerRow.Entry(
                 id: "planned",
-                value: metrics.plannedCount.formatted(),
+                value: CountText.string(metrics.plannedCount),
                 label: model.toCopyTickerLabel,
                 tone: .neutral,
                 isVerbatimLabel: true
             ),
             TickerRow.Entry(
                 id: "copied",
-                value: metrics.copiedCount.formatted(),
+                value: CountText.string(metrics.copiedCount),
                 label: "copied",
                 tone: .success
             ),
             TickerRow.Entry(
                 id: "already",
-                value: metrics.alreadyInDestinationCount.formatted(),
+                value: CountText.string(metrics.alreadyInDestinationCount),
                 label: "already there",
                 tone: .neutral
             ),
             TickerRow.Entry(
                 id: "duplicates",
-                value: metrics.duplicateCount.formatted(),
+                value: CountText.string(metrics.duplicateCount),
                 label: "exact copies",
                 tone: metrics.duplicateCount > 0 ? .warning : .neutral
             ),

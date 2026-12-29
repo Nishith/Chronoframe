@@ -144,6 +144,13 @@ struct ClusterListPane: View {
         DedupeClusterConfidenceFilter.filtered(clusters, by: filter).count
     }
 
+    private func rowLabel(for cluster: DuplicateCluster) -> String {
+        DeduplicateAccessibilityText.clusterRowLabel(
+            cluster: cluster,
+            isSuggestedKeeper: { sessionStore.isSuggestedKeeper($0, in: cluster) }
+        )
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if let videoAnalysisNote {
@@ -193,27 +200,27 @@ struct ClusterListPane: View {
             .listStyle(.sidebar)
             .accessibilityRotor(LocalizedStringKey("Safe Matches")) {
                 ForEach(filteredClusters.filter { ($0.annotation?.confidence ?? .medium) == .high }) { cluster in
-                    AccessibilityRotorEntry(DeduplicateAccessibilityText.clusterRowLabel(cluster: cluster), id: cluster.id)
+                    AccessibilityRotorEntry(rowLabel(for: cluster), id: cluster.id)
                 }
             }
             .accessibilityRotor(LocalizedStringKey("Check Matches")) {
                 ForEach(filteredClusters.filter { ($0.annotation?.confidence ?? .medium) == .medium }) { cluster in
-                    AccessibilityRotorEntry(DeduplicateAccessibilityText.clusterRowLabel(cluster: cluster), id: cluster.id)
+                    AccessibilityRotorEntry(rowLabel(for: cluster), id: cluster.id)
                 }
             }
             .accessibilityRotor(LocalizedStringKey("Risky Matches")) {
                 ForEach(filteredClusters.filter { ($0.annotation?.confidence ?? .medium) == .low }) { cluster in
-                    AccessibilityRotorEntry(DeduplicateAccessibilityText.clusterRowLabel(cluster: cluster), id: cluster.id)
+                    AccessibilityRotorEntry(rowLabel(for: cluster), id: cluster.id)
                 }
             }
             .accessibilityRotor(LocalizedStringKey("Exact Duplicates")) {
                 ForEach(filteredClusters.filter { $0.kind == .exactDuplicate }) { cluster in
-                    AccessibilityRotorEntry(DeduplicateAccessibilityText.clusterRowLabel(cluster: cluster), id: cluster.id)
+                    AccessibilityRotorEntry(rowLabel(for: cluster), id: cluster.id)
                 }
             }
             .accessibilityRotor(LocalizedStringKey("Look-alikes")) {
                 ForEach(filteredClusters.filter { $0.kind != .exactDuplicate }) { cluster in
-                    AccessibilityRotorEntry(DeduplicateAccessibilityText.clusterRowLabel(cluster: cluster), id: cluster.id)
+                    AccessibilityRotorEntry(rowLabel(for: cluster), id: cluster.id)
                 }
             }
         }
@@ -332,7 +339,10 @@ private struct ClusterRow: View {
             Button("Delete All in Group", role: .destructive) { onDeleteAll() }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(DeduplicateAccessibilityText.clusterRowLabel(cluster: cluster))
+        .accessibilityLabel(DeduplicateAccessibilityText.clusterRowLabel(
+            cluster: cluster,
+            isSuggestedKeeper: isSuggestedKeeper
+        ))
         .accessibilityValue(DeduplicateAccessibilityText.clusterRowValue(
             cluster: cluster,
             isApproved: isApproved,

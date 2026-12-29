@@ -133,7 +133,7 @@ final class AppState: ObservableObject {
         },
         isRunActive: { [weak self] in
             guard let self else { return false }
-            return self.runSessionStore.isRunning || self.runSessionStore.isCancelling
+            return self.isRunInProgress
         },
         isImportPending: { [weak self] in
             guard let self else { return false }
@@ -603,10 +603,12 @@ final class AppState: ObservableObject {
     /// Whether Setup's own folders can be previewed or copied. An import carries
     /// its own source, so this is separate from `canStartRun`.
     var canStartSetupRun: Bool {
-        setupStore.usingProfile
-            || (!setupStore.sourcePath.isEmpty
-                && !setupStore.destinationPath.isEmpty
-                && setupStore.blockingUnreachableSources.isEmpty)
+        CommandEnablement.hasRunnableFolders(
+            usingProfile: setupStore.usingProfile,
+            sourcePath: setupStore.sourcePath,
+            destinationPath: setupStore.destinationPath,
+            hasUnreachableSource: !setupStore.blockingUnreachableSources.isEmpty
+        )
     }
 
     /// Why Setup's folders can't be previewed or copied: a listed folder can't

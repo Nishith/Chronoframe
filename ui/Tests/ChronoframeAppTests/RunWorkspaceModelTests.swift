@@ -514,9 +514,9 @@ final class RunWorkspaceModelTests: XCTestCase {
         XCTAssertEqual(model.problemCountText, "12,400")
 
         let german = Locale(identifier: "de_DE")
-        XCTAssertEqual(RunWorkspaceModel.countText(10_100, locale: german), "10.100")
-        XCTAssertEqual(RunWorkspaceModel.countText(10_100, locale: Locale(identifier: "en_US")), "10,100")
-        XCTAssertEqual(RunWorkspaceModel.countText(999, locale: german), "999")
+        XCTAssertEqual(CountText.string(10_100, locale: german), "10.100")
+        XCTAssertEqual(CountText.string(10_100, locale: Locale(identifier: "en_US")), "10,100")
+        XCTAssertEqual(CountText.string(999, locale: german), "999")
     }
 
     /// The Review tiles read "20.0K" under tiles that read "20,000"
