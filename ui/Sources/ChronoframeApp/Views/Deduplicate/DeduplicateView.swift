@@ -949,7 +949,11 @@ struct DeduplicateView: View {
     // MARK: - Completed
 
     private var completedView: some View {
-        let copy = Self.completedStatusCopy(for: sessionStore.commitSummary, deferredFileCount: sessionStore.freeBatchDeferredFileCount)
+        let copy = Self.completedStatusCopy(
+            for: sessionStore.commitSummary,
+            deferredFileCount: sessionStore.freeBatchDeferredFileCount,
+            recordIsIncomplete: sessionStore.commitRecordIsIncomplete
+        )
         return DeduplicateStatusView(
             style: .success,
             title: String(localized: "Deduplicate complete", bundle: .module),
@@ -1326,7 +1330,9 @@ extension DeduplicateView {
         return String(localized: "≈ \(formattedBytes) recoverable", bundle: .module)
     }
 
-    static func completedStatusCopy(for summary: DeduplicateCommitSummary?, deferredFileCount: Int? = nil) -> DeduplicateStatusCopy {
+    static func completedStatusCopy(
+        for summary: DeduplicateCommitSummary?, deferredFileCount: Int? = nil, recordIsIncomplete: Bool = false
+    ) -> DeduplicateStatusCopy {
         guard let summary else {
             return DeduplicateStatusCopy(message: nil, warning: nil)
         }
@@ -1334,7 +1340,9 @@ extension DeduplicateView {
         let moved = summary.deletedCount == 1
             ? String(localized: "Moved 1 file to Trash", bundle: .module)
             : String(localized: "Moved \(summary.deletedCount) files to Trash", bundle: .module)
-        let failed = summary.failedCount == 1
+        let failed = recordIsIncomplete
+            ? String(localized: "The record of this cleanup could not be completed, so some files may need your attention. Open History to check.", bundle: .module)
+            : summary.failedCount == 1
             ? String(localized: "1 item could not be moved to the Trash and was not deleted.", bundle: .module)
             : String(localized: "\(summary.failedCount) items could not be moved to the Trash and were not deleted.", bundle: .module)
         let recovered = String(localized: "\(moved) · \(DeduplicateByteCount.string(summary.bytesReclaimed)) recoverable", bundle: .module)
@@ -1342,7 +1350,7 @@ extension DeduplicateView {
             message: (deferredFileCount ?? 0) > 0
                 ? recovered + "\n" + DeduplicateFooterCopy.waitingLine(deferredFileCount: deferredFileCount ?? 0)
                 : recovered,
-            warning: summary.failedCount > 0
+            warning: summary.failedCount > 0 || recordIsIncomplete
                 ? failed
                 : nil
         )

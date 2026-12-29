@@ -767,6 +767,23 @@
         }
       }
     },
+    "The record of this cleanup could not be completed, so some files may need your attention. Open History to check." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Beleg für diese Bereinigung konnte nicht vollständig gespeichert werden. Einige Dateien brauchen eventuell deine Aufmerksamkeit. Öffne den Verlauf, um das zu prüfen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The record of this cleanup could not be completed, so some files may need your attention. Open History to check."
+          }
+        }
+      }
+    },
     "1 item could not be restored and was left as it is." : {
       "extractionState" : "manual",
       "localizations" : {

@@ -57,6 +57,9 @@ public final class DeduplicateSessionStore: ObservableObject {
         didSet { cachedReviewedPlan = nil }
     }
     @Published public private(set) var commitSummary: DeduplicateCommitSummary?
+    /// The engine could not save the record of this cleanup. Its failure count then includes the
+    /// record, so it is not a count of files that were not moved.
+    @Published public private(set) var commitRecordIsIncomplete = false
     /// Called once a restore's stream has ended, so the folder lock is released
     /// and History can be read again. nil by default.
     public var onRevertFinished: (@MainActor () -> Void)?
@@ -652,6 +655,7 @@ public final class DeduplicateSessionStore: ObservableObject {
         cancelStream()
         self.securityScope = securityScope
         commitSummary = nil
+        commitRecordIsIncomplete = false
         lastRefusal = nil
         isHandlingRevert = false
         // Reset progress counters so the committing status view starts at a
@@ -1353,6 +1357,7 @@ public final class DeduplicateSessionStore: ObservableObject {
             // End-of-run finalize failure. Surfaces once per run with
             // no per-item path attached.
             issues.append(DeduplicateIssue(severity: .error, message: message))
+            commitRecordIsIncomplete = true
         case let .complete(summary):
             discardUndoHistory()
             commitSummary = summary

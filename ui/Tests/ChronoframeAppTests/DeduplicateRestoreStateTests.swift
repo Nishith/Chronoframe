@@ -65,6 +65,34 @@ final class DeduplicateRestoreStateTests: XCTestCase {
         )
     }
 
+    /// When the record of a cleanup could not be saved, the engine's failure count is not a count of
+    /// files that stayed where they were, and History does have the unfinished record (planning#142).
+    func testAnUnsavedCleanupRecordIsNotReportedAsFilesThatDidNotMove() async throws {
+        let engine = RestoreStreamDeduplicateEngine()
+        let store = DeduplicateSessionStore(engine: engine)
+        let configuration = DeduplicateConfiguration(destinationPath: "/tmp/dedupe-commit")
+
+        store.commitReviewed(configuration: configuration)
+        engine.commitContinuation?.yield(.criticalReceiptFailure(errorMessage: "disk full"))
+        engine.commitContinuation?.yield(.complete(summary(restored: 3, failed: 1)))
+        engine.commitContinuation?.finish()
+        for _ in 0..<200 where store.status != .completed { try await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertEqual(store.status, .completed)
+        XCTAssertTrue(store.commitRecordIsIncomplete)
+
+        let copy = DeduplicateView.completedStatusCopy(
+            for: store.commitSummary, recordIsIncomplete: store.commitRecordIsIncomplete
+        )
+        let expected = "The record of this cleanup could not be completed, so some files may need your attention. Open History to check."
+        XCTAssertEqual(copy.warning, expected)
+        XCTAssertNotEqual(
+            try germanAppBundle().localizedString(forKey: expected, value: nil, table: nil), expected
+        )
+
+        store.commitReviewed(configuration: configuration)
+        XCTAssertFalse(store.commitRecordIsIncomplete, "the next cleanup starts clean")
+    }
+
     func testCommitTellsItsOwnerWhenTheStreamHasEnded() async throws {
         let engine = RestoreStreamDeduplicateEngine()
         let store = DeduplicateSessionStore(engine: engine)
