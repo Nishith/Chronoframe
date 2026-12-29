@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 // MARK: - Plan model
@@ -158,15 +159,42 @@ public enum ReorganizeExecutorError: LocalizedError, Equatable {
 
 // MARK: - Executor
 
+/// Only the selected root may be a link. Resolve each descendant relative
+/// to a held directory and use the same parent for hashing and renaming.
+struct ReorganizeLocation {
+    let path: String
+    let parent: TransferDirectory
+    var name: String { (path as NSString).lastPathComponent }
+
+    init(_ path: String, in library: TransferDestination, createParent: Bool) throws {
+        guard let parent = try library.parent(of: path, create: createParent) else { throw POSIXError(.ENOENT) }
+        self.parent = parent
+        self.path = path
+    }
+
+    func checkParent(in library: TransferDestination) throws {
+        guard let current = try library.parent(of: path, create: false),
+              parent.sameDirectory(as: current) else { throw POSIXError(.ENOENT) }
+    }
+
+    func exclusiveRename(to destination: ReorganizeLocation) -> Int32 {
+        renameatx_np(parent.fd, name, destination.parent.fd, destination.name, UInt32(RENAME_EXCL)) == 0 ? 0 : errno
+    }
+
+    func moveClaimingName(to destination: ReorganizeLocation) throws {
+        try TransferExecutor().renameClaimingDestination(
+            from: name, to: destination.name, directory: destination.parent.fd, sourceDirectory: parent.fd
+        )
+    }
+}
+
 protocol ReorganizeFileOperations: Sendable {
     func fileExists(atPath path: String) -> Bool
     func fileExists(atPath path: String, isDirectory: UnsafeMutablePointer<ObjCBool>?) -> Bool
     func createDirectory(at url: URL, withIntermediateDirectories createIntermediates: Bool) throws
-    func moveItem(at sourceURL: URL, to destinationURL: URL) throws
-    /// `renamex_np(from, to, RENAME_EXCL)`: returns 0, or the errno on failure.
-    func exclusiveRename(from sourcePath: String, to destinationPath: String) -> Int32
-    func contentsOfDirectory(atPath path: String) throws -> [String]
-    func removeItem(at url: URL) throws
+    func moveItem(at source: ReorganizeLocation, to destination: ReorganizeLocation) throws
+    /// Returns 0, or the errno on failure.
+    func exclusiveRename(from source: ReorganizeLocation, to destination: ReorganizeLocation) -> Int32
     func enumerator(
         at url: URL,
         includingPropertiesForKeys keys: [URLResourceKey]?,
@@ -187,20 +215,12 @@ private struct FileManagerReorganizeFileOperations: ReorganizeFileOperations {
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: createIntermediates)
     }
 
-    func moveItem(at sourceURL: URL, to destinationURL: URL) throws {
-        try FileManager.default.moveItem(at: sourceURL, to: destinationURL)
+    func moveItem(at source: ReorganizeLocation, to destination: ReorganizeLocation) throws {
+        try source.moveClaimingName(to: destination)
     }
 
-    func exclusiveRename(from sourcePath: String, to destinationPath: String) -> Int32 {
-        TransferExecutor.systemExclusiveRename(from: sourcePath, to: destinationPath) == 0 ? 0 : errno
-    }
-
-    func contentsOfDirectory(atPath path: String) throws -> [String] {
-        try FileManager.default.contentsOfDirectory(atPath: path)
-    }
-
-    func removeItem(at url: URL) throws {
-        try FileManager.default.removeItem(at: url)
+    func exclusiveRename(from source: ReorganizeLocation, to destination: ReorganizeLocation) -> Int32 {
+        source.exclusiveRename(to: destination)
     }
 
     func enumerator(
@@ -251,15 +271,16 @@ public struct ReorganizeExecutor: Sendable {
         case atomicNoReplaceUnsupportedRemote
     }
 
-    /// Moves a file into place without ever replacing an existing name (INV-28). Uses
-    /// `renamex_np(RENAME_EXCL)`; a filesystem without it falls back to the `fileExists` check plus
-    /// `moveItem` on a local destination only. Any other errno is thrown as a POSIX error.
+    /// Both rename paths use only the held parent descriptors. On a local
+    /// filesystem lacking RENAME_EXCL, claim the destination name first.
     private func moveWithoutReplacing(
-        from sourceURL: URL,
-        to destinationURL: URL,
+        from source: ReorganizeLocation,
+        to path: String,
+        in library: TransferDestination,
         policy: NASRemoteCopyPolicy
     ) throws -> MoveOutcome {
-        let code = fileOperations.exclusiveRename(from: sourceURL.path, to: destinationURL.path)
+        let destination = try ReorganizeLocation(path, in: library, createParent: true)
+        let code = fileOperations.exclusiveRename(from: source, to: destination)
         switch code {
         case 0:
             return .moved
@@ -267,9 +288,18 @@ public struct ReorganizeExecutor: Sendable {
             return .destinationExists
         case ENOTSUP, EINVAL:
             if policy.isRemote { return .atomicNoReplaceUnsupportedRemote }
-            guard !fileOperations.fileExists(atPath: destinationURL.path) else { return .destinationExists }
-            try fileOperations.moveItem(at: sourceURL, to: destinationURL)
-            return .moved
+            try source.checkParent(in: library)
+            try destination.checkParent(in: library)
+            var info = stat()
+            guard fstatat(destination.parent.fd, destination.name, &info, AT_SYMLINK_NOFOLLOW) != 0 else {
+                return .destinationExists
+            }
+            do {
+                try fileOperations.moveItem(at: source, to: destination)
+                return .moved
+            } catch let error as NSError where error.domain == NSPOSIXErrorDomain && error.code == EEXIST {
+                return .destinationExists
+            }
         default:
             throw POSIXError(POSIXErrorCode(rawValue: code) ?? .EIO)
         }
@@ -403,6 +433,7 @@ public struct ReorganizeExecutor: Sendable {
         var failedCount = 0
         let rootURL = URL(fileURLWithPath: plan.destinationRoot, isDirectory: true).standardizedFileURL
         let policy = remotePolicyProvider(rootURL)
+        let library = try TransferDestination(rootURL: rootURL)
         let logsDirectoryURL = rootURL.appendingPathComponent(
             EngineArtifactLayout.chronoframeDefault.logsDirectoryName,
             isDirectory: true
@@ -434,7 +465,8 @@ public struct ReorganizeExecutor: Sendable {
                 continue
             }
             do {
-                let identity = try hasher.hashIdentity(at: sourceURL)
+                let source = try ReorganizeLocation(move.sourcePath, in: library, createParent: false)
+                let identity = try source.parent.identity(of: source.path, using: hasher)
                 executableMoves.append(move)
                 receiptItems.append(
                     ReorganizeAuditReceipt.Item(
@@ -481,10 +513,10 @@ public struct ReorganizeExecutor: Sendable {
             }
 
             let sourceURL = URL(fileURLWithPath: move.sourcePath)
-            let destinationURL = URL(fileURLWithPath: move.destinationPath)
 
             do {
-                let liveHash = try hasher.hashIdentity(at: sourceURL)
+                let source = try ReorganizeLocation(move.sourcePath, in: library, createParent: false)
+                let liveHash = try source.parent.identity(of: source.path, using: hasher)
                 guard liveHash.rawValue == receiptItems[index].hash else {
                     skippedCount += 1
                     receiptItems[index].mutationState = .skipped
@@ -495,11 +527,7 @@ public struct ReorganizeExecutor: Sendable {
                     observer.onTaskProgress(movedCount + skippedCount + failedCount, plan.moves.count)
                     continue
                 }
-                try fileOperations.createDirectory(
-                    at: destinationURL.deletingLastPathComponent(),
-                    withIntermediateDirectories: true
-                )
-                switch try moveWithoutReplacing(from: sourceURL, to: destinationURL, policy: policy) {
+                switch try moveWithoutReplacing(from: source, to: move.destinationPath, in: library, policy: policy) {
                 case .moved:
                     break
                 case .destinationExists:
@@ -532,13 +560,11 @@ public struct ReorganizeExecutor: Sendable {
                     )
                 }
 
-                // Best-effort empty-directory cleanup.
+                // Remove only an empty directory below the held root, never
+                // a link or anything reached through a substituted ancestor.
                 let parentURL = sourceURL.deletingLastPathComponent()
-                if Self.isContained(parentURL, in: rootURL),
-                   let contents = try? fileOperations.contentsOfDirectory(
-                    atPath: parentURL.path
-                ), contents.isEmpty {
-                    try? fileOperations.removeItem(at: parentURL)
+                if let grandparent = try? library.parent(of: parentURL.path, create: false) {
+                    _ = unlinkat(grandparent.fd, parentURL.lastPathComponent, AT_REMOVEDIR)
                 }
             } catch {
                 failedCount += 1
@@ -607,6 +633,7 @@ public struct ReorganizeExecutor: Sendable {
         let receipt = try JSONDecoder().decode(ReorganizeAuditReceipt.self, from: data)
         let rootURL = resolvedBoundary.standardizedFileURL
         let policy = remotePolicyProvider(rootURL)
+        let library = try TransferDestination(rootURL: rootURL)
         let completedItems = receipt.items.filter(\.completed).reversed()
         observer.onTaskStart(completedItems.count)
 
@@ -641,15 +668,15 @@ public struct ReorganizeExecutor: Sendable {
             }
 
             do {
-                let currentIdentity = try hasher.hashIdentity(at: currentURL)
+                let current = try ReorganizeLocation(item.destinationPath, in: library, createParent: false)
+                let currentIdentity = try current.parent.identity(of: current.path, using: hasher)
                 guard currentIdentity.rawValue == item.hash else {
                     skippedCount += 1
                     observer.onIssue(RunIssue(severity: .info, message: "Preserved reorganized file because it changed: \(item.destinationPath)"))
                     observer.onTaskProgress(movedCount + skippedCount + failedCount, completedItems.count)
                     continue
                 }
-                try fileOperations.createDirectory(at: originalURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-                switch try moveWithoutReplacing(from: currentURL, to: originalURL, policy: policy) {
+                switch try moveWithoutReplacing(from: current, to: item.sourcePath, in: library, policy: policy) {
                 case .moved:
                     movedCount += 1
                 case .destinationExists:

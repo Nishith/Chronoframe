@@ -412,11 +412,12 @@ private final class GatedReorganizeFileOperations: ReorganizeFileOperations, @un
     func createDirectory(at url: URL, withIntermediateDirectories createIntermediates: Bool) throws {
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: createIntermediates)
     }
-    func moveItem(at sourceURL: URL, to destinationURL: URL) throws {
-        try FileManager.default.moveItem(at: sourceURL, to: destinationURL)
+    func moveItem(at source: ReorganizeLocation, to destination: ReorganizeLocation) throws {
+        try source.moveClaimingName(to: destination)
     }
-    func exclusiveRename(from sourcePath: String, to destinationPath: String) -> Int32 {
-        guard TransferExecutor.systemExclusiveRename(from: sourcePath, to: destinationPath) == 0 else { return errno }
+    func exclusiveRename(from source: ReorganizeLocation, to destination: ReorganizeLocation) -> Int32 {
+        let code = source.exclusiveRename(to: destination)
+        guard code == 0 else { return code }
         let shouldPause = lock.withLock {
             if paused { return false }
             paused = true
@@ -425,10 +426,6 @@ private final class GatedReorganizeFileOperations: ReorganizeFileOperations, @un
         if shouldPause { _ = gate.wait(timeout: .now() + 10) }
         return 0
     }
-    func contentsOfDirectory(atPath path: String) throws -> [String] {
-        try FileManager.default.contentsOfDirectory(atPath: path)
-    }
-    func removeItem(at url: URL) throws { try FileManager.default.removeItem(at: url) }
     func enumerator(
         at url: URL,
         includingPropertiesForKeys keys: [URLResourceKey]?,

@@ -1391,6 +1391,7 @@ public struct TransferExecutor: Sendable {
         from sourcePath: String,
         to destinationPath: String,
         directory: Int32 = AT_FDCWD,
+        sourceDirectory: Int32? = nil,
         afterClaim: () -> Void = {}
     ) throws {
         let descriptor = destinationPath.withCString {
@@ -1424,7 +1425,7 @@ public struct TransferExecutor: Sendable {
                 description: "The destination name changed before the copy could be placed: \(destinationPath)"
             )
         }
-        guard renameat(directory, sourcePath, directory, destinationPath) == 0 else {
+        guard renameat(sourceDirectory ?? directory, sourcePath, directory, destinationPath) == 0 else {
             let error = currentPOSIXError()
             if isClaimedPlaceholder() {
                 unlinkat(directory, destinationPath, 0)

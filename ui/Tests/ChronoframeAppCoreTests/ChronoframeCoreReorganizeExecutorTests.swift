@@ -566,6 +566,72 @@ final class ChronoframeCoreReorganizeExecutorTests: XCTestCase {
         XCTAssertTrue(issues.values.first?.message.contains("escaped") == true)
     }
 
+    // AGENTS-INVARIANT: 1
+    func testExecuteRefusesLinkedYearEvenWhenItsTargetIsInsideTheLibrary() throws {
+        let source = try writeFile(at: ["2024-04-08_001.jpg"])
+        let executor = ReorganizeExecutor()
+        let plan = try executor.plan(destinationRoot: temporaryDirectoryURL, targetStructure: .yyyyMMDD)
+        let redirected = temporaryDirectoryURL.appendingPathComponent("other")
+        try FileManager.default.createDirectory(at: redirected, withIntermediateDirectories: false)
+        try FileManager.default.createSymbolicLink(
+            at: temporaryDirectoryURL.appendingPathComponent("2024"), withDestinationURL: redirected
+        )
+
+        let result = try executor.execute(plan: plan)
+
+        XCTAssertEqual(result.movedCount, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: redirected.path), [])
+        let receipt = try decodeReceipt(at: try XCTUnwrap(result.receiptPath))
+        XCTAssertFalse(receipt.items.contains(where: \.completed))
+    }
+
+    // AGENTS-INVARIANT: 1
+    func testExecuteReopensSourceWithoutLinksAfterPreflightEvenForIdenticalBytes() throws {
+        let original = try writeFile(at: ["library", "2024", "2024-04-08_001.jpg"])
+        let outside = try writeFile(at: ["outside", original.lastPathComponent])
+        let year = original.deletingLastPathComponent()
+        let library = year.deletingLastPathComponent()
+        let parked = library.appendingPathComponent("parked")
+        let executor = ReorganizeExecutor()
+        let plan = try executor.plan(destinationRoot: library, targetStructure: .flat)
+
+        let result = try executor.execute(plan: plan, isCancelled: {
+            do {
+                try FileManager.default.moveItem(at: year, to: parked)
+                try FileManager.default.createSymbolicLink(at: year, withDestinationURL: outside.deletingLastPathComponent())
+            } catch { XCTFail("Could not swap source folder: \(error)") }
+            return false
+        })
+
+        XCTAssertEqual(result.movedCount, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: outside.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: parked.appendingPathComponent(original.lastPathComponent).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: library.appendingPathComponent(original.lastPathComponent).path))
+    }
+
+    // AGENTS-INVARIANT: 1
+    // AGENTS-INVARIANT: 8
+    func testRevertRefusesLinkedOriginalAncestorWithMissingDescendants() throws {
+        let moved = try writeFile(at: ["library", "2024-04-08_001.jpg"])
+        let original = temporaryDirectoryURL.appendingPathComponent("library/2024/04/08/2024-04-08_001.jpg")
+        let redirected = temporaryDirectoryURL.appendingPathComponent("outside")
+        try FileManager.default.createDirectory(at: redirected, withIntermediateDirectories: false)
+        try FileManager.default.createSymbolicLink(
+            at: temporaryDirectoryURL.appendingPathComponent("library/2024"), withDestinationURL: redirected
+        )
+        let receipt = try writeReceipt(items: [
+            .init(sourcePath: original.path, destinationPath: moved.path,
+                  hash: try FileIdentityHasher().hashIdentity(at: moved).rawValue, completed: true),
+        ])
+
+        let result = try ReorganizeExecutor().revert(receiptURL: receipt, destinationBoundary: moved.deletingLastPathComponent())
+
+        XCTAssertEqual(result.movedCount, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: moved.path))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: redirected.path), [])
+    }
+
     func testExecuteSkipsMissingSourceDuringPreflight() throws {
         let missingURL = temporaryDirectoryURL.appendingPathComponent("missing.jpg")
         let destinationURL = temporaryDirectoryURL.appendingPathComponent("2024/04/08/missing.jpg")
@@ -980,6 +1046,32 @@ final class ChronoframeCoreReorganizeExecutorTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(plan.moves.first).destinationPath))
     }
 
+    // AGENTS-INVARIANT: 1
+    // AGENTS-INVARIANT: 28
+    func testLocalFallbackRefusesYearSwappedForLinkAfterExclusiveRenameAttempt() throws {
+        let source = try writeFile(at: ["library", "2024-04-08_001.jpg"])
+        let library = source.deletingLastPathComponent()
+        let redirected = temporaryDirectoryURL.appendingPathComponent("outside")
+        try FileManager.default.createDirectory(at: redirected, withIntermediateDirectories: false)
+        let plan = try ReorganizeExecutor().plan(destinationRoot: library, targetStructure: .yyyy)
+        let operations = InjectableReorganizeFileOperations { _, _ in
+            let year = library.appendingPathComponent("2024")
+            do {
+                try FileManager.default.moveItem(at: year, to: library.appendingPathComponent("parked"))
+                try FileManager.default.createSymbolicLink(at: year, withDestinationURL: redirected)
+                return ENOTSUP
+            } catch { return EIO }
+        }
+
+        let result = try ReorganizeExecutor(fileOperations: operations).execute(plan: plan)
+
+        XCTAssertEqual(operations.exclusiveRenameCount, 1)
+        XCTAssertEqual(result.movedCount, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: source.path))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: redirected.path), [])
+        XCTAssertTrue(try library.appendingPathComponent("2024").resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink == true)
+    }
+
     func testExecuteOnLocalFallbackStillSkipsAnExistingDestination() throws {
         let sourceURL = try writeFile(at: ["2024-04-08_001.HEIC"])
         let plan = try ReorganizeExecutor().plan(destinationRoot: temporaryDirectoryURL, targetStructure: .yyyyMMDD)
@@ -1207,19 +1299,15 @@ final class ChronoframeCoreReorganizeExecutorTests: XCTestCase {
         func createDirectory(at url: URL, withIntermediateDirectories createIntermediates: Bool) throws {
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: createIntermediates)
         }
-        func moveItem(at sourceURL: URL, to destinationURL: URL) throws {
+        func moveItem(at source: ReorganizeLocation, to destination: ReorganizeLocation) throws {
             lock.withLock { _moveItemCount += 1 }
-            try FileManager.default.moveItem(at: sourceURL, to: destinationURL)
+            try source.moveClaimingName(to: destination)
         }
-        func exclusiveRename(from sourcePath: String, to destinationPath: String) -> Int32 {
+        func exclusiveRename(from source: ReorganizeLocation, to destination: ReorganizeLocation) -> Int32 {
             lock.withLock { _exclusiveRenameCount += 1 }
-            if let injected = beforeExclusiveRename(sourcePath, destinationPath) { return injected }
-            return TransferExecutor.systemExclusiveRename(from: sourcePath, to: destinationPath) == 0 ? 0 : errno
+            if let injected = beforeExclusiveRename(source.path, destination.path) { return injected }
+            return source.exclusiveRename(to: destination)
         }
-        func contentsOfDirectory(atPath path: String) throws -> [String] {
-            try FileManager.default.contentsOfDirectory(atPath: path)
-        }
-        func removeItem(at url: URL) throws { try FileManager.default.removeItem(at: url) }
         func enumerator(
             at url: URL,
             includingPropertiesForKeys keys: [URLResourceKey]?,

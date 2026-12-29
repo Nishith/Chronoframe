@@ -123,14 +123,10 @@ private struct UnsupportedRenameOperations: ReorganizeFileOperations {
     func createDirectory(at url: URL, withIntermediateDirectories createIntermediates: Bool) throws {
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: createIntermediates)
     }
-    func moveItem(at sourceURL: URL, to destinationURL: URL) throws {
-        try FileManager.default.moveItem(at: sourceURL, to: destinationURL)
+    func moveItem(at source: ReorganizeLocation, to destination: ReorganizeLocation) throws {
+        try source.moveClaimingName(to: destination)
     }
-    func exclusiveRename(from sourcePath: String, to destinationPath: String) -> Int32 { ENOTSUP }
-    func contentsOfDirectory(atPath path: String) throws -> [String] {
-        try FileManager.default.contentsOfDirectory(atPath: path)
-    }
-    func removeItem(at url: URL) throws { try FileManager.default.removeItem(at: url) }
+    func exclusiveRename(from source: ReorganizeLocation, to destination: ReorganizeLocation) -> Int32 { ENOTSUP }
     func enumerator(
         at url: URL,
         includingPropertiesForKeys keys: [URLResourceKey]?,
