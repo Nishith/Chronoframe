@@ -2097,3 +2097,21 @@ private final class HashInvocationCounter: @unchecked Sendable {
         return counts[path] ?? 0
     }
 }
+
+extension ChronoframeCoreTransferExecutorBehaviorTests {
+    func testReview21CleanupPreservesDirectories() throws {
+        let folder = temporaryDirectoryURL.appendingPathComponent("2024-01-01_001.jpg.tmp", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let photo = folder.appendingPathComponent("family.jpg")
+        try Data("unique".utf8).write(to: photo)
+        let link = temporaryDirectoryURL.appendingPathComponent("Unknown_003.jpg.tmp")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: photo)
+        let hardLink = temporaryDirectoryURL.appendingPathComponent("Unknown_004.jpg.tmp")
+        try FileManager.default.linkItem(at: photo, to: hardLink)
+
+        XCTAssertEqual(TransferExecutor().cleanupTemporaryFiles(at: temporaryDirectoryURL), 0)
+        for url in [photo, link, hardLink] {
+            XCTAssertEqual(try Data(contentsOf: url), Data("unique".utf8))
+        }
+    }
+}

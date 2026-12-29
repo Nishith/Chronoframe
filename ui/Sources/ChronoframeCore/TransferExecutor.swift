@@ -338,8 +338,8 @@ public struct TransferExecutor: Sendable {
     public func cleanupTemporaryFiles(at destinationRoot: URL) -> Int {
         guard let enumerator = FileManager.default.enumerator(
             at: destinationRoot,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            options: [.skipsHiddenFiles]
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles, .skipsPackageDescendants]
         ) else {
             return 0
         }
@@ -353,12 +353,13 @@ public struct TransferExecutor: Sendable {
             let range = NSRange(filename.startIndex..<filename.endIndex, in: filename)
             guard pattern.firstMatch(in: filename, range: range) != nil else { continue }
 
-            do {
-                try FileManager.default.removeItem(at: fileURL)
-                cleanedCount += 1
-            } catch {
-                continue
-            }
+            // Only a standalone regular file can be an interrupted copy. unlink
+            // cannot recurse even if a directory replaces it after lstat.
+            var info = stat()
+            guard lstat(fileURL.path, &info) == 0,
+                  info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
+                  unlink(fileURL.path) == 0 else { continue }
+            cleanedCount += 1
         }
 
         // The enumeration above skips hidden folders, so the logs folder's own
