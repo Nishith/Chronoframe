@@ -3,6 +3,7 @@
 ## Remaining 2.1 issues, Organize (2026-12-29)
 
 - **Year / Month / Event folders (#139, approved 2026-12-28).** Each folder or loose file of a several-folder source is a source root of its own, so its name is never an event folder. A Takeout year folder ("Photos from 2019") is never an event folder either. That second rule also applies to a single chosen folder, so a Takeout export chosen alone now files under Year / Month instead of Year / Month / Photos from 2019. All other single-folder destinations are unchanged. An event name the person set still wins. The camera-clock sheet uses the same rule (INV-36).
+- **French and Dutch Takeout year folders (#144).** Add "Photos de" and "Foto_s van". The evidence is other people's reports about real exports, not an export checked here: French, one export whose largest folder is "Photos de 2011" ([home-cloud 612](https://github.com/ronan-develop/home-cloud/issues/612)); Dutch, three exports ([GPTH Neo 106](https://github.com/Xentraxx/GooglePhotosTakeoutHelper_Neo/issues/106), [GPTH Neo 110](https://github.com/Xentraxx/GooglePhotosTakeoutHelper_Neo/issues/110), [Ownpace 1048](https://github.com/Robbes/Ownpace/pull/1048)). No report of the Polish form was found, so it is not guessed. A generic "any words + year" rule was rejected: it would drop real albums such as "Thailand 2019".
 
 ## 2.1 final testing (approved fixes, 2026-12-29)
 

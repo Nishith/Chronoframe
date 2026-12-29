@@ -588,12 +588,15 @@ public enum EventSuggestionEngine {
         }
     }
 
-    /// English, German, Spanish and Italian.
+    /// English, German, Spanish, Italian, French and Dutch. The Dutch export writes
+    /// the apostrophe of "Foto's" as an underscore.
     private static let takeoutYearFolderPrefixes = [
         "photos from ",
         "fotos von ",
         "fotos de ",
         "foto da ",
+        "photos de ",
+        "foto_s van ",
     ]
 
     private static let genericFolderNames: Set<String> = [
