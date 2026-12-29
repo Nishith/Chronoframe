@@ -606,9 +606,32 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
         XCTAssertNotNil(try? FileManager.default.destinationOfSymbolicLink(atPath: link.path))
     }
 
+    // AGENTS-INVARIANT: 8
+    func testSecondUndoThroughLinkedDestinationCountsMissingAfterFolderCleanup() throws {
+        let library = try makeLibrary()
+        let link = temporaryDirectoryURL.appendingPathComponent("linked-library")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: library)
+        let transfers = [try copied("2024/03/05/a.jpg", under: link)]
+        XCTAssertEqual(revert(transfers, boundary: link).revertedCount, 1)
+        XCTAssertFalse(exists("2024", under: library))
+
+        let second = revert(transfers, boundary: link)
+        XCTAssertEqual(second.missingCount, 1)
+        XCTAssertEqual(second.skippedCount, 0)
+        XCTAssertEqual(second.revertedCount, 0)
+
+        // A link encountered below the boundary must still resolve out of it.
+        let outside = temporaryDirectoryURL.appendingPathComponent("elsewhere")
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: library.appendingPathComponent("2024"), withDestinationURL: outside)
+        let escaped = revert(transfers, boundary: link)
+        XCTAssertEqual(escaped.skippedCount, 1)
+        XCTAssertEqual(escaped.missingCount, 0)
+    }
+
     /// Clearing folders must not change how a later entry is counted: through a
-    /// linked destination, a missing file whose folder is gone no longer
-    /// resolves to a path inside the destination.
+    /// linked destination, a missing file stays inside the boundary even
+    /// when its parent is gone.
     // AGENTS-INVARIANT: 8
     func testRevertCountsAMissingFileAsMissingWhenItsFolderIsEmptiedThroughALinkedDestination() throws {
         let library = try makeLibrary()
