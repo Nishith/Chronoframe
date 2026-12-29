@@ -693,7 +693,8 @@ final class ChronoframeCoreReviewOverrideBatchTests: XCTestCase {
         let dump = try dumpTables()["ReviewOverrides"] ?? []
         XCTAssertEqual(dump.count, 1)
         // Columns 6 and 7 are batch_id and bucket_tz_offset: both NULL.
-        XCTAssertEqual(Array(dump[0].suffix(2)), ["NULL", "NULL"])
+        XCTAssertEqual(Array(dump[0][6...7]), ["NULL", "NULL"])
+        XCTAssertEqual(dump[0][9], "0")
     }
 
     func testLoadOverridesReturnsBatchIDAndOffset() throws {
@@ -864,5 +865,28 @@ final class ChronoframeCoreReviewOverrideBatchTests: XCTestCase {
         let original3 = try XCTUnwrap(load(3))
         XCTAssertTrue(original3.dateConflictAccepted)
         XCTAssertEqual(original3.dateConflictAcceptedSource, .takeoutMetadata)
+    }
+}
+
+extension ChronoframeCoreReviewOverrideBatchTests {
+    // AGENTS-INVARIANT: 38
+    func testBatchUndoRestoresTakeoutScopeWithoutInheritingItForTwins() throws {
+        let date = Date(timeIntervalSince1970: 1_500_000_000)
+        try database.saveReviewOverride(
+            ReviewOverride(identity: identity(1), sourcePath: path(1), captureDate: date, dateIsItemSpecific: true)
+        )
+        let id = UUID()
+        let twin = ReviewOverrideBatchEntry(
+            identity: identity(1), sourcePath: "/source/twin.jpg",
+            captureDate: baseDate, bucketTimeZoneOffsetSeconds: nil
+        )
+        try apply(id, entries: [entry(1), twin])
+        let result = try database.undoReviewOverrideBatch(id: id, undoneAt: baseDate)
+        XCTAssertEqual(result.restored, 1)
+        XCTAssertEqual(result.removed, 1)
+        let restored = try XCTUnwrap(load(1))
+        XCTAssertEqual(restored.captureDate, date)
+        XCTAssertTrue(restored.dateIsItemSpecific)
+        XCTAssertNil(try database.loadReviewOverride(identity: identity(1), sourcePath: twin.sourcePath))
     }
 }

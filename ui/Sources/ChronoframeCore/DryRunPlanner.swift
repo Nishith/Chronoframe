@@ -302,7 +302,11 @@ public struct DryRunPlanner: Sendable {
             }
 
             let override = reviewOverridesByKey[Self.reviewOverrideKey(identity: identity, sourcePath: path)]
-                ?? Self.identityOnlyOverride(identity: identity, overridesByIdentity: reviewOverridesByIdentity)
+                ?? Self.identityOnlyOverride(
+                    identity: identity,
+                    overridesByIdentity: reviewOverridesByIdentity,
+                    takeoutDates: takeoutResolution.datesByMedia
+                )
             let resolvedDate = resolvedWithoutOverride.applying(override)
             // Counted once the review state is final: a Keep or a chosen date
             // on this row has already answered the offer.
@@ -591,7 +595,15 @@ public struct DryRunPlanner: Sendable {
             }
         }
 
-        let reviewItems = sourcePaths.compactMap { reviewItemsBySourcePath[$0] }
+        let reviewItems = sourcePaths.compactMap { path -> PreviewReviewItem? in
+            guard var item = reviewItemsBySourcePath[path] else { return nil }
+            if let raw = item.identityRawValue, let identity = FileIdentity(rawValue: raw) {
+                item.dateIsItemSpecific = reviewOverridesByKey[
+                    Self.reviewOverrideKey(identity: identity, sourcePath: path)
+                ]?.dateIsItemSpecific == true ? true : nil
+            }
+            return item
+        }
 
         // Histogram describes owners only; companions are appended afterwards.
         let dateHistogram = CopyPlanBuilder.dateHistogram(from: transfers, namingRules: namingRules)
@@ -792,7 +804,11 @@ public struct DryRunPlanner: Sendable {
             }
 
             let override = reviewOverridesByKey[Self.reviewOverrideKey(identity: identity, sourcePath: path)]
-                ?? Self.identityOnlyOverride(identity: identity, overridesByIdentity: reviewOverridesByIdentity)
+                ?? Self.identityOnlyOverride(
+                    identity: identity,
+                    overridesByIdentity: reviewOverridesByIdentity,
+                    takeoutDates: takeoutResolution.datesByMedia
+                )
             let resolvedDate = resolvedWithoutOverride.applying(override)
             // Counted once the review state is final: a Keep or a chosen date
             // on this row has already answered the offer.
@@ -1081,7 +1097,15 @@ public struct DryRunPlanner: Sendable {
             }
         }
 
-        let reviewItems = sourcePaths.compactMap { reviewItemsBySourcePath[$0] }
+        let reviewItems = sourcePaths.compactMap { path -> PreviewReviewItem? in
+            guard var item = reviewItemsBySourcePath[path] else { return nil }
+            if let raw = item.identityRawValue, let identity = FileIdentity(rawValue: raw) {
+                item.dateIsItemSpecific = reviewOverridesByKey[
+                    Self.reviewOverrideKey(identity: identity, sourcePath: path)
+                ]?.dateIsItemSpecific == true ? true : nil
+            }
+            return item
+        }
 
         // Histogram describes owners only; companions are appended afterwards.
         let dateHistogram = CopyPlanBuilder.dateHistogram(from: transfers, namingRules: namingRules)
@@ -1258,10 +1282,20 @@ public struct DryRunPlanner: Sendable {
 
     private static func identityOnlyOverride(
         identity: FileIdentity,
-        overridesByIdentity: [FileIdentity: [ReviewOverride]]
+        overridesByIdentity: [FileIdentity: [ReviewOverride]],
+        takeoutDates: [String: Date]
     ) -> ReviewOverride? {
-        let overrides = overridesByIdentity[identity] ?? []
-        return overrides.count == 1 ? overrides[0] : nil
+        guard let overrides = overridesByIdentity[identity], overrides.count == 1,
+              let override = overrides.first, !override.dateIsItemSpecific else { return nil }
+        // Older rows have no scope marker. A date matching the original
+        // Takeout offer is treated as an item choice while that offer exists.
+        if override.batchID == nil, let chosen = override.captureDate,
+           let offered = takeoutDates[override.sourcePath],
+           ReviewDateDay.utcMidnight(of: chosen, source: .takeoutMetadata)
+            == ReviewDateDay.utcMidnight(of: offered, source: .takeoutMetadata) {
+            return nil
+        }
+        return override
     }
 
     /// `true` only while the kept decision is what cleared the warning; a

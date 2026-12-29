@@ -368,6 +368,16 @@ public final class PreviewReviewStore: ObservableObject {
             identity: identity,
             sourcePath: item.sourcePath,
             captureDate: captureDate,
+            dateIsItemSpecific: {
+                if let alternative = previous?.alternativeDate, alternative.source == .takeoutMetadata,
+                   let captureDate,
+                   ReviewDateDay.utcMidnight(of: alternative.date, source: .takeoutMetadata)
+                    == ReviewDateDay.utcMidnight(of: captureDate, source: .takeoutMetadata) {
+                    return true
+                }
+                return previous?.dateSource == .userOverride && captureDate == previous?.resolvedDate
+                    && previous?.dateIsItemSpecific == true
+            }(),
             eventName: eventName,
             // A kept date survives an event-name edit (nil captureDate); an entered date replaces it.
             dateConflictAccepted: captureDate == nil && previous?.dateConflictAccepted == true,
@@ -393,6 +403,7 @@ public final class PreviewReviewStore: ObservableObject {
                 current.dateConflictAccepted = nil
                 current.dateConflictAcceptedSource = nil
                 current.bucketTimeZoneOffsetSeconds = keptOffset
+                current.dateIsItemSpecific = override.dateIsItemSpecific
             }
             current.acceptedEventName = ReviewOverride.normalizedEventName(eventName)
         }
@@ -422,6 +433,7 @@ public final class PreviewReviewStore: ObservableObject {
             identity: identity,
             sourcePath: previous.sourcePath,
             captureDate: previous.dateSource == .userOverride ? previous.resolvedDate : nil,
+            dateIsItemSpecific: previous.dateIsItemSpecific == true,
             eventName: previous.acceptedEventName,
             dateConflictAccepted: true,
             // The alternative being kept against, so a later offer from another source still shows.
@@ -528,6 +540,7 @@ public final class PreviewReviewStore: ObservableObject {
             identity: identity,
             sourcePath: item.sourcePath,
             captureDate: item.dateSource == .userOverride ? item.resolvedDate : nil,
+            dateIsItemSpecific: item.dateIsItemSpecific == true,
             eventName: item.acceptedEventName,
             dateConflictAccepted: item.dateConflictAccepted == true,
             dateConflictAcceptedSource: item.dateConflictAcceptedSource,

@@ -299,6 +299,8 @@ public struct PreviewReviewItem: Identifiable, Equatable, Codable, Sendable {
     /// (`ReviewOverride.dateConflictAcceptedSource`). `nil` for rows without an
     /// accepted conflict and for rows persisted by older versions.
     public var dateConflictAcceptedSource: DateResolutionSource?
+    /// A date chosen from a Takeout offer applies only to this path.
+    public var dateIsItemSpecific: Bool?
     /// UTC offset (seconds) of the EXIF timestamp behind `resolvedDate`, when it
     /// carried one. Lets the review UI show the calendar day the file buckets
     /// into rather than the viewer's local day. `nil` when unknown or for rows
@@ -324,6 +326,7 @@ public struct PreviewReviewItem: Identifiable, Equatable, Codable, Sendable {
         alternativeDate: DateReviewAlternative? = nil,
         dateConflictAccepted: Bool? = nil,
         dateConflictAcceptedSource: DateResolutionSource? = nil,
+        dateIsItemSpecific: Bool? = nil,
         bucketTimeZoneOffsetSeconds: Int? = nil,
         cameraModel: String? = nil
     ) {
@@ -340,6 +343,7 @@ public struct PreviewReviewItem: Identifiable, Equatable, Codable, Sendable {
         self.alternativeDate = alternativeDate
         self.dateConflictAccepted = dateConflictAccepted
         self.dateConflictAcceptedSource = dateConflictAcceptedSource
+        self.dateIsItemSpecific = dateIsItemSpecific
         self.bucketTimeZoneOffsetSeconds = bucketTimeZoneOffsetSeconds
         self.cameraModel = cameraModel
     }
@@ -398,6 +402,8 @@ public struct ReviewOverride: Equatable, Codable, Sendable {
     public var identity: FileIdentity
     public var sourcePath: String
     public var captureDate: Date?
+    /// True for a Takeout choice, which must never be inherited by another path.
+    public var dateIsItemSpecific: Bool
     public var eventName: String?
     /// The user kept the chosen date on a row flagged with conflicting dates.
     /// Clears the warning only; it never changes the date or the destination.
@@ -418,6 +424,7 @@ public struct ReviewOverride: Equatable, Codable, Sendable {
         identity: FileIdentity,
         sourcePath: String,
         captureDate: Date? = nil,
+        dateIsItemSpecific: Bool = false,
         eventName: String? = nil,
         dateConflictAccepted: Bool = false,
         dateConflictAcceptedSource: DateResolutionSource? = nil,
@@ -428,6 +435,7 @@ public struct ReviewOverride: Equatable, Codable, Sendable {
         self.identity = identity
         self.sourcePath = sourcePath
         self.captureDate = captureDate
+        self.dateIsItemSpecific = dateIsItemSpecific
         self.eventName = Self.normalizedEventName(eventName)
         self.dateConflictAccepted = dateConflictAccepted
         self.dateConflictAcceptedSource = dateConflictAccepted ? dateConflictAcceptedSource : nil
@@ -441,6 +449,7 @@ public struct ReviewOverride: Equatable, Codable, Sendable {
         identity = try container.decode(FileIdentity.self, forKey: .identity)
         sourcePath = try container.decode(String.self, forKey: .sourcePath)
         captureDate = try container.decodeIfPresent(Date.self, forKey: .captureDate)
+        dateIsItemSpecific = try container.decodeIfPresent(Bool.self, forKey: .dateIsItemSpecific) ?? false
         eventName = try container.decodeIfPresent(String.self, forKey: .eventName)
         dateConflictAccepted = try container.decodeIfPresent(Bool.self, forKey: .dateConflictAccepted) ?? false
         dateConflictAcceptedSource = try container.decodeIfPresent(DateResolutionSource.self, forKey: .dateConflictAcceptedSource)

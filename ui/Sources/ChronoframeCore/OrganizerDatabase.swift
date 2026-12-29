@@ -342,6 +342,7 @@ public final class OrganizerDatabase: @unchecked Sendable {
                 batch_id TEXT,
                 bucket_tz_offset INTEGER,
                 date_conflict_accepted_source TEXT,
+                date_is_item_specific INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (identity, source_path)
             );
             """
@@ -370,7 +371,7 @@ public final class OrganizerDatabase: @unchecked Sendable {
     /// Bump this when adding a new entry to `Self.migrations`. Existing
     /// databases will run every migration whose key is `> oldVersion &&
     /// <= currentSchemaVersion` on next open.
-    public static let currentSchemaVersion: Int = 7
+    public static let currentSchemaVersion: Int = 8
 
     /// Migrations keyed by *target* version. v1 introduces the Meta table
     /// itself; the bare `CREATE TABLE IF NOT EXISTS` calls in
@@ -422,6 +423,15 @@ public final class OrganizerDatabase: @unchecked Sendable {
         7: { database in
             do { try database.execute("ALTER TABLE ReviewOverrideBatchItems ADD COLUMN prior_conflict_accepted_source TEXT") }
             catch let error as OrganizerDatabaseError where error.isDuplicateColumnName {}
+        },
+        8: { database in
+            for statement in [
+                "ALTER TABLE ReviewOverrides ADD COLUMN date_is_item_specific INTEGER NOT NULL DEFAULT 0",
+                "ALTER TABLE ReviewOverrideBatchItems ADD COLUMN prior_date_is_item_specific INTEGER NOT NULL DEFAULT 0",
+            ] {
+                do { try database.execute(statement) }
+                catch let error as OrganizerDatabaseError where error.isDuplicateColumnName { continue }
+            }
         },
     ]
 
@@ -1056,7 +1066,7 @@ public final class OrganizerDatabase: @unchecked Sendable {
 
     public func loadReviewOverrides() throws -> [ReviewOverride] {
         let statement = try prepare(
-            "SELECT identity, source_path, capture_date, event_name, updated_at, date_conflict_accepted, batch_id, bucket_tz_offset, date_conflict_accepted_source FROM ReviewOverrides ORDER BY source_path"
+            "SELECT identity, source_path, capture_date, event_name, updated_at, date_conflict_accepted, batch_id, bucket_tz_offset, date_conflict_accepted_source, date_is_item_specific FROM ReviewOverrides ORDER BY source_path"
         )
         defer { sqlite3_finalize(statement) }
 
@@ -1095,6 +1105,7 @@ public final class OrganizerDatabase: @unchecked Sendable {
                     identity: identity,
                     sourcePath: sourcePath,
                     captureDate: captureDate,
+                    dateIsItemSpecific: sqlite3_column_int(statement, 9) != 0,
                     eventName: eventName,
                     dateConflictAccepted: sqlite3_column_int(statement, 5) != 0,
                     dateConflictAcceptedSource: Self.sqliteString(statement, column: 8).flatMap(DateResolutionSource.init(rawValue:)),
@@ -1112,7 +1123,7 @@ public final class OrganizerDatabase: @unchecked Sendable {
 
     public func loadReviewOverride(identity: FileIdentity, sourcePath: String) throws -> ReviewOverride? {
         let statement = try prepare(
-            "SELECT identity, source_path, capture_date, event_name, updated_at, date_conflict_accepted, batch_id, bucket_tz_offset, date_conflict_accepted_source FROM ReviewOverrides WHERE identity = ? AND source_path = ?"
+            "SELECT identity, source_path, capture_date, event_name, updated_at, date_conflict_accepted, batch_id, bucket_tz_offset, date_conflict_accepted_source, date_is_item_specific FROM ReviewOverrides WHERE identity = ? AND source_path = ?"
         )
         defer { sqlite3_finalize(statement) }
 
@@ -1138,6 +1149,7 @@ public final class OrganizerDatabase: @unchecked Sendable {
             identity: identity,
             sourcePath: sourcePath,
             captureDate: captureDate,
+            dateIsItemSpecific: sqlite3_column_int(statement, 9) != 0,
             eventName: Self.sqliteString(statement, column: 3),
             dateConflictAccepted: sqlite3_column_int(statement, 5) != 0,
             dateConflictAcceptedSource: Self.sqliteString(statement, column: 8).flatMap(DateResolutionSource.init(rawValue:)),
@@ -1160,8 +1172,8 @@ public final class OrganizerDatabase: @unchecked Sendable {
         let statement = try prepare(
             """
             REPLACE INTO ReviewOverrides
-            (identity, source_path, capture_date, event_name, updated_at, date_conflict_accepted, batch_id, bucket_tz_offset, date_conflict_accepted_source)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (identity, source_path, capture_date, event_name, updated_at, date_conflict_accepted, batch_id, bucket_tz_offset, date_conflict_accepted_source, date_is_item_specific)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """
         )
         defer { sqlite3_finalize(statement) }
@@ -1196,6 +1208,7 @@ public final class OrganizerDatabase: @unchecked Sendable {
             sqlite3_bind_null(statement, 9)
         }
 
+        sqlite3_bind_int(statement, 10, override.dateIsItemSpecific ? 1 : 0)
         guard sqlite3_step(statement) == SQLITE_DONE else {
             throw OrganizerDatabaseError.stepFailed(lastErrorMessage())
         }

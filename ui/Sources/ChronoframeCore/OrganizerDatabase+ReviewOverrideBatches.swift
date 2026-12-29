@@ -81,6 +81,7 @@ extension OrganizerDatabase {
                 prior_inherited INTEGER NOT NULL DEFAULT 0,
                 prior_event_name TEXT,
                 prior_conflict_accepted_source TEXT,
+                prior_date_is_item_specific INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (batch_id, identity, source_path)
             );
             """
@@ -90,6 +91,7 @@ extension OrganizerDatabase {
             "ALTER TABLE ReviewOverrideBatchItems ADD COLUMN prior_inherited INTEGER NOT NULL DEFAULT 0",
             "ALTER TABLE ReviewOverrideBatchItems ADD COLUMN prior_event_name TEXT",
             "ALTER TABLE ReviewOverrideBatchItems ADD COLUMN prior_conflict_accepted_source TEXT",
+            "ALTER TABLE ReviewOverrideBatchItems ADD COLUMN prior_date_is_item_specific INTEGER NOT NULL DEFAULT 0",
         ] {
             do { try database.execute(statement) }
             catch let error as OrganizerDatabaseError where error.isDuplicateColumnName { continue }
@@ -139,8 +141,8 @@ extension OrganizerDatabase {
                 INSERT INTO ReviewOverrideBatchItems
                 (batch_id, identity, source_path, written_capture_date, written_bucket_tz_offset,
                  prior_capture_date, prior_bucket_tz_offset, prior_conflict_accepted, prior_batch_id,
-                 prior_inherited, prior_event_name, prior_conflict_accepted_source)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 prior_inherited, prior_event_name, prior_conflict_accepted_source, prior_date_is_item_specific)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """
             )
             defer { sqlite3_finalize(itemStatement) }
@@ -161,13 +163,14 @@ extension OrganizerDatabase {
                 grouping: try loadReviewOverrides(),
                 by: { $0.identity }
             ).compactMapValues { rows in
-                guard rows.count == 1, let row = rows.first else { return nil }
+                guard rows.count == 1, let row = rows.first, !row.dateIsItemSpecific else { return nil }
                 return OverrideRow(
                     captureDate: row.captureDate,
                     bucketTimeZoneOffsetSeconds: row.bucketTimeZoneOffsetSeconds,
                     eventName: row.eventName,
                     dateConflictAccepted: row.dateConflictAccepted,
                     dateConflictAcceptedSource: row.dateConflictAcceptedSource?.rawValue,
+                    dateIsItemSpecific: row.dateIsItemSpecific,
                     batchID: nil
                 )
             }
@@ -194,6 +197,7 @@ extension OrganizerDatabase {
                 sqlite3_bind_int(itemStatement, 10, inherited == nil ? 0 : 1)
                 Self.bindOptionalText(itemStatement, 11, inherited?.eventName)
                 Self.bindOptionalText(itemStatement, 12, prior?.dateConflictAcceptedSource)
+                sqlite3_bind_int(itemStatement, 13, prior?.dateIsItemSpecific == true ? 1 : 0)
                 guard sqlite3_step(itemStatement) == SQLITE_DONE else {
                     throw OrganizerDatabaseError.stepFailed(lastErrorMessage())
                 }
@@ -307,8 +311,8 @@ extension OrganizerDatabase {
                 let statement = try prepare(
                     """
                     REPLACE INTO ReviewOverrides
-                    (identity, source_path, capture_date, event_name, updated_at, date_conflict_accepted, batch_id, bucket_tz_offset, date_conflict_accepted_source)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    (identity, source_path, capture_date, event_name, updated_at, date_conflict_accepted, batch_id, bucket_tz_offset, date_conflict_accepted_source, date_is_item_specific)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """
                 )
                 defer { sqlite3_finalize(statement) }
@@ -321,6 +325,7 @@ extension OrganizerDatabase {
                 Self.bindOptionalText(statement, 7, item.priorBatchID)
                 Self.bindOptionalInt(statement, 8, item.priorBucketTimeZoneOffsetSeconds)
                 Self.bindOptionalText(statement, 9, item.priorConflictAccepted ? item.priorConflictAcceptedSource : nil)
+                sqlite3_bind_int(statement, 10, item.priorDateIsItemSpecific ? 1 : 0)
                 guard sqlite3_step(statement) == SQLITE_DONE else {
                     throw OrganizerDatabaseError.stepFailed(lastErrorMessage())
                 }
@@ -418,6 +423,7 @@ extension OrganizerDatabase {
         var eventName: String?
         var dateConflictAccepted: Bool
         var dateConflictAcceptedSource: String?
+        var dateIsItemSpecific: Bool
         var batchID: String?
     }
 
@@ -430,6 +436,7 @@ extension OrganizerDatabase {
         var priorBucketTimeZoneOffsetSeconds: Int?
         var priorConflictAccepted: Bool
         var priorConflictAcceptedSource: String?
+        var priorDateIsItemSpecific: Bool
         var priorBatchID: String?
         var priorInherited: Bool
         var priorEventName: String?
@@ -438,7 +445,7 @@ extension OrganizerDatabase {
     private func readOverrideRow(identity: FileIdentity, sourcePath: String) throws -> OverrideRow? {
         let statement = try prepare(
             """
-            SELECT capture_date, bucket_tz_offset, event_name, date_conflict_accepted, batch_id, date_conflict_accepted_source
+            SELECT capture_date, bucket_tz_offset, event_name, date_conflict_accepted, batch_id, date_conflict_accepted_source, date_is_item_specific
             FROM ReviewOverrides WHERE identity = ? AND source_path = ?
             """
         )
@@ -461,6 +468,7 @@ extension OrganizerDatabase {
             eventName: Self.sqliteString(statement, column: 2),
             dateConflictAccepted: sqlite3_column_int(statement, 3) != 0,
             dateConflictAcceptedSource: Self.sqliteString(statement, column: 5),
+            dateIsItemSpecific: sqlite3_column_int(statement, 6) != 0,
             batchID: Self.sqliteString(statement, column: 4)
         )
     }
@@ -470,7 +478,7 @@ extension OrganizerDatabase {
             """
             SELECT identity, source_path, written_capture_date, written_bucket_tz_offset,
                    prior_capture_date, prior_bucket_tz_offset, prior_conflict_accepted, prior_batch_id,
-                   prior_inherited, prior_event_name, prior_conflict_accepted_source
+                   prior_inherited, prior_event_name, prior_conflict_accepted_source, prior_date_is_item_specific
             FROM ReviewOverrideBatchItems WHERE batch_id = ? ORDER BY rowid
             """
         )
@@ -507,6 +515,7 @@ extension OrganizerDatabase {
                         : Int(sqlite3_column_int64(statement, 5)),
                     priorConflictAccepted: sqlite3_column_int(statement, 6) != 0,
                     priorConflictAcceptedSource: Self.sqliteString(statement, column: 10),
+                    priorDateIsItemSpecific: sqlite3_column_int(statement, 11) != 0,
                     priorBatchID: Self.sqliteString(statement, column: 7),
                     priorInherited: sqlite3_column_int(statement, 8) != 0,
                     priorEventName: Self.sqliteString(statement, column: 9)
