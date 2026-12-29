@@ -171,9 +171,13 @@ final class DeduplicateWindowFitTests: XCTestCase {
                     )
                 }
                 if let control = view as? NSSegmentedControl, !control.isHiddenOrHasHiddenAncestor {
+                    // Use the control's alignment rect rather than raw bounds: on macOS 15,
+                    // NSSegmentedControl's Aqua bezel/focus-ring insets extend 2pt past the
+                    // alignment rect that SwiftUI lays out inside the container.
+                    let contentRect = control.alignmentRect(forFrame: control.bounds)
                     segmented.append((
                         (0..<control.segmentCount).compactMap { control.label(forSegment: $0) }.joined(separator: " | "),
-                        topLeft(control.convert(control.bounds, to: root)),
+                        topLeft(control.convert(contentRect, to: root)),
                         topLeft(control.convert(control.visibleRect, to: root))
                     ))
                 }
