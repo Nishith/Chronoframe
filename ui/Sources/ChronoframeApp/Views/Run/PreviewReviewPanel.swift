@@ -512,6 +512,8 @@ private struct PreviewReviewThumbnail: View {
         }
         .frame(width: 52, height: 52)
         .clipShape(RoundedRectangle(cornerRadius: 6))
+        // Decorative: the row beside it names the file.
+        .accessibilityHidden(true)
         .task(id: path) {
             image = nil
             guard let cgImage = await ThumbnailRenderer.cgImage(
