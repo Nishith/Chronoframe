@@ -71,7 +71,7 @@ struct SettingsView: View {
         }
         .frame(minWidth: 620, idealWidth: 760, minHeight: 520)
         .onAppear {
-            #if DEBUG
+            #if CHRONOFRAME_UI_FIXTURES
             UITestScenario.configureCurrentWindow(for: UITestScenario.current(), isSettings: true)
             #endif
             // Deliberately here, not in `LicenseSettingsTab`: this `onAppear`

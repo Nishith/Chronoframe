@@ -9,7 +9,7 @@ import SwiftUI
 import XCTest
 @testable import ChronoframeApp
 
-#if DEBUG
+#if CHRONOFRAME_UI_FIXTURES
 /// Where the Deduplicate controls really end up at the two window sizes the agent run
 /// reported (chronoframe-planning#112, #125). `MainWindowMinimumSizeTests` shows that a
 /// screen fits the window; these lay one out at that size and check that nothing cuts a

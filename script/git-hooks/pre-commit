@@ -14,7 +14,8 @@ fi
 
 for g in check_agents_invariants_have_tests check_no_raw_animations check_no_await_in_xctassert \
          check_uitest_membership check_photos_import_readonly check_test_dirs_are_targets \
-         check_verify_never_reaches_mirror_or_restore check_recovery_goes_through_helper; do
+         check_verify_never_reaches_mirror_or_restore check_recovery_goes_through_helper \
+         check_release_has_no_ui_fixtures; do
   if ! out="$("script/$g.sh" 2>&1)"; then
     echo "pre-commit: script/$g.sh failed" >&2
     echo "$out" >&2

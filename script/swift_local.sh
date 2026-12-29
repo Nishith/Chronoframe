@@ -11,7 +11,7 @@ export SWIFTPM_MODULECACHE_OVERRIDE="$ROOT/.tmp/modulecache"
 mkdir -p "$XDG_CACHE_HOME" "$CLANG_MODULE_CACHE_PATH"
 cd "$ROOT"
 
-usage="usage: swift_local.sh build | test [FILTER] | suite | coverage | guards [BASE_REF] | xcode | cli ARGS..."
+usage="usage: swift_local.sh build | test [FILTER] | suite | release-tests | coverage | guards [BASE_REF] | xcode | cli ARGS..."
 
 case "${1:-}" in
   build)    swift build --package-path ui --build-tests --disable-sandbox ;;
@@ -26,6 +26,7 @@ case "${1:-}" in
       swift test --package-path ui --disable-sandbox
     fi ;;
   suite)    script/run_swift_test_suites.sh ;;
+  release-tests) script/run_swift_test_suites.sh --release-app ;;
   coverage) script/swift_meaningful_coverage.sh ;;
   guards)
     status=0
@@ -33,7 +34,8 @@ case "${1:-}" in
              check_authorizer_has_no_default check_detail_views_set_navigation_title \
              check_guardian_restore_verified check_mas_build_lane_exists \
              check_no_await_in_xctassert check_no_raw_animations check_photos_import_readonly \
-             check_recovery_goes_through_helper check_storekit_config_matches_policy \
+             check_recovery_goes_through_helper check_release_has_no_ui_fixtures \
+             check_storekit_config_matches_policy \
              check_test_dirs_are_targets check_uitest_membership \
              check_verify_never_reaches_mirror_or_restore; do
       if "script/$g.sh"; then echo "GUARD $g: 0"; else echo "GUARD $g: $?"; status=1; fi

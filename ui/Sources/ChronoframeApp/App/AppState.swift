@@ -2049,7 +2049,10 @@ final class AppState: ObservableObject {
     }
 
     private static func makeMediaLookupStore() -> MediaLookupStore {
-        let isolated = NSClassFromString("XCTestCase") != nil || UITestScenario.isRunningScenario()
+        var isolated = NSClassFromString("XCTestCase") != nil
+        #if CHRONOFRAME_UI_FIXTURES
+        isolated = isolated || UITestScenario.isRunningScenario()
+        #endif
         let url = mediaLookupIndexURL(isolated: isolated)
         return MediaLookupStore(index: { try MediaLookupIndex(url: url) })
     }

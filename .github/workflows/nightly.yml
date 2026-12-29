@@ -1,0 +1,49 @@
+name: Nightly release-build tests
+
+# The App tests against optimized code, as the app ships, on the runner the pull
+# request lanes use and on one with a newer SDK. Kept off pull requests.
+
+on:
+  schedule:
+    - cron: "17 9 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  release-tests:
+    name: Optimized App tests (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, xcode-27]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Newest by version number: a name sort would rank Xcode_27.app above Xcode_27.3.app.
+      - name: Select the newest Swift 6 toolchain
+        run: |
+          swift6_developer_dir=$(
+            for xcode in /Applications/Xcode*.app; do
+              swift_binary="$xcode/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift"
+              if [ -x "$swift_binary" ]; then
+                version=$("$swift_binary" -version 2>&1 | sed -nE 's/.*Swift version (6\.[0-9.]+).*/\1/p' | head -1)
+                [ -n "$version" ] && echo "$version $xcode/Contents/Developer"
+              fi
+            done | sort -V | tail -1 | cut -d' ' -f2-
+          )
+          if [ -z "$swift6_developer_dir" ]; then
+            echo "::error title=Swift 6 toolchain not found::No installed Xcode app provides Swift 6."
+            ls -1 /Applications/Xcode*.app || true
+            exit 1
+          fi
+          echo "DEVELOPER_DIR=$swift6_developer_dir" >> "$GITHUB_ENV"
+          echo "::notice title=Selected toolchain::$swift6_developer_dir — $("$swift6_developer_dir/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift" -version 2>&1 | head -1)"
+      - name: Run the App tests optimized
+        run: script/swift_local.sh release-tests

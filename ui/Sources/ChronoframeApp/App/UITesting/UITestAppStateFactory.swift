@@ -1,5 +1,5 @@
 import AppKit
-#if DEBUG
+#if CHRONOFRAME_UI_FIXTURES
 import Foundation
 #if canImport(ChronoframeAppCore)
 import ChronoframeAppCore
