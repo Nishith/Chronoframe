@@ -127,6 +127,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # full history so merge-base against the PR base resolves
+      - run: script/test_app_layer_test_guard.sh
       - run: script/check_app_layer_changes_have_tests.sh "${{ github.event.pull_request.base.sha }}"
 
   swiftpm-tests:
