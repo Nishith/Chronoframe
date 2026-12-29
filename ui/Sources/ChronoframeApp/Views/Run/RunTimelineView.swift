@@ -101,7 +101,7 @@ struct RunTimelineView: View {
             ? AppLocalization.format("%@: 1 photo or video", monthYear)
             : String(
                 format: AppLocalization.string("%@: %@ photos and videos"),
-                monthYear, count.formatted()
+                monthYear, CountText.string(count)
             )
     }
 
@@ -239,11 +239,11 @@ struct RunTimelineView: View {
         let copied = model.context.metrics.copiedCount
         switch model.context.status {
         case .running where model.context.currentPhase == .copy:
-            return String(localized: "\(copied.formatted(.number)) \(TimelinePlurals.ofPlannedFiles(planned)) copied so far", bundle: .module)
+            return String(localized: "\(CountText.string(copied)) \(TimelinePlurals.ofPlannedFiles(planned)) copied so far", bundle: .module)
         case .finished:
-            return String(localized: "\(copied.formatted(.number)) \(TimelinePlurals.ofPlannedFiles(planned)) copied", bundle: .module)
+            return String(localized: "\(CountText.string(copied)) \(TimelinePlurals.ofPlannedFiles(planned)) copied", bundle: .module)
         case .failed, .cancelled:
-            return String(localized: "\(copied.formatted(.number)) \(TimelinePlurals.ofPlannedFiles(planned)) copied before the run stopped", bundle: .module)
+            return String(localized: "\(CountText.string(copied)) \(TimelinePlurals.ofPlannedFiles(planned)) copied before the run stopped", bundle: .module)
         default:
             return nil
         }

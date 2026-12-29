@@ -227,11 +227,11 @@ private struct RunOutcomeSummaryCard: View {
                 if model.showsCopyTiles || model.problemCount > 0 {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) {
                         if model.showsCopyTiles {
-                            summaryMetric("Copied", value: model.outcomeMetrics.copiedCount.formatted(), tint: DesignTokens.ColorSystem.statusSuccess)
-                            summaryMetric("To Copy", value: model.outcomeMetrics.plannedCount.formatted(), tint: DesignTokens.ColorSystem.accentAction)
-                            summaryMetric("Already There", value: model.outcomeMetrics.alreadyInDestinationCount.formatted(), tint: DesignTokens.ColorSystem.inkSecondary)
+                            summaryMetric("Copied", value: CountText.string(model.outcomeMetrics.copiedCount), tint: DesignTokens.ColorSystem.statusSuccess)
+                            summaryMetric("To Copy", value: CountText.string(model.outcomeMetrics.plannedCount), tint: DesignTokens.ColorSystem.accentAction)
+                            summaryMetric("Already There", value: CountText.string(model.outcomeMetrics.alreadyInDestinationCount), tint: DesignTokens.ColorSystem.inkSecondary)
                             if model.outcomeMetrics.failedCount > 0 {
-                                summaryMetric("Not copied", value: model.outcomeMetrics.failedCount.formatted(), tint: DesignTokens.Color.danger)
+                                summaryMetric("Not copied", value: CountText.string(model.outcomeMetrics.failedCount), tint: DesignTokens.Color.danger)
                             }
                         }
                         summaryMetric("Problems", value: model.problemCountText, tint: model.issueTone.color)

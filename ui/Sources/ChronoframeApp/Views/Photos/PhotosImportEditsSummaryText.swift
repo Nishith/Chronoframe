@@ -49,9 +49,9 @@ enum PhotosImportEditsSummaryText {
     ) -> String {
         String(
             format: AppLocalization.string("Originals: %@ · Edited versions: %@ · Could not save: %@", bundle: bundle),
-            originals.formatted(.number.locale(locale)),
-            edited.formatted(.number.locale(locale)),
-            couldNotSave.formatted(.number.locale(locale))
+            CountText.string(originals, locale: locale),
+            CountText.string(edited, locale: locale),
+            CountText.string(couldNotSave, locale: locale)
         )
     }
 }

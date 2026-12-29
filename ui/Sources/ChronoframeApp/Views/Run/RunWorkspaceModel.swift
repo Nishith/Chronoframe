@@ -507,8 +507,8 @@ struct RunWorkspaceModel {
             let failed = outcomeMetrics.failedCount
             let copied = outcomeMetrics.copiedCount
             let message = failed > 0
-                ? String(localized: "\(String(copied.formatted())) copied, \(String(failed.formatted())) could not be copied. Your originals were not changed. See Problems for details.", bundle: .module)
-                : String(localized: "\(String(copied.formatted())) copied, but Chronoframe reported problems. Your originals were not changed. See Problems for details.", bundle: .module)
+                ? String(localized: "\(String(CountText.string(copied))) copied, \(String(CountText.string(failed))) could not be copied. Your originals were not changed. See Problems for details.", bundle: .module)
+                : String(localized: "\(String(CountText.string(copied))) copied, but Chronoframe reported problems. Your originals were not changed. See Problems for details.", bundle: .module)
             return RunHeroState(
                 title: String(localized: "Copy finished with problems", bundle: .module),
                 message: message,
@@ -530,7 +530,7 @@ struct RunWorkspaceModel {
                     PluralPhrases.sidecarFiles(sidecars)
                 )
             } else {
-                let subject = copied == 1 ? String(localized: "1 photo or video is", bundle: .module) : String(localized: "\(String(copied.formatted())) photos and videos are", bundle: .module)
+                let subject = copied == 1 ? String(localized: "1 photo or video is", bundle: .module) : String(localized: "\(String(CountText.string(copied))) photos and videos are", bundle: .module)
                 message = String(localized: "\(String(subject)) in your organized library. Your originals were not changed.", bundle: .module)
             }
             return RunHeroState(
@@ -740,15 +740,9 @@ struct RunWorkspaceModel {
         context.warningCount + max(context.errorCount, context.issueCount)
     }
 
-    /// Every count on the Run screen is written in full with the locale's
-    /// grouping separator, like the ticker (chronoframe-planning#133).
-    static func countText(_ value: Int, locale: Locale = .current) -> String {
-        value.formatted(.number.locale(locale))
-    }
-
-    var warningCountText: String { Self.countText(context.warningCount) }
-    var errorCountText: String { Self.countText(context.errorCount) }
-    var problemCountText: String { Self.countText(problemCount) }
+    var warningCountText: String { CountText.string(context.warningCount) }
+    var errorCountText: String { CountText.string(context.errorCount) }
+    var problemCountText: String { CountText.string(problemCount) }
 
     /// Label under the ticker's "to copy" figure. "Found" counts photos and
     /// videos, while the plan also counts the sidecar files copied with them,
@@ -779,17 +773,17 @@ struct RunWorkspaceModel {
         if warningCount > 0 {
             parts.append(warningCount == 1
                 ? String(localized: "1 warning", bundle: .module)
-                : String(localized: "\(String(Self.countText(warningCount))) warnings", bundle: .module))
+                : String(localized: "\(String(CountText.string(warningCount))) warnings", bundle: .module))
         }
         if errorCount > 0 {
             parts.append(errorCount == 1
                 ? String(localized: "1 error", bundle: .module)
-                : String(localized: "\(String(Self.countText(errorCount))) errors", bundle: .module))
+                : String(localized: "\(String(CountText.string(errorCount))) errors", bundle: .module))
         }
         if issueCount > 0 {
             parts.append(issueCount == 1
                 ? String(localized: "1 other problem", bundle: .module)
-                : String(localized: "\(String(Self.countText(issueCount))) other problems", bundle: .module))
+                : String(localized: "\(String(CountText.string(issueCount))) other problems", bundle: .module))
         }
         return parts.joined(separator: ", ")
     }
@@ -841,11 +835,11 @@ struct RunWorkspaceModel {
         let total = max(context.metrics.plannedCount, 0)
         let copied = max(context.metrics.copiedCount, 0)
         guard total > 0 else {
-            return copied > 0 ? String(localized: "\(String(copied.formatted())) files copied", bundle: .module) : String(localized: "Getting ready to copy", bundle: .module)
+            return copied > 0 ? String(localized: "\(String(CountText.string(copied))) files copied", bundle: .module) : String(localized: "Getting ready to copy", bundle: .module)
         }
 
         let percent = min(100, max(0, Int((Double(copied) / Double(total) * 100).rounded())))
-        return String(localized: "\(String(copied.formatted())) of \(String(total.formatted())) files · \(String(percent))%", bundle: .module)
+        return String(localized: "\(String(CountText.string(copied))) of \(String(CountText.string(total))) files · \(String(percent))%", bundle: .module)
     }
 
     var byteProgressSummaryValue: String {
@@ -1011,7 +1005,7 @@ struct RunWorkspaceModel {
         let setAside = context.metrics.duplicateCount
         let closing = String(localized: "Nothing is removed until you approve it.", bundle: .module)
         if setAside > 1 {
-            return String(localized: "\(String(setAside.formatted())) exact copies were set aside in the Duplicate folder during this copy. Deduplicate checks the whole organized library, including look-alikes. \(String(closing))", bundle: .module)
+            return String(localized: "\(String(CountText.string(setAside))) exact copies were set aside in the Duplicate folder during this copy. Deduplicate checks the whole organized library, including look-alikes. \(String(closing))", bundle: .module)
         }
         if setAside == 1 {
             return String(localized: "1 exact copy was set aside in the Duplicate folder during this copy. Deduplicate checks the whole organized library, including look-alikes. \(String(closing))", bundle: .module)
@@ -1064,28 +1058,28 @@ struct RunWorkspaceModel {
             RunMetricTileModel(
                 id: "ready-review",
                 title: String(localized: "Ready", bundle: .module),
-                value: Self.countText(summary.readyCount),
+                value: CountText.string(summary.readyCount),
                 caption: String(localized: "Ready to copy.", bundle: .module),
                 tone: .ready
             ),
             RunMetricTileModel(
                 id: "attention-review",
                 title: String(localized: "Needs Attention", bundle: .module),
-                value: Self.countText(summary.needsAttentionCount),
+                value: CountText.string(summary.needsAttentionCount),
                 caption: String(localized: "No date, an unsure date, or unreadable.", bundle: .module),
                 tone: summary.needsAttentionCount > 0 ? .warning : .success
             ),
             RunMetricTileModel(
                 id: "unknown-review",
                 title: String(localized: "No Date", bundle: .module),
-                value: Self.countText(summary.unknownDateCount),
+                value: CountText.string(summary.unknownDateCount),
                 caption: String(localized: "Go to the Unknown_Date folder unless you set a date.", bundle: .module),
                 tone: summary.unknownDateCount > 0 ? .warning : .success
             ),
             RunMetricTileModel(
                 id: "dupe-review",
                 title: String(localized: "Exact Copies", bundle: .module),
-                value: Self.countText(summary.duplicateCount),
+                value: CountText.string(summary.duplicateCount),
                 caption: String(localized: "Exact copies, set aside in the Duplicate folder.", bundle: .module),
                 tone: summary.duplicateCount > 0 ? .warning : .muted
             ),
@@ -1097,42 +1091,42 @@ struct RunWorkspaceModel {
             RunMetricTileModel(
                 id: "discovered",
                 title: String(localized: "Found", bundle: .module),
-                value: Self.countText(context.metrics.discoveredCount),
+                value: CountText.string(context.metrics.discoveredCount),
                 caption: String(localized: "Photos and videos in your folders.", bundle: .module),
                 tone: .accent
             ),
             RunMetricTileModel(
                 id: "planned",
                 title: String(localized: "To Copy", bundle: .module),
-                value: Self.countText(context.metrics.plannedCount),
+                value: CountText.string(context.metrics.plannedCount),
                 caption: String(localized: "New files in the plan.", bundle: .module),
                 tone: .ready
             ),
             RunMetricTileModel(
                 id: "already",
                 title: String(localized: "Already There", bundle: .module),
-                value: Self.countText(context.metrics.alreadyInDestinationCount),
+                value: CountText.string(context.metrics.alreadyInDestinationCount),
                 caption: String(localized: "Skipped because the same file is already in the library.", bundle: .module),
                 tone: .success
             ),
             RunMetricTileModel(
                 id: "duplicates",
                 title: String(localized: "Exact Copies", bundle: .module),
-                value: Self.countText(context.metrics.duplicateCount),
+                value: CountText.string(context.metrics.duplicateCount),
                 caption: String(localized: "Set aside in the Duplicate folder.", bundle: .module),
                 tone: .warning
             ),
             RunMetricTileModel(
                 id: "issues",
                 title: String(localized: "Problems", bundle: .module),
-                value: Self.countText(problemCount),
+                value: CountText.string(problemCount),
                 caption: String(localized: "Warnings and files that could not be copied or checked.", bundle: .module),
                 tone: issueTone
             ),
             RunMetricTileModel(
                 id: "copied",
                 title: String(localized: "Copied", bundle: .module),
-                value: Self.countText(context.metrics.copiedCount),
+                value: CountText.string(context.metrics.copiedCount),
                 caption: String(localized: "Files copied so far.", bundle: .module),
                 tone: .success
             ),
@@ -1163,7 +1157,7 @@ struct RunWorkspaceModel {
         case 1:
             return String(localized: "Only the latest warning or error is listed here.", bundle: .module)
         default:
-            return String(localized: "Only the latest \(String(Self.countText(listed))) warnings and errors are listed here.", bundle: .module)
+            return String(localized: "Only the latest \(String(CountText.string(listed))) warnings and errors are listed here.", bundle: .module)
         }
     }
 
@@ -1191,10 +1185,10 @@ struct RunWorkspaceModel {
             return String(localized: "Overview", bundle: .module)
         case .review:
             let count = context.previewReviewSummary.needsAttentionCount
-            return count > 0 ? String(localized: "Review (\(String(Self.countText(count))))", bundle: .module) : String(localized: "Review", bundle: .module)
+            return count > 0 ? String(localized: "Review (\(String(CountText.string(count))))", bundle: .module) : String(localized: "Review", bundle: .module)
         case .issues:
             let count = problemCount
-            return count > 0 ? String(localized: "Problems (\(String(Self.countText(count))))", bundle: .module) : String(localized: "Problems", bundle: .module)
+            return count > 0 ? String(localized: "Problems (\(String(CountText.string(count))))", bundle: .module) : String(localized: "Problems", bundle: .module)
         case .console:
             return String(localized: "Activity", bundle: .module)
         }
