@@ -194,6 +194,7 @@ final class ChronoframeUITests: XCTestCase {
                 var auditThrew = false
                 do {
                     let auditWindowFrame = Self.auditWindow(for: scenario, in: app).frame
+                    let sheetElementFrames = Self.sheetElementFrames(for: scenario, in: app)
                     try app.performAccessibilityAudit(for: auditTypes) { issue in
                         let logLine = Self.auditLogLine(for: issue, scenario: scenario)
                         NSLog("%@", logLine)
@@ -205,6 +206,14 @@ final class ChronoframeUITests: XCTestCase {
                            Self.isClippedByWindow(elementFrame: elementFrame, windowFrame: auditWindowFrame) {
                             NSLog("A11y audit skipped (element clipped by window %@): %@",
                                   NSStringFromRect(auditWindowFrame), logLine)
+                            return true
+                        }
+                        // The audit also reads the window behind an open sheet. That text is
+                        // dimmed or covered, and out of reach until the sheet closes.
+                        if issue.auditType.contains(.contrast),
+                           let elementFrame = issue.element?.frame,
+                           Self.isBehindSheet(elementFrame: elementFrame, sheetElementFrames: sheetElementFrames) {
+                            NSLog("A11y audit skipped (element is behind the open sheet): %@", logLine)
                             return true
                         }
                         if Self.isAllowedAccessibilityAuditIssue(
@@ -425,6 +434,35 @@ final class ChronoframeUITests: XCTestCase {
     @MainActor
     private static func auditWindow(for scenario: Scenario, in app: XCUIApplication) -> XCUIElement {
         scenario.opensSettingsOnLaunch ? app.windows[settingsWindowIdentifier] : app.windows.firstMatch
+    }
+
+    /// Where everything in the scenario's open sheet is; nil when it opens none, or when the
+    /// sheet can't be read, so that nothing is skipped.
+    @MainActor
+    private static func sheetElementFrames(for scenario: Scenario, in app: XCUIApplication) -> [CGRect]? {
+        guard scenario == .fixCameraClock,
+              let sheet = try? element(identifier: "batchClockSheet", in: app).snapshot() else { return nil }
+        func frames(in element: XCUIElementSnapshot) -> [CGRect] {
+            [element.frame] + element.children.flatMap(frames)
+        }
+        let found = frames(in: sheet)
+        return found.count > 1 ? found : nil
+    }
+
+    /// True when a sheet is open and the element is not one of the sheet's own.
+    private static func isBehindSheet(elementFrame: CGRect, sheetElementFrames: [CGRect]?) -> Bool {
+        guard let sheetElementFrames else { return false }
+        return !sheetElementFrames.contains { frame in
+            abs(frame.minX - elementFrame.minX) <= 1 && abs(frame.minY - elementFrame.minY) <= 1
+                && abs(frame.width - elementFrame.width) <= 1 && abs(frame.height - elementFrame.height) <= 1
+        }
+    }
+
+    func testOnlyTextOutsideTheOpenSheetCountsAsBehindIt() {
+        let sheet = [CGRect(x: 62, y: 77, width: 900, height: 703), CGRect(x: 367, y: 160, width: 29, height: 15)]
+        XCTAssertFalse(Self.isBehindSheet(elementFrame: CGRect(x: 367, y: 160, width: 29, height: 15), sheetElementFrames: sheet))
+        XCTAssertTrue(Self.isBehindSheet(elementFrame: CGRect(x: 625, y: 379, width: 51, height: 57), sheetElementFrames: sheet))
+        XCTAssertFalse(Self.isBehindSheet(elementFrame: CGRect(x: 625, y: 379, width: 51, height: 57), sheetElementFrames: nil))
     }
 
     /// True when any part of the element lies outside the window, where nothing

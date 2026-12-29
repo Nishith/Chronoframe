@@ -414,6 +414,7 @@ private struct BatchClockFilterList: View {
             }
             .listStyle(.bordered)
             .frame(height: 110)
+            .accessibilityLabel(Text(title))
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
     }
