@@ -2396,6 +2396,7 @@ final class AppStateTests: XCTestCase {
         XCTAssertTrue(harness.folderAccessService.scopedAccessRequests.isEmpty)
 
         // A bookmark that covers the preview's source is the one that is opened.
+        state.batchClockFolderProbe = { $0 == "/Volumes/Card/DCIM" || $0 == readableSource.path }
         harness.preferencesStore.storeBookmark(
             FolderBookmark(key: "manual.sourceItem.0", path: "/Volumes/Card", data: Data("card".utf8))
         )
@@ -2415,6 +2416,63 @@ final class AppStateTests: XCTestCase {
         if case .notNeeded = await state.batchClockSourceAccess() {} else {
             XCTFail("a readable source needs no scope")
         }
+    }
+
+    // AGENTS-INVARIANT: 36
+    @MainActor
+    func testBatchClockSourceAccessDoesNotClaimAFailedBookmarkOpened() async throws {
+        let harness = AppStateHarness()
+        let state = harness.makeAppState(performInitialBootstrap: false)
+        let path = try makeTemporaryFolder("Card").path
+        harness.setupStore.sourcePath = path
+        harness.preferencesStore.storeBookmark(FolderBookmark(key: "manual.source", path: path, data: Data(path.utf8)))
+        let service = harness.folderAccessService
+        service.scopeStartFailures = ["manual.source"]
+
+        guard case .notNeeded = await state.batchClockSourceAccess() else {
+            return XCTFail("The readable folder needs no scope, and none started")
+        }
+        state.batchClockFolderProbe = { _ in false }
+        guard case .unavailable = await state.batchClockSourceAccess() else {
+            return XCTFail("The bookmark failed and the app cannot open the folder")
+        }
+        XCTAssertTrue(service.openScopedAccessKeys.isEmpty)
+    }
+
+    // AGENTS-INVARIANT: 36
+    @MainActor
+    func testBatchClockSourceAccessRejectsMissingSingleFolderDespiteItsBookmark() async throws {
+        let harness = AppStateHarness()
+        let state = harness.makeAppState(performInitialBootstrap: false)
+        let path = harness.photosStagingParent.appendingPathComponent("Removed").path
+        harness.setupStore.sourcePath = path
+        harness.preferencesStore.storeBookmark(FolderBookmark(key: "manual.source", path: path, data: Data(path.utf8)))
+
+        guard case .unavailable = await state.batchClockSourceAccess() else {
+            return XCTFail("A saved bookmark does not make a missing source readable")
+        }
+        XCTAssertEqual(harness.folderAccessService.mountingRequests.map(\.mounting), [.never])
+        XCTAssertTrue(harness.folderAccessService.openScopedAccessKeys.isEmpty)
+    }
+
+    // AGENTS-INVARIANT: 36
+    @MainActor
+    func testBatchClockSourceAccessChecksWatchedFolderAfterOpeningWithoutMounting() async throws {
+        let harness = AppStateHarness()
+        let source = try makeTemporaryFolder("Watched")
+        let state = try await pendingWatchedPreview(harness, sourceURL: source)
+        let service = harness.folderAccessService
+        service.mountingRequests = []
+        guard case let .opened(scope) = await state.batchClockSourceAccess() else {
+            return XCTFail("The watched folder is readable")
+        }
+        scope.close()
+        try FileManager.default.removeItem(at: source)
+        guard case .unavailable = await state.batchClockSourceAccess() else {
+            return XCTFail("No correction when the watched source has disappeared")
+        }
+        XCTAssertEqual(service.mountingRequests.map(\.mounting), [.never, .never])
+        XCTAssertTrue(service.openScopedAccessKeys.isEmpty)
     }
 
     // MARK: Camera clock access with several chosen folders (chronoframe-planning#138)

@@ -291,10 +291,8 @@ final class MockFolderAccessService: FolderAccessServicing {
     }
 
     func verifiedScopedAccess(for bookmarks: [FolderBookmark], mounting: BookmarkMounting) -> ScopedAccessOutcome {
-        mountingRequests.append(contentsOf: bookmarks.map { (key: $0.key, mounting: mounting) })
-        scopedAccessRequests.append(bookmarks.map(\.key))
-        let startedKeys = Set(bookmarks.map(\.key)).subtracting(scopeStartFailures)
-        return ScopedAccessOutcome(access: SecurityScopedFolderAccess(), startedKeys: startedKeys)
+        let startedKeys = Set(bookmarks.map(\.key)).subtracting(scopeStartFailures).subtracting(bookmarkResolutionFailures)
+        return ScopedAccessOutcome(access: scopedAccess(for: bookmarks, mounting: mounting), startedKeys: startedKeys)
     }
 
     /// Snapshot of `openScopedAccessKeys` recorded on each `validateFolder` call.

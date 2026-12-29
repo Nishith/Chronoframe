@@ -233,8 +233,10 @@ final class SourcePresenceCheck: @unchecked Sendable {
 
     /// The answer of `operation`, or nil when none arrives within `limit`. A
     /// late operation is left to finish by itself.
-    static func answer(within limit: Duration, _ operation: @escaping @Sendable () async -> Bool) async -> Bool? {
-        let (stream, continuation) = AsyncStream<Bool?>.makeStream(bufferingPolicy: .bufferingOldest(1))
+    static func answer<Value: Sendable>(
+        within limit: Duration, _ operation: @escaping @Sendable () async -> Value
+    ) async -> Value? {
+        let (stream, continuation) = AsyncStream<Value?>.makeStream(bufferingPolicy: .bufferingOldest(1))
         Task.detached(priority: .userInitiated) {
             continuation.yield(await operation())
             continuation.finish()

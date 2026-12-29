@@ -122,6 +122,9 @@ public protocol FolderAccessServicing: AnyObject, Sendable {
     @MainActor func resolveBookmark(_ bookmark: FolderBookmark, mounting: BookmarkMounting) -> ResolvedFolderBookmark?
     @MainActor func scopedAccess(for bookmarks: [FolderBookmark]) -> SecurityScopedFolderAccess
     @MainActor func scopedAccess(for bookmarks: [FolderBookmark], mounting: BookmarkMounting) -> SecurityScopedFolderAccess
+    /// Resolve on a worker when probing an existing preview. A slow volume
+    /// must not block the main actor while the sheet waits for access.
+    func openWithoutMounting(_ bookmarks: [FolderBookmark]) async -> ScopedAccessOutcome
     /// Like `scopedAccess(for:)`, but reports per bookmark key whether
     /// `startAccessingSecurityScopedResource()` actually succeeded. A
     /// protocol requirement (not an extension default) so `any`-typed
@@ -132,6 +135,10 @@ public protocol FolderAccessServicing: AnyObject, Sendable {
 }
 
 public extension FolderAccessServicing {
+    func openWithoutMounting(_ bookmarks: [FolderBookmark]) async -> ScopedAccessOutcome {
+        await verifiedScopedAccess(for: bookmarks, mounting: .never)
+    }
+
     @MainActor func chooseFolder(startingAt path: String?, prompt: String, allowNetworkStart: Bool) -> URL? {
         chooseFolder(startingAt: path, prompt: prompt)
     }
@@ -250,7 +257,7 @@ public final class FolderAccessService: FolderAccessServicing {
     /// `.never` adds `.withoutMounting` so launch-time and background
     /// restoration never stalls trying to mount a disconnected network share
     /// or ejected drive; a user-started action may still mount it.
-    static func bookmarkResolutionOptions(for mounting: BookmarkMounting) -> URL.BookmarkResolutionOptions {
+    nonisolated static func bookmarkResolutionOptions(for mounting: BookmarkMounting) -> URL.BookmarkResolutionOptions {
         switch mounting {
         case .allowed: [.withSecurityScope, .withoutUI]
         case .never: [.withSecurityScope, .withoutUI, .withoutMounting]
@@ -368,7 +375,11 @@ public final class FolderAccessService: FolderAccessServicing {
         verifiedScopedAccess(for: bookmarks, mounting: .allowed)
     }
 
-    public func verifiedScopedAccess(for bookmarks: [FolderBookmark], mounting: BookmarkMounting) -> ScopedAccessOutcome {
+    public nonisolated func openWithoutMounting(_ bookmarks: [FolderBookmark]) async -> ScopedAccessOutcome {
+        verifiedScopedAccess(for: bookmarks, mounting: .never)
+    }
+
+    public nonisolated func verifiedScopedAccess(for bookmarks: [FolderBookmark], mounting: BookmarkMounting) -> ScopedAccessOutcome {
         var accessedURLs: [URL] = []
         var startedKeys: Set<String> = []
         for bookmark in bookmarks {

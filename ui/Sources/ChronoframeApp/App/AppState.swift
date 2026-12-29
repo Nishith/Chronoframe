@@ -655,39 +655,35 @@ final class AppState: ObservableObject {
     /// about them.
     func batchClockSourceAccess() async -> BatchClockSheetModel.SourceAccess {
         if let context = runCoordinator.activeWatchedImportContext {
-            return watchedImportSecurityScope(for: context).map { .opened($0) } ?? .unavailable
+            return await batchClockAccess(to: [context.sourceURL.path], watchedBookmark: context.sourceBookmark)
         }
         if runCoordinator.activePhotosImportContext != nil {
             return .notNeeded
         }
         let chosen = previewReviewStore.sourceFolders
         if !chosen.isEmpty {
-            return await batchClockAccess(toChosenFolders: chosen)
+            return await batchClockAccess(to: chosen)
         }
         let root = (previewReviewStore.sourceRoot ?? setupStore.sourcePath)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !root.isEmpty else { return .notNeeded }
-        let covering = activeSourceBookmarkKeys()
-            .compactMap { preferencesStore.bookmark(for: $0) }
-            .filter { Self.path(root, isInsideOrEqualTo: $0.path) }
-        if !covering.isEmpty {
-            return .opened(folderAccessService.scopedAccess(for: covering))
-        }
-        return FileManager.default.isReadableFile(atPath: root) ? .notNeeded : .unavailable
+        return await batchClockAccess(to: [root])
     }
 
-    /// Access to every folder (or loose file) behind a staged source. One the
+    /// Access to every folder (or loose file) behind the preview. One the
     /// session already holds is not started again; the others are opened with
     /// the bookmarks that cover them. Each must then open, or the sheet is
     /// blocked: pairs in a folder that can't be read are missed without a word
     /// (chronoframe-planning#138). The disk is asked off the main actor and only
     /// for so long, and nothing is mounted (#127).
-    private func batchClockAccess(toChosenFolders folders: [String]) async -> BatchClockSheetModel.SourceAccess {
-        let saved = activeSourceBookmarkKeys().compactMap { preferencesStore.bookmark(for: $0) }
+    private func batchClockAccess(
+        to folders: [String], watchedBookmark: FolderBookmark? = nil
+    ) async -> BatchClockSheetModel.SourceAccess {
+        let saved = watchedBookmark == nil ? activeSourceBookmarkKeys().compactMap { preferencesStore.bookmark(for: $0) } : []
         // Held from here, so a change to the list meanwhile can't close it.
-        let session = bookmarkPathResolver.sessionAccess
+        let session = watchedBookmark == nil ? bookmarkPathResolver.sessionAccess : nil
         var held: SecurityScopedFolderAccess?
-        var needed: [FolderBookmark] = []
+        var needed: [FolderBookmark] = watchedBookmark.map { [$0] } ?? []
         var toOpen: [String] = []
         for folder in folders {
             // No answer: the folder must not be touched here either.
@@ -702,7 +698,18 @@ final class AppState: ObservableObject {
                 needed.append(bookmark)
             }
         }
-        let opened = needed.isEmpty ? nil : folderAccessService.scopedAccess(for: needed, mounting: .never)
+        let opened: SecurityScopedFolderAccess?
+        if needed.isEmpty {
+            opened = nil
+        } else {
+            let result = await SourcePresenceCheck.answer(within: sourceProbeTimeout) { [folderAccessService, needed] in
+                await folderAccessService.openWithoutMounting(needed)
+            }
+            guard let result else { return .unavailable }
+            // A stale bookmark can start no scope at all. Only an independent
+            // successful read below can then allow the correction.
+            opened = result.startedKeys.isEmpty ? nil : result.access
+        }
         for folder in toOpen {
             guard await batchClockCanOpen(folder) == true else {
                 opened?.close()
@@ -727,15 +734,6 @@ final class AppState: ObservableObject {
     /// their bookmarks are both saved with links resolved.
     private static func savedPath(_ path: String, isInsideOrEqualTo folder: String) -> Bool {
         path == folder || path.hasPrefix(folder == "/" ? "/" : folder + "/")
-    }
-
-    private static func path(_ path: String, isInsideOrEqualTo folder: String) -> Bool {
-        func normalized(_ value: String) -> String {
-            URL(fileURLWithPath: value).standardizedFileURL.resolvingSymlinksInPath().path
-        }
-        let child = normalized(path)
-        let parent = normalized(folder)
-        return child == parent || child.hasPrefix(parent == "/" ? "/" : parent + "/")
     }
 
     /// True while a watched-source Review & Import flow is in flight;
