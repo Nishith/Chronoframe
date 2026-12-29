@@ -4,6 +4,19 @@ import XCTest
 @testable import ChronoframeAppCore
 
 final class GermanLocalizationTests: XCTestCase {
+    /// The meter's noun follows "von", so German needs the dative ("von 100
+    /// Duplikaten"); a nominative noun dropped into the sentence read wrongly.
+    func testAllowanceMeterUsesTheDativeAfterVon() throws {
+        let german = try germanBundle()
+        func meter(_ remaining: Int, _ cap: Int, _ meter: TrialMeter) -> String {
+            TrialIndicatorModel.text(remaining: remaining, cap: cap, meter: meter, bundle: german)
+        }
+        XCTAssertEqual(meter(96, 100, .dedupe), "96 von 100 Duplikaten übrig")
+        XCTAssertEqual(meter(380, 500, .organize), "380 von 500 Dateien übrig")
+        XCTAssertEqual(meter(0, 1, .dedupe), "0 von 1 Duplikat übrig")
+        XCTAssertEqual(meter(1, 1, .organize), "1 von 1 Datei übrig")
+    }
+
     private func germanBundle() throws -> Bundle {
         try localizedBundle("de")
     }

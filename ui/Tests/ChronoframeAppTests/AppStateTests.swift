@@ -194,6 +194,70 @@ final class AppStateTests: XCTestCase {
         XCTAssertTrue(guided.historyStore.entries.isEmpty)
     }
 
+    /// The accessibility audit walks the UI tests' own `Scenario` enum, so a screen the app
+    /// can stage but that enum leaves out is never audited.
+    func testAccessibilityAuditListsEveryUITestScenario() throws {
+        let uiTests = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Xcode/UITests/ChronoframeUITests.swift")
+        let source = try String(contentsOf: uiTests, encoding: .utf8)
+        let start = try XCTUnwrap(source.range(of: "private enum Scenario: String, CaseIterable {"))
+        let end = try XCTUnwrap(source.range(of: "var ", range: start.upperBound..<source.endIndex))
+        let listed = Set(
+            source[start.upperBound..<end.lowerBound]
+                .split(separator: "\n")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { $0.hasPrefix("case ") }
+                .map { String($0.dropFirst("case ".count)) }
+        )
+
+        let missing = UITestScenario.allCases.map(\.rawValue).filter { !listed.contains($0) }
+
+        XCTAssertEqual(missing, [], "Not audited: \(missing.joined(separator: ", "))")
+    }
+
+    /// The review reads the folder list again when it appears, so the fixture's protected
+    /// folder has to exist and be in the list the app state reads, not only in the scan.
+    @MainActor
+    func testProtectedReviewFixtureKeepsItsProtectionAfterTheFolderListIsReread() async throws {
+        let scenario = try XCTUnwrap(UITestScenario(rawValue: "deduplicateReviewProtected"))
+        let appState = UITestAppStateFactory.make(scenario: scenario)
+        let store = appState.deduplicateSessionStore
+        let ready = await waitForCondition(timeoutNanoseconds: 10_000_000_000) { store.status == .readyToReview }
+        XCTAssertTrue(ready)
+
+        appState.refreshDeduplicateFolderRules()
+
+        // The review lists bursts first and opens on the first photo of the first one.
+        let group = try XCTUnwrap(store.clusters.first { $0.kind == .burst })
+        XCTAssertTrue(store.isKeptByProtection(path: group.members[0].path))
+        XCTAssertFalse(store.isKeptByProtection(path: group.members[1].path))
+        XCTAssertNil(store.protectionBlock)
+    }
+
+    /// The UI tests press Accept & Next once on the group the review opens on and then expect
+    /// Move to Trash to be on, with the warning box on the group that follows. Accept & Next
+    /// confirms the choices as they stand, so that first group has to be a safe one (INV-06).
+    @MainActor
+    func testReviewFixturesOpenOnAGroupWhoseAcceptanceSelectsFiles() async throws {
+        for scenario in [UITestScenario.deduplicateReviewWide, .deduplicateReviewCompact, .deduplicateReviewSmallestWindow] {
+            let appState = UITestAppStateFactory.make(scenario: scenario)
+            let store = appState.deduplicateSessionStore
+            let ready = await waitForCondition(timeoutNanoseconds: 10_000_000_000) { store.status == .readyToReview }
+            XCTAssertTrue(ready, scenario.rawValue)
+            let shown = DedupeReviewOrder.sorted(store.clusters)
+            XCTAssertEqual(store.reviewedDeletionPlan().count, 0, scenario.rawValue)
+
+            store.approveCluster(try XCTUnwrap(shown.first).id)
+
+            XCTAssertEqual(store.reviewedDeletionPlan().count, 2, scenario.rawValue)
+            XCTAssertEqual(shown[0].annotation?.warnings, [], scenario.rawValue)
+            XCTAssertEqual(shown[1].annotation?.warnings.isEmpty, false, scenario.rawValue)
+        }
+    }
+
     @MainActor
     func testUITestDefaultsSuiteIsATemporaryFileDuringUnitTests() throws {
         let name = "Chronoframe-UITest-\(UITestScenario.setupReady.rawValue)"
@@ -1095,6 +1159,47 @@ final class AppStateTests: XCTestCase {
         )
     }
 
+    /// The sidebar run count and Undo Center read History's entries (planning#142).
+    @MainActor
+    func testACleanupReloadsHistory() async throws {
+        let folder = try makeTemporaryFolder("cleanup-history")
+        let logs = folder.appendingPathComponent(".organize_logs", isDirectory: true)
+        try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        let harness = AppStateHarness()
+        harness.setupStore.destinationPath = folder.path
+        let cluster = DuplicateCluster(
+            kind: .exactDuplicate,
+            members: ["keep.jpg", "copy.jpg"].map {
+                PhotoCandidate(path: folder.appendingPathComponent($0).path, size: 100, modificationTime: 0)
+            },
+            suggestedKeeperIDs: [folder.appendingPathComponent("keep.jpg").path],
+            bytesIfPruned: 100,
+            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .exactDuplicate))
+        )
+        harness.deduplicateEngine.clustersToEmit = [cluster]
+        harness.deduplicateEngine.commitEvents = [
+            .started(totalToDelete: 1),
+            .complete(DeduplicateCommitSummary(
+                deletedCount: 1, failedCount: 0, bytesReclaimed: 100, receiptPath: nil, hardDelete: false
+            )),
+        ]
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        appState.historyStore.setDestinationRoot(folder.path)
+        await appState.historyStore.loadEntries()
+        XCTAssertTrue(appState.historyStore.entries.isEmpty)
+        appState.startDeduplicateScan()
+        let scanned = await waitForCondition { harness.deduplicateSessionStore.status == .readyToReview }
+        XCTAssertTrue(scanned)
+        harness.deduplicateSessionStore.acceptSuggestionsForCluster(cluster)
+        // The receipt the real engine would have written during the cleanup.
+        try Data("{}".utf8).write(to: logs.appendingPathComponent("dedupe_audit_receipt_20260101_000000.json"))
+
+        appState.commitDeduplicateDecisions()
+
+        let reloaded = await waitForCondition { !appState.historyStore.entries.isEmpty }
+        XCTAssertTrue(reloaded, "History must list the cleanup without being reopened")
+    }
+
     @MainActor
     private func recentBookmarks(_ harness: AppStateHarness) -> DeduplicateRecentFolderBookmarks {
         DeduplicateRecentFolderBookmarks(
@@ -1847,7 +1952,8 @@ final class AppStateTests: XCTestCase {
 
     @MainActor
     private func pendingPhotosPreview(_ harness: AppStateHarness) async throws -> (AppState, URL) {
-        let destination = "/tmp/appstate-photos-dest"
+        // It has to exist: staging is kept while its destination can't be checked.
+        let destination = try makeTemporaryFolder("PhotosDestination").path
         harness.setupStore.destinationPath = destination
         let staging = try seedStoppedCheckpoint(in: harness.photosStagingParent, assetIDs: ["a"], destinationPath: destination)
         let state = harness.makeAppState(performInitialBootstrap: false, restoreBookmarksDuringBootstrap: false)
@@ -4209,7 +4315,7 @@ final class AppStateTests: XCTestCase {
             runStatus: .idle,
             isRunning: false,
             isCancelling: false,
-            previewIsStale: false
+            previewIsStale: false, plannedCount: 3
         ))
         XCTAssertFalse(AppCommands.canStartCopyingCommand(
             isOrganizeSelected: true,
@@ -4217,7 +4323,7 @@ final class AppStateTests: XCTestCase {
             runStatus: .dryRunFinished,
             isRunning: false,
             isCancelling: false,
-            previewIsStale: true
+            previewIsStale: true, plannedCount: 3
         ))
         XCTAssertFalse(AppCommands.canStartCopyingCommand(
             isOrganizeSelected: false,
@@ -4225,7 +4331,7 @@ final class AppStateTests: XCTestCase {
             runStatus: .dryRunFinished,
             isRunning: false,
             isCancelling: false,
-            previewIsStale: false
+            previewIsStale: false, plannedCount: 3
         ))
         XCTAssertTrue(AppCommands.canStartCopyingCommand(
             isOrganizeSelected: true,
@@ -4233,8 +4339,58 @@ final class AppStateTests: XCTestCase {
             runStatus: .dryRunFinished,
             isRunning: false,
             isCancelling: false,
-            previewIsStale: false
+            previewIsStale: false, plannedCount: 3
         ))
+    }
+
+    /// chronoframe-planning#89: the menu command and the Start Copying button
+    /// are on in the same cases, so neither starts a copy of nothing.
+    @MainActor
+    func testStartCopyingMenuAndButtonAgree() {
+        for planned in [0, 3] {
+            for canStart in [true, false] {
+                for stale in [true, false] {
+                    let model = RunWorkspaceModel(context: RunWorkspaceContext(
+                        status: .dryRunFinished, currentMode: .preview, currentTaskTitle: "", currentPhase: nil,
+                        progress: 1, metrics: RunMetrics(plannedCount: planned), summary: nil, lastErrorMessage: nil,
+                        warningCount: 0, errorCount: 0, issueCount: 0, logEntries: [],
+                        historyDestinationRoot: "", currentSourceRoot: "",
+                        canStartRun: canStart, previewReviewIsStale: stale
+                    ))
+                    let menu = AppCommands.canStartCopyingCommand(
+                        isOrganizeSelected: true, canStartRun: canStart, runStatus: .dryRunFinished,
+                        isRunning: false, isCancelling: false, previewIsStale: stale, plannedCount: planned
+                    )
+                    XCTAssertEqual(menu, model.canStartTransferFromPreview, "planned \(planned) start \(canStart) stale \(stale)")
+                    XCTAssertEqual(menu, planned > 0 && canStart && !stale)
+                }
+            }
+        }
+    }
+
+    /// chronoframe-planning#99: a pending import brings its own source, so the
+    /// menu command is on with nothing chosen in Setup.
+    @MainActor
+    func testStartCopyingMenuIsOnForPendingImportsWithoutASetupSource() async throws {
+        let planned = RunSummary(
+            status: .dryRunFinished, title: "Preview complete",
+            metrics: RunMetrics(plannedCount: 1), artifacts: RunArtifactPaths()
+        )
+        let photos = AppStateHarness()
+        photos.engine.startMode = .events([.complete(planned)])
+        let (photosState, _) = try await pendingPhotosPreview(photos)
+        XCTAssertEqual(photos.setupStore.sourcePath, "")
+        XCTAssertFalse(photosState.canStartSetupRun)
+        photosState.selection = .organize
+        XCTAssertTrue(AppCommands.canStartCopyingCommand(for: photosState))
+
+        let watched = AppStateHarness()
+        watched.engine.startMode = .events([.complete(planned)])
+        let watchedState = try await pendingWatchedPreview(watched, sourceURL: makeTemporaryFolder("Watched"))
+        XCTAssertEqual(watched.setupStore.sourcePath, "")
+        XCTAssertFalse(watchedState.canStartSetupRun)
+        watchedState.selection = .organize
+        XCTAssertTrue(AppCommands.canStartCopyingCommand(for: watchedState))
     }
 
     // CF-54b: PreviewReviewPanel.syncedEventName must return "" when acceptedEventName
@@ -4377,19 +4533,19 @@ final class AppStateTests: XCTestCase {
         // !canStartRun, and .finished status.
         XCTAssertFalse(AppCommands.canStartCopyingCommand(
             isOrganizeSelected: true, canStartRun: true, runStatus: .dryRunFinished,
-            isRunning: true, isCancelling: false, previewIsStale: false
+            isRunning: true, isCancelling: false, previewIsStale: false, plannedCount: 3
         ))
         XCTAssertFalse(AppCommands.canStartCopyingCommand(
             isOrganizeSelected: true, canStartRun: true, runStatus: .dryRunFinished,
-            isRunning: false, isCancelling: true, previewIsStale: false
+            isRunning: false, isCancelling: true, previewIsStale: false, plannedCount: 3
         ))
         XCTAssertFalse(AppCommands.canStartCopyingCommand(
             isOrganizeSelected: true, canStartRun: false, runStatus: .dryRunFinished,
-            isRunning: false, isCancelling: false, previewIsStale: false
+            isRunning: false, isCancelling: false, previewIsStale: false, plannedCount: 3
         ))
         XCTAssertFalse(AppCommands.canStartCopyingCommand(
             isOrganizeSelected: true, canStartRun: true, runStatus: .finished,
-            isRunning: false, isCancelling: false, previewIsStale: false
+            isRunning: false, isCancelling: false, previewIsStale: false, plannedCount: 3
         ))
     }
 
@@ -4434,6 +4590,31 @@ final class AppStateTests: XCTestCase {
 
         XCTAssertTrue(harness.folderAccessService.scopedAccessRequests.isEmpty)
         XCTAssertTrue(harness.folderAccessService.openScopedAccessKeys.isEmpty)
+    }
+
+    /// With no destination there is nothing to check: no scan, no time, and an
+    /// older result for another folder is not shown (chronoframe-planning#164).
+    @MainActor
+    func testHealthWithoutADestinationRunsNoCheck() async throws {
+        let harness = AppStateHarness()
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        harness.setupStore.destinationPath = ""
+        XCTAssertEqual(harness.historyStore.destinationRoot, "")
+
+        await appState.refreshLibraryHealth()
+        XCTAssertNil(appState.libraryHealthStore.summary)
+        XCTAssertFalse(HealthDashboardView(appState: appState).hasDestination)
+
+        let destination = try makeTemporaryFolder("Library")
+        harness.setupStore.destinationPath = destination.path
+        await appState.refreshLibraryHealth()
+        XCTAssertNotNil(HealthDashboardView(appState: appState).shownSummary)
+        XCTAssertTrue(HealthDashboardView(appState: appState).hasDestination)
+
+        harness.setupStore.destinationPath = ""
+        XCTAssertEqual(harness.historyStore.destinationRoot, "")
+        XCTAssertNil(HealthDashboardView(appState: appState).shownSummary)
+        XCTAssertEqual(HealthDashboardView(appState: appState).lastCheckSummary, "Not checked yet")
     }
 
     // CF-47 negative: stopping Organize when idle is a safe no-op and does not

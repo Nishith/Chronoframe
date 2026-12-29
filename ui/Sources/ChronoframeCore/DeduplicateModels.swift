@@ -471,6 +471,10 @@ public struct DeduplicateSummary: Sendable, Equatable {
 public struct DeduplicateScanSnapshot: Sendable, Equatable {
     public let generationID: UUID
     public let identitiesByPath: [String: FileIdentity]
+    /// Identities the scan read for files that are in no group (and no pair or sidecar unit).
+    /// Only the saved-review restore reads this, to tell a file that changed from one that no
+    /// longer has a duplicate. The planner never does: it is not a mutation identity (INV-17).
+    public let ungroupedIdentitiesByPath: [String: FileIdentity]
     public let sidecarOwners: [String: Set<String>]
     /// Live Photo `.MOV` partner path → every HEIC still that shares its Apple
     /// Content Identifier across the whole scan (including singleton stills
@@ -482,12 +486,14 @@ public struct DeduplicateScanSnapshot: Sendable, Equatable {
     public init(
         generationID: UUID = UUID(),
         identitiesByPath: [String: FileIdentity] = [:],
+        ungroupedIdentitiesByPath: [String: FileIdentity] = [:],
         sidecarOwners: [String: Set<String>] = [:],
         livePhotoPartnerOwners: [String: Set<String>] = [:],
         exactGroupPaths: [UUID: [String]] = [:]
     ) {
         self.generationID = generationID
         self.identitiesByPath = identitiesByPath
+        self.ungroupedIdentitiesByPath = ungroupedIdentitiesByPath
         self.sidecarOwners = sidecarOwners
         self.livePhotoPartnerOwners = livePhotoPartnerOwners
         self.exactGroupPaths = exactGroupPaths

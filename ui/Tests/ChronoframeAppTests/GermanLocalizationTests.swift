@@ -45,6 +45,15 @@ final class GermanLocalizationTests: XCTestCase {
         XCTAssertTrue(description.contains("niemals etwas geändert, verschoben oder gelöscht"))
     }
 
+    /// The switch and its footnote name Smart Events the same way.
+    func testSmartEventsSwitchUsesTheFootnotesWords() throws {
+        let german = try germanAppBundle()
+        XCTAssertEqual(
+            AppLocalization.string("Suggest Smart Events During Preview", bundle: german),
+            "Intelligente Ereignisse in der Vorschau vorschlagen"
+        )
+    }
+
     /// The Preview & Copy ticker passes these lowercase labels as plain strings,
     /// so each needs its own catalog key (the German capture showed
     /// "ALREADY THERE" in English beside translated neighbours).

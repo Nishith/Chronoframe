@@ -273,6 +273,67 @@ final class RunWorkspaceModelTests: XCTestCase {
         )
     }
 
+    /// A preview that plans nothing still leads to the full file list, and says
+    /// "up to date" only when that is what happened (chronoframe-planning#89).
+    func testPreviewWithNothingToCopyOffersTheFileList() {
+        func hero(_ metrics: RunMetrics, stale: Bool = false) -> RunHeroState {
+            RunWorkspaceModel(context: RunWorkspaceContext(
+                status: .dryRunFinished, currentMode: .preview, currentTaskTitle: "", currentPhase: nil,
+                progress: 1, metrics: metrics, summary: nil, lastErrorMessage: nil,
+                warningCount: 0, errorCount: 0, issueCount: 0, logEntries: [],
+                historyDestinationRoot: "", currentSourceRoot: "",
+                canStartRun: true, previewReviewIsStale: stale
+            )).heroState
+        }
+
+        let upToDate = hero(RunMetrics(discoveredCount: 10, alreadyInDestinationCount: 10))
+        XCTAssertEqual(upToDate.title, "Already up to date")
+        XCTAssertEqual(upToDate.badgeTitle, "Up to date")
+        XCTAssertEqual(upToDate.message, "Everything here is already in your organized library. Nothing needs copying.")
+        XCTAssertEqual(upToDate.primaryAction, .seeEveryFile)
+
+        let unreadable = hero(RunMetrics(discoveredCount: 3, hashErrorCount: 3))
+        XCTAssertEqual(unreadable.title, "Preview ready")
+        XCTAssertEqual(unreadable.primaryAction, .seeEveryFile)
+        let mixed = hero(RunMetrics(discoveredCount: 3, alreadyInDestinationCount: 2, hashErrorCount: 1))
+        XCTAssertEqual(mixed.title, "Preview ready", "an unread file may be new")
+        XCTAssertEqual(mixed.primaryAction, .seeEveryFile)
+
+        // No files means no list to open; the way on is other folders.
+        XCTAssertEqual(hero(RunMetrics()).primaryAction, .setup)
+        // A changed date can change the plan, so a stale preview is not "up to date".
+        let stale = hero(RunMetrics(discoveredCount: 10, alreadyInDestinationCount: 10), stale: true)
+        XCTAssertEqual(stale.title, "Preview ready")
+        XCTAssertEqual(stale.primaryAction, .transfer)
+        XCTAssertEqual(hero(RunMetrics(discoveredCount: 3, plannedCount: 3)).primaryAction, .transfer)
+    }
+
+    /// Folders are chosen and only the destination is missing
+    /// (chronoframe-planning#164).
+    func testIdleNamesTheMissingDestinationAndTheChosenFolders() {
+        func model(source: String, folders: [String] = [], run: String = "") -> RunWorkspaceModel {
+            RunWorkspaceModel(context: RunWorkspaceContext(
+                status: .idle, currentMode: nil, currentTaskTitle: "", currentPhase: nil,
+                progress: 0, metrics: RunMetrics(), summary: nil, lastErrorMessage: nil,
+                warningCount: 0, errorCount: 0, issueCount: 0, logEntries: [],
+                historyDestinationRoot: "", currentSourceRoot: run, canStartRun: false,
+                setupSourceRoot: source, setupSourceFolders: folders
+            ))
+        }
+        let staged = DroppedItemStager.stagingRoot.appendingPathComponent("abc").path
+        let chosen = model(source: staged, folders: ["/Volumes/A/One", "/Volumes/A/Two"])
+        XCTAssertEqual(chosen.heroState.title, "Choose a destination")
+        XCTAssertEqual(chosen.heroState.message, "Your folders are chosen. Add a destination, then come back here to preview and copy.")
+        XCTAssertEqual(chosen.heroState.primaryAction, .setup)
+        XCTAssertEqual(chosen.sourceSummaryValue, "One, Two")
+        XCTAssertEqual(model(source: "/Volumes/A/One").sourceSummaryValue, "/Volumes/A/One")
+        XCTAssertEqual(model(source: "/Setup", run: "/Run").sourceSummaryValue, "/Run", "a run names its own source")
+
+        let none = model(source: "")
+        XCTAssertEqual(none.heroState.title, "Choose your folders first")
+        XCTAssertEqual(none.sourceSummaryValue, "Your folders will appear here once you choose them.")
+    }
+
     func testRunningPreviewMessageDoesNotClaimItOnlyReads() {
         let message = heroModel(status: .running, mode: .preview).heroState.message
         XCTAssertEqual(message, "Your originals are never changed and nothing is copied yet. You can keep using your Mac.")

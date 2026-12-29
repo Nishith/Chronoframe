@@ -75,14 +75,7 @@ struct AppCommands: Commands {
                 Task { await appState.startTransfer() }
             }
             .keyboardShortcut(.return, modifiers: [.command])
-            .disabled(!Self.canStartCopyingCommand(
-                isOrganizeSelected: isOrganizeSelected,
-                canStartRun: appState.canStartRun,
-                runStatus: runSessionStore.status,
-                isRunning: runSessionStore.isRunning,
-                isCancelling: runSessionStore.isCancelling,
-                previewIsStale: previewReviewStore.isStale || previewReviewStore.hasPendingWrites
-            ))
+            .disabled(!Self.canStartCopyingCommand(for: appState))
 
             Divider()
 
@@ -137,20 +130,35 @@ struct AppCommands: Commands {
         }
     }
 
+    /// The menu observes every store read here.
+    static func canStartCopyingCommand(for appState: AppState) -> Bool {
+        canStartCopyingCommand(
+            isOrganizeSelected: appState.selection == .organize,
+            canStartRun: appState.canStartRun,
+            runStatus: appState.runSessionStore.status,
+            isRunning: appState.runSessionStore.isRunning,
+            isCancelling: appState.runSessionStore.isCancelling,
+            previewIsStale: appState.previewReviewStore.isStale || appState.previewReviewStore.hasPendingWrites,
+            plannedCount: appState.runSessionStore.metrics.plannedCount
+        )
+    }
+
     static func canStartCopyingCommand(
         isOrganizeSelected: Bool,
         canStartRun: Bool,
         runStatus: RunStatus,
         isRunning: Bool,
         isCancelling: Bool,
-        previewIsStale: Bool
+        previewIsStale: Bool,
+        plannedCount: Int
     ) -> Bool {
         isOrganizeSelected
-            && canStartRun
             && !isRunning
             && !isCancelling
             && runStatus == .dryRunFinished
-            && !previewIsStale
+            && RunWorkspaceModel.canStartCopying(
+                plannedCount: plannedCount, canStartRun: canStartRun, previewIsStale: previewIsStale
+            )
     }
 
     /// Organize → Stop must always stop the Organize run even when the user

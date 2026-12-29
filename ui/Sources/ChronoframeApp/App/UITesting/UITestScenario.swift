@@ -24,6 +24,7 @@ enum UITestScenario: String, CaseIterable {
     case deduplicateReviewCompact
     case deduplicateReviewSmallestWindow
     case deduplicateReviewLanes
+    case deduplicateReviewProtected
     case guidedFirstRun
     case verifyFindings
 
@@ -65,7 +66,7 @@ enum UITestScenario: String, CaseIterable {
     /// the audit never depends on StoreKit, signing, or a test account.
     var usesMeteredTrialUI: Bool {
         switch self {
-        case .runPreviewReview, .runPreviewOverAllowance, .settingsLicense, .deduplicateReviewWide, .deduplicateReviewCompact, .deduplicateReviewSmallestWindow, .deduplicateReviewLanes:
+        case .runPreviewReview, .runPreviewOverAllowance, .settingsLicense, .deduplicateReviewWide, .deduplicateReviewCompact, .deduplicateReviewSmallestWindow, .deduplicateReviewLanes, .deduplicateReviewProtected:
             return true
         default:
             return false
@@ -80,7 +81,7 @@ enum UITestScenario: String, CaseIterable {
             return NSSize(width: 1360, height: 920)
         case .settingsSections, .settingsLayout, .settingsPerformance, .settingsDeduplicate, .settingsLicense, .settingsDiagnostics:
             return NSSize(width: 1360, height: 920)
-        case .deduplicateReviewWide, .deduplicateReviewLanes, .guidedFirstRun, .verifyFindings:
+        case .deduplicateReviewWide, .deduplicateReviewLanes, .deduplicateReviewProtected, .guidedFirstRun, .verifyFindings:
             return NSSize(width: 1180, height: 820)
         case .deduplicateReviewCompact:
             return NSSize(width: Self.mainWindowMinWidth, height: 700)

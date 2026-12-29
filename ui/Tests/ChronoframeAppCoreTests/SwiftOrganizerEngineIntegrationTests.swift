@@ -761,6 +761,7 @@ final class SwiftOrganizerEngineIntegrationTests: XCTestCase {
 
         XCTAssertEqual(Self.render(events), [
             "startup",
+            "copyPlanReady:1",
             "dateHistogram:1",
             "phaseStarted:copy",
             "phaseProgress:copy:1/1",

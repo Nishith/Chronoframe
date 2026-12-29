@@ -60,6 +60,8 @@ enum RunHeroPrimaryAction: Equatable {
     case cancel
     case openDestination
     case showIssues
+    /// The preview found files but plans no copy: open the list of all of them.
+    case seeEveryFile
 }
 
 /// An undo that ended without removing anything. None of these may read as
@@ -133,6 +135,9 @@ struct RunWorkspaceContext {
     var currentSourceRoot: String
     /// The folders behind a staged source; empty for a plain folder.
     var sourceFolders: [String]
+    /// What Setup lists now, shown until a run names its own source.
+    var setupSourceRoot: String
+    var setupSourceFolders: [String]
     /// Destination the run was asked for, used when it ended before the engine
     /// resolved one (#81).
     var requestedDestinationRoot: String
@@ -140,6 +145,8 @@ struct RunWorkspaceContext {
     /// Why Setup's folders can't be previewed, when a listed one can't be reached.
     var blockedSourceMessage: String?
     var previewReviewIsStale: Bool
+    /// A review change is still being saved; copying waits for it.
+    var previewReviewHasPendingWrites: Bool
     var previewReviewSummary: PreviewReviewSummary
     var previewReviewPath: String?
     /// Active source file URL during the transfer phase. Drives the
@@ -183,8 +190,11 @@ struct RunWorkspaceContext {
         organizeAllowanceRemaining: Int? = nil,
         usedFreeTestBatch: Bool = false,
         requestedDestinationRoot: String = "",
+        previewReviewHasPendingWrites: Bool = false,
         sourceFolders: [String] = [],
-        blockedSourceMessage: String? = nil
+        blockedSourceMessage: String? = nil,
+        setupSourceRoot: String = "",
+        setupSourceFolders: [String] = []
     ) {
         self.status = status
         self.currentMode = currentMode
@@ -201,9 +211,12 @@ struct RunWorkspaceContext {
         self.historyDestinationRoot = historyDestinationRoot
         self.currentSourceRoot = currentSourceRoot
         self.sourceFolders = sourceFolders
+        self.setupSourceRoot = setupSourceRoot
+        self.setupSourceFolders = setupSourceFolders
         self.canStartRun = canStartRun
         self.blockedSourceMessage = blockedSourceMessage
         self.previewReviewIsStale = previewReviewIsStale
+        self.previewReviewHasPendingWrites = previewReviewHasPendingWrites
         self.previewReviewSummary = previewReviewSummary
         self.previewReviewPath = previewReviewPath
         self.currentFileURL = currentFileURL
@@ -239,7 +252,9 @@ struct RunWorkspaceModel {
         previewReviewStore: PreviewReviewStore? = nil,
         photosEditedVersionCounts: PhotosImportEditedVersionCounts? = nil,
         organizeAllowanceRemaining: Int? = nil,
-        blockedSourceMessage: String? = nil
+        blockedSourceMessage: String? = nil,
+        setupSourceRoot: String = "",
+        setupSourceFolders: [String] = []
     ) {
         self.init(
             context: RunWorkspaceContext(
@@ -272,8 +287,11 @@ struct RunWorkspaceModel {
                 organizeAllowanceRemaining: organizeAllowanceRemaining,
                 usedFreeTestBatch: runSessionStore.runUsedFreeTestBatch,
                 requestedDestinationRoot: runSessionStore.requestedConfiguration?.destinationPath ?? "",
+                previewReviewHasPendingWrites: previewReviewStore?.hasPendingWrites ?? false,
                 sourceFolders: runSessionStore.requestedSourceFolders,
-                blockedSourceMessage: blockedSourceMessage
+                blockedSourceMessage: blockedSourceMessage,
+                setupSourceRoot: setupSourceRoot,
+                setupSourceFolders: setupSourceFolders
             )
         )
     }
@@ -404,7 +422,27 @@ struct RunWorkspaceModel {
         RunFreeCopyText.line(for: freeCopyState)
     }
 
+    /// Files were found and none of them needs copying.
+    var foundFilesButPlansNoCopy: Bool {
+        context.metrics.plannedCount == 0
+            && (context.metrics.discoveredCount > 0 || context.metrics.alreadyInDestinationCount > 0)
+    }
+
+    /// A current preview whose files are all in the library already. A file that
+    /// could not be read may be new, so it rules this out.
+    private var previewIsUpToDate: Bool {
+        foundFilesButPlansNoCopy
+            && !context.previewReviewIsStale
+            && context.metrics.alreadyInDestinationCount > 0
+            && max(context.metrics.hashErrorCount, context.previewReviewSummary.hashErrorCount) == 0
+    }
+
     private var previewPrimaryAction: RunHeroPrimaryAction {
+        // Nothing to copy: Start Copying could only stay off, so lead to the
+        // full list, or to other folders when nothing was found (#89).
+        if context.metrics.plannedCount == 0, !context.previewReviewIsStale {
+            return foundFilesButPlansNoCopy ? .seeEveryFile : .setup
+        }
         switch freeCopyState {
         case .notMetered, .fits:
             return .transfer
@@ -424,6 +462,18 @@ struct RunWorkspaceModel {
                     message: blocked,
                     badgeTitle: String(localized: "Not started", bundle: .module),
                     badgeSymbol: "exclamationmark.triangle",
+                    heroSymbol: "eye",
+                    tone: .idle,
+                    primaryAction: .setup
+                )
+            }
+            // Setup has folders and nothing blocks them, so only the destination is missing.
+            if !context.canStartRun, !context.setupSourceRoot.isEmpty {
+                return RunHeroState(
+                    title: String(localized: "Choose a destination", bundle: .module),
+                    message: String(localized: "Your folders are chosen. Add a destination, then come back here to preview and copy.", bundle: .module),
+                    badgeTitle: String(localized: "Not started", bundle: .module),
+                    badgeSymbol: "circle.dashed",
                     heroSymbol: "eye",
                     tone: .idle,
                     primaryAction: .setup
@@ -494,9 +544,13 @@ struct RunWorkspaceModel {
 
         case .dryRunFinished:
             return RunHeroState(
-                title: String(localized: "Preview ready", bundle: .module),
+                title: previewIsUpToDate
+                    ? String(localized: "Already up to date", bundle: .module)
+                    : String(localized: "Preview ready", bundle: .module),
                 message: previewHeadline.sentence,
-                badgeTitle: String(localized: "Preview ready", bundle: .module),
+                badgeTitle: previewIsUpToDate
+                    ? String(localized: "Up to date", bundle: .module)
+                    : String(localized: "Preview ready", bundle: .module),
                 badgeSymbol: "checkmark.circle.fill",
                 heroSymbol: "doc.text.magnifyingglass",
                 tone: .ready,
@@ -724,11 +778,13 @@ struct RunWorkspaceModel {
     }
 
     var sourceRoot: String? {
-        context.currentSourceRoot.isEmpty ? nil : context.currentSourceRoot
+        let source = context.currentSourceRoot.isEmpty ? context.setupSourceRoot : context.currentSourceRoot
+        return source.isEmpty ? nil : source
     }
 
     var sourceSummaryValue: String {
-        sourceRoot.map { SourceFolderText.text(sourcePath: $0, folders: context.sourceFolders) }
+        let folders = context.currentSourceRoot.isEmpty ? context.setupSourceFolders : context.sourceFolders
+        return sourceRoot.map { SourceFolderText.text(sourcePath: $0, folders: folders) }
             ?? String(localized: "Your folders will appear here once you choose them.", bundle: .module)
     }
 
@@ -1047,7 +1103,16 @@ struct RunWorkspaceModel {
     }
 
     var canStartTransferFromPreview: Bool {
-        context.metrics.plannedCount > 0 && context.canStartRun && !context.previewReviewIsStale
+        Self.canStartCopying(
+            plannedCount: context.metrics.plannedCount,
+            canStartRun: context.canStartRun,
+            previewIsStale: context.previewReviewIsStale || context.previewReviewHasPendingWrites
+        )
+    }
+
+    /// The one rule for the Start Copying button and the menu command (#89).
+    static func canStartCopying(plannedCount: Int, canStartRun: Bool, previewIsStale: Bool) -> Bool {
+        plannedCount > 0 && canStartRun && !previewIsStale
     }
 
     var previewReviewPath: String? {

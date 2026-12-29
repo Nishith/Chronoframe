@@ -10,6 +10,7 @@ enum PlanningPathBuilder {
         namingRules: PlannerNamingRules,
         folderStructure: FolderStructure = .yyyyMMDD,
         sourceRoot: String? = nil,
+        chosenFolders: Set<String> = [],
         eventNameOverride: String? = nil,
         minimumSequenceWidth: Int? = nil
     ) -> String {
@@ -31,6 +32,7 @@ enum PlanningPathBuilder {
                 let event = eventSubpath(
                     sourcePath: sourcePath,
                     sourceRoot: sourceRoot,
+                    chosenFolders: chosenFolders,
                     eventNameOverride: eventNameOverride
                 )
                 if !event.isEmpty {
@@ -69,6 +71,7 @@ enum PlanningPathBuilder {
                 let event = eventSubpath(
                     sourcePath: sourcePath,
                     sourceRoot: sourceRoot,
+                    chosenFolders: chosenFolders,
                     eventNameOverride: eventNameOverride
                 )
                 if !event.isEmpty {
@@ -99,12 +102,18 @@ enum PlanningPathBuilder {
     /// parent folder name of `sourcePath` relative to `sourceRoot`, or "" when the
     /// file sits directly inside `sourceRoot`.
     static func eventSubpath(sourcePath: String, sourceRoot: String) -> String {
-        eventSubpath(sourcePath: sourcePath, sourceRoot: sourceRoot, eventNameOverride: nil)
+        eventSubpath(sourcePath: sourcePath, sourceRoot: sourceRoot, chosenFolders: [], eventNameOverride: nil)
+    }
+
+    /// The items behind a staged source in the form `chosenFolders` compares.
+    static func chosenFolderSet(_ paths: [String]) -> Set<String> {
+        Set(paths.map { URL(fileURLWithPath: $0, isDirectory: true).standardizedFileURL.path })
     }
 
     private static func eventSubpath(
         sourcePath: String,
         sourceRoot: String?,
+        chosenFolders: Set<String>,
         eventNameOverride: String?
     ) -> String {
         if let eventName = sanitizedEventName(eventNameOverride), !eventName.isEmpty {
@@ -124,10 +133,19 @@ enum PlanningPathBuilder {
         if parentURL.path == rootURL.path {
             return ""
         }
+        // A folder (or loose file) the person chose is a source root of its own,
+        // so its name is no event (chronoframe-planning#139).
+        if !chosenFolders.isEmpty,
+           chosenFolders.contains(parentURL.path)
+            || chosenFolders.contains(URL(fileURLWithPath: sourcePath).standardizedFileURL.path) {
+            return ""
+        }
         let parentName = parentURL.lastPathComponent
         guard parentName != ".", parentName != "..", parentName != "/" else {
             return ""
         }
+        // "Photos from 2019" is Google Takeout's sorting, not an event.
+        guard !EventSuggestionEngine.isTakeoutYearFolder(named: parentName) else { return "" }
         return parentName
     }
 

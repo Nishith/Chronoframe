@@ -1233,7 +1233,8 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
         // which is populated by this event. The fresh-transfer path emits it
         // from the planner result; on resume there's no planner run, so we
         // reconstruct it from the persisted job queue.
-        let resumedHistogram = try resumeDateHistogram(database: database, destinationURL: destinationURL)
+        let (resumedHistogram, pendingCompanions) = try resumePlan(database: database, destinationURL: destinationURL)
+        continuation.yield(.copyPlanReady(count: pendingJobCount, companionCount: pendingCompanions.count))
         if !resumedHistogram.isEmpty {
             continuation.yield(.dateHistogram(buckets: resumedHistogram))
         }
@@ -1409,7 +1410,11 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
                         bytesCopied: executionResult.bytesCopied,
                         bytesTotal: executionResult.bytesTotal,
                         skippedCount: executionResult.skippedCount,
-                        dateHistogram: resumedHistogram
+                        dateHistogram: resumedHistogram,
+                        plannedCompanionCount: pendingCompanions.count,
+                        copiedCompanionCount: resumedCompanionCount(
+                            pendingCompanions: pendingCompanions, database: database
+                        )
                     ),
                     artifacts: summaryArtifacts,
                     failureMessage: completedStatus == .failed
@@ -1485,9 +1490,10 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
         await authorizer.finalizeMeteredWork(runID: runID, actualCount: landed)
     }
 
-    private nonisolated static func resumeDateHistogram(
+    /// The timeline of the queued files and the queued sidecars' source paths.
+    private nonisolated static func resumePlan(
         database: OrganizerDatabase, destinationURL: URL
-    ) throws -> [DateHistogramBucket] {
+    ) throws -> (histogram: [DateHistogramBucket], companionSourcePaths: Set<String>) {
         let pendingJobs = try database.loadQueuedJobs(status: .pending, orderByInsertion: true)
         // Check the whole queue before reserving any allowance or running its first job.
         let destination = try TransferDestination(rootURL: destinationURL)
@@ -1496,10 +1502,23 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
                 "The earlier copy points outside this destination or a folder can’t be opened safely. Check the destination and choose Start Over to rebuild the plan. Your originals are unchanged."
             ))
         }
-        return CopyPlanBuilder.dateHistogram(
+        let histogram = CopyPlanBuilder.dateHistogram(
             fromDestinationPaths: pendingJobs.lazy.map { $0.destinationPath },
             namingRules: .chronoframeDefault
         )
+        let companions = pendingJobs.lazy.map(\.sourcePath).filter(MediaLibraryRules.isCopiedCompanionFile(path:))
+        return (histogram, Set(companions))
+    }
+
+    /// How many of the sidecars this resume found waiting were copied. The queue
+    /// says so; the run's receipts also list what the interrupted part copied.
+    private nonisolated static func resumedCompanionCount(
+        pendingCompanions: Set<String>, database: OrganizerDatabase
+    ) -> Int {
+        guard !pendingCompanions.isEmpty,
+              let copied = try? database.loadQueuedJobs(status: .copied)
+        else { return 0 }
+        return copied.lazy.filter { pendingCompanions.contains($0.sourcePath) }.count
     }
 
     private nonisolated static func maxConcurrentCopies(for configuration: RunConfiguration) -> Int {

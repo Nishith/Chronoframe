@@ -58,9 +58,25 @@ public struct TrialIndicatorModel: Equatable, Sendable {
         let cap = cap(of: balance, for: meter)
 
         return TrialIndicatorModel(
-            text: CoreL10n.text("\(remaining) of \(cap) \(noun(for: meter, count: cap)) left"),
+            text: text(remaining: remaining, cap: cap, meter: meter),
             isSpent: remaining <= 0
         )
+    }
+
+    /// Each meter has its own whole sentence: German needs the noun in the
+    /// dative after "von". Plural agrees with the cap, not the remainder: the
+    /// phrase is "1 of 500 files left", never "1 of 500 file left".
+    static func text(remaining: Int, cap: Int, meter: TrialMeter, bundle: Bundle = .module) -> String {
+        switch meter {
+        case .organize:
+            return cap == 1
+                ? CoreL10n.text("\(remaining) of \(cap) file left", bundle: bundle)
+                : CoreL10n.text("\(remaining) of \(cap) files left", bundle: bundle)
+        case .dedupe:
+            return cap == 1
+                ? CoreL10n.text("\(remaining) of \(cap) duplicate left", bundle: bundle)
+                : CoreL10n.text("\(remaining) of \(cap) duplicates left", bundle: bundle)
+        }
     }
 
     private static func cap(of balance: TrialBalance, for meter: TrialMeter) -> Int {
@@ -69,17 +85,6 @@ public struct TrialIndicatorModel: Equatable, Sendable {
             return balance.caps.organizeFiles
         case .dedupe:
             return balance.caps.dedupeFiles
-        }
-    }
-
-    /// Plural agrees with the cap, not the remainder: the phrase is "1 of 500
-    /// files left", never "1 of 500 file left".
-    private static func noun(for meter: TrialMeter, count: Int) -> String {
-        switch meter {
-        case .organize:
-            return count == 1 ? CoreL10n.text("file") : CoreL10n.text("files")
-        case .dedupe:
-            return count == 1 ? CoreL10n.text("duplicate") : CoreL10n.text("duplicates")
         }
     }
 }

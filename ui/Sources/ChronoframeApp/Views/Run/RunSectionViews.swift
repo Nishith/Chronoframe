@@ -156,6 +156,11 @@ struct RunHeroSection: View {
                 }
                 .menuStyle(.borderedButton)
                 .disabled(!model.context.canStartRun)
+                // The label's text is drawn but not exposed on the pop-up button itself.
+                .accessibilityActionsMenu(
+                    label: "Choose Another Month",
+                    hint: "Shows the files first. Nothing is copied until you confirm"
+                )
                 .accessibilityIdentifier(AccessibilityIdentifiers.runFreeMonthMenu)
 
                 unlockEverythingButton
@@ -250,6 +255,18 @@ struct RunHeroSection: View {
             }
             .buttonStyle(.borderedProminent)
             .accessibilityHint("Opens the Problems tab below to review warnings and errors")
+
+        case .seeEveryFile:
+            Button {
+                appState.previewReviewStore.filter = .all
+                workspaceTab = .review
+            } label: {
+                Label("See Every File…", systemImage: "list.bullet")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityHint("Opens the review list")
+            .accessibilityIdentifier(AccessibilityIdentifiers.runPreviewSeeEveryFile)
         }
     }
 }

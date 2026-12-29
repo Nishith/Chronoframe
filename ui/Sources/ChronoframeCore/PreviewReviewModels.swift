@@ -564,10 +564,18 @@ public enum EventSuggestionEngine {
     }
 
     private static func isGenericFolderName(_ value: String) -> Bool {
-        let name = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = normalizedFolderName(value)
+        return genericFolderNames.contains(name) || isTakeoutYearFolderName(name)
+    }
+
+    static func isTakeoutYearFolder(named value: String) -> Bool {
+        isTakeoutYearFolderName(normalizedFolderName(value))
+    }
+
+    private static func normalizedFolderName(_ value: String) -> String {
+        value.trimmingCharacters(in: .whitespacesAndNewlines)
             .precomposedStringWithCanonicalMapping
             .lowercased()
-        return genericFolderNames.contains(name) || isTakeoutYearFolderName(name)
     }
 
     /// Google Takeout's per-year folders, "Photos from 2019" and its
@@ -580,12 +588,15 @@ public enum EventSuggestionEngine {
         }
     }
 
-    /// English, German, Spanish and Italian.
+    /// English, German, Spanish, Italian, French and Dutch. The Dutch export writes
+    /// the apostrophe of "Foto's" as an underscore.
     private static let takeoutYearFolderPrefixes = [
         "photos from ",
         "fotos von ",
         "fotos de ",
         "foto da ",
+        "photos de ",
+        "foto_s van ",
     ]
 
     private static let genericFolderNames: Set<String> = [

@@ -9,7 +9,7 @@ struct CurrentRunView: View {
     @ObservedObject private var runSessionStore: RunSessionStore
     @ObservedObject private var runLogStore: RunLogStore
     @ObservedObject private var historyStore: HistoryStore
-    /// The idle message names a source folder that can't be reached.
+    /// The idle screen shows Setup's folders and names one that can't be reached.
     @ObservedObject private var setupStore: SetupStore
     @ObservedObject private var previewReviewStore: PreviewReviewStore
     /// Observed so the free-limit lines follow the allowance as it is read and spent.
@@ -43,7 +43,9 @@ struct CurrentRunView: View {
                 meter: .organize,
                 isAppStoreChannel: appState.isAppStoreChannel
             ),
-            blockedSourceMessage: appState.unreachableSourceMessage
+            blockedSourceMessage: appState.unreachableSourceMessage,
+            setupSourceRoot: setupStore.sourcePath,
+            setupSourceFolders: setupStore.sourceItems.map(\.path)
         )
     }
 

@@ -320,7 +320,9 @@ private struct ClusterRow: View {
                 Text(MatchReasonFormatter.oneLiner(annotation))
                     .font(.caption2)
                     .foregroundStyle(DesignTokens.ColorSystem.captionText)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutProbe(.deduplicateGroupCaption)
             }
         }
         .padding(.vertical, 4)
