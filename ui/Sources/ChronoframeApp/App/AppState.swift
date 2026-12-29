@@ -771,7 +771,6 @@ final class AppState: ObservableObject {
 
     func chooseSourceFolder() async {
         guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
-        runCoordinator.invalidateWatchedImportContext()
         await setupCoordinator.chooseSourceFolder()
     }
 
@@ -779,25 +778,21 @@ final class AppState: ObservableObject {
     @discardableResult
     func chooseSourceFolder(openingAt directory: URL?) async -> Bool {
         guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return false }
-        runCoordinator.invalidateWatchedImportContext()
         return await setupCoordinator.chooseSourceFolder(openingAt: directory)
     }
 
     func addSourceItems(_ urls: [URL]) async {
         guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
-        runCoordinator.invalidateWatchedImportContext()
         await setupCoordinator.addSourceItems(urls)
     }
 
     func removeSourceItem(_ url: URL) async {
         guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
-        runCoordinator.invalidateWatchedImportContext()
         await setupCoordinator.removeSourceItem(url)
     }
 
     func removeUnreachableSource(_ folder: UnreachableSourceFolder) async {
         guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
-        runCoordinator.invalidateWatchedImportContext()
         await setupCoordinator.removeUnreachableSource(atPath: folder.path)
     }
 
@@ -831,13 +826,11 @@ final class AppState: ObservableObject {
 
     func selectSourceFolder(_ url: URL) async {
         guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
-        runCoordinator.invalidateWatchedImportContext()
         await setupCoordinator.selectSourceFolder(url)
     }
 
     func selectDestinationFolder(_ url: URL) async {
         guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
-        runCoordinator.invalidateWatchedImportContext()
         await setupCoordinator.selectDestinationFolder(url)
     }
 
@@ -847,25 +840,21 @@ final class AppState: ObservableObject {
     /// back to `transientErrorMessage` on failure.
     func applyDrop(urls: [URL]) async {
         guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
-        runCoordinator.invalidateWatchedImportContext()
         await setupCoordinator.applyDrop(urls: urls)
     }
 
     func chooseDestinationFolder() async {
         guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
-        runCoordinator.invalidateWatchedImportContext()
         await setupCoordinator.chooseDestinationFolder()
     }
 
     func useProfile(named name: String) {
         guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
-        runCoordinator.invalidateWatchedImportContext()
         setupCoordinator.useProfile(named: name)
     }
 
     func clearSelectedProfile() {
         guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
-        runCoordinator.invalidateWatchedImportContext()
         setupCoordinator.clearSelectedProfile()
     }
 
@@ -885,9 +874,12 @@ final class AppState: ObservableObject {
         setupCoordinator.deleteProfile(named: name)
     }
 
-    func startPreview() async {
+    /// A rebuild belongs to the import on screen. Only a request for Setup's
+    /// folders may replace that import and retire its staging directory.
+    func startPreview(fromSetup: Bool = false) async {
         guard !runSessionStore.isRunning, !runSessionStore.isCancelling, !saysStillChecking() else { return }
-        guard !isStartingRun else { return }
+        guard !isStartingRun, !photosImportStore.isPreparingImport else { return }
+        guard !fromSetup || canStartSetupRun else { return }
         // Finding #7: organize and deduplicate mutate the same destination, so
         // they must never run concurrently. Reject an organize run while a
         // deduplicate scan/commit is in flight.
@@ -897,15 +889,32 @@ final class AppState: ObservableObject {
         }
         isStartingRun = true
         defer { isStartingRun = false }
-        guard await sourceFoldersAllowARun() else { return }
-        // The check can wait on a slow share; a cleanup may have started.
+        let watched = runCoordinator.activeWatchedImportContext
+        let photos = runCoordinator.activePhotosImportContext
+        if fromSetup || (watched == nil && photos == nil) {
+            guard await sourceFoldersAllowARun() else { return }
+        }
+        // The checks can wait on a slow share. Never replace an import that
+        // arrived during that wait or resurrect one discarded by a Setup edit.
+        guard watched == runCoordinator.activeWatchedImportContext,
+              photos == runCoordinator.activePhotosImportContext else { return }
+        await previewReviewStore.resetAfterPendingWrites()
+        guard !runSessionStore.isRunning, !runSessionStore.isCancelling,
+              watched == runCoordinator.activeWatchedImportContext,
+              photos == runCoordinator.activePhotosImportContext else { return }
         guard !deduplicateSessionStore.isWorking else {
             transientErrorMessage = String(localized: "Finish the duplicate cleanup before organizing.", bundle: .module)
             return
         }
-        await previewReviewStore.resetAfterPendingWrites()
-        guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
-        await runCoordinator.startPreview()
+        if !fromSetup, let watched {
+            await runCoordinator.startPreview(importContext: watched)
+        } else if !fromSetup, let photos {
+            await runCoordinator.startPreview(
+                photosImportContext: photos, editedVersionCounts: runCoordinator.photosImportEditedVersionCounts
+            )
+        } else {
+            await runCoordinator.startPreview()
+        }
     }
 
     /// The one gate before Setup's folders are previewed or copied: looks at
@@ -1005,7 +1014,12 @@ final class AppState: ObservableObject {
             .store(in: &previewInvalidationObservers)
 
         let resetPreviewIfReady: @MainActor () -> Void = { [weak self] in
-            guard let self, self.runSessionStore.status == .dryRunFinished else { return }
+            guard let self, !self.runSessionStore.isRunning, !self.runSessionStore.isCancelling else { return }
+            // Only actual changes arrive here. Cancelling a picker must not
+            // discard a staged export, nor may a later copy use the old source.
+            self.runCoordinator.invalidatePhotosImportContext()
+            self.runCoordinator.invalidateWatchedImportContext()
+            guard self.runSessionStore.status == .dryRunFinished else { return }
             self.runSessionStore.invalidateFinishedPreview()
             self.previewReviewStore.reset()
         }
@@ -1825,7 +1839,7 @@ final class AppState: ObservableObject {
         case .runPreview, .refreshDestinationIndex, .reviewUnknownDates:
             guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
             navigate(to: .organize(.run))
-            Task { await startPreview() }
+            Task { await startPreview(fromSetup: true) }
         case .runDeduplicate:
             selection = .deduplicate
         case .openHistory:
@@ -2162,7 +2176,6 @@ final class AppState: ObservableObject {
     func useHistoricalSource(_ record: TransferredSourceRecord) async {
         // CF-31: Setup stays as the run started it until the run ends.
         guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
-        runCoordinator.invalidateWatchedImportContext()
         await historyCoordinator.useHistoricalSource(record)
     }
 

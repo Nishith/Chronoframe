@@ -283,13 +283,13 @@ struct RunOutcomeDetailSheet: View {
                     ) {
                         Button {
                             dismiss()
-                            Task { await appState.startPreview() }
+                            Task { await appState.startPreview(fromSetup: true) }
                         } label: {
                             Label("Rebuild Preview", systemImage: "arrow.triangle.2.circlepath")
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
-                        .disabled(!appState.canStartRun)
+                        .disabled(!appState.canStartSetupRun)
                         .accessibilityLabel("Rebuild Preview")
                         .accessibilityIdentifier(AccessibilityIdentifiers.runOutcomeDetailRebuildPreview)
                     }

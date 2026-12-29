@@ -1846,6 +1846,98 @@ final class AppStateTests: XCTestCase {
     }
 
     @MainActor
+    private func pendingPhotosPreview(_ harness: AppStateHarness) async throws -> (AppState, URL) {
+        let destination = "/tmp/appstate-photos-dest"
+        harness.setupStore.destinationPath = destination
+        let staging = try seedStoppedCheckpoint(in: harness.photosStagingParent, assetIDs: ["a"], destinationPath: destination)
+        let state = harness.makeAppState(performInitialBootstrap: false, restoreBookmarksDuringBootstrap: false)
+        state.photosImportStore.refreshResumableImport(destination: state.currentDestinationCapture())
+        await state.resumeInterruptedPhotosImport()
+        let ready = await waitForCondition { harness.runSessionStore.status == .dryRunFinished }
+        XCTAssertTrue(ready && state.hasActivePhotosImport)
+        return (state, staging)
+    }
+
+    // AGENTS-INVARIANT: 22
+    @MainActor
+    func testRebuildPreviewKeepsPhotosStagingAndHintsWithoutSetupSource() async throws {
+        let harness = AppStateHarness()
+        let (state, staging) = try await pendingPhotosPreview(harness)
+        let original = try XCTUnwrap(harness.engine.preflightConfigurations.last)
+        state.previewReviewStore.markStale()
+
+        await state.startPreview()
+
+        XCTAssertEqual(harness.engine.preflightConfigurations.count, 2)
+        XCTAssertEqual(harness.engine.preflightConfigurations.last, original)
+        XCTAssertTrue(state.hasActivePhotosImport)
+        XCTAssertEqual(try Data(contentsOf: staging.appendingPathComponent("a.jpg")), Data("bytes-a".utf8))
+    }
+
+    @MainActor
+    func testExplicitSetupPreviewReplacesPendingPhotosImport() async throws {
+        let harness = AppStateHarness()
+        let source = try makeTemporaryFolder("Setup")
+        harness.setupStore.sourcePath = source.path
+        let (state, staging) = try await pendingPhotosPreview(harness)
+
+        await state.startPreview(fromSetup: true)
+
+        XCTAssertEqual(harness.engine.preflightConfigurations.last?.sourcePath, source.path)
+        XCTAssertFalse(state.hasActivePhotosImport)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staging.path))
+    }
+
+    @MainActor
+    func testSetupSourceChangeRetiresPhotosPreviewButCancellingPickerKeepsIt() async throws {
+        let harness = AppStateHarness()
+        let (state, staging) = try await pendingPhotosPreview(harness)
+        await state.chooseSourceFolder()
+        XCTAssertTrue(state.hasActivePhotosImport)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: staging.path))
+
+        let source = try makeTemporaryFolder("Setup")
+        await state.selectSourceFolder(source)
+        XCTAssertFalse(state.hasActivePhotosImport)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staging.path))
+        XCTAssertEqual(harness.runSessionStore.status, .idle)
+    }
+
+    @MainActor
+    private func pendingWatchedPreview(_ harness: AppStateHarness, sourceURL: URL) async throws -> AppState {
+        let store = WatchedSourcesStore()
+        let source = WatchedSource(path: sourceURL.path, label: "watched")
+        store.insert(source)
+        store.setAvailability(id: source.id, .available)
+        harness.preferencesStore.storeBookmark(FolderBookmark(
+            key: SourceWatchCoordinator.bookmarkKey(for: source.id), path: sourceURL.path, data: Data(sourceURL.path.utf8)
+        ))
+        harness.setupStore.destinationPath = sourceURL.deletingLastPathComponent().appendingPathComponent("library").path
+        let state = harness.makeAppState(watchedSourcesStore: store, performInitialBootstrap: false)
+        await state.reviewAndImportWatchedSource(id: source.id)
+        let ready = await waitForCondition { harness.runSessionStore.status == .dryRunFinished }
+        XCTAssertTrue(ready && state.hasActiveWatchedImport)
+        return state
+    }
+
+    @MainActor
+    func testRebuildPreviewKeepsWatchedImportInsteadOfSwitchingToSetup() async throws {
+        let harness = AppStateHarness()
+        let source = try makeTemporaryFolder("Watched")
+        harness.setupStore.sourcePath = "/tmp/different-source"
+        let state = try await pendingWatchedPreview(harness, sourceURL: source)
+        let original = try XCTUnwrap(harness.engine.preflightConfigurations.last)
+        await state.startPreview()
+        XCTAssertEqual(harness.engine.preflightConfigurations.count, 2)
+        XCTAssertEqual(harness.engine.preflightConfigurations.last, original)
+        XCTAssertTrue(state.hasActiveWatchedImport)
+        let finished = await waitForCondition { harness.runSessionStore.status == .dryRunFinished }
+        XCTAssertTrue(finished)
+        await state.chooseSourceFolder()
+        XCTAssertTrue(state.hasActiveWatchedImport, "Cancelling the picker does not change Setup")
+    }
+
+    @MainActor
     func testResumeInterruptedPhotosImportStartsPreviewWithRestoredContext() async throws {
         let harness = AppStateHarness()
         let staging = harness.photosStagingParent
@@ -1929,8 +2021,7 @@ final class AppStateTests: XCTestCase {
     }
     #endif
 
-    /// Editing the folder list changes what a pending watched import would
-    /// copy, so both forwarders drop it first, like their neighbours.
+    /// An actual folder list edit replaces the pending import.
     @MainActor
     func testAddAndRemoveSourceItemsInvalidateWatchedImport() async throws {
         let root = FileManager.default.temporaryDirectory

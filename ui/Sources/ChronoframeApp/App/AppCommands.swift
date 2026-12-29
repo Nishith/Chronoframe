@@ -64,10 +64,12 @@ struct AppCommands: Commands {
             // also the Deduplicate scan/commit shortcut, and a main-menu key
             // equivalent would otherwise win and launch an organize Transfer.
             Button(LocalizedStringKey(Self.previewCommandTitle)) {
-                Task { await appState.startPreview() }
+                let fromSetup = appState.organizeSubSelection == .setup
+                Task { await appState.startPreview(fromSetup: fromSetup) }
             }
             .keyboardShortcut("r", modifiers: [.command])
-            .disabled(!isOrganizeSelected || !appState.canStartSetupRun || runSessionStore.isRunning)
+            .disabled(!isOrganizeSelected || runSessionStore.isRunning
+                || !(appState.organizeSubSelection == .setup ? appState.canStartSetupRun : appState.canStartRun))
 
             Button(LocalizedStringKey(Self.startCopyingCommandTitle)) {
                 Task { await appState.startTransfer() }

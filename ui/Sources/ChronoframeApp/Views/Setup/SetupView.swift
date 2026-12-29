@@ -111,7 +111,7 @@ struct SetupView: View {
 
                                     SetupReadinessSection(
                                         model: screenModel,
-                                        preview: { Task { await appState.startPreview() } },
+                                        preview: { Task { await appState.startPreview(fromSetup: true) } },
                                         openSettings: appState.openSettingsWindow,
                                         isRunInProgress: runSessionStore.isRunning
                                     )
@@ -205,7 +205,7 @@ struct SetupView: View {
 
                                 SetupReadinessSection(
                                     model: screenModel,
-                                    preview: { Task { await appState.startPreview() } },
+                                    preview: { Task { await appState.startPreview(fromSetup: true) } },
                                     openSettings: appState.openSettingsWindow,
                                     isRunInProgress: runSessionStore.isRunning
                                 )
