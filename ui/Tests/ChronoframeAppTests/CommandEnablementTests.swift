@@ -189,6 +189,36 @@ final class CommandEnablementTests: XCTestCase {
         assertStartCopying(of: appState, harness: harness, is: false)
     }
 
+    /// An import brings its own source, so both stay on with nothing listed in Setup
+    /// (chronoframe-planning#99).
+    func testStartCopyingMenuAndButtonAgreeForAPendingImportWithoutSetupFolders() async throws {
+        let parent = FileManager.default.temporaryDirectory
+            .appendingPathComponent("command-enablement-\(UUID().uuidString)", isDirectory: true)
+        let folder = parent.appendingPathComponent("Watched", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: parent) }
+
+        let harness = AppStateHarness()
+        let store = WatchedSourcesStore()
+        let source = WatchedSource(path: folder.path, label: "watched")
+        store.insert(source)
+        store.setAvailability(id: source.id, .available)
+        harness.preferencesStore.storeBookmark(FolderBookmark(
+            key: SourceWatchCoordinator.bookmarkKey(for: source.id), path: folder.path, data: Data(folder.path.utf8)
+        ))
+        harness.setupStore.destinationPath = parent.appendingPathComponent("library").path
+        let appState = harness.makeAppState(watchedSourcesStore: store, performInitialBootstrap: false)
+        appState.selection = .organize
+        await appState.reviewAndImportWatchedSource(id: source.id)
+        let ready = await waitForCondition { appState.runSessionStore.status == .dryRunFinished }
+        XCTAssertTrue(ready && appState.hasActiveWatchedImport)
+        XCTAssertEqual(harness.setupStore.sourcePath, "")
+
+        XCTAssertFalse(appState.canPreviewFromSetup)
+        XCTAssertTrue(appState.canPreview)
+        assertStartCopying(of: appState, harness: harness, is: true)
+    }
+
     /// The preview says nothing needs copying: the button is off and the command is not.
     func testStartCopyingCommandAndButtonDisagreeWhenNothingIsPlanned() async {
         let harness = AppStateHarness()
