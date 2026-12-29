@@ -22,6 +22,10 @@ final class ChronoframeUITests: XCTestCase {
         case settingsDiagnostics
         case deduplicateReviewWide
         case deduplicateReviewCompact
+        case deduplicateReviewProtected
+        case cameraClockSheet
+        case seeEveryFile
+        case findAPhoto
 
         var opensSettingsOnLaunch: Bool {
             switch self {
@@ -1638,6 +1642,30 @@ final class ChronoframeUITests: XCTestCase {
         case .deduplicateReviewWide, .deduplicateReviewCompact:
             return element(identifier: "dedupeReviewClusterList", in: app).waitForExistence(timeout: 5)
                 && element(identifier: "dedupeCommitFooter", in: app).waitForExistence(timeout: 10)
+        case .deduplicateReviewProtected:
+            return element(identifier: "dedupeCommitFooter", in: app).waitForExistence(timeout: 10)
+                && element(identifier: "dedupeProtectedBadge", in: app).waitForExistence(timeout: 10)
+        case .cameraClockSheet:
+            let reviewTab = app.radioButtons.matching(NSPredicate(format: "label BEGINSWITH %@", "Review")).firstMatch
+            guard reviewTab.waitForExistence(timeout: 15) else { return false }
+            reviewTab.click()
+            let fixClock = button(identifier: "previewReviewFixClock", in: app)
+            guard fixClock.waitForExistence(timeout: 10) else { return false }
+            if !fixClock.isHittable { app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: -300) }
+            fixClock.click()
+            return element(identifier: "batchClockSheet", in: app).waitForExistence(timeout: 5)
+                && button(identifier: "batchClockApply", in: app).waitForExistence(timeout: 5)
+        case .seeEveryFile:
+            let seeEveryFile = button(identifier: "run.outcome.seeEveryFile", in: app)
+            guard seeEveryFile.waitForExistence(timeout: 15) else { return false }
+            if !seeEveryFile.isHittable { app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: -300) }
+            seeEveryFile.click()
+            return element(identifier: "run.outcome.detail.list", in: app).waitForExistence(timeout: 10)
+        case .findAPhoto:
+            let findTab = app.radioButtons["Find a Photo"]
+            guard findTab.waitForExistence(timeout: 15) else { return false }
+            findTab.click()
+            return element(identifier: "history.find.row", in: app).waitForExistence(timeout: 10)
         }
     }
 
@@ -2306,7 +2334,11 @@ final class ChronoframeUITests: XCTestCase {
              .settingsLicense,
              .settingsDiagnostics,
              .deduplicateReviewWide,
-             .deduplicateReviewCompact:
+             .deduplicateReviewCompact,
+             .deduplicateReviewProtected,
+             .cameraClockSheet,
+             .seeEveryFile,
+             .findAPhoto:
             return nil
         }
     }
@@ -2315,8 +2347,11 @@ final class ChronoframeUITests: XCTestCase {
         switch scenario {
         case .setupReady, .setupMultiFolder:
             return "organizeTab.setup"
-        case .setupIncompleteRun, .runPreviewReview, .runCopyComplete, .previewDateConflict:
+        case .setupIncompleteRun, .runPreviewReview, .runCopyComplete, .previewDateConflict,
+             .cameraClockSheet, .seeEveryFile:
             return "organizeTab.run"
+        case .findAPhoto:
+            return "organizeTab.history"
         case .healthDashboard:
             return "organizeTab.health"
         case .watchedSources:
@@ -2331,7 +2366,8 @@ final class ChronoframeUITests: XCTestCase {
              .settingsLicense,
              .settingsDiagnostics,
              .deduplicateReviewWide,
-             .deduplicateReviewCompact:
+             .deduplicateReviewCompact,
+             .deduplicateReviewProtected:
             return "organizeTab.setup"
         }
     }

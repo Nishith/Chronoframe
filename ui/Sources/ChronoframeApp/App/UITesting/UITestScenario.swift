@@ -24,8 +24,15 @@ enum UITestScenario: String, CaseIterable {
     case deduplicateReviewCompact
     case deduplicateReviewSmallestWindow
     case deduplicateReviewLanes
+    case deduplicateReviewProtected
     case guidedFirstRun
     case verifyFindings
+    /// A real preview, so the camera-clock sheet can be opened from its Review tab.
+    case cameraClockSheet
+    /// A real finished copy, so "See Every File…" opens the record it wrote.
+    case seeEveryFile
+    /// A real finished copy, listed in History's Find a Photo.
+    case findAPhoto
 
     static func current(
         environment: [String: String] = ProcessInfo.processInfo.environment,
@@ -65,7 +72,7 @@ enum UITestScenario: String, CaseIterable {
     /// the audit never depends on StoreKit, signing, or a test account.
     var usesMeteredTrialUI: Bool {
         switch self {
-        case .runPreviewReview, .runPreviewOverAllowance, .settingsLicense, .deduplicateReviewWide, .deduplicateReviewCompact, .deduplicateReviewSmallestWindow, .deduplicateReviewLanes:
+        case .runPreviewReview, .runPreviewOverAllowance, .settingsLicense, .deduplicateReviewWide, .deduplicateReviewCompact, .deduplicateReviewSmallestWindow, .deduplicateReviewLanes, .deduplicateReviewProtected:
             return true
         default:
             return false
@@ -80,7 +87,8 @@ enum UITestScenario: String, CaseIterable {
             return NSSize(width: 1360, height: 920)
         case .settingsSections, .settingsLayout, .settingsPerformance, .settingsDeduplicate, .settingsLicense, .settingsDiagnostics:
             return NSSize(width: 1360, height: 920)
-        case .deduplicateReviewWide, .deduplicateReviewLanes, .guidedFirstRun, .verifyFindings:
+        case .deduplicateReviewWide, .deduplicateReviewLanes, .deduplicateReviewProtected, .guidedFirstRun, .verifyFindings,
+             .cameraClockSheet, .seeEveryFile, .findAPhoto:
             return NSSize(width: 1180, height: 820)
         case .deduplicateReviewCompact:
             return NSSize(width: Self.mainWindowMinWidth, height: 700)
