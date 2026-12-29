@@ -824,7 +824,7 @@ struct RunHistoryView: View {
                 .frame(width: 20, alignment: .leading)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(entry.title)
+                Text(verbatim: Self.rowTitle(for: entry))
                     .scaledFont(.body)
                     .fontWeight(.medium)
                     .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
@@ -876,7 +876,7 @@ struct RunHistoryView: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
-            .accessibilityLabel("Open \(entry.title)")
+            .accessibilityLabel(Text(verbatim: Self.openAccessibilityLabel(for: entry)))
             .accessibilityIdentifier(AccessibilityIdentifiers.openArtifact(entry.id))
 
             Menu {
@@ -914,7 +914,7 @@ struct RunHistoryView: View {
             .fixedSize()
             .accessibilityActionsMenu(
                 labelTemplate: "Actions for %@",
-                subject: entry.title,
+                subject: Self.rowTitle(for: entry),
                 hint: "Reveal, undo, or move this file to Trash."
             )
         }
@@ -931,11 +931,28 @@ struct RunHistoryView: View {
         )
     }
 
+    /// The name a History row shows. The fixed kinds use the translated kind
+    /// title (`entry.title` is English); CSV and JSON files keep the title
+    /// made from their file name.
+    static func rowTitle(for entry: RunHistoryEntry, bundle: Bundle = AppLocalization.resourceBundle) -> String {
+        switch entry.kind {
+        case .csvArtifact, .jsonArtifact:
+            return entry.title
+        case .dryRunReport, .auditReceipt, .dedupeAuditReceipt, .reorganizeAuditReceipt, .runLog, .queueDatabase, .runOutcome:
+            return AppLocalization.string(entry.kind.title, bundle: bundle)
+        }
+    }
+
+    static func openAccessibilityLabel(for entry: RunHistoryEntry, bundle: Bundle = AppLocalization.resourceBundle) -> String {
+        AppLocalization.format("Open %@", rowTitle(for: entry, bundle: bundle), bundle: bundle)
+    }
+
     static func filterEntries(
         _ entries: [RunHistoryEntry],
         filter: HistoryFilter,
         searchText: String,
-        selectedTimelineMonth: String?
+        selectedTimelineMonth: String?,
+        bundle: Bundle = AppLocalization.resourceBundle
     ) -> [RunHistoryEntry] {
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM"
@@ -950,6 +967,7 @@ struct RunHistoryView: View {
                 return entry.title.lowercased().contains(query)
                     || entry.relativePath.lowercased().contains(query)
                     || entry.kind.title.lowercased().contains(query)
+                    || AppLocalization.string(entry.kind.title, bundle: bundle).lowercased().contains(query)
             }
             .filter { entry in
                 guard let monthFilter = selectedTimelineMonth else { return true }
