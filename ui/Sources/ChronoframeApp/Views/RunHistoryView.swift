@@ -1133,7 +1133,7 @@ struct ReceiptDetailSheet: View {
                                 Spacer()
 
                                 if let size = item.sizeBytes {
-                                    Text(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
+                                    Text(ByteSizeText.string(size))
                                         .font(.caption)
                                         .foregroundStyle(DesignTokens.ColorSystem.captionText)
                                 }

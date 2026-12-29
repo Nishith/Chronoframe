@@ -847,7 +847,7 @@ struct RunWorkspaceModel {
             return String(localized: "Measuring", bundle: .module)
         }
 
-        return String(localized: "\(String(formattedBytes(context.metrics.bytesCopied))) of \(String(formattedBytes(context.metrics.bytesTotal)))", bundle: .module)
+        return String(localized: "\(String(ByteSizeText.string(context.metrics.bytesCopied))) of \(String(ByteSizeText.string(context.metrics.bytesTotal)))", bundle: .module)
     }
 
     /// Value of the "Rate" line, or nil when there is nothing true to say:
@@ -1237,10 +1237,6 @@ struct RunWorkspaceModel {
             return String(localized: "\(String(totalSeconds / 60))m \(String(totalSeconds % 60))s", bundle: .module)
         }
         return String(localized: "\(String(totalSeconds / 3_600))h \(String((totalSeconds % 3_600) / 60))m", bundle: .module)
-    }
-
-    private func formattedBytes(_ bytes: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 }
 
