@@ -1246,6 +1246,10 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
         // rather than leaving the rows unattributable.
         let inheritedRunID = try database.queuedRunID(status: .pending)
         let resumeRunID = inheritedRunID ?? UUID()
+        // Files this run failed or skipped before it stopped. Only waiting jobs are resumed, so
+        // these are still missing at the end and the result has to say so.
+        let failedEarlier = try inheritedRunID.map { try database.queuedJobCount(status: .failed, runID: $0) } ?? 0
+        let skippedEarlier = try inheritedRunID.map { try database.queuedJobCount(status: .skipped, runID: $0) } ?? 0
 
         // Resuming does not double-charge, and does not need a special case to
         // avoid doing so: re-reserving a run ID that already has a reservation
@@ -1335,19 +1339,21 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
 
         await settleReservation(runID: resumeRunID, database: database, authorizer: authorizer)
 
+        let failedCount = failedEarlier + executionResult.failedCount
+        let skippedCount = skippedEarlier + executionResult.skippedCount
         continuation.yield(
             .phaseCompleted(
                 phase: .copy,
                 result: RunPhaseResult(
                     copiedCount: executionResult.copiedCount,
-                    failedCount: executionResult.failedCount
+                    failedCount: failedCount
                 )
             )
         )
         runLogger.log("Resumed session complete")
         // Finding #4: mirror the fresh-transfer honesty — a resumed run that
         // failed or skipped any pending job did not finish the job queue.
-        let leftUnprocessed = executionResult.failedCount > 0 || executionResult.skippedCount > 0
+        let leftUnprocessed = failedCount > 0 || skippedCount > 0
         let completedStatus: RunStatus
         let completedTitle: String
         if executionResult.abortReason == "Transfer was cancelled before all queued files were processed." {
@@ -1403,13 +1409,13 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
                     status: completedStatus,
                     title: completedTitle,
                     metrics: RunMetrics(
-                        plannedCount: pendingJobCount,
+                        plannedCount: pendingJobCount + failedEarlier + skippedEarlier,
                         copiedCount: executionResult.copiedCount,
-                        failedCount: executionResult.failedCount,
+                        failedCount: failedCount,
                         errorCount: errorCounter.value,
                         bytesCopied: executionResult.bytesCopied,
                         bytesTotal: executionResult.bytesTotal,
-                        skippedCount: executionResult.skippedCount,
+                        skippedCount: skippedCount,
                         dateHistogram: resumedHistogram,
                         plannedCompanionCount: pendingCompanions.count,
                         copiedCompanionCount: resumedCompanionCount(
@@ -1418,7 +1424,9 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
                     ),
                     artifacts: summaryArtifacts,
                     failureMessage: completedStatus == .failed
-                        ? Self.copyFailureMessage(for: executionResult, resumed: true)
+                        ? Self.copyFailureMessage(
+                            for: executionResult, failed: failedCount, skipped: skippedCount, resumed: true
+                        )
                         : nil,
                     stopReason: executionResult.stopReason
                 )
@@ -1566,13 +1574,19 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
     /// The summary's one-line reason when a copy didn't finish. A source that
     /// disconnected gets its own message (#80): the failure and skip counts
     /// say nothing useful there ("0 failed and 0 were skipped").
-    nonisolated static func copyFailureMessage(for executionResult: TransferExecutionResult, resumed: Bool, bundle: Bundle = .module) -> String {
+    nonisolated static func copyFailureMessage(
+        for executionResult: TransferExecutionResult,
+        failed: Int? = nil,
+        skipped: Int? = nil,
+        resumed: Bool,
+        bundle: Bundle = .module
+    ) -> String {
         if executionResult.stopReason == .sourceUnreachable {
             return CoreL10n.text("Chronoframe stopped copying because it can't reach the source folder. Reconnect the NAS or drive, then preview again to copy the rest. Copies made so far are kept, and your originals were left untouched.", bundle: bundle)
         }
         return CorePlurals.transferDidNotFinish(
-            failed: executionResult.failedCount,
-            skipped: executionResult.skippedCount,
+            failed: failed ?? executionResult.failedCount,
+            skipped: skipped ?? executionResult.skippedCount,
             resumed: resumed,
             bundle: bundle
         )
