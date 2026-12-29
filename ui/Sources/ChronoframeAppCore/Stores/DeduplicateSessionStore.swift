@@ -1256,9 +1256,9 @@ public final class DeduplicateSessionStore: ObservableObject {
                 closeSecurityScope()
             }
             // Pre-populate decisions with suggestions so the UI starts in
-            // a plan-preview state. The user still needs to approve a group
-            // before it counts as reviewed.
-            let suggested = suggestedDecisions(for: clusters)
+            // a plan-preview state; review-only groups start on Keep (INV-06).
+            // The user still needs to approve a group before it counts as reviewed.
+            let suggested = startingDecisions(for: clusters)
             decisions = DedupeDecisions(byPath: suggested.byPath)
             approvedClusterIDs = []
             reviewHasUserChanges = false
@@ -1401,6 +1401,17 @@ public final class DeduplicateSessionStore: ObservableObject {
             for: clusters,
             configuration: configuration
         )
+    }
+
+    private func startingDecisions(for clusters: [DuplicateCluster]) -> DedupeDecisions {
+        guard let configuration = protectedScanConfiguration else {
+            var byPath = suggestedDecisions(for: clusters).byPath
+            for path in DeduplicationPlanner.reviewOnlyPaths(in: clusters) {
+                byPath[path] = .keep
+            }
+            return DedupeDecisions(byPath: byPath)
+        }
+        return DeduplicationPlanner.startingDecisions(for: clusters, configuration: configuration)
     }
 
     /// The decision "Accept" will store for `member`; Quick Review shows this.

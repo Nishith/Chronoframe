@@ -208,7 +208,8 @@ final class DeduplicateSessionStoreTests: XCTestCase {
             kind: .burst,
             members: [heic, other],
             suggestedKeeperIDs: ["/dest/OTHER.HEIC"],
-            bytesIfPruned: 100
+            bytesIfPruned: 100,
+            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .burst))
         )
 
         let engine = MockDeduplicateEngine(
@@ -463,7 +464,8 @@ final class DeduplicateSessionStoreTests: XCTestCase {
             kind: .nearDuplicate,
             members: [raw, jpeg, other],
             suggestedKeeperIDs: ["/dest/OTHER.JPG"],
-            bytesIfPruned: 300
+            bytesIfPruned: 300,
+            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .nearDuplicate))
         )
         let engine = MockDeduplicateEngine(clusters: [cluster])
         let store = DeduplicateSessionStore(engine: engine)
@@ -512,7 +514,8 @@ final class DeduplicateSessionStoreTests: XCTestCase {
             kind: .nearDuplicate,
             members: [raw, jpeg, other],
             suggestedKeeperIDs: [raw.path],
-            bytesIfPruned: 150
+            bytesIfPruned: 150,
+            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .nearDuplicate))
         )
         let store = DeduplicateSessionStore(engine: MockDeduplicateEngine(clusters: [cluster]))
 
@@ -556,7 +559,8 @@ final class DeduplicateSessionStoreTests: XCTestCase {
             kind: .nearDuplicate,
             members: [raw, jpeg, other],
             suggestedKeeperIDs: [raw.path],
-            bytesIfPruned: 150
+            bytesIfPruned: 150,
+            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .nearDuplicate))
         )
         let store = DeduplicateSessionStore(engine: MockDeduplicateEngine(clusters: [cluster]))
 
@@ -883,7 +887,8 @@ final class DeduplicateSessionStoreTests: XCTestCase {
             kind: .burst,
             members: [keeper, duplicate],
             suggestedKeeperIDs: [keeper.path],
-            bytesIfPruned: 50
+            bytesIfPruned: 50,
+            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .burst))
         )
         let store = DeduplicateSessionStore(engine: MockDeduplicateEngine(clusters: [cluster]))
         store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
@@ -1249,7 +1254,8 @@ final class DeduplicateSessionStoreTests: XCTestCase {
                 PhotoCandidate(path: "/dest/a2.jpg", size: 50, modificationTime: 0, qualityScore: 0.4),
             ],
             suggestedKeeperIDs: ["/dest/a1.jpg"],
-            bytesIfPruned: 50
+            bytesIfPruned: 50,
+            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .burst))
         )
         let store = DeduplicateSessionStore(engine: MockDeduplicateEngine(clusters: [cluster]))
         store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
@@ -1331,7 +1337,8 @@ final class DeduplicateSessionStoreTests: XCTestCase {
             kind: .burst,
             members: [file1, file2],
             suggestedKeeperIDs: [file1.path],
-            bytesIfPruned: 100
+            bytesIfPruned: 100,
+            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .burst))
         )
         let store = DeduplicateSessionStore(engine: MockDeduplicateEngine(clusters: [cluster]))
         store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"))
@@ -1493,6 +1500,89 @@ final class DeduplicateSessionStoreTests: XCTestCase {
             RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
         }
         return condition()
+    }
+
+    // MARK: - Review-only groups start with every photo on Keep (INV-06)
+
+    // AGENTS-INVARIANT: 6
+    @MainActor
+    func testReviewOnlyGroupStartsWithEveryPhotoOnKeep() async {
+        let weak = laneCluster("weak", lane: .lookAtEach, deletes: 2)
+        let same = laneCluster("same", lane: .identical)
+        let near = laneCluster("near", lane: .nearlyIdentical)
+        let (store, _) = await scannedLaneStore([weak, same, near])
+
+        XCTAssertEqual(weak.members.map { store.decisions.byPath[$0.path] }, [.keep, .keep, .keep])
+        XCTAssertEqual(store.decisions.byPath["/dest/same/d1.jpg"], .delete, "safe groups keep their suggestion")
+        XCTAssertEqual(store.decisions.byPath["/dest/near/d1.jpg"], .delete, "safe groups keep their suggestion")
+        XCTAssertFalse(store.currentDeletionPlan().items.contains { $0.path.hasPrefix("/dest/weak/") })
+    }
+
+    // AGENTS-INVARIANT: 6
+    @MainActor
+    func testChangingOnePhotoInAReviewOnlyGroupNeverSelectsAnother() async {
+        let weak = laneCluster("weak", lane: .lookAtEach, deletes: 2)
+        let (store, _) = await scannedLaneStore([weak])
+
+        store.setDecision(.keep, forPath: "/dest/weak/d1.jpg", inCluster: weak.id)
+        XCTAssertEqual(store.reviewedDeletionPlan().items.map(\.path), [])
+
+        store.setDecision(.delete, forPath: "/dest/weak/d1.jpg", inCluster: weak.id)
+        XCTAssertEqual(store.reviewedDeletionPlan().items.map(\.path), ["/dest/weak/d1.jpg"])
+    }
+
+    // AGENTS-INVARIANT: 6
+    @MainActor
+    func testApprovingAnUntouchedReviewOnlyGroupRemovesNothing() async {
+        let weak = laneCluster("weak", lane: .lookAtEach, deletes: 2)
+        let (store, _) = await scannedLaneStore([weak])
+
+        store.approveCluster(weak.id)
+
+        XCTAssertTrue(store.approvedClusterIDs.contains(weak.id))
+        XCTAssertEqual(store.reviewedDeletionPlan().items.map(\.path), [])
+    }
+
+    /// Quick Review shows the suggestion and Accept applies it, so this is an explicit choice.
+    @MainActor
+    func testAcceptingTheSuggestionOfAReviewOnlyGroupStillSelectsItsExtraPhotos() async {
+        let weak = laneCluster("weak", lane: .lookAtEach, deletes: 2)
+        let (store, _) = await scannedLaneStore([weak])
+        XCTAssertEqual(store.suggestedDecision(for: weak.members[1], in: weak), .delete)
+
+        store.acceptSuggestionsForCluster(weak)
+
+        XCTAssertEqual(store.reviewedDeletionPlan().items.map(\.path), ["/dest/weak/d1.jpg", "/dest/weak/d2.jpg"])
+    }
+
+    /// A photo in a safe group and a review-only group starts on Keep, so editing the
+    /// review-only group can't select it; accepting the safe group still does.
+    // AGENTS-INVARIANT: 6
+    @MainActor
+    func testPhotoSharedWithAReviewOnlyGroupStartsOnKeep() async {
+        let shared = PhotoCandidate(path: "/dest/shared.jpg", size: 100, modificationTime: 0)
+        let safeKeeper = PhotoCandidate(path: "/dest/safe.jpg", size: 100, modificationTime: 0)
+        let other = PhotoCandidate(path: "/dest/other.jpg", size: 100, modificationTime: 0)
+        let safe = DuplicateCluster(
+            kind: .exactDuplicate, members: [safeKeeper, shared], suggestedKeeperIDs: [safeKeeper.id], bytesIfPruned: 100,
+            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .exactDuplicate)))
+        let weak = DuplicateCluster(
+            kind: .nearDuplicate, members: [shared, other], suggestedKeeperIDs: [shared.id], bytesIfPruned: 100,
+            annotation: ClusterAnnotation(confidence: .medium, matchReason: MatchReason(kind: .nearDuplicate)))
+        let weakSuggestingDelete = DuplicateCluster(
+            kind: .nearDuplicate, members: [other, shared], suggestedKeeperIDs: [other.id], bytesIfPruned: 100,
+            annotation: ClusterAnnotation(confidence: .medium, matchReason: MatchReason(kind: .nearDuplicate)))
+
+        for review in [weak, weakSuggestingDelete] {
+            let (store, _) = await scannedLaneStore([safe, review])
+            XCTAssertEqual(store.decisions.byPath[shared.path], .keep)
+            store.setDecision(.keep, forPath: other.path, inCluster: review.id)
+            XCTAssertEqual(store.reviewedDeletionPlan().items.map(\.path), [])
+        }
+
+        let (store, _) = await scannedLaneStore([safe, weakSuggestingDelete])
+        store.acceptSuggestionsForCluster(safe)
+        XCTAssertEqual(store.reviewedDeletionPlan().items.map(\.path), [shared.path])
     }
 
     @MainActor
@@ -2557,5 +2647,18 @@ private final class ControllableCommitDeduplicateEngine: DeduplicateEngine {
     func finishRevertWithoutComplete() {
         revertContinuation?.finish()
         revertContinuation = nil
+    }
+}
+
+extension DeduplicateSessionStoreTests {
+    // AGENTS-INVARIANT: 6
+    @MainActor
+    func testReview21WeakKeep() async throws {
+        let group = laneCluster("weak", lane: .lookAtEach, deletes: 2)
+        let (store, _) = await scannedLaneStore([group])
+        XCTAssertFalse(DeduplicationPlanner.isAutomaticCommitEligible(group))
+        XCTAssertTrue(store.reviewedDeletionPlan().items.isEmpty)
+        store.setDecision(.keep, forPath: group.members[1].path, inCluster: group.id)
+        XCTAssertEqual(store.reviewedDeletionPlan().items.map(\.path), [])
     }
 }

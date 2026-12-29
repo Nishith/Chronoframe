@@ -66,7 +66,8 @@ final class DeduplicateReviewPersistenceTests: XCTestCase {
             kind: .exactDuplicate,
             members: [file1, file2],
             suggestedKeeperIDs: [file1.path],
-            bytesIfPruned: 100
+            bytesIfPruned: 100,
+            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .exactDuplicate))
         )
     }
 

@@ -897,7 +897,11 @@ enum UITestAppStateFactory {
                     matchReason: MatchReason(kind: kind),
                     warnings: [.differentFraming(cropDelta: 0.35), .largeTimeGap(seconds: 42)]
                 )
-                : nil
+                // Cluster 0 is a safe group, so Accept & Next on it selects files to remove;
+                // review-only groups start with every photo on Keep (INV-06).
+                : index == 0
+                    ? ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: kind))
+                    : nil
 
             clusters.append(DuplicateCluster(
                 id: UUID(uuidString: "00000000-0000-0000-0000-\(String(format: "%012d", index + 1))") ?? UUID(),

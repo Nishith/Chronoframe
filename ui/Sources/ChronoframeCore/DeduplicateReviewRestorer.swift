@@ -14,7 +14,7 @@ public struct DeduplicateReviewRestoration: Equatable, Sendable {
 
 public enum DeduplicateReviewRestorer {
     /// Rules:
-    /// 1. Start from `suggested` (the store's suggestedDecisions(for:)).
+    /// 1. Start from `suggested` (the store's startingDecisions(for:)).
     /// 2. For each saved decision: if `snapshot.identitiesByPath[path] == identity` and the path is a member of some cluster → set byPath[path] = decision, restored += 1; else dropped += 1.
     /// 3. For each cluster: key = groupKey(for:snapshot:); if key != nil and approvals contains key with the same memberCount → approvedClusterIDs.insert(cluster.id), restoredGroup += 1.
     ///    changedGroupCount = approvals.count − restoredGroupCount.
@@ -30,6 +30,7 @@ public enum DeduplicateReviewRestorer {
         currentFingerprint: String
     ) -> DeduplicateReviewRestoration {
         let memberPaths = Set(clusters.flatMap { $0.members.map(\.path) })
+        let reviewOnlyPaths = DeduplicationPlanner.reviewOnlyPaths(in: clusters)
 
         var byPath = suggested.byPath
         var restoredDecisionCount = 0
@@ -45,7 +46,10 @@ public enum DeduplicateReviewRestorer {
                     restoredPaths.insert(savedDecision.path)
                     restoredDecisionCount += 1
                 } else {
-                    unreviewedMatches[savedDecision.path] = savedDecision.decision
+                    // INV-06: nobody chose this Delete, so it never comes back in a review-only
+                    // group, where changing one photo would otherwise select it.
+                    unreviewedMatches[savedDecision.path] = reviewOnlyPaths.contains(savedDecision.path)
+                        ? .keep : savedDecision.decision
                 }
             } else {
                 if savedDecision.inReviewedGroup { droppedDecisionCount += 1 }

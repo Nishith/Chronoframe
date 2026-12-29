@@ -10,13 +10,16 @@ final class ChronoframeCoreDeduplicateReviewRestorerTests: XCTestCase {
         FileIdentity(size: 100, digest: "digest-\(name)")
     }
 
-    private func cluster(_ paths: [String], id: UUID = UUID()) -> DuplicateCluster {
+    private func cluster(
+        _ paths: [String], id: UUID = UUID(), confidence: ConfidenceLevel = .high
+    ) -> DuplicateCluster {
         DuplicateCluster(
             id: id,
             kind: .exactDuplicate,
             members: paths.map { PhotoCandidate(path: $0, size: 100, modificationTime: 1) },
             suggestedKeeperIDs: [paths[0]],
-            bytesIfPruned: 100
+            bytesIfPruned: 100,
+            annotation: ClusterAnnotation(confidence: confidence, matchReason: MatchReason(kind: .exactDuplicate))
         )
     }
 
@@ -506,5 +509,34 @@ final class ChronoframeCoreDeduplicateReviewRestorerTests: XCTestCase {
         XCTAssertEqual(result.restoredDecisionCount, 0)
         XCTAssertEqual(result.droppedDecisionCount, 0)
         XCTAssertTrue(result.approvedClusterIDs.isEmpty)
+    }
+
+    /// A Delete nobody chose must not come back as a preselected one in a review-only group.
+    // AGENTS-INVARIANT: 6
+    func testUnreviewedDeleteNeverComesBackInAReviewOnlyGroup() {
+        let weak = cluster(["/lib/a1.jpg", "/lib/a2.jpg"], confidence: .medium)
+        let scan = DeduplicateScanSnapshot(identitiesByPath: [
+            "/lib/a1.jpg": identity("a1"), "/lib/a2.jpg": identity("a2"),
+        ])
+        let start = DedupeDecisions(byPath: ["/lib/a1.jpg": .keep, "/lib/a2.jpg": .keep])
+        func restore(_ decisions: [DeduplicateSavedDecision]) -> [String: DedupeDecision] {
+            DeduplicateReviewRestorer.restore(
+                snapshot: snapshot(decisions: decisions), clusters: [weak], scanSnapshot: scan,
+                suggested: start, currentFingerprint: configuration.reviewFingerprint
+            ).decisions.byPath
+        }
+
+        XCTAssertEqual(
+            restore([unreviewed("a1", .keep), unreviewed("a2", .delete)]),
+            ["/lib/a1.jpg": .keep, "/lib/a2.jpg": .keep]
+        )
+
+        let chosen = ["a1": DedupeDecision.keep, "a2": .delete].map {
+            DeduplicateSavedDecision(path: "/lib/\($0.key).jpg", identity: identity($0.key), decision: $0.value, inReviewedGroup: true)
+        }
+        XCTAssertEqual(
+            restore(chosen), ["/lib/a1.jpg": .keep, "/lib/a2.jpg": .delete],
+            "a Delete from a reviewed group is the person's choice and still comes back"
+        )
     }
 }

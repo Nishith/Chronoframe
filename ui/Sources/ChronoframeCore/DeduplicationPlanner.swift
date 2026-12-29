@@ -438,6 +438,27 @@ public enum DeduplicationPlanner {
         return DedupeDecisions(byPath: byPath, hardDelete: false)
     }
 
+    /// The choices a review opens with: the suggestion for groups that may be selected
+    /// automatically, and Keep for every member of a review-only group (INV-06). A file in
+    /// both kinds of group starts on Keep, so changing one photo in the review-only group
+    /// never selects another.
+    public static func startingDecisions(
+        for clusters: [DuplicateCluster],
+        configuration: DeduplicateConfiguration
+    ) -> DedupeDecisions {
+        var byPath = suggestedDecisions(for: clusters, configuration: configuration).byPath
+        for path in reviewOnlyPaths(in: clusters) {
+            byPath[path] = .keep
+        }
+        applyPairKeepWins(to: &byPath, clusters: clusters, configuration: configuration)
+        return DedupeDecisions(byPath: byPath, hardDelete: false)
+    }
+
+    /// Members of the groups that are never selected automatically.
+    public static func reviewOnlyPaths(in clusters: [DuplicateCluster]) -> Set<String> {
+        Set(clusters.lazy.filter { !isAutomaticCommitEligible($0) }.flatMap { $0.members.lazy.map(\.path) })
+    }
+
     public static func automaticDecisions(
         for clusters: [DuplicateCluster],
         configuration: DeduplicateConfiguration

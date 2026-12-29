@@ -454,7 +454,8 @@ final class DeduplicateSessionStoreProtectionTests: XCTestCase {
             kind: .burst,
             members: [still, other],
             suggestedKeeperIDs: [other.path],
-            bytesIfPruned: 100
+            bytesIfPruned: 100,
+            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .burst))
         )
         let engine = makeEngine([burst])
         let store = makeStore(engine: engine)

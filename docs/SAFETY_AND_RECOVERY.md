@@ -588,6 +588,7 @@ identities recorded in the scan; if the scan has no identity for a file, the
 group is not treated as identical. Nearly identical groups, still labelled Safe,
 go through **Quick Review**, where **Accept the Rest (N)** appears after the
 first group. Look-alikes and less certain groups are looked at one by one.
+Every photo in them starts on Keep (INV-06), so changing one never selects another.
 Accepting only marks files; the plan, the confirmation and the content check
 before anything moves to the Trash are unchanged.
 
