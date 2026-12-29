@@ -228,6 +228,26 @@ final class CommandEnablementTests: XCTestCase {
         )
     }
 
+    // MARK: - Stop
+
+    func testStopNeedsARunThatIsNotAlreadyStopping() {
+        for isRunning in Self.bools {
+            for isCancelling in Self.bools {
+                XCTAssertEqual(
+                    CommandEnablement.canStop(isRunning: isRunning, isCancelling: isCancelling),
+                    isRunning && !isCancelling,
+                    "running \(isRunning) cancelling \(isCancelling)"
+                )
+            }
+        }
+    }
+
+    func testStopMenuToolbarAndRunScreenButtonsAskOneRule() throws {
+        try assertDisabled(in: "App/AppCommands.swift", after: "Button(\"Stop\")", is: ["!appState.canStopRun"])
+        try assertDisabled(in: "Views/RootSplitView.swift", after: "Label(\"Stop\", systemImage", is: ["!appState.canStopRun"])
+        try assertDisabled(in: "Views/Run/RunSectionViews.swift", after: "appState.cancelRun()", is: ["!appState.canStopRun"])
+    }
+
     // MARK: - Helpers
 
     private func runModel(of appState: AppState, harness: AppStateHarness) -> RunWorkspaceModel {

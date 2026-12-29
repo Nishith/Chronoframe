@@ -82,7 +82,7 @@ struct AppCommands: Commands {
             Button("Stop") {
                 Self.stopOrganizeRun(for: appState)
             }
-            .disabled(!runSessionStore.isRunning || runSessionStore.isCancelling)
+            .disabled(!appState.canStopRun)
         }
 
         CommandGroup(replacing: .help) {

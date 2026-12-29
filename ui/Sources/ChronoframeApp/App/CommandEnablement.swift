@@ -34,6 +34,11 @@ enum CommandEnablement {
         hasFolders && !previewIsStale
     }
 
+    /// Stop. A run that is already stopping can't be stopped again.
+    static func canStop(isRunning: Bool, isCancelling: Bool) -> Bool {
+        isRunning && !isCancelling
+    }
+
     /// Add Folders…, Choose Destination… and Refresh Profiles.
     static func canChangeSetup(isRunInProgress: Bool) -> Bool {
         !isRunInProgress
@@ -43,6 +48,13 @@ enum CommandEnablement {
 extension AppState {
     var isRunInProgress: Bool {
         CommandEnablement.isRunInProgress(
+            isRunning: runSessionStore.isRunning,
+            isCancelling: runSessionStore.isCancelling
+        )
+    }
+
+    var canStopRun: Bool {
+        CommandEnablement.canStop(
             isRunning: runSessionStore.isRunning,
             isCancelling: runSessionStore.isCancelling
         )

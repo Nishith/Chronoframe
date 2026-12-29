@@ -227,7 +227,7 @@ struct RunHeroSection: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(appState.runSessionStore.isCancelling)
+            .disabled(!appState.canStopRun)
             .accessibilityHint("Stops now. Files already copied stay in place")
 
         case .openDestination:
