@@ -4082,6 +4082,57 @@
         }
       }
     },
+    "The drive or folder can't be reached, so nothing was removed. Reconnect the drive or put the folder back, then choose Undo again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Laufwerk oder der Ordner ist nicht erreichbar, daher wurde nichts entfernt. Verbinde das Laufwerk erneut oder lege den Ordner zurück und wähle noch einmal „Rückgängig“."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The drive or folder can't be reached, so nothing was removed. Reconnect the drive or put the folder back, then choose Undo again."
+          }
+        }
+      }
+    },
+    "The drive or folder can't be reached, so nothing was moved. Reconnect the drive or put the folder back, then choose Undo again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Laufwerk oder der Ordner ist nicht erreichbar, daher wurde nichts verschoben. Verbinde das Laufwerk erneut oder lege den Ordner zurück und wähle noch einmal „Rückgängig“."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The drive or folder can't be reached, so nothing was moved. Reconnect the drive or put the folder back, then choose Undo again."
+          }
+        }
+      }
+    },
+    "The drive or folder can't be reached, so nothing was restored. Reconnect the drive or put the folder back, then choose Undo again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Laufwerk oder der Ordner ist nicht erreichbar, daher wurde nichts wiederhergestellt. Verbinde das Laufwerk erneut oder lege den Ordner zurück und wähle noch einmal „Rückgängig“."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The drive or folder can't be reached, so nothing was restored. Reconnect the drive or put the folder back, then choose Undo again."
+          }
+        }
+      }
+    },
     "Nothing was copied": {
       "extractionState": "manual",
       "localizations": {

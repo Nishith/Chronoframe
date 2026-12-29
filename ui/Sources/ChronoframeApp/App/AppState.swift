@@ -465,10 +465,23 @@ final class AppState: ObservableObject {
             setupCoordinator.bootstrap(restoreBookmarks: restoreBookmarksDuringBootstrap)
             restoreDeduplicateDestinationBookmark()
             restoreVerifyFolder(mounting: .never)
+            reportTrashedFolders()
             recoverInterruptedMutationsAfterBootstrap()
             self.photosImportStore.refreshResumableImport(destination: currentDestinationCapture())
         }
         self.menuBarManager = MenuBarStatusManager(appState: self)
+    }
+
+    private func reportTrashedFolders() {
+        let messages = bookmarkPathResolver.takeTrashedFolderPaths().map { path in
+            AppLocalization.format(
+                "“%@” is in the Trash, so Chronoframe stopped using it. Put it back, then choose it again.",
+                URL(fileURLWithPath: path).lastPathComponent
+            )
+        }
+        if !messages.isEmpty {
+            transientErrorMessage = messages.joined(separator: "\n")
+        }
     }
 
     private func recoverInterruptedMutationsAfterBootstrap() {
@@ -479,6 +492,14 @@ final class AppState: ObservableObject {
         for path in paths {
             let scope = destinationSecurityScope(destinationRoot: path, mounting: .never)
             let root = URL(fileURLWithPath: path, isDirectory: true)
+            // Taking the lock creates the folder's log directory, so a folder
+            // that isn't there is left for a later pass, never created.
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: root.path, isDirectory: &isDirectory),
+                  isDirectory.boolValue else {
+                scope?.close()
+                continue
+            }
             do {
                 let lease = try DestinationOperationLock.acquire(
                     destinationRoot: root,
@@ -1456,6 +1477,12 @@ final class AppState: ObservableObject {
         if resolvedBookmark == nil, BookmarkPathResolver.shouldPreserveUnresolvedBookmark(bookmark) {
             return
         }
+        if let url = resolvedBookmark?.url,
+           bookmarkPathResolver.noteIfMovedToTrash(url, savedAt: bookmark) {
+            preferencesStore.removeBookmark(for: Self.deduplicateDestinationBookmarkKey)
+            preferencesStore.lastDeduplicateDestinationPath = ""
+            return
+        }
         // FolderAccessService.resolveBookmark returns a fallback URL
         // built from the stored path when the bookmark data is no
         // longer valid. That URL may point at a folder that no longer
@@ -2175,6 +2202,8 @@ final class MenuBarStatusManager: NSObject {
     private weak var appState: AppState?
     private var statusItem: NSStatusItem?
     private var cancellables = Set<AnyCancellable>()
+    /// What the item, its menu and the Dock icon show now.
+    private var shownStatus: MenuBarStatus?
 
     init(appState: AppState) {
         self.appState = appState
@@ -2222,6 +2251,18 @@ final class MenuBarStatusManager: NSObject {
 
         let runStatus = appState.runSessionStore.status
         let deduplicateStatus = appState.deduplicateSessionStore.status
+
+        // The stores announce every change; redrawing the Dock icon and the
+        // menu for each one kept the main thread busy (chronoframe-planning#87).
+        let menuBarStatus = MenuBarStatus(
+            runStatus: runStatus,
+            progress: appState.runSessionStore.progress,
+            phase: appState.runSessionStore.currentPhase,
+            deduplicateStatus: deduplicateStatus,
+            pendingEstimate: appState.watchedSourcesStore.totalPendingEstimate
+        )
+        guard menuBarStatus != shownStatus else { return }
+        shownStatus = menuBarStatus
 
         if runStatus == .running {
             let progressStr = String(format: "%.0f%%", appState.runSessionStore.progress * 100)

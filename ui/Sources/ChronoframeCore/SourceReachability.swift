@@ -11,6 +11,9 @@ public enum RunStopReason: String, Codable, Sendable, Equatable {
     /// network folder that can't guarantee a copy never replaces a file
     /// (`NASCopyDestinationRefusal`, INV-28).
     case destinationRefused
+    /// An undo that never started: the drive or folder holding the copies, and
+    /// the receipt, can't be reached (chronoframe-planning#93).
+    case undoDestinationUnreachable
 }
 
 /// Decides whether a failed read of one source file means the whole source has

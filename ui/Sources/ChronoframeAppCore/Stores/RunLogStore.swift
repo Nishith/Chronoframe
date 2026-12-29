@@ -24,6 +24,13 @@ public final class RunLogStore: ObservableObject {
     public static let estimatedBytesPerConfiguredLine = 512
     private static let compactionThreshold = 512
 
+    /// Announced at most this often: every change redraws the Run screen, and a
+    /// run can report thousands of warnings in a burst (chronoframe-planning#95).
+    /// Lines and counts are always current; only the announcement waits.
+    private static let announceInterval: Duration = .milliseconds(100)
+    private var lastAnnouncement: ContinuousClock.Instant?
+    private var announcementTask: Task<Void, Never>?
+
     @Published private var revision = 0
     @Published public var capacity: Int {
         didSet {
@@ -34,7 +41,7 @@ public final class RunLogStore: ObservableObject {
             }
 
             trimIfNeeded()
-            revision &+= 1
+            announceNow()
         }
     }
 
@@ -42,8 +49,11 @@ public final class RunLogStore: ObservableObject {
     private var headIndex = 0
     private var nextIdentifier = 0
     private var bufferedByteCount = 0
+    /// Totals for the run, not for the lines kept: a long run drops its oldest
+    /// lines, and Problems must still count them (chronoframe-planning#101).
     private var warningCountValue = 0
     private var errorCountValue = 0
+    private var keptInfoCount = 0
 
     public init(capacity: Int = 2_000) {
         self.capacity = max(PreferencesStore.minimumLogCapacity, min(PreferencesStore.maximumLogCapacity, capacity))
@@ -66,7 +76,7 @@ public final class RunLogStore: ObservableObject {
     }
 
     public var infoCount: Int {
-        max(0, visibleCount - warningCountValue - errorCountValue)
+        keptInfoCount
     }
 
     public func clear() {
@@ -79,6 +89,10 @@ public final class RunLogStore: ObservableObject {
         bufferedByteCount = 0
         warningCountValue = 0
         errorCountValue = 0
+        keptInfoCount = 0
+        announcementTask?.cancel()
+        announcementTask = nil
+        lastAnnouncement = nil
         revision &+= 1
     }
 
@@ -118,7 +132,7 @@ public final class RunLogStore: ObservableObject {
 
         switch severity {
         case .info:
-            break
+            keptInfoCount += 1
         case .warning:
             warningCountValue += 1
         case .error:
@@ -126,6 +140,31 @@ public final class RunLogStore: ObservableObject {
         }
 
         trimIfNeeded()
+        announceSoon()
+    }
+
+    private func announceSoon() {
+        guard announcementTask == nil else { return }
+        guard let lastAnnouncement else {
+            announceNow()
+            return
+        }
+        let next = lastAnnouncement + Self.announceInterval
+        guard next > .now else {
+            announceNow()
+            return
+        }
+        announcementTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(until: next, clock: .continuous)
+            guard !Task.isCancelled else { return }
+            self?.announceNow()
+        }
+    }
+
+    private func announceNow() {
+        announcementTask?.cancel()
+        announcementTask = nil
+        lastAnnouncement = .now
         revision &+= 1
     }
 
@@ -138,13 +177,8 @@ public final class RunLogStore: ObservableObject {
             let removedEntry = storage[headIndex]
             bufferedByteCount -= removedEntry.byteCount
 
-            switch removedEntry.severity {
-            case .info:
-                break
-            case .warning:
-                warningCountValue = max(0, warningCountValue - 1)
-            case .error:
-                errorCountValue = max(0, errorCountValue - 1)
+            if case .info = removedEntry.severity {
+                keptInfoCount = max(0, keptInfoCount - 1)
             }
 
             headIndex += 1

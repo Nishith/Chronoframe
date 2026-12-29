@@ -356,6 +356,7 @@ public final class NativeDeduplicateEngine: DeduplicateEngine {
     }
 
     public func revert(receiptURL: URL, destinationRoot: String) throws -> AsyncThrowingStream<DeduplicateCommitEvent, Error> {
+        try UndoDestinationUnreachableError.check(destinationRoot: destinationRoot, operation: .restoreDuplicates)
         let destinationURL = URL(fileURLWithPath: destinationRoot, isDirectory: true)
         activeLease?.release()
         let lease = try DestinationOperationLock.acquire(

@@ -284,6 +284,154 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(appState.historyStore.destinationRoot, "/Volumes/NewArchive")
     }
 
+    // MARK: - A saved folder that was moved to the Trash (chronoframe-planning#104)
+
+    /// A bookmark follows its folder, so one that was thrown away resolves
+    /// inside the Trash. The app forgets it and says which folder.
+    @MainActor
+    func testBootstrapForgetsADeduplicateFolderThatIsNowInTheTrash() {
+        let harness = AppStateHarness()
+        saveTrashedFolder(harness, key: "deduplicate.destination", name: "Old Scan")
+        harness.preferencesStore.lastDeduplicateDestinationPath = "/Users/someone/Desktop/Old Scan"
+
+        let appState = harness.makeAppState()
+
+        XCTAssertEqual(harness.preferencesStore.lastDeduplicateDestinationPath, "")
+        XCTAssertNil(harness.preferencesStore.bookmark(for: "deduplicate.destination"))
+        XCTAssertEqual(
+            appState.transientErrorMessage,
+            "“Old Scan” is in the Trash, so Chronoframe stopped using it. Put it back, then choose it again."
+        )
+    }
+
+    @MainActor
+    func testBootstrapForgetsOrganizeFoldersThatAreNowInTheTrash() {
+        let harness = AppStateHarness()
+        saveTrashedFolder(harness, key: "manual.source", name: "Old Card")
+        saveTrashedFolder(harness, key: "manual.destination", name: "Old Library")
+        harness.preferencesStore.lastManualSourcePath = "/Users/someone/Desktop/Old Card"
+        harness.preferencesStore.lastManualDestinationPath = "/Users/someone/Desktop/Old Library"
+
+        let appState = harness.makeAppState()
+
+        XCTAssertEqual(appState.setupStore.sourcePath, "")
+        XCTAssertEqual(appState.setupStore.destinationPath, "", "A copy must never go to the Trash")
+        XCTAssertEqual(harness.preferencesStore.lastManualSourcePath, "")
+        XCTAssertEqual(harness.preferencesStore.lastManualDestinationPath, "")
+        XCTAssertNil(harness.preferencesStore.bookmark(for: "manual.destination"))
+        XCTAssertEqual(appState.historyStore.destinationRoot, "")
+        XCTAssertTrue(appState.transientErrorMessage?.contains("“Old Library” is in the Trash") == true)
+        XCTAssertTrue(appState.transientErrorMessage?.contains("“Old Card” is in the Trash") == true)
+    }
+
+    /// A folder the person chose inside the Trash on purpose is left alone.
+    @MainActor
+    func testBootstrapKeepsAFolderThatWasAlreadyInTheTrashWhenChosen() {
+        let harness = AppStateHarness()
+        let path = "/Users/someone/.Trash/Sorting"
+        harness.preferencesStore.lastManualDestinationPath = path
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "manual.destination", path: path, data: Data([0x02]))
+        )
+        harness.folderAccessService.resolvedBookmarks["manual.destination"] = ResolvedFolderBookmark(
+            url: URL(fileURLWithPath: path), refreshedBookmark: nil
+        )
+
+        let appState = harness.makeAppState()
+
+        XCTAssertEqual(appState.setupStore.destinationPath, path)
+        XCTAssertNil(appState.transientErrorMessage)
+    }
+
+    /// Launch recovery takes the lock only in a folder that is there. Taking it
+    /// in a missing one would create the folder, or raise an access alert.
+    @MainActor
+    func testBootstrapRecoveryDoesNotCreateAMissingFolder() throws {
+        let parent = FileManager.default.temporaryDirectory
+            .appendingPathComponent("missing-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let missing = parent.appendingPathComponent("Gone", isDirectory: true)
+        let harness = AppStateHarness()
+        harness.preferencesStore.lastDeduplicateDestinationPath = missing.path
+
+        let appState = harness.makeAppState()
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: missing.path))
+        XCTAssertNil(appState.transientErrorMessage)
+    }
+
+    /// Restoring a previously trashed folder and reselecting it must keep the
+    /// folder selected even after switching to a profile and clearing it.
+    @MainActor
+    func testReselectingRestoredFolderSurvivesProfileSwitch() async throws {
+        let parent = FileManager.default.temporaryDirectory
+            .appendingPathComponent("restored-trash-\(UUID().uuidString)", isDirectory: true)
+        let restoredFolder = parent.appendingPathComponent("Old Library", isDirectory: true)
+        try FileManager.default.createDirectory(at: restoredFolder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: parent) }
+
+        let harness = AppStateHarness()
+        harness.preferencesStore.lastManualDestinationPath = restoredFolder.path
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "manual.destination", path: restoredFolder.path, data: Data([0x07]))
+        )
+        harness.folderAccessService.resolvedBookmarks["manual.destination"] = ResolvedFolderBookmark(
+            url: URL(fileURLWithPath: "/Users/someone/.Trash/Old Library"), refreshedBookmark: nil
+        )
+
+        let appState = harness.makeAppState()
+        appState.setupStore.updateProfiles([
+            Profile(name: "Travel", sourcePath: "/tmp/travel-src", destinationPath: "/tmp/travel-dst")
+        ])
+        XCTAssertEqual(appState.setupStore.destinationPath, "")
+
+        // User restores the folder from Trash and selects it again.
+        harness.folderAccessService.resolvedBookmarks["manual.destination"] = ResolvedFolderBookmark(
+            url: restoredFolder, refreshedBookmark: nil
+        )
+        await appState.selectDestinationFolder(restoredFolder)
+        XCTAssertEqual(appState.setupStore.destinationPath, restoredFolder.path)
+        XCTAssertEqual(harness.preferencesStore.lastManualDestinationPath, restoredFolder.path)
+
+        // Switching to a profile and back to manual paths must keep the restored destination.
+        appState.useProfile(named: "Travel")
+        appState.clearSelectedProfile()
+        XCTAssertEqual(appState.setupStore.destinationPath, restoredFolder.path)
+        XCTAssertEqual(harness.preferencesStore.lastManualDestinationPath, restoredFolder.path)
+    }
+
+    @MainActor
+    func testProfileRestoreForgetsTrashedSourceAndDestination() {
+        let harness = AppStateHarness()
+        saveTrashedFolder(harness, key: "profile.Trip.source", name: "Trip Card")
+        saveTrashedFolder(harness, key: "profile.Trip.destination", name: "Trip Library")
+
+        let appState = harness.makeAppState()
+        appState.setupStore.updateProfiles([
+            Profile(
+                name: "Trip",
+                sourcePath: "/Users/someone/Desktop/Trip Card",
+                destinationPath: "/Users/someone/Desktop/Trip Library"
+            )
+        ])
+        appState.useProfile(named: "Trip")
+
+        XCTAssertEqual(appState.setupStore.sourcePath, "")
+        XCTAssertNil(appState.setupStore.sourceURL)
+        XCTAssertEqual(appState.setupStore.destinationPath, "")
+    }
+
+    @MainActor
+    private func saveTrashedFolder(_ harness: AppStateHarness, key: String, name: String) {
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: key, path: "/Users/someone/Desktop/\(name)", data: Data([0x07]))
+        )
+        harness.folderAccessService.resolvedBookmarks[key] = ResolvedFolderBookmark(
+            url: URL(fileURLWithPath: "/Users/someone/.Trash/\(name)"), refreshedBookmark: nil
+        )
+    }
+
     @MainActor
     func testBootstrapRestoresDeduplicateFolderBookmark() {
         let harness = AppStateHarness()

@@ -62,6 +62,18 @@ enum RunHeroPrimaryAction: Equatable {
     case showIssues
 }
 
+/// An undo that ended without removing anything. None of these may read as
+/// "Undo complete" (chronoframe-planning#93, #94).
+enum RunUndoProblem: Equatable {
+    /// The drive or folder holding the copies and the receipt can't be reached.
+    case destinationUnreachable
+    /// Every copy still there was kept: changed since the copy, or listed in a
+    /// folder that has since been renamed or moved (INV-08 refuses those).
+    case nothingRemoved
+    /// Every copy in the receipt was already gone.
+    case alreadyGone
+}
+
 struct RunHeroState: Equatable {
     let title: String
     let message: String
@@ -119,6 +131,8 @@ struct RunWorkspaceContext {
     var logEntries: [RunWorkspaceLogLine]
     var historyDestinationRoot: String
     var currentSourceRoot: String
+    /// The folders behind a staged source; empty for a plain folder.
+    var sourceFolders: [String]
     /// Destination the run was asked for, used when it ended before the engine
     /// resolved one (#81).
     var requestedDestinationRoot: String
@@ -166,7 +180,8 @@ struct RunWorkspaceContext {
         photosEditedVersionCounts: PhotosImportEditedVersionCounts? = nil,
         organizeAllowanceRemaining: Int? = nil,
         usedFreeTestBatch: Bool = false,
-        requestedDestinationRoot: String = ""
+        requestedDestinationRoot: String = "",
+        sourceFolders: [String] = []
     ) {
         self.status = status
         self.currentMode = currentMode
@@ -182,6 +197,7 @@ struct RunWorkspaceContext {
         self.logEntries = logEntries
         self.historyDestinationRoot = historyDestinationRoot
         self.currentSourceRoot = currentSourceRoot
+        self.sourceFolders = sourceFolders
         self.canStartRun = canStartRun
         self.previewReviewIsStale = previewReviewIsStale
         self.previewReviewSummary = previewReviewSummary
@@ -250,7 +266,8 @@ struct RunWorkspaceModel {
                 photosEditedVersionCounts: photosEditedVersionCounts,
                 organizeAllowanceRemaining: organizeAllowanceRemaining,
                 usedFreeTestBatch: runSessionStore.runUsedFreeTestBatch,
-                requestedDestinationRoot: runSessionStore.requestedConfiguration?.destinationPath ?? ""
+                requestedDestinationRoot: runSessionStore.requestedConfiguration?.destinationPath ?? "",
+                sourceFolders: runSessionStore.requestedSourceFolders
             )
         )
     }
@@ -284,6 +301,26 @@ struct RunWorkspaceModel {
     /// what actually happened, including files that failed or were reduced by
     /// revalidation.
     var outcomeMetrics: RunMetrics { context.summary?.metrics ?? context.metrics }
+
+    /// Nil when the undo removed something, or when some copies could not be
+    /// checked, which has its own wording (D-FAA-197).
+    var undoProblem: RunUndoProblem? {
+        if context.status == .failed, stopReason == .undoDestinationUnreachable {
+            return .destinationUnreachable
+        }
+        let metrics = outcomeMetrics
+        guard context.status == .reverted, metrics.unavailableCount == 0, metrics.revertedCount == 0 else { return nil }
+        if metrics.skippedCount > 0 { return .nothingRemoved }
+        return metrics.missingCount > 0 ? .alreadyGone : nil
+    }
+
+    private var nothingRemovedMessage: String {
+        String(localized: "No copies were removed. They were changed after the copy, or the folder was renamed or moved. If you renamed or moved it, change it back and choose Undo again.", bundle: .module)
+    }
+
+    private var copiesAlreadyGoneMessage: String {
+        String(localized: "The copies in that receipt are no longer there, so there was nothing to remove.", bundle: .module)
+    }
 
     var hasOutcomeIssues: Bool {
         outcomeMetrics.failedCount > 0 || outcomeMetrics.errorCount > 0
@@ -389,6 +426,21 @@ struct RunWorkspaceModel {
                     title: String(localized: "Stopping…", bundle: .module),
                     message: stoppingMessage(for: mode),
                     badgeTitle: String(localized: "Stopping…", bundle: .module),
+                    badgeSymbol: "arrow.triangle.2.circlepath",
+                    heroSymbol: "bolt.horizontal.circle",
+                    tone: .active,
+                    primaryAction: .cancel
+                )
+            }
+            if mode == .revert || mode == .reorganize {
+                let trimmedTask = context.currentTaskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                let reorganizeTitle = trimmedTask.isEmpty
+                    ? String(localized: "Moving files", bundle: .module)
+                    : context.currentTaskTitle
+                return RunHeroState(
+                    title: mode == .revert ? String(localized: "Undoing the copy", bundle: .module) : reorganizeTitle,
+                    message: String(localized: "You can keep using your Mac. Your originals are not changed.", bundle: .module),
+                    badgeTitle: mode == .revert ? String(localized: "Undoing", bundle: .module) : String(localized: "Moving files", bundle: .module),
                     badgeSymbol: "arrow.triangle.2.circlepath",
                     heroSymbol: "bolt.horizontal.circle",
                     tone: .active,
@@ -503,6 +555,17 @@ struct RunWorkspaceModel {
                 primaryAction: context.canStartRun ? .preview : .setup
             )
 
+        case .failed where undoProblem == .destinationUnreachable:
+            return RunHeroState(
+                title: String(localized: "Undo not finished", bundle: .module),
+                message: context.lastErrorMessage ?? "",
+                badgeTitle: String(localized: "Needs attention", bundle: .module),
+                badgeSymbol: "exclamationmark.triangle.fill",
+                heroSymbol: "exclamationmark.triangle.fill",
+                tone: .warning,
+                primaryAction: .showIssues
+            )
+
         case .failed:
             return RunHeroState(
                 title: String(localized: "Something needs attention", bundle: .module),
@@ -526,6 +589,28 @@ struct RunWorkspaceModel {
                 badgeSymbol: "exclamationmark.triangle.fill",
                 heroSymbol: "exclamationmark.triangle.fill",
                 tone: .warning,
+                primaryAction: .openDestination
+            )
+
+        case .reverted where undoProblem == .nothingRemoved:
+            return RunHeroState(
+                title: String(localized: "Nothing was removed", bundle: .module),
+                message: nothingRemovedMessage,
+                badgeTitle: String(localized: "Needs attention", bundle: .module),
+                badgeSymbol: "exclamationmark.triangle.fill",
+                heroSymbol: "exclamationmark.triangle.fill",
+                tone: .warning,
+                primaryAction: .openDestination
+            )
+
+        case .reverted where undoProblem == .alreadyGone:
+            return RunHeroState(
+                title: String(localized: "Nothing to undo", bundle: .module),
+                message: copiesAlreadyGoneMessage,
+                badgeTitle: String(localized: "Empty", bundle: .module),
+                badgeSymbol: "tray",
+                heroSymbol: "tray",
+                tone: .ready,
                 primaryAction: .openDestination
             )
 
@@ -610,7 +695,8 @@ struct RunWorkspaceModel {
     }
 
     var sourceSummaryValue: String {
-        sourceRoot ?? String(localized: "Your folders will appear here once you choose them.", bundle: .module)
+        sourceRoot.map { SourceFolderText.text(sourcePath: $0, folders: context.sourceFolders) }
+            ?? String(localized: "Your folders will appear here once you choose them.", bundle: .module)
     }
 
     /// The one number "Problems" means everywhere (ticker, tab, tile, summary
@@ -652,7 +738,7 @@ struct RunWorkspaceModel {
     /// Value of the hero's "Now" line. An empty or idle task reads as "Not started".
     var nowSummaryValue: String {
         // The engine's "Revert complete" would contradict the hero (D-FAA-197).
-        if context.status == .reverted, outcomeMetrics.unavailableCount > 0 {
+        if undoProblem != nil || (context.status == .reverted && outcomeMetrics.unavailableCount > 0) {
             return heroState.title
         }
         let task = context.currentTaskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -716,7 +802,7 @@ struct RunWorkspaceModel {
         let eta = etaSummaryValue
         if speed == "—", eta == "—" {
             switch context.status {
-            case .reverted where outcomeMetrics.unavailableCount > 0:
+            case .reverted where outcomeMetrics.unavailableCount > 0 || undoProblem == .nothingRemoved:
                 return String(localized: "Needs attention", bundle: .module)
             case .finished where hasOutcomeIssues:
                 return String(localized: "Needs attention", bundle: .module)
@@ -774,11 +860,19 @@ struct RunWorkspaceModel {
         ].joined(separator: "\n")
     }
 
+    /// Undo and layout changes work inside the library: they have no source
+    /// folder and date nothing (chronoframe-planning#96).
+    private var worksOnlyInLibrary: Bool {
+        context.currentMode == .revert || context.currentMode == .reorganize
+    }
+
     /// A run that ended before any file was dated has nothing to chart, and
     /// "No dated files found" would blame the folders for it (#81).
     var showsTimeline: Bool {
-        !(context.status == .failed && context.metrics.dateHistogram.isEmpty)
+        !worksOnlyInLibrary && !(context.status == .failed && context.metrics.dateHistogram.isEmpty)
     }
+
+    var showsSourceLine: Bool { !worksOnlyInLibrary }
 
     var showsPreviewReview: Bool {
         context.status == .dryRunFinished
@@ -840,6 +934,10 @@ struct RunWorkspaceModel {
             return String(localized: "Nothing needed copying.", bundle: .module)
         case .reverted where outcomeMetrics.unavailableCount > 0:
             return PluralPhrases.copiesCouldNotBeChecked(outcomeMetrics.unavailableCount)
+        case .reverted where undoProblem == .nothingRemoved:
+            return nothingRemovedMessage
+        case .reverted where undoProblem == .alreadyGone:
+            return copiesAlreadyGoneMessage
         case .reverted:
             return String(localized: "Copies changed since the original copy were kept.", bundle: .module)
         case .reorganized:
@@ -951,6 +1049,21 @@ struct RunWorkspaceModel {
             .map { entry in
                 RunIssueLineModel(id: entry.id, text: entry.text, tone: tone(for: entry.text))
             }
+    }
+
+    /// Set when the log no longer holds every warning and error that was
+    /// counted, so the Problems list is shorter than its total.
+    var unlistedProblemsNote: String? {
+        let listed = issueEntries.count
+        guard context.warningCount + context.errorCount > listed else { return nil }
+        switch listed {
+        case 0:
+            return String(localized: "The warnings and errors are too far back in this run to list here.", bundle: .module)
+        case 1:
+            return String(localized: "Only the latest warning or error is listed here.", bundle: .module)
+        default:
+            return String(localized: "Only the latest \(String(listed)) warnings and errors are listed here.", bundle: .module)
+        }
     }
 
     var issueWorkspaceSummary: String {

@@ -90,6 +90,27 @@ final class ColorContrastTests: XCTestCase {
         }
     }
 
+    /// The guided setup choices: text, symbol and outline on the card, in its
+    /// normal, hovered and pressed fills (chronoframe-planning#71).
+    func testChoiceCardButtonsStandOutFromThePage() {
+        let palettes = [
+            (Palette.Light.panel, Palette.Light.canvas, Palette.Light.inkPrimary, Palette.Light.inkMuted, Palette.Light.accentAction),
+            (Palette.Dark.panel, Palette.Dark.canvas, Palette.Dark.inkPrimary, Palette.Dark.inkMuted, Palette.Dark.accentAction),
+        ]
+        for (panel, canvas, ink, outline, accent) in palettes {
+            for tint in [0, ChoiceCardButtonStyle.hoverTint, ChoiceCardButtonStyle.pressedTint] {
+                let fill = RGB(
+                    panel.r + (accent.r - panel.r) * tint,
+                    panel.g + (accent.g - panel.g) * tint,
+                    panel.b + (accent.b - panel.b) * tint
+                )
+                XCTAssertGreaterThanOrEqual(contrastRatio(ink, fill), 4.5)
+                XCTAssertGreaterThanOrEqual(contrastRatio(accent, fill), 3)
+            }
+            XCTAssertGreaterThanOrEqual(contrastRatio(outline, canvas), 3)
+        }
+    }
+
     func testSemanticTextTokensMeetAAOnWorstCaseSurfaces() {
         for palette in [Palette.Light.self, Palette.Dark.self] as [any ContrastPalette.Type] {
             for background in palette.textSurfaces {
