@@ -95,7 +95,7 @@ public struct SwiftGuardianVerifyEngine: GuardianVerifyEngine {
                 receipts: receiptReader.loadCompletedOrganizeReceipts(libraryRoot: libraryURL).receipts,
                 libraryRoot: libraryURL,
                 libraryPaths: Self.relativePaths(of: report)
-            ).identities
+            ).comparisonIdentities(in: report)
             var receiptMatchCount = 0
             for finding in report.findings where baseline.startTrackingPaths.contains(finding.relativePath) {
                 if let observed = finding.observedIdentity, provenance[finding.relativePath] == observed {
@@ -185,11 +185,10 @@ public struct SwiftGuardianVerifyEngine: GuardianVerifyEngine {
             )
             // Receipts that exist but can't be placed in this folder (it was renamed or
             // moved and nothing they record is left) are not "no provenance" either.
-            if resolved.reason == .conflictingReceipts { throw GuardianVerifyEngineError.receiptsConflict }
             guard !resolved.requiresRefusal else { throw GuardianVerifyEngineError.receiptsDontMatchFolder }
-            let provenance = resolved.identities
+            let provenance = resolved.comparisonIdentities(in: outcome.report)
             let seeded = updater.seedTrusted(
-                provenanceDigests: provenance.filter { eligible.contains($0.key) },
+                provenanceDigests: resolved.identities.filter { eligible.contains($0.key) },
                 report: outcome.report,
                 manifest: manifest,
                 now: now

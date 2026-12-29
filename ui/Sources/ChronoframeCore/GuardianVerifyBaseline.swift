@@ -144,7 +144,7 @@ public enum GuardianVerifyBaseline {
     /// Path → identity from usable Organize receipts, keyed like the manifest, for a
     /// receipt whose recorded root is the library's current path.
     /// A `dest` outside the root, a `hash` that does not parse as `FileIdentity`, or a
-    /// path that two receipts map to different identities is dropped (fail closed).
+    /// path with conflicting evidence and no unique latest identity is omitted.
     public static func receiptProvenance(
         receipts: [RevertReceipt],
         libraryRoot: URL
@@ -159,15 +159,29 @@ public enum GuardianVerifyBaseline {
         case noTransferMapsUnderRoot
         /// Two different recorded roots would each fit the folder equally well.
         case recordedRootIsAmbiguous
-        /// Multiple receipts record different identities for the same path.
-        case conflictingReceipts
     }
 
     public struct ResolvedProvenance: Equatable, Sendable {
         public let identities: [String: FileIdentity]
+        fileprivate let conflicts: [String: Set<FileIdentity>]
         public let reason: ProvenanceRefusal?
         /// Tracking must not go on as if these receipts said nothing (INV-33).
         public var requiresRefusal: Bool { reason != nil }
+
+        /// An unresolved conflict cannot seed trust. For the pending-review
+        /// entry, retain a recorded digest that differs from the observed bytes.
+        /// Resolve ties deterministically, independent of directory order.
+        public func comparisonIdentities(in report: GuardianIntegrityReport) -> [String: FileIdentity] {
+            guard !conflicts.isEmpty else { return identities }
+            var comparisons = identities
+            for finding in report.findings {
+                guard let choices = conflicts[finding.relativePath],
+                      let observed = finding.observedIdentity else { continue }
+                comparisons[finding.relativePath] = choices.filter { $0 != observed }
+                    .min { $0.rawValue < $1.rawValue }
+            }
+            return comparisons
+        }
     }
 
     /// `receiptProvenance`, also for a folder that is no longer at the path its receipts
@@ -186,21 +200,33 @@ public enum GuardianVerifyBaseline {
         libraryPaths: Set<String>
     ) -> ResolvedProvenance {
         var identities: [String: FileIdentity] = [:]
-        var conflicted = Set<String>()
+        var conflicts: [String: Set<FileIdentity>] = [:]
+        var newest: [String: Date] = [:]
         var receiptsWithTransfers = 0
         var mappedTransfers = 0
         var ambiguous = false
 
-        func record(_ key: String, _ identity: FileIdentity) {
+        func record(_ key: String, _ identity: FileIdentity, at timestamp: Date?) {
+            mappedTransfers += 1
+            if let timestamp {
+                if let existing = newest[key], existing > timestamp { return }
+                newest[key] = timestamp
+            }
             if let existing = identities[key], existing != identity {
-                conflicted.insert(key)
+                conflicts[key, default: [existing]].insert(identity)
             } else {
                 identities[key] = identity
             }
-            mappedTransfers += 1
         }
 
-        for receipt in receipts where isUsableOrganizeReceiptStatus(receipt.status) {
+        // Undo leaves completed receipts in place. A later copy can reuse the
+        // path. Compare by recorded run time, never by filename or directory
+        // order. Undated receipts could be newer, so always consider them too.
+        let formatter = ISO8601DateFormatter()
+        let ordered = receipts.filter { isUsableOrganizeReceiptStatus($0.status) }
+            .map { ($0, $0.timestamp.flatMap { formatter.date(from: $0) }) }
+            .sorted { ($0.1 ?? .distantPast) > ($1.1 ?? .distantPast) }
+        for (receipt, timestamp) in ordered {
             var parsed: [(components: [String], identity: FileIdentity)] = []
             var exact: [(key: String, identity: FileIdentity)] = []
             for transfer in receipt.transfers {
@@ -222,7 +248,7 @@ public enum GuardianVerifyBaseline {
 
             // The receipt's own root is where the library is now.
             if !exact.isEmpty {
-                for (key, identity) in exact { record(key, identity) }
+                for (key, identity) in exact { record(key, identity, at: timestamp) }
                 continue
             }
 
@@ -249,23 +275,21 @@ public enum GuardianVerifyBaseline {
                 ambiguous = true
                 continue
             }
-            for item in parsed { record(key(item.components, dropping: depth), item.identity) }
+            for item in parsed { record(key(item.components, dropping: depth), item.identity, at: timestamp) }
         }
 
-        for key in conflicted {
+        for key in conflicts.keys {
             identities.removeValue(forKey: key)
         }
         let reason: ProvenanceRefusal?
-        if !conflicted.isEmpty {
-            reason = .conflictingReceipts
-        } else if ambiguous {
+        if ambiguous {
             reason = .recordedRootIsAmbiguous
         } else if receiptsWithTransfers > 0, mappedTransfers == 0 {
             reason = .noTransferMapsUnderRoot
         } else {
             reason = nil
         }
-        return ResolvedProvenance(identities: identities, reason: reason)
+        return ResolvedProvenance(identities: identities, conflicts: conflicts, reason: reason)
     }
 }
 

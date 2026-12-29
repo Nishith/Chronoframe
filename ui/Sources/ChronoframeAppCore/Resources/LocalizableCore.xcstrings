@@ -3045,23 +3045,6 @@
         }
       }
     },
-    "Some copy receipts disagree about the contents of the same file, so Chronoframe didn't start tracking. Nothing was changed.": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Einige Kopierbelege machen widersprüchliche Angaben zum Inhalt derselben Datei. Chronoframe hat die Erfassung daher nicht gestartet. Es wurde nichts geändert."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Some copy receipts disagree about the contents of the same file, so Chronoframe didn't start tracking. Nothing was changed."
-          }
-        }
-      }
-    },
     "Some files don't follow Chronoframe's folder layout.": {
       "extractionState": "manual",
       "localizations": {

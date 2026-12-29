@@ -130,7 +130,8 @@ final class SwiftGuardianVerifyEngineTests: XCTestCase {
         named name: String = "audit_receipt_20260101_000000.json",
         transfers: [(dest: URL, hash: String)],
         status: String? = "COMPLETED",
-        schemaVersion: Int? = 3
+        schemaVersion: Int? = 3,
+        timestamp: String? = nil
     ) throws {
         let logs = libraryURL.appendingPathComponent(".organize_logs", isDirectory: true)
         try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
@@ -138,6 +139,7 @@ final class SwiftGuardianVerifyEngineTests: XCTestCase {
             "transfers": transfers.map { ["source": "/src/x", "dest": $0.dest.path, "hash": $0.hash] },
         ]
         if let status { object["status"] = status }
+        if let timestamp { object["timestamp"] = timestamp }
         if let schemaVersion { object["schemaVersion"] = schemaVersion }
         try JSONSerialization.data(withJSONObject: object).write(to: logs.appendingPathComponent(name))
     }
@@ -1090,16 +1092,69 @@ extension SwiftGuardianVerifyEngineTests {
         try writeFile("a.jpg", "bad")
         try writeFile("unrelated.jpg", "new")
         let outcome = try await verify()
-        let before = try loadManifest()
-        do {
-            _ = try await engine.startTracking(
-                libraryURL: libraryURL, outcome: outcome, libraryIdentity: identity)
-            XCTFail("Conflicting receipts must refuse the whole tracking operation")
-        } catch let error as GuardianVerifyEngineError {
-            XCTAssertEqual(error, .receiptsConflict)
-        }
-        XCTAssertEqual(try loadManifest(), before)
-        XCTAssertNotEqual(try loadManifest()["a.jpg"]?.trustState, .trusted)
+        XCTAssertEqual(outcome.receiptMismatchCount, 1)
+        let result = try await engine.startTracking(
+            libraryURL: libraryURL, outcome: outcome, libraryIdentity: identity)
+        XCTAssertEqual(result.receiptMismatches, 1)
+        XCTAssertEqual(result.trackedAsToday, 1)
+        let manifest = try loadManifest()
+        XCTAssertEqual(manifest["a.jpg"]?.trustState, .changedPendingReview)
+        XCTAssertNotEqual(manifest["a.jpg"]?.identity.rawValue, try identityRawValue(of: "a.jpg"))
+        XCTAssertEqual(manifest["unrelated.jpg"]?.trustState, .trusted)
+    }
+
+    // AGENTS-INVARIANT: 33
+    func testTrackingAfterUndoAndRecopySeedsOnlyTheNewCopy() async throws {
+        let source = rootURL.appendingPathComponent("source")
+        let name = "IMG_20240102_101010.jpg"
+        try writeFile(name, "old", in: source)
+        let first = try DryRunPlanner().plan(sourceRoot: source, destinationRoot: libraryURL)
+        let path = try XCTUnwrap(first.transfers.first?.destinationPath)
+        XCTAssertEqual(try CompanionExecution.run(plan: first, destinationRoot: libraryURL).copiedCount, 1)
+        let reader = GuardianVerifyReceiptReader()
+        let receipt = try XCTUnwrap(reader.loadCompletedOrganizeReceipts(libraryRoot: libraryURL).receipts.first)
+        let undo = RevertExecutor().revert(receipt: receipt, destinationBoundary: libraryURL)
+        XCTAssertEqual(undo.revertedPaths.count, 1)
+        // Receipts record the start of the copy to the nearest second.
+        try await Task.sleep(nanoseconds: 1_100_000_000)
+        try writeFile(name, "different photo", in: source)
+        let second = try DryRunPlanner().plan(sourceRoot: source, destinationRoot: libraryURL)
+        XCTAssertEqual(second.transfers.first?.destinationPath, path)
+        XCTAssertEqual(try CompanionExecution.run(plan: second, destinationRoot: libraryURL).copiedCount, 1)
+        XCTAssertEqual(reader.loadCompletedOrganizeReceipts(libraryRoot: libraryURL).receipts.count, 2)
+        let outcome = try await verify()
+        XCTAssertEqual(outcome.receiptMatchCount, 1)
+        let result = try await engine.startTracking(
+            libraryURL: libraryURL, outcome: outcome, libraryIdentity: identity)
+        XCTAssertEqual(result.trackedFromReceipts, 1)
+        XCTAssertEqual(result.trackedAsToday, 0)
+        XCTAssertEqual(result.receiptMismatches, 0)
+    }
+
+    // AGENTS-INVARIANT: 33
+    func testOlderMatchAndTiedReceiptsStayPendingEvenWhenFileMatchesOne() async throws {
+        let a = try writeFile("a.jpg", "old")
+        let b = try writeFile("b.jpg", "old")
+        let old = try identityRawValue(of: "a.jpg")
+        try writeFile("a.jpg", "new")
+        let new = try identityRawValue(of: "a.jpg")
+        try writeFile("a.jpg", "old")
+        // The newest receipt sorts first by name. The tie for b is unresolved.
+        let latest = "2026-12-01T12:00:00Z"
+        try writeReceipt(transfers: [(a, new), (b, old)], timestamp: latest)
+        try writeReceipt(named: "audit_receipt_B.json", transfers: [(b, new)], timestamp: latest)
+        try writeReceipt(named: "audit_receipt_C.json", transfers: [(a, old)], timestamp: "2026-12-01T11:00:00Z")
+        let outcome = try await verify()
+        XCTAssertEqual(outcome.receiptMismatchCount, 2)
+        let result = try await engine.startTracking(
+            libraryURL: libraryURL, outcome: outcome, libraryIdentity: identity)
+        XCTAssertEqual(result.receiptMismatches, 2)
+        XCTAssertEqual(result.trackedFromReceipts, 0)
+        XCTAssertEqual(result.trackedAsToday, 0)
+        let manifest = try loadManifest()
+        XCTAssertEqual(manifest["a.jpg"]?.identity.rawValue, new)
+        XCTAssertEqual(manifest["a.jpg"]?.trustState, .changedPendingReview)
+        XCTAssertEqual(manifest["b.jpg"]?.trustState, .changedPendingReview)
     }
     // AGENTS-INVARIANT: 33
     func testReview21Manifest() async throws {
