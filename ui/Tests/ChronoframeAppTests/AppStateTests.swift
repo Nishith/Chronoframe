@@ -4486,6 +4486,31 @@ final class AppStateTests: XCTestCase {
         XCTAssertTrue(harness.folderAccessService.openScopedAccessKeys.isEmpty)
     }
 
+    /// With no destination there is nothing to check: no scan, no time, and an
+    /// older result for another folder is not shown (chronoframe-planning#164).
+    @MainActor
+    func testHealthWithoutADestinationRunsNoCheck() async throws {
+        let harness = AppStateHarness()
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        harness.setupStore.destinationPath = ""
+        XCTAssertEqual(harness.historyStore.destinationRoot, "")
+
+        await appState.refreshLibraryHealth()
+        XCTAssertNil(appState.libraryHealthStore.summary)
+        XCTAssertFalse(HealthDashboardView(appState: appState).hasDestination)
+
+        let destination = try makeTemporaryFolder("Library")
+        harness.setupStore.destinationPath = destination.path
+        await appState.refreshLibraryHealth()
+        XCTAssertNotNil(HealthDashboardView(appState: appState).shownSummary)
+        XCTAssertTrue(HealthDashboardView(appState: appState).hasDestination)
+
+        harness.setupStore.destinationPath = ""
+        XCTAssertEqual(harness.historyStore.destinationRoot, "")
+        XCTAssertNil(HealthDashboardView(appState: appState).shownSummary)
+        XCTAssertEqual(HealthDashboardView(appState: appState).lastCheckSummary, "Not checked yet")
+    }
+
     // CF-47 negative: stopping Organize when idle is a safe no-op and does not
     // touch Deduplicate when viewing the Deduplicate tab.
     @MainActor

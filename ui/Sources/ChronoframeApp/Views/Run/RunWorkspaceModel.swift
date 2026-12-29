@@ -135,6 +135,9 @@ struct RunWorkspaceContext {
     var currentSourceRoot: String
     /// The folders behind a staged source; empty for a plain folder.
     var sourceFolders: [String]
+    /// What Setup lists now, shown until a run names its own source.
+    var setupSourceRoot: String
+    var setupSourceFolders: [String]
     /// Destination the run was asked for, used when it ended before the engine
     /// resolved one (#81).
     var requestedDestinationRoot: String
@@ -189,7 +192,9 @@ struct RunWorkspaceContext {
         requestedDestinationRoot: String = "",
         previewReviewHasPendingWrites: Bool = false,
         sourceFolders: [String] = [],
-        blockedSourceMessage: String? = nil
+        blockedSourceMessage: String? = nil,
+        setupSourceRoot: String = "",
+        setupSourceFolders: [String] = []
     ) {
         self.status = status
         self.currentMode = currentMode
@@ -206,6 +211,8 @@ struct RunWorkspaceContext {
         self.historyDestinationRoot = historyDestinationRoot
         self.currentSourceRoot = currentSourceRoot
         self.sourceFolders = sourceFolders
+        self.setupSourceRoot = setupSourceRoot
+        self.setupSourceFolders = setupSourceFolders
         self.canStartRun = canStartRun
         self.blockedSourceMessage = blockedSourceMessage
         self.previewReviewIsStale = previewReviewIsStale
@@ -245,7 +252,9 @@ struct RunWorkspaceModel {
         previewReviewStore: PreviewReviewStore? = nil,
         photosEditedVersionCounts: PhotosImportEditedVersionCounts? = nil,
         organizeAllowanceRemaining: Int? = nil,
-        blockedSourceMessage: String? = nil
+        blockedSourceMessage: String? = nil,
+        setupSourceRoot: String = "",
+        setupSourceFolders: [String] = []
     ) {
         self.init(
             context: RunWorkspaceContext(
@@ -280,7 +289,9 @@ struct RunWorkspaceModel {
                 requestedDestinationRoot: runSessionStore.requestedConfiguration?.destinationPath ?? "",
                 previewReviewHasPendingWrites: previewReviewStore?.hasPendingWrites ?? false,
                 sourceFolders: runSessionStore.requestedSourceFolders,
-                blockedSourceMessage: blockedSourceMessage
+                blockedSourceMessage: blockedSourceMessage,
+                setupSourceRoot: setupSourceRoot,
+                setupSourceFolders: setupSourceFolders
             )
         )
     }
@@ -451,6 +462,18 @@ struct RunWorkspaceModel {
                     message: blocked,
                     badgeTitle: String(localized: "Not started", bundle: .module),
                     badgeSymbol: "exclamationmark.triangle",
+                    heroSymbol: "eye",
+                    tone: .idle,
+                    primaryAction: .setup
+                )
+            }
+            // Setup has folders and nothing blocks them, so only the destination is missing.
+            if !context.canStartRun, !context.setupSourceRoot.isEmpty {
+                return RunHeroState(
+                    title: String(localized: "Choose a destination", bundle: .module),
+                    message: String(localized: "Your folders are chosen. Add a destination, then come back here to preview and copy.", bundle: .module),
+                    badgeTitle: String(localized: "Not started", bundle: .module),
+                    badgeSymbol: "circle.dashed",
                     heroSymbol: "eye",
                     tone: .idle,
                     primaryAction: .setup
@@ -755,11 +778,13 @@ struct RunWorkspaceModel {
     }
 
     var sourceRoot: String? {
-        context.currentSourceRoot.isEmpty ? nil : context.currentSourceRoot
+        let source = context.currentSourceRoot.isEmpty ? context.setupSourceRoot : context.currentSourceRoot
+        return source.isEmpty ? nil : source
     }
 
     var sourceSummaryValue: String {
-        sourceRoot.map { SourceFolderText.text(sourcePath: $0, folders: context.sourceFolders) }
+        let folders = context.currentSourceRoot.isEmpty ? context.setupSourceFolders : context.sourceFolders
+        return sourceRoot.map { SourceFolderText.text(sourcePath: $0, folders: folders) }
             ?? String(localized: "Your folders will appear here once you choose them.", bundle: .module)
     }
 

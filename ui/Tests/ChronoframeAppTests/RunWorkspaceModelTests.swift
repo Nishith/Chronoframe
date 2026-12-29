@@ -308,6 +308,32 @@ final class RunWorkspaceModelTests: XCTestCase {
         XCTAssertEqual(hero(RunMetrics(discoveredCount: 3, plannedCount: 3)).primaryAction, .transfer)
     }
 
+    /// Folders are chosen and only the destination is missing
+    /// (chronoframe-planning#164).
+    func testIdleNamesTheMissingDestinationAndTheChosenFolders() {
+        func model(source: String, folders: [String] = [], run: String = "") -> RunWorkspaceModel {
+            RunWorkspaceModel(context: RunWorkspaceContext(
+                status: .idle, currentMode: nil, currentTaskTitle: "", currentPhase: nil,
+                progress: 0, metrics: RunMetrics(), summary: nil, lastErrorMessage: nil,
+                warningCount: 0, errorCount: 0, issueCount: 0, logEntries: [],
+                historyDestinationRoot: "", currentSourceRoot: run, canStartRun: false,
+                setupSourceRoot: source, setupSourceFolders: folders
+            ))
+        }
+        let staged = DroppedItemStager.stagingRoot.appendingPathComponent("abc").path
+        let chosen = model(source: staged, folders: ["/Volumes/A/One", "/Volumes/A/Two"])
+        XCTAssertEqual(chosen.heroState.title, "Choose a destination")
+        XCTAssertEqual(chosen.heroState.message, "Your folders are chosen. Add a destination, then come back here to preview and copy.")
+        XCTAssertEqual(chosen.heroState.primaryAction, .setup)
+        XCTAssertEqual(chosen.sourceSummaryValue, "One, Two")
+        XCTAssertEqual(model(source: "/Volumes/A/One").sourceSummaryValue, "/Volumes/A/One")
+        XCTAssertEqual(model(source: "/Setup", run: "/Run").sourceSummaryValue, "/Run", "a run names its own source")
+
+        let none = model(source: "")
+        XCTAssertEqual(none.heroState.title, "Choose your folders first")
+        XCTAssertEqual(none.sourceSummaryValue, "Your folders will appear here once you choose them.")
+    }
+
     func testRunningPreviewMessageDoesNotClaimItOnlyReads() {
         let message = heroModel(status: .running, mode: .preview).heroState.message
         XCTAssertEqual(message, "Your originals are never changed and nothing is copied yet. You can keep using your Mac.")

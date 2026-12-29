@@ -1821,10 +1821,15 @@ final class AppState: ObservableObject {
         runCoordinator.openLogsDirectory()
     }
 
+    /// The folder Health checks; empty when none is chosen.
+    var libraryHealthDestination: String {
+        setupStore.destinationPath.isEmpty ? historyStore.destinationRoot : setupStore.destinationPath
+    }
+
     func refreshLibraryHealth() async {
-        let destination = setupStore.destinationPath.isEmpty
-            ? historyStore.destinationRoot
-            : setupStore.destinationPath
+        let destination = libraryHealthDestination
+        // No folder, no check: a result would describe nothing (chronoframe-planning#164).
+        guard !destination.isEmpty else { return }
         let scope = destinationSecurityScope(destinationRoot: destination)
         defer { scope?.close() }
         await libraryHealthStore.refresh(

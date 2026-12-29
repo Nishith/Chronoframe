@@ -3318,6 +3318,22 @@
         }
       }
     },
+    "Your folders are chosen. Add a destination, then come back here to preview and copy." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your folders are chosen. Add a destination, then come back here to preview and copy."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Ordner sind ausgewählt. Füge ein Ziel hinzu und komm dann hierher zurück, um eine Vorschau zu erstellen und zu kopieren."
+          }
+        }
+      }
+    },
     "Add the folders to organize and a destination, then come back here to preview and copy." : {
       "extractionState" : "manual",
       "localizations" : {
