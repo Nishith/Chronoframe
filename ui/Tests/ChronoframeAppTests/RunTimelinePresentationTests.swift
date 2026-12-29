@@ -267,4 +267,17 @@ final class RunTimelinePresentationTests: XCTestCase {
         )
         XCTAssertEqual(RunTimelineView.selectedBucketTitle(key: "Unknown", count: 9), "Unknown Date: 9 photos and videos")
     }
+
+    // MARK: - Empty chart (chronoframe-planning#90)
+
+    func testEmptyTimelineSaysNothingNewWhenFilesWereFound() {
+        func message(_ status: RunStatus, alreadyThere: Int) -> String {
+            makeView(status: status, planned: 0, copied: 0, buckets: [], alreadyInDestination: alreadyThere).emptyStateMessage
+        }
+        XCTAssertEqual(message(.dryRunFinished, alreadyThere: 10_000), "Nothing new to copy.")
+        XCTAssertEqual(message(.nothingToCopy, alreadyThere: 10_000), "Nothing new to copy.")
+        XCTAssertEqual(message(.dryRunFinished, alreadyThere: 0), "No dated files found in these folders.")
+        // A stopped or failed run never finished planning.
+        XCTAssertEqual(message(.cancelled, alreadyThere: 10), "No dated files found in these folders.")
+    }
 }
