@@ -69,6 +69,18 @@ final class EventSuggestionPlanningTests: XCTestCase {
         ])
     }
 
+    /// A directly dropped loose file must not suggest its parent directory (e.g. Desktop).
+    func testDirectlyDroppedLooseFileDoesNotSuggestItsParentFolder() throws {
+        try write("Desktop/IMG_20240501_090000.jpg")
+        let looseFile = root.appendingPathComponent("Desktop/IMG_20240501_090000.jpg")
+        let stager = DroppedItemStager()
+        let staged = try stager.stage(urls: [looseFile])
+        defer { stager.cleanup(stagingDirectory: staged.sourceDirectory) }
+
+        let names = try suggestedNames(source: staged.sourceDirectory)
+        XCTAssertEqual(names, ["IMG_20240501_090000.jpg": "-"])
+    }
+
     /// File name to offered name, "-" for none.
     private func suggestedNames(source: URL) throws -> [String: String] {
         let destination = root.appendingPathComponent("dest", isDirectory: true)

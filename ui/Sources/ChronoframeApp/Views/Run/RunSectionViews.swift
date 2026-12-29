@@ -197,8 +197,8 @@ struct RunHeroSection: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(!appState.canStartRun)
-            .accessibilityHint(appState.canStartRun ? "Builds the plan without copying anything" : "Choose your folders first")
+            .disabled(!appState.canStartSetupRun)
+            .accessibilityHint(appState.canStartSetupRun ? "Builds the plan without copying anything" : "Choose your folders first")
 
         case .transfer:
             Button {
@@ -413,7 +413,8 @@ struct RunTickerSection: View {
                 id: "planned",
                 value: metrics.plannedCount.formatted(),
                 label: model.toCopyTickerLabel,
-                tone: .neutral
+                tone: .neutral,
+                isVerbatimLabel: true
             ),
             TickerRow.Entry(
                 id: "copied",

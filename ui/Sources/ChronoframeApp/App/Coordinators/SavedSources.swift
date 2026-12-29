@@ -82,9 +82,14 @@ struct SavedSourceRecords {
         guard let manual, !manual.data.isEmpty else { return unauthorized }
         if manual.path == path { return manual }
         // An older build could leave another folder's bookmark here. It is this
-        // folder's only if it leads to this path, or its folder has moved.
-        let resolved = folderAccessService.resolveBookmark(manual, mounting: mounting)?.url.path
-        if let resolved, resolved == path || resolved != manual.path { return manual }
+        // folder's only if resolving it leads to this same canonical path.
+        func canonical(_ raw: String) -> String {
+            URL(fileURLWithPath: raw).resolvingSymlinksInPath().standardizedFileURL.path
+        }
+        if let resolved = folderAccessService.resolveBookmark(manual, mounting: mounting)?.url.path,
+           canonical(resolved) == canonical(path) {
+            return manual
+        }
         return unauthorized
     }
 

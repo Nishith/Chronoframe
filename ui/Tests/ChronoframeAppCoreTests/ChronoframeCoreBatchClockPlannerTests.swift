@@ -420,6 +420,18 @@ final class ChronoframeCoreBatchClockPlannerTests: XCTestCase {
         XCTAssertEqual(choices.map(\.itemCount), [2, 1])
     }
 
+    func testFolderChoicesIgnoreRootOrEmptyChosenFoldersWithoutLooping() {
+        let items = [
+            item("/src/Trip/a.jpg", date: utc(2024, 6, 14, 9, 0, 0)),
+        ]
+        let choices = BatchClockPlanner.choices(
+            forFoldersIn: items,
+            sourceRoot: "/src",
+            chosenFolders: ["/", ""]
+        )
+        XCTAssertEqual(choices.map(\.title), ["Trip"])
+    }
+
     func testSelectionByCameraAndByUnknownCamera() throws {
         let items = [
             item("/src/a.jpg", date: utc(2024, 6, 14, 9, 0, 0), camera: "Canon EOS R5"),

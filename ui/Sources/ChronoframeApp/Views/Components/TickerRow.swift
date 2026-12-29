@@ -12,6 +12,15 @@ struct TickerRow: View {
         let value: String
         let label: String
         let tone: TickerTone
+        let isVerbatimLabel: Bool
+
+        init(id: String, value: String, label: String, tone: TickerTone, isVerbatimLabel: Bool = false) {
+            self.id = id
+            self.value = value
+            self.label = label
+            self.tone = tone
+            self.isVerbatimLabel = isVerbatimLabel
+        }
     }
 
     enum TickerTone {
@@ -100,8 +109,13 @@ struct TickerRow: View {
             Text(entry.value)
                 .fontWeight(.medium)
                 .foregroundStyle(color(for: entry.tone))
-            Text(LocalizedStringKey(entry.label))
-                .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
+            if entry.isVerbatimLabel {
+                Text(verbatim: entry.label)
+                    .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
+            } else {
+                Text(LocalizedStringKey(entry.label), bundle: .module)
+                    .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
+            }
         }
         .accessibilityElement(children: .combine)
     }
@@ -111,7 +125,9 @@ struct TickerRow: View {
             Text(entry.value)
                 .scaledFont(.metric)
                 .foregroundStyle(color(for: entry.tone))
-            Text(LocalizedStringKey(entry.label))
+            (entry.isVerbatimLabel
+                ? Text(verbatim: entry.label)
+                : Text(LocalizedStringKey(entry.label), bundle: .module))
                 .textCase(.uppercase)
                 .scaledFont(.label)
                 .tracking(0.8)

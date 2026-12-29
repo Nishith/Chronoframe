@@ -134,7 +134,7 @@ public struct SwiftGuardianVerifyEngine: GuardianVerifyEngine {
             defer { store.close() }
             return GuardianVerifyStoredCheck(
                 entries: try store.loadAll(),
-                changeLog: loadChangeLog(at: paths.changeLogURL),
+                changeLog: loadStoredChangeLog(at: paths.changeLogURL),
                 lastSucceededAt: lastSucceededAt
             )
         }
@@ -346,9 +346,13 @@ public struct SwiftGuardianVerifyEngine: GuardianVerifyEngine {
     }
 
     private func loadChangeLog(at url: URL) -> GuardianVerifyChangeLog {
+        loadStoredChangeLog(at: url) ?? GuardianVerifyChangeLog()
+    }
+
+    private func loadStoredChangeLog(at url: URL) -> GuardianVerifyChangeLog? {
         guard let data = try? Data(contentsOf: url),
               let log = try? JSONDecoder().decode(GuardianVerifyChangeLog.self, from: data)
-        else { return GuardianVerifyChangeLog() }
+        else { return nil }
         return log
     }
 

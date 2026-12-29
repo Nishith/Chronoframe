@@ -498,11 +498,13 @@ struct MeridianStatusBadge: View {
     let title: String
     let systemImage: String?
     let tint: SwiftUI.Color
+    let isVerbatim: Bool
 
-    init(title: String, systemImage: String? = nil, tint: SwiftUI.Color) {
+    init(title: String, systemImage: String? = nil, tint: SwiftUI.Color, isVerbatim: Bool = false) {
         self.title = title
         self.systemImage = systemImage
         self.tint = tint
+        self.isVerbatim = isVerbatim
     }
 
     var body: some View {
@@ -516,7 +518,7 @@ struct MeridianStatusBadge: View {
                     .fill(tint)
                     .frame(width: 5, height: 5)
             }
-            Text(LocalizedStringKey(title), bundle: .module)
+            (isVerbatim ? Text(verbatim: title) : Text(LocalizedStringKey(title), bundle: .module))
                 .scaledFont(.label)
                 .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
         }

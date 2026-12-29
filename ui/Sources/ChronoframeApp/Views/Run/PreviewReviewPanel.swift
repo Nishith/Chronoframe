@@ -148,7 +148,7 @@ struct PreviewReviewPanel: View {
         } label: {
             Label("Rebuild Preview", systemImage: "arrow.triangle.2.circlepath")
         }
-        .disabled(!model.context.canStartRun)
+        .disabled(!appState.canStartSetupRun)
 
         Button {
             isShowingFixClock = true
@@ -176,7 +176,10 @@ struct PreviewReviewPanel: View {
         } label: {
             Label("Accept Visible Events", systemImage: "text.badge.checkmark")
         }
-        .disabled(store.rowsAreOutOfDate || !store.filteredItems.contains { $0.eventSuggestion?.suggestedName != nil })
+        .disabled(
+            store.rowsAreOutOfDate || store.isBatchWorkPending
+                || !store.filteredItems.contains { $0.eventSuggestion?.suggestedName != nil }
+        )
     }
 
     /// The row editors wait while a camera-clock write is queued: the rows do not

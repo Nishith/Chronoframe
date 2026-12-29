@@ -19,13 +19,19 @@ public struct GuardianVerifyChangeLog: Equatable, Codable, Sendable {
 
     public let version: Int
     public let changes: [String: GuardianVerifyChange]
+    /// Pending-review files affirmatively confirmed matching their baseline on a
+    /// subsequent check (INV-23 keeps them `changedPendingReview` until accepted,
+    /// so this distinguishes a restored file from an unlogged change).
+    public let restoredPaths: [String: Date]?
 
     public init(
         version: Int = GuardianVerifyChangeLog.currentVersion,
-        changes: [String: GuardianVerifyChange] = [:]
+        changes: [String: GuardianVerifyChange] = [:],
+        restoredPaths: [String: Date]? = nil
     ) {
         self.version = version
         self.changes = changes
+        self.restoredPaths = restoredPaths?.isEmpty == true ? nil : restoredPaths
     }
 
     /// The log after one scan. `manifest` is the manifest as reloaded after `scanUpserts`.
@@ -47,6 +53,13 @@ public struct GuardianVerifyChangeLog: Equatable, Codable, Sendable {
         }
 
         var result: [String: GuardianVerifyChange] = [:]
+        var restored: [String: Date] = [:]
+
+        for (path, restoredAt) in restoredPaths ?? [:] {
+            if Self.entry(for: path, in: manifest)?.trustState == .changedPendingReview {
+                restored[path] = restoredAt
+            }
+        }
 
         for (path, existing) in changes {
             let entryState = Self.entry(for: path, in: manifest)?.trustState
@@ -62,6 +75,9 @@ public struct GuardianVerifyChangeLog: Equatable, Codable, Sendable {
             }
             switch finding.status {
             case .verified:
+                if entryState == .changedPendingReview {
+                    restored[path] = now
+                }
                 continue
             case .corrupt, .modified, .missing:
                 guard entryState == .changedPendingReview,
@@ -70,6 +86,7 @@ public struct GuardianVerifyChangeLog: Equatable, Codable, Sendable {
                     result[path] = existing
                     continue
                 }
+                restored.removeValue(forKey: path)
                 result[path] = GuardianVerifyChange(
                     relativePath: path,
                     status: finding.status,
@@ -87,27 +104,42 @@ public struct GuardianVerifyChangeLog: Equatable, Codable, Sendable {
                 guard finding.trustState == .changedPendingReview,
                       Self.entry(for: path, in: manifest)?.trustState == .changedPendingReview
                 else { continue }
+                restored.removeValue(forKey: path)
                 result[path] = GuardianVerifyChange(
                     relativePath: path,
                     status: finding.status,
                     firstFoundAt: now,
                     lastSeenAt: now
                 )
-            case .verified, .new, .dataless, .unreadable, .changedDuringScan:
+            case .verified:
+                if Self.entry(for: path, in: manifest)?.trustState == .changedPendingReview {
+                    restored[path] = now
+                }
+            case .new, .dataless, .unreadable, .changedDuringScan:
                 continue
             }
         }
 
-        return GuardianVerifyChangeLog(version: version, changes: result)
+        return GuardianVerifyChangeLog(
+            version: version,
+            changes: result,
+            restoredPaths: restored.isEmpty ? nil : restored
+        )
     }
 
     /// The log without the given paths (after the user marks them as expected).
     public func removing(_ relativePaths: Set<String>) -> GuardianVerifyChangeLog {
         var remaining = changes
+        var remainingRestored = restoredPaths ?? [:]
         for path in relativePaths {
             remaining.removeValue(forKey: path)
+            remainingRestored.removeValue(forKey: path)
         }
-        return GuardianVerifyChangeLog(version: version, changes: remaining)
+        return GuardianVerifyChangeLog(
+            version: version,
+            changes: remaining,
+            restoredPaths: remainingRestored.isEmpty ? nil : remainingRestored
+        )
     }
 
     /// The log is keyed by the path the check saw, the manifest by its canonical key.
@@ -252,9 +284,11 @@ public struct GuardianVerifyStoredCheck: Equatable, Sendable {
     }
 
     /// `nil` for a folder with no baseline, or with no date in any record.
+    /// Pass `changeLog: nil` when the change log is missing or unreadable so
+    /// every pending-review entry fails closed into `awaitingReview`.
     public init?(
         entries: [GuardianManifestEntry],
-        changeLog: GuardianVerifyChangeLog,
+        changeLog: GuardianVerifyChangeLog?,
         lastSucceededAt: Date?
     ) {
         guard entries.contains(where: { $0.trustState != .unprotected }) else { return nil }
@@ -262,24 +296,35 @@ public struct GuardianVerifyStoredCheck: Equatable, Sendable {
         var missing = 0
         var awaitingReview = 0
         var dates = entries.compactMap(\.lastVerifiedAt)
-        // The newest scan, from the records' own dates: the success date is
-        // written a moment after the scan it describes.
-        let newestScan = entries.compactMap(\.lastVerifiedAt).max()
-        for entry in entries where entry.trustState == .changedPendingReview {
-            guard let change = GuardianVerifyChangeLog.change(for: entry.relativePath, in: changeLog) else {
-                // Without a finding and matching at the newest scan: it was
-                // restored, so nothing waits. Entries held back when tracking
-                // started have never matched and still count.
-                if entry.lastVerifiedAt == nil || entry.lastVerifiedAt != newestScan {
-                    awaitingReview += 1
-                }
-                continue
+
+        var changesByCanonicalKey: [String: GuardianVerifyChange] = [:]
+        var restoredByCanonicalKey: [String: Date] = [:]
+        if let changeLog {
+            for (path, change) in changeLog.changes {
+                changesByCanonicalKey[GuardianPathNormalization.canonicalKey(path)] = change
             }
-            dates.append(change.lastSeenAt)
-            if change.status == .missing {
-                missing += 1
+            for (path, restoredAt) in changeLog.restoredPaths ?? [:] {
+                restoredByCanonicalKey[GuardianPathNormalization.canonicalKey(path)] = restoredAt
+            }
+        }
+
+        for entry in entries where entry.trustState == .changedPendingReview {
+            let key = GuardianPathNormalization.canonicalKey(entry.relativePath)
+            if let change = changeLog?.changes[entry.relativePath] ?? changesByCanonicalKey[key] {
+                dates.append(change.lastSeenAt)
+                if change.status == .missing {
+                    missing += 1
+                } else {
+                    changed += 1
+                }
+            } else if let restoredAt = changeLog?.restoredPaths?[entry.relativePath] ?? restoredByCanonicalKey[key] {
+                // Affirmative evidence from a later matching check that the
+                // original bytes came back, so nothing awaits review.
+                dates.append(restoredAt)
             } else {
-                changed += 1
+                // Missing/unreadable change log, held back at tracking start, or
+                // interrupted before the log wrote: fail closed and keep it visible.
+                awaitingReview += 1
             }
         }
         guard let checkedAt = lastSucceededAt ?? dates.max() else { return nil }

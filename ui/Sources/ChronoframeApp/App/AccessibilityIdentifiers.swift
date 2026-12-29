@@ -263,7 +263,7 @@ enum AccessibilityIdentifiers {
     static let all: [String] = [
         chooseSourceButton, chooseDestinationButton, dropZone, folderStructurePicker,
         profilePicker, previewButton, transferButton, setupPreflightChecklist,
-        setupSafetyDetailsDisclosure, setupHeroTitle, setupSourceItems,
+        setupSafetyDetailsDisclosure, setupHeroTitle, setupSourceItems, setupUnreachableSources,
         consoleScrollView, openDestinationButton, openReportButton, openLogsButton,
         startTransferFromPreviewButton, runFreeMonthCopy, runFreeMonthMenu, runUnlockEverything,
         runWorkspaceTabs, runIdleOnboardingCard,

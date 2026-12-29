@@ -472,7 +472,9 @@ struct VerifyView: View {
         let full = VerifyCopy.dateText(date)
         return VStack(alignment: .leading, spacing: 2) {
             ForEach(Array(VerifyCopy.dateLines(date).enumerated()), id: \.offset) { _, line in
-                Text(verbatim: line).lineLimit(1)
+                Text(verbatim: line)
+                    .scaledFont(.body)
+                    .lineLimit(1)
             }
         }
         .help(full)
@@ -598,8 +600,8 @@ enum VerifyFindingsColumn: CaseIterable {
         switch self {
         case .file: return (min: 100, ideal: 110, max: nil)
         case .status: return (min: 180, ideal: 180, max: nil)
-        case .lastVerified: return (min: 108, ideal: 108, max: 112)
-        case .changeFound: return (min: 124, ideal: 124, max: 128)
+        case .lastVerified: return (min: 108, ideal: 108, max: 220)
+        case .changeFound: return (min: 124, ideal: 124, max: 220)
         }
     }
 }

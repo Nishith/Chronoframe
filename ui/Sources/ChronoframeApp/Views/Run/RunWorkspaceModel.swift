@@ -758,7 +758,7 @@ struct RunWorkspaceModel {
 
     static func toCopyTickerLabel(metrics: RunMetrics, locale: Locale = .current, bundle: Bundle = .module) -> String {
         let sidecars = min(max(0, metrics.plannedCompanionCount), metrics.plannedCount)
-        guard sidecars > 0 else { return "to copy" }
+        guard sidecars > 0 else { return AppLocalization.string("to copy", bundle: bundle) }
         return AppLocalization.format(
             "to copy, incl. %@",
             PluralPhrases.sidecarFiles(sidecars, locale: locale, bundle: bundle),

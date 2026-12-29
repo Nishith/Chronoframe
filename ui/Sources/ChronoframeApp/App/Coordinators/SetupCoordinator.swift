@@ -168,16 +168,17 @@ final class SetupCoordinator {
         let choice = profileChoices
         return await serializedListEdit {
             guard choice == self.profileChoices else { return false }
-            return await self.addSourceItemsNow(urls)
+            return await self.addSourceItemsNow(urls, choice: choice)
         }
     }
 
-    private func addSourceItemsNow(_ urls: [URL]) async -> Bool {
+    private func addSourceItemsNow(_ urls: [URL], choice: Int) async -> Bool {
         guard canStillEdit() else { return false }
         // The profile Setup shows now ("" for none): the edit is for that one.
         let profile = setupStore.selectedProfileName
         // Set aside a folder that has gone before the list is saved again.
         await recheckSourcesNow()
+        guard choice == profileChoices, setupStore.selectedProfileName == profile, canStillEdit() else { return false }
 
         // Hold security-scoped access across validation, the staging manifest
         // and bookmark creation, then release on return. (Open-panel URLs are
@@ -239,7 +240,7 @@ final class SetupCoordinator {
             || (leavingProfile && rejections.isEmpty)
         guard changed || next != before, canStillEdit() else { return false }
         guard leavingProfile else {
-            return commit(next, from: profile) && changed
+            return commit(next, from: profile)
         }
         guard changed else { return false }
         adoptProfileDestination(from: profile)
@@ -351,15 +352,16 @@ final class SetupCoordinator {
     /// Symmetric to `adoptProfileDestination`: choosing a manual destination
     /// while a profile is active leaves profile mode while preserving the
     /// profile's source folder and bookmark as the manual source.
-    /// False when the profile changed, or a run started, while its folder was
-    /// being looked at.
-    private func adoptProfileSource(from profile: String) async -> Bool {
+    /// Expects `setupStore.destinationPath` to already hold the new destination
+    /// when settling so sources are checked against it rather than the old one.
+    private func adoptProfileSource(from profile: String, newDestinationPath: String) async -> Bool {
         let next = await profileSources()
         guard canMutateSetupDuringSession(), setupStore.selectedProfileName == profile else { return false }
+        setupStore.destinationPath = newDestinationPath
         if next.isEmpty {
             // A profile with no folder of its own brings the manual list back.
             setupStore.clearProfileSelection()
-            restoreSources(mounting: .never)
+            restoreSources(mounting: .never, recordTrashed: false)
             return true
         }
         return commit(next, from: profile)
@@ -445,6 +447,8 @@ final class SetupCoordinator {
         // another profile (or none) may be selected, whose folders Setup now
         // shows.
         guard canStillEdit(), setupStore.selectedProfileName == profile else { return false }
+        let accessed = Self.startAccessingListedURLs(in: next)
+        defer { for url in accessed { url.stopAccessingSecurityScopedResource() } }
         let settled = settle(next)
         guard show(settled) else { return false }
         if !profile.isEmpty {
@@ -460,9 +464,12 @@ final class SetupCoordinator {
     }
 
     /// Applies what a look at the disk found (launch, or a later check). Nothing
-    /// is written unless a bookmark or path changed.
+    /// is written unless the saved content changed (including removals made by
+    /// `settle`).
     private func apply(_ looked: [SavedSource], over before: [String]) {
         guard canMutateSetupDuringSession() else { return }
+        let accessed = Self.startAccessingListedURLs(in: looked)
+        defer { for url in accessed { url.stopAccessingSecurityScopedResource() } }
         var settled = settle(looked)
         if !show(settled) {
             // Nothing could be shown: no folder may drop out of the list.
@@ -473,8 +480,7 @@ final class SetupCoordinator {
             }
             _ = show(settled)
         }
-        let saved = Set(before)
-        if Self.savedContent(settled).allSatisfy(saved.contains) {
+        if Self.savedContent(settled) == before {
             sources = settled
         } else {
             sources = records.save(settled)
@@ -482,18 +488,37 @@ final class SetupCoordinator {
         retainSourceAccess()
     }
 
+    /// Opens security-scoped access on every `.listed` URL so `settle` and `show`
+    /// can inspect and stage them in the App Sandbox before `retainSourceAccess`
+    /// installs the session lease.
+    private static func startAccessingListedURLs(in sources: [SavedSource]) -> [URL] {
+        var accessed: [URL] = []
+        for source in sources {
+            guard let url = source.listedURL else { continue }
+            if url.startAccessingSecurityScopedResource() {
+                accessed.append(url)
+            }
+        }
+        return accessed
+    }
+
     /// Rebuilds the list from what is saved, at launch (staging is wiped on
     /// every launch) or when a profile is left.
-    private func restoreSources(mounting: BookmarkMounting) {
+    private func restoreSources(mounting: BookmarkMounting, recordTrashed: Bool = true) {
         let saved = records.load(mounting: mounting)
             .map { SavedSource(bookmark: $0, state: .unreachable) }
-        let looked = saved.map { lookUp($0, mounting: mounting, isThere: false) }
+        let looked = saved.map { lookUp($0, mounting: mounting, isThere: false, recordTrashed: recordTrashed) }
         apply(looked, over: Self.savedContent(saved))
     }
 
     /// Looks one entry up: listed when its folder is there and can be opened.
     /// Never deletes anything (an inaccessible folder is not a missing one).
-    private func lookUp(_ source: SavedSource, mounting: BookmarkMounting, isThere: Bool) -> SavedSource {
+    private func lookUp(
+        _ source: SavedSource,
+        mounting: BookmarkMounting,
+        isThere: Bool,
+        recordTrashed: Bool = false
+    ) -> SavedSource {
         var next = source
         next.state = .unreachable
         // An entry without bookmark data has nothing to resolve.
@@ -519,7 +544,10 @@ final class SetupCoordinator {
         }
         next.wasMissing = false
         let url = resolved.url
-        if bookmarkPathResolver.noteIfMovedToTrash(url, savedAt: source.bookmark) {
+        let movedToTrash = recordTrashed
+            ? bookmarkPathResolver.noteIfMovedToTrash(url, savedAt: source.bookmark)
+            : BookmarkPathResolver.wasMovedToTrash(url, savedAt: source.bookmark)
+        if movedToTrash {
             next.state = .inTrash
             return next
         }
@@ -839,6 +867,7 @@ final class SetupCoordinator {
 
     func selectDestinationFolder(_ url: URL) async {
         guard canMutateSetupDuringSession() else { return }
+        let choice = profileChoices
         let profile = setupStore.selectedProfileName
         let didAccess = url.startAccessingSecurityScopedResource()
         defer { if didAccess { url.stopAccessingSecurityScopedResource() } }
@@ -848,26 +877,34 @@ final class SetupCoordinator {
             return
         }
 
-        // Check the folders the run would use. While a profile is active the
-        // store's list is the hidden manual one, not what Setup shows.
-        guard canMutateSetupDuringSession(), setupStore.selectedProfileName == profile else { return }
-        if let conflict = listShown().firstConflict(withDestination: url.path) {
-            setTransientErrorMessage(conflict.localizedDescription)
-            return
-        }
+        let applied = await serializedListEdit { () async -> Bool in
+            // Check the folders the run would use. While a profile is active the
+            // store's list is the hidden manual one, not what Setup shows.
+            guard self.canMutateSetupDuringSession(),
+                  choice == self.profileChoices,
+                  self.setupStore.selectedProfileName == profile
+            else { return false }
+            if let conflict = self.listShown().firstConflict(withDestination: url.path) {
+                self.setTransientErrorMessage(conflict.localizedDescription)
+                return false
+            }
 
-        if !profile.isEmpty {
-            guard await adoptProfileSource(from: profile) else { return }
-            setupStore.clearProfileSelection()
+            if !profile.isEmpty {
+                guard await self.adoptProfileSource(from: profile, newDestinationPath: url.path) else { return false }
+                self.setupStore.clearProfileSelection()
+            } else {
+                self.setupStore.destinationPath = url.path
+            }
+            self.preferencesStore.lastManualDestinationPath = url.path
+            self.preferencesStore.lastSelectedProfileName = ""
+            await self.bookmarkPathResolver.persistBookmark(for: url, role: .destination, profileName: nil)
+            // A folder set aside for overlapping the old destination may fit now.
+            if self.sources.contains(where: { $0.state == .overlapsDestination }) {
+                await self.recheckSourcesNow()
+            }
+            return true
         }
-        setupStore.destinationPath = url.path
-        preferencesStore.lastManualDestinationPath = url.path
-        preferencesStore.lastSelectedProfileName = ""
-        await bookmarkPathResolver.persistBookmark(for: url, role: .destination, profileName: nil)
-        // A folder set aside for overlapping the old destination may fit now.
-        if sources.contains(where: { $0.state == .overlapsDestination }) {
-            await recheckSourceReachability()
-        }
+        guard applied else { return }
         // Scope is still held here, so the destination scan can read it.
         await historyStore.refresh(destinationRoot: url.path)
     }

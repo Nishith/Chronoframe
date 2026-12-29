@@ -84,5 +84,13 @@ final class MicroDelightButtonStyleTests: XCTestCase {
         XCTAssertEqual(bordered.fillOpacity, 0.15)
         XCTAssertEqual(bordered.labelOpacity, 1)
         XCTAssertEqual(bordered.scale, 1, "Reduce Motion: no press scale")
+
+        let enabledIncreased = Appearance.bordered(isEnabled: true, isPressed: false, reduceMotion: false, contrast: .increased)
+        let disabledIncreased = Appearance.bordered(isEnabled: false, isPressed: false, reduceMotion: false, contrast: .increased)
+        XCTAssertGreaterThan(
+            enabledIncreased.borderOpacity,
+            disabledIncreased.borderOpacity,
+            "Under Increase Contrast, enabled bordered buttons must draw a stronger outline than disabled ones"
+        )
     }
 }

@@ -512,13 +512,6 @@ final class AppState: ObservableObject {
         }
     }
 
-    private static func trashedFolderMessage(_ path: String) -> String {
-        AppLocalization.format(
-            "“%@” is in the Trash, so Chronoframe stopped using it. Put it back, then choose it again.",
-            URL(fileURLWithPath: path).lastPathComponent
-        )
-    }
-
     private func recoverInterruptedMutationsAfterBootstrap() {
         let paths = Set([
             setupStore.destinationPath,
@@ -1159,10 +1152,13 @@ final class AppState: ObservableObject {
         if wasRequestedFromFinishedRun,
            runSessionStore.lastRefusal == nil,
            deduplicateSessionStore.lastRefusal == nil {
+            guard !isStartingRun, !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
             guard !deduplicateSessionStore.isWorking else {
                 transientErrorMessage = String(localized: "Finish the duplicate cleanup before organizing.", bundle: .module)
                 return
             }
+            isStartingRun = true
+            defer { isStartingRun = false }
             if case .setup = runCoordinator.lastTransferOrigin {
                 guard await sourceFoldersAllowARun() else { return }
                 // The check can wait on a slow share; a cleanup may have started.
@@ -1172,6 +1168,7 @@ final class AppState: ObservableObject {
                 }
             }
             await previewReviewStore.resetAfterPendingWrites()
+            guard !runSessionStore.isRunning, !runSessionStore.isCancelling else { return }
             await runCoordinator.startPreviewOfLastTransferSource()
             return
         }
@@ -1331,7 +1328,7 @@ final class AppState: ObservableObject {
             url = resolved
             scope = folderAccessService.scopedAccess(for: [bookmark])
         case .inTrash:
-            transientErrorMessage = Self.trashedFolderMessage(path)
+            transientErrorMessage = UnreachableSourceText.trashedMessage(path: path, isListed: false)
             return
         case .unavailable:
             // Access the app may already hold, such as for a folder inside the Organize destination.
@@ -1344,6 +1341,15 @@ final class AppState: ObservableObject {
         } catch {
             if DeduplicateRecentFolderBookmarks.folderIsMissing(url.path) {
                 transientErrorMessage = String(localized: "That Deduplicate folder is no longer available. Choose it again to continue.", bundle: .module)
+            } else if let validationError = error as? FolderValidationError {
+                switch validationError {
+                case .notDirectory:
+                    transientErrorMessage = UserFacingErrorMessage.message(for: validationError, context: .setup)
+                case .unwritable where scope != nil:
+                    transientErrorMessage = UserFacingErrorMessage.message(for: validationError, context: .setup)
+                default:
+                    chooseDeduplicateFolderAgain(url)
+                }
             } else {
                 chooseDeduplicateFolderAgain(url)
             }

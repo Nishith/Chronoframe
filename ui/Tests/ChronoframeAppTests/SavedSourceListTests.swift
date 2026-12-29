@@ -1023,6 +1023,48 @@ final class SourceGateTests: XCTestCase {
         return share
     }
 
+    /// Dropping a folder during `settle` because another listed folder now covers it
+    /// must also remove that folder from `PreferencesStore` so it does not come back later.
+    func testSettlingCoveredFolderPersistsRemovalToPreferences() async throws {
+        let outer = try makeFolder("Outer")
+        let moved = try makeFolder("Moved")
+        let inside = outer.appendingPathComponent("Moved", isDirectory: true)
+
+        let first = harness.makeAppState()
+        await first.addSourceItems([outer, moved])
+        XCTAssertEqual(savedNames(), ["Outer", "Moved"])
+
+        // Move `Moved` inside `Outer` so `Outer` now covers it, and update the mock bookmark target.
+        try FileManager.default.moveItem(at: moved, to: inside)
+        harness.folderAccessService.resolvedBookmarks["manual.sourceItem.1"] = ResolvedFolderBookmark(
+            url: inside,
+            refreshedBookmark: nil
+        )
+
+        let second = harness.makeAppState()
+        XCTAssertEqual(second.setupStore.sourceItems.map(\.lastPathComponent), ["Outer"])
+        XCTAssertEqual(savedNames(), ["Outer"], "Dropped covered folder must be removed from preferences")
+    }
+
+    /// An unrelated `manual.source` bookmark that resolved elsewhere (e.g. Trash) must not
+    /// replace `lastManualSourcePath`.
+    func testPlainFolderDoesNotHijackUnrelatedMovedBookmark() async throws {
+        let chosen = try makeFolder("Chosen")
+        let unrelated = try makeFolder("Unrelated")
+        harness.preferencesStore.lastManualSourcePath = chosen.path
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "manual.source", path: unrelated.path, data: Data([0x09]))
+        )
+        harness.folderAccessService.resolvedBookmarks["manual.source"] = ResolvedFolderBookmark(
+            url: URL(fileURLWithPath: "/Users/someone/.Trash/Unrelated"),
+            refreshedBookmark: nil
+        )
+
+        let appState = harness.makeAppState()
+        XCTAssertEqual(appState.setupStore.sourceItems.map(\.path), [chosen.path])
+        XCTAssertTrue(appState.setupStore.unreachableSources.isEmpty)
+    }
+
     private func startARun() async {
         harness.engine.startMode = .pending
         let configuration = RunConfiguration(mode: .transfer, sourcePath: "/tmp/a", destinationPath: "/tmp/b")

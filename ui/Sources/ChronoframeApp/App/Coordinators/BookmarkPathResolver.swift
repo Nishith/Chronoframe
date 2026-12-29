@@ -180,9 +180,11 @@ final class BookmarkPathResolver {
             bookmarkKey(for: .source, profileName: profileName),
             bookmarkKey(for: .destination, profileName: profileName),
         ]
-        var bookmarks = keys.compactMap { preferencesStore.bookmark(for: $0) }
+        var bookmarks = keys.compactMap { preferencesStore.bookmark(for: $0) }.filter { !$0.data.isEmpty }
         if profileName == nil {
-            bookmarks += sourceItemKeysInIndexOrder().compactMap { preferencesStore.bookmark(for: $0) }
+            bookmarks += sourceItemKeysInIndexOrder()
+                .compactMap { preferencesStore.bookmark(for: $0) }
+                .filter { !$0.data.isEmpty }
         }
 
         // When profile-specific bookmarks are absent or partial (e.g. a profile
@@ -195,7 +197,9 @@ final class BookmarkPathResolver {
                 bookmarkKey(for: .source, profileName: nil),
                 bookmarkKey(for: .destination, profileName: nil),
             ]
-            bookmarks += manualKeys.compactMap { preferencesStore.bookmark(for: $0) }
+            bookmarks += manualKeys
+                .compactMap { preferencesStore.bookmark(for: $0) }
+                .filter { !$0.data.isEmpty }
         }
 
         restoredPathAccess = bookmarks.isEmpty ? nil : folderAccessService.scopedAccess(for: bookmarks, mounting: mounting)

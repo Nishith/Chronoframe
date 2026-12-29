@@ -40,12 +40,13 @@ struct MicroDelightButtonAppearance: Equatable {
         contrast: ColorSchemeContrast
     ) -> MicroDelightButtonAppearance {
         guard isEnabled else { return disabled(fillOpacity: 0.03, contrast: contrast) }
+        let increased = AccessibleDesign.isIncreasedContrast(contrast)
         return MicroDelightButtonAppearance(
             fillsWithAccent: false,
             fillOpacity: isPressed ? 0.15 : 0.05,
             labelIsOnAccent: false,
             labelOpacity: 1,
-            borderOpacity: 0.12,
+            borderOpacity: increased ? 0.45 : 0.12,
             scale: pressedScale(isPressed: isPressed, reduceMotion: reduceMotion)
         )
     }

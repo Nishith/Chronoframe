@@ -204,4 +204,50 @@ final class GuardianVerifyRelaunchTests: XCTestCase {
             checkedAt: t1, changed: 0, missing: 0, awaitingReview: 1, isCompleteCheckDate: false
         ))
     }
+
+    /// When the change log is missing or unreadable on a single-file (or all-changed)
+    /// folder, pending entries still fail closed into `awaitingReview`.
+    func testMissingOrUnreadableChangeLogKeepsPendingFindingsVisibleOnSingleFileLibrary() async throws {
+        // Leave only a single tracked file in the library.
+        try FileManager.default.removeItem(at: libraryURL.appendingPathComponent("b.jpg"))
+        try FileManager.default.removeItem(at: libraryURL.appendingPathComponent("c.jpg"))
+        try await checkAndTrack()
+        try Data("alpha-CHANGED".utf8).write(to: libraryURL.appendingPathComponent("a.jpg"))
+        _ = try await check(at: t1)
+
+        // Simulate missing/unreadable verify_changes.json.
+        try FileManager.default.removeItem(at: stateURL.appendingPathComponent("verify_changes.json"))
+
+        let store = relaunchedStore()
+        await store.loadLastCheck()
+
+        XCTAssertEqual(store.lastCheck?.awaitingReview, 1)
+        XCTAssertEqual(store.lastCheck?.changed, 0)
+    }
+
+    /// A restored file stays clear even if a later action verifies another file at a newer time.
+    func testRestoredFileStaysClearAfterAnotherFileIsTrackedLater() async throws {
+        try await checkAndTrack()
+        let file = libraryURL.appendingPathComponent("a.jpg")
+        try Data("alpha-BYTES".utf8).write(to: file)
+        _ = try await check(at: t1)
+        try Data("alpha-bytes".utf8).write(to: file)
+        _ = try await check(at: t1.addingTimeInterval(60))
+
+        // Add and track a new file later, advancing the manifest's newest lastVerifiedAt.
+        try Data("delta-bytes".utf8).write(to: libraryURL.appendingPathComponent("d.jpg"))
+        let later = t1.addingTimeInterval(3_600)
+        let outcome = try await check(at: later)
+        _ = try await engine(at: later).startTracking(
+            libraryURL: libraryURL,
+            outcome: outcome,
+            libraryIdentity: identity
+        )
+
+        let store = relaunchedStore()
+        await store.loadLastCheck()
+
+        XCTAssertEqual(store.lastCheck?.awaitingReview, 0)
+        XCTAssertEqual(store.lastCheck?.changed, 0)
+    }
 }

@@ -595,14 +595,16 @@ public struct RevertExecutor: Sendable {
     }
 
     /// Removes `folder` and then each folder above it, only while it is empty,
-    /// stopping below the destination root. `rmdir` fails on a folder that holds
-    /// anything at all, hidden files included, so nothing is ever removed with
-    /// its contents. A link anywhere below the root leaves every folder in
-    /// place, even one that leads back to the root: it is neither removed nor
-    /// followed. A path holding `..` is left alone. Failures are ignored.
+    /// stopping below the destination root. `unlinkat(..., AT_REMOVEDIR)` fails
+    /// on a folder that holds anything at all, hidden files included, so nothing
+    /// is ever removed with its contents. Each directory below the root is
+    /// opened via `openat(..., O_DIRECTORY | O_NOFOLLOW)` so a concurrent
+    /// symlink swap cannot escape the boundary; a link anywhere below the root
+    /// leaves every folder in place, even one that leads back to the root. Paths
+    /// holding `.` or `..` are left alone. Failures are ignored.
     private func removeEmptiedFolders(from folder: URL, boundaryPath: String) {
         let components = folder.pathComponents
-        guard !components.contains("..") else { return }
+        guard !components.contains(".."), !components.contains(".") else { return }
         // `folder` and each folder above it, deepest first, spelled as the
         // receipt has them. A fixed list, so the walk always ends.
         let chain = (1...components.count).reversed().map {
@@ -610,17 +612,40 @@ public struct RevertExecutor: Sendable {
         }
         // The highest one that is the destination root. The root may itself be a
         // link; a lower one that only resolves to it is a link to check.
-        guard let root = chain.lastIndex(where: {
+        guard let rootIndex = chain.lastIndex(where: {
             SafePathContainment.resolvedPath(for: URL(fileURLWithPath: $0, isDirectory: true), treatAsDirectory: true)
                 == boundaryPath
         }) else { return }
-        let candidates = chain[..<root]
-        for path in candidates {
-            var info = stat()
-            guard lstat(path, &info) == 0, (info.st_mode & S_IFMT) == S_IFDIR else { return }
+        let rootComponentCount = components.count - rootIndex
+        let relativeComponents = Array(components[rootComponentCount...])
+        guard !relativeComponents.isEmpty else { return }
+
+        let rootFd = open(boundaryPath, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard rootFd >= 0 else { return }
+
+        var openedFds: [Int32] = [rootFd]
+        defer {
+            for fd in openedFds.reversed() {
+                close(fd)
+            }
         }
-        for path in candidates {
-            guard rmdir(path) == 0 else { return }
+        for component in relativeComponents {
+            guard let parentFd = openedFds.last else { return }
+            let nextFd = component.withCString { ptr in
+                openat(parentFd, ptr, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            }
+            guard nextFd >= 0 else { return }
+            openedFds.append(nextFd)
+        }
+
+        for index in stride(from: relativeComponents.count - 1, through: 0, by: -1) {
+            let childFd = openedFds.removeLast()
+            close(childFd)
+            let parentFd = openedFds[index]
+            let rc = relativeComponents[index].withCString { ptr in
+                unlinkat(parentFd, ptr, AT_REMOVEDIR)
+            }
+            guard rc == 0 else { return }
         }
     }
 }

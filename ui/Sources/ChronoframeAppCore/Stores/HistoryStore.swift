@@ -180,16 +180,15 @@ public final class HistoryStore: ObservableObject {
 
         let log = self.transferredSourcesLog
         let records = await Task.detached(priority: .userInitiated) { () -> [TransferredSourceRecord] in
-            var records = log.load(destinationRoot: trimmedDest)
             let counts = Self.stagedCounts(
                 chosenItems: chosenItems,
                 outcomeRecordPath: outcomeRecordPath,
                 copiedCount: copiedCount
             )
-            for (path, count) in counts {
-                records = log.recordTransfer(sourcePath: path, destinationRoot: trimmedDest, copiedCount: count)
-            }
-            return records
+            return log.recordTransfers(
+                counts.map { (sourcePath: $0.path, copiedCount: $0.count) },
+                destinationRoot: trimmedDest
+            )
         }.value
 
         if self.destinationRoot == trimmedDest {
@@ -205,20 +204,29 @@ public final class HistoryStore: ObservableObject {
         outcomeRecordPath: String?,
         copiedCount: Int
     ) -> [(path: String, count: Int)] {
-        func canonical(_ path: String) -> String {
-            URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
+        func normalized(_ path: String) -> String {
+            URL(fileURLWithPath: path).standardizedFileURL.path.precomposedStringWithCanonicalMapping
         }
-        let folders = chosenItems.filter { path in
-            var isDirectory: ObjCBool = false
-            return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && isDirectory.boolValue
+        func resolvedNormalized(_ path: String) -> String {
+            URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path.precomposedStringWithCanonicalMapping
         }
-        let prefixes = folders.map { canonical($0) + "/" }
-        var found = [Int](repeating: 0, count: folders.count)
+
+        // Build candidate prefix pairs once for chosenItems (zero per-file disk I/O
+        // while scanning outcome items, and still matches folders whose drive
+        // disconnected or whose source scope is no longer open).
+        let candidatePrefixes: [[String]] = chosenItems.map { path in
+            let raw = normalized(path)
+            let resolved = resolvedNormalized(path)
+            return raw == resolved ? [raw + "/"] : [raw + "/", resolved + "/"]
+        }
+        var found = [Int](repeating: 0, count: chosenItems.count)
         if let outcomeRecordPath,
            let record = try? RunOutcomeRecordIO.read(at: URL(fileURLWithPath: outcomeRecordPath)) {
             for item in record.items where item.outcome == .copiedVerified {
-                let path = canonical(item.sourcePath)
-                if let index = prefixes.firstIndex(where: { path.hasPrefix($0) }) {
+                let itemPath = normalized(item.sourcePath)
+                if let index = candidatePrefixes.firstIndex(where: { prefixes in
+                    prefixes.contains(where: { itemPath.hasPrefix($0) })
+                }) {
                     found[index] += 1
                 }
             }
@@ -226,10 +234,20 @@ public final class HistoryStore: ObservableObject {
 
         var remaining = max(0, copiedCount)
         var counts: [(path: String, count: Int)] = []
-        for (folder, number) in zip(folders, found) {
+        for (index, chosen) in chosenItems.enumerated() {
+            let number = found[index]
+            let isFolder: Bool
+            if number > 0 {
+                // At least one copied file lived beneath `chosen/`, so `chosen` is a folder.
+                isFolder = true
+            } else {
+                var isDirectory: ObjCBool = false
+                isFolder = FileManager.default.fileExists(atPath: chosen, isDirectory: &isDirectory) && isDirectory.boolValue
+            }
+            guard isFolder else { continue }
             let count = min(number, remaining)
             remaining -= count
-            counts.append((folder, count))
+            counts.append((chosen, count))
         }
         if remaining > 0 {
             counts.append((TransferredSourceRecord.unlistedSourcePath, remaining))

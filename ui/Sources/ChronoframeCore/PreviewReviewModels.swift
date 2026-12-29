@@ -536,6 +536,9 @@ public enum EventSuggestionEngine {
         for candidate: EventSuggestionCandidate,
         chosenFolders: Set<String>
     ) -> String? {
+        let candidatePath = URL(fileURLWithPath: candidate.sourcePath).standardizedFileURL.path
+        guard !chosenFolders.contains(candidatePath) else { return nil }
+
         let parentURL = URL(fileURLWithPath: candidate.sourcePath)
             .deletingLastPathComponent()
             .standardizedFileURL

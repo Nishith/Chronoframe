@@ -899,6 +899,66 @@ final class DeduplicateSessionStoreTests: XCTestCase {
         XCTAssertEqual(store.pendingDeleteCount, 0, "Keeping all members must drop the cluster from the deletion plan")
     }
 
+    @MainActor
+    func testKeepAllUndoAndSwitchToAcceptRestoresProtectionKeptCount() async {
+        let protectedCopy = PhotoCandidate(path: "/dest/Protected/a.jpg", size: 100, modificationTime: 0, qualityScore: 0.9)
+        let protectedSecond = PhotoCandidate(path: "/dest/Protected/b.jpg", size: 100, modificationTime: 0, qualityScore: 0.8)
+        let cluster = DuplicateCluster(
+            kind: .exactDuplicate,
+            members: [protectedCopy, protectedSecond],
+            suggestedKeeperIDs: [protectedCopy.path],
+            bytesIfPruned: 100
+        )
+        let store = DeduplicateSessionStore(engine: MockDeduplicateEngine(clusters: [cluster]))
+        let undoManager = UndoManager()
+        undoManager.groupsByEvent = false
+        store.undoManager = undoManager
+        let rules = ResolvedDeduplicateFolderRules(
+            protectedFolders: ["/dest/Protected"],
+            preferredFolders: [],
+            problems: []
+        )
+        store.startScan(configuration: DeduplicateConfiguration(destinationPath: "/dest"), folderRules: rules)
+        _ = await waitForCondition { store.status == .readyToReview }
+
+        undoManager.beginUndoGrouping()
+        store.keepAllInCluster(store.clusters[0])
+        undoManager.endUndoGrouping()
+        XCTAssertEqual(store.reviewedProtectionKeptCount(), 0)
+
+        undoManager.undo()
+        undoManager.beginUndoGrouping()
+        store.acceptSuggestionsForCluster(store.clusters[0])
+        undoManager.endUndoGrouping()
+        XCTAssertEqual(store.reviewedProtectionKeptCount(), 1, "Undoing Keep All and accepting suggestions must count the protected file again")
+
+        undoManager.beginUndoGrouping()
+        store.keepAllInCluster(store.clusters[0])
+        undoManager.endUndoGrouping()
+        XCTAssertEqual(store.reviewedProtectionKeptCount(), 0)
+
+        undoManager.beginUndoGrouping()
+        store.acceptSuggestionsForCluster(store.clusters[0])
+        undoManager.endUndoGrouping()
+        XCTAssertEqual(store.reviewedProtectionKeptCount(), 1, "Switching from Keep All to Accept Suggestion must clear keptWholeClusterIDs")
+    }
+
+    @MainActor
+    func testRevertErrorStillNotifiesOnRevertFinished() async {
+        let engine = NativeDeduplicateEngine(authorizer: UnrestrictedTrialAuthorizer())
+        let store = DeduplicateSessionStore(engine: engine)
+        var finished = false
+        store.onRevertFinished = { finished = true }
+
+        let missingRoot = "/tmp/nonexistent-revert-root-\(UUID().uuidString)"
+        store.revert(
+            receiptURL: URL(fileURLWithPath: missingRoot).appendingPathComponent(".organize_logs/r.json"),
+            destinationRoot: missingRoot
+        )
+
+        XCTAssertTrue(finished, "onRevertFinished must fire even when engine.revert throws")
+    }
+
     /// deleteAllInCluster writes .delete for every member, including the suggested
     /// keeper. The planner's per-cluster safety rail then skips execution when all
     /// members are .delete (preventing total loss), so pendingDeleteCount stays 0.

@@ -603,6 +603,9 @@ public final class PreviewReviewStore: ObservableObject {
         _ preview: BatchClockPreview,
         correction: BatchClockCorrection
     ) async -> BatchClockApplyResult? {
+        if isBatchWorkPending {
+            await persistQueue?.value
+        }
         guard let destinationRoot, !destinationRoot.isEmpty else {
             batchMessage = CoreL10n.text("Chronoframe needs a destination folder before it can fix the camera clock. Nothing was changed.")
             return nil
@@ -652,8 +655,8 @@ public final class PreviewReviewStore: ObservableObject {
                     // meanwhile has already dropped both.
                     if self.destinationRoot == destinationRoot {
                         self.clearUndoHistory()
+                        self.batchMessage = nil
                     }
-                    self.batchMessage = nil
                 }
                 self.finishUndo(result, batchID: targetID, destinationRoot: destinationRoot)
             },
@@ -741,14 +744,18 @@ public final class PreviewReviewStore: ObservableObject {
         switch result {
         case .failure(let error):
             endPendingWrite(succeeded: false)
-            batchMessage = Self.undoFailureMessage(for: error)
-        case .success(let output):
             if self.destinationRoot == destinationRoot {
-                followUndo(output.value, batchID: batchID)
-                batchNotice = .undone(output.value)
+                batchMessage = Self.undoFailureMessage(for: error)
             }
+        case .success(let output):
+            guard self.destinationRoot == destinationRoot else {
+                endPendingWrite(succeeded: false)
+                return
+            }
+            followUndo(output.value, batchID: batchID)
+            batchNotice = .undone(output.value)
             endPendingWrite(succeeded: true)
-            if self.destinationRoot == destinationRoot, let ledger = output.ledger {
+            if let ledger = output.ledger {
                 lastBatch = ledger.first
             }
         }
@@ -812,6 +819,7 @@ public final class PreviewReviewStore: ObservableObject {
     }
 
     /// Carries what an apply's completion did back to the caller awaiting it.
+    @MainActor
     private final class LandedApply {
         var result: BatchClockApplyResult?
     }
@@ -836,8 +844,8 @@ public final class PreviewReviewStore: ObservableObject {
             let result = BatchClockApplyResult(batch: output.value, applied: entries.count)
             // The batch is written either way. Only the preview it was made from
             // takes its dates and its Undo step: another preview loaded meanwhile
-            // may hold rows with the same paths.
-            guard self.destinationRoot == destinationRoot, artifactPath == artifactAtStart else {
+            // may hold rows with the same paths, and out-of-date rows stay locked.
+            guard self.destinationRoot == destinationRoot, artifactPath == artifactAtStart, !rowsAreOutOfDate else {
                 endPendingWrite(succeeded: false)
                 // This destination's preview was replaced during the write, so
                 // its rows may not hold what was just written.
@@ -961,6 +969,10 @@ public final class PreviewReviewStore: ObservableObject {
         changedRows: [BatchClockPreviewRow],
         destinationRoot: String
     ) {
+        guard !rowsAreOutOfDate else {
+            batchMessage = CoreL10n.text("The dates shown may be out of date, so nothing was changed. Rebuild the preview, then fix the camera clock.")
+            return
+        }
         let entries = changedRows.compactMap { row -> ReviewOverrideBatchEntry? in
             guard let identity = row.identity, let newDate = row.newDate else { return nil }
             return ReviewOverrideBatchEntry(

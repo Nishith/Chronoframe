@@ -20,6 +20,7 @@ struct BatchClockSheet: View {
     static let minimumWidth: CGFloat = 900
 
     private let dateLocale: Locale
+    private let movesTitle: String
     private let columns: BatchClockColumnWidths
 
     init(
@@ -29,7 +30,8 @@ struct BatchClockSheet: View {
         openSourceScope: @escaping BatchClockSheetModel.ScopeOpener = { .notNeeded }
     ) {
         dateLocale = .current
-        columns = .fitting(locale: .current, movesTitle: BatchClockCopy.rowMoves)
+        movesTitle = BatchClockCopy.rowMoves
+        columns = .fitting(locale: .current, movesTitle: movesTitle)
         _model = StateObject(
             wrappedValue: BatchClockSheetModel(
                 items: items,
@@ -44,6 +46,7 @@ struct BatchClockSheet: View {
     /// dates and the "moves" title of another language.
     init(model: BatchClockSheetModel, dateLocale: Locale, movesTitle: String) {
         self.dateLocale = dateLocale
+        self.movesTitle = movesTitle
         columns = .fitting(locale: dateLocale, movesTitle: movesTitle)
         _model = StateObject(wrappedValue: model)
     }
@@ -280,7 +283,11 @@ struct BatchClockSheet: View {
                 .truncationMode(.middle)
                 .help(model.newFolderText(for: row))
             if row.movesToAnotherFolder {
-                MeridianStatusBadge(title: BatchClockCopy.rowMoves, tint: DesignTokens.ColorSystem.accentAction)
+                MeridianStatusBadge(
+                    title: movesTitle,
+                    tint: DesignTokens.ColorSystem.accentAction,
+                    isVerbatim: true
+                )
             }
         }
         .rowTint(for: row)

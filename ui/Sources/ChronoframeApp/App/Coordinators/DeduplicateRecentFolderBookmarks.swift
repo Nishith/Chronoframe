@@ -14,7 +14,11 @@ struct DeduplicateRecentFolderBookmarks {
     let folderAccessService: any FolderAccessServicing
 
     static func key(for folderPath: String) -> String {
-        let normalized = URL(fileURLWithPath: folderPath).standardizedFileURL.path
+        let normalized = URL(fileURLWithPath: folderPath)
+            .resolvingSymlinksInPath()
+            .standardizedFileURL
+            .path
+            .precomposedStringWithCanonicalMapping
         return keyPrefix + Data(normalized.utf8).base64EncodedString()
     }
 

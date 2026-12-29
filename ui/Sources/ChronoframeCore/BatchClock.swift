@@ -214,10 +214,10 @@ public enum BatchClockPlanner {
         sourceRoot: String,
         chosenFolders: [String] = []
     ) -> [BatchClockChoice] {
-        let chosen = chosenFolders.map(trimmingTrailingSlashes)
+        let chosen = chosenFolders.map(trimmingTrailingSlashes).filter { !$0.isEmpty }
         let listsChosen = !chosen.isEmpty
         // Outermost first, so a chosen folder inside another is titled under it.
-        let roots = (listsChosen ? chosen : [trimmingTrailingSlashes(sourceRoot)])
+        let roots = (listsChosen ? chosen : [trimmingTrailingSlashes(sourceRoot)].filter { !$0.isEmpty })
             .sorted { $0.count < $1.count }
         let labels = listsChosen ? folderLabels(chosen) : [:]
 
@@ -225,7 +225,7 @@ public enum BatchClockPlanner {
         var titles: [String: String] = [:]
         for item in items {
             var folder = parentDirectory(of: item.sourcePath)
-            while let root = roots.first(where: {
+            while !folder.isEmpty, let root = roots.first(where: {
                 folder.hasPrefix($0 + "/") || (listsChosen && folder == $0)
             }) {
                 counts[folder, default: 0] += 1

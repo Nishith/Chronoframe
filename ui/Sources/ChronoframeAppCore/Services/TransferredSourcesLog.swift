@@ -81,30 +81,46 @@ public struct TransferredSourcesLog: @unchecked Sendable {
         copiedCount: Int,
         at date: Date = Date()
     ) -> [TransferredSourceRecord] {
-        let trimmedSource = sourcePath.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedSource.isEmpty, let url = fileURL(forDestinationRoot: destinationRoot) else {
+        recordTransfers([(sourcePath: sourcePath, copiedCount: copiedCount)], destinationRoot: destinationRoot, at: date)
+    }
+
+    /// Records several transferred sources in one load/encode/write cycle.
+    @discardableResult
+    public func recordTransfers(
+        _ entries: [(sourcePath: String, copiedCount: Int)],
+        destinationRoot: String,
+        at date: Date = Date()
+    ) -> [TransferredSourceRecord] {
+        let valid = entries.compactMap { entry -> (sourcePath: String, copiedCount: Int)? in
+            let trimmedSource = entry.sourcePath.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedSource.isEmpty else { return nil }
+            return (trimmedSource, entry.copiedCount)
+        }
+        guard !valid.isEmpty, let url = fileURL(forDestinationRoot: destinationRoot) else {
             return load(destinationRoot: destinationRoot)
         }
 
         var records = load(destinationRoot: destinationRoot)
-        if let index = records.firstIndex(where: { $0.sourcePath == trimmedSource }) {
-            var existing = records[index]
-            existing.lastTransferredAt = date
-            existing.runCount += 1
-            existing.lastCopiedCount = copiedCount
-            existing.totalCopiedCount += copiedCount
-            records[index] = existing
-        } else {
-            records.append(
-                TransferredSourceRecord(
-                    sourcePath: trimmedSource,
-                    firstTransferredAt: date,
-                    lastTransferredAt: date,
-                    runCount: 1,
-                    lastCopiedCount: copiedCount,
-                    totalCopiedCount: copiedCount
+        for entry in valid {
+            if let index = records.firstIndex(where: { $0.sourcePath == entry.sourcePath }) {
+                var existing = records[index]
+                existing.lastTransferredAt = date
+                existing.runCount += 1
+                existing.lastCopiedCount = entry.copiedCount
+                existing.totalCopiedCount += entry.copiedCount
+                records[index] = existing
+            } else {
+                records.append(
+                    TransferredSourceRecord(
+                        sourcePath: entry.sourcePath,
+                        firstTransferredAt: date,
+                        lastTransferredAt: date,
+                        runCount: 1,
+                        lastCopiedCount: entry.copiedCount,
+                        totalCopiedCount: entry.copiedCount
+                    )
                 )
-            )
+            }
         }
 
         records.sort { $0.lastTransferredAt > $1.lastTransferredAt }

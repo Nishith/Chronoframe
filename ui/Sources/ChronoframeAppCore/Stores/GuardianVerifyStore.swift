@@ -64,6 +64,7 @@ public final class GuardianVerifyStore: ObservableObject {
     /// captures it at the start; a result that comes back under a different value
     /// belongs to a folder the user has left and is discarded (D-GVF-117).
     private var folderGeneration = 0
+    private var lastCheckGeneration: UInt64 = 0
 
     public init(
         engine: any GuardianVerifyEngine,
@@ -109,6 +110,7 @@ public final class GuardianVerifyStore: ObservableObject {
         activeToken?.cancel()
         activeToken = nil
         folderGeneration += 1
+        lastCheckGeneration &+= 1
         outcome = nil
         trackingResult = nil
         lastCheck = nil
@@ -122,12 +124,13 @@ public final class GuardianVerifyStore: ObservableObject {
     public func loadLastCheck() async {
         guard let libraryIdentity, let libraryURL else { return }
         let generation = folderGeneration
+        let checkToken = lastCheckGeneration
         let stored = try? await engine.storedCheck(
             libraryURL: libraryURL,
             libraryIdentity: libraryIdentity,
             lastSucceededAt: scheduleState.lastSucceededAt
         )
-        guard generation == folderGeneration else { return }
+        guard generation == folderGeneration, checkToken == lastCheckGeneration else { return }
         lastCheck = stored ?? nil
     }
 
@@ -182,6 +185,8 @@ public final class GuardianVerifyStore: ObservableObject {
             guard generation == folderGeneration else { return nil }
             activeToken = nil
             outcome = result
+            lastCheck = nil
+            lastCheckGeneration &+= 1
             selectedPaths = []
             phase = .idle
             if !result.summary.isComplete {
@@ -238,6 +243,8 @@ public final class GuardianVerifyStore: ObservableObject {
             guard generation == folderGeneration else { return }
             trackingResult = result
             self.outcome = nil
+            lastCheck = nil
+            lastCheckGeneration &+= 1
             selectedPaths = []
             phase = .idle
             // Remember that this folder has a baseline, so a relaunch can run the
