@@ -1335,8 +1335,8 @@ extension DeduplicateView {
             ? String(localized: "Moved 1 file to Trash", bundle: .module)
             : String(localized: "Moved \(summary.deletedCount) files to Trash", bundle: .module)
         let failed = summary.failedCount == 1
-            ? String(localized: "1 item failed — see History for details.", bundle: .module)
-            : String(localized: "\(summary.failedCount) items failed — see History for details.", bundle: .module)
+            ? String(localized: "1 item could not be moved to the Trash and was not deleted.", bundle: .module)
+            : String(localized: "\(summary.failedCount) items could not be moved to the Trash and were not deleted.", bundle: .module)
         let recovered = String(localized: "\(moved) · \(DeduplicateByteCount.string(summary.bytesReclaimed)) recoverable", bundle: .module)
         return DeduplicateStatusCopy(
             message: (deferredFileCount ?? 0) > 0

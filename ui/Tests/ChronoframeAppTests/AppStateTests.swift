@@ -1138,6 +1138,47 @@ final class AppStateTests: XCTestCase {
         )
     }
 
+    /// The sidebar run count and Undo Center read History's entries (planning#142).
+    @MainActor
+    func testACleanupReloadsHistory() async throws {
+        let folder = try makeTemporaryFolder("cleanup-history")
+        let logs = folder.appendingPathComponent(".organize_logs", isDirectory: true)
+        try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        let harness = AppStateHarness()
+        harness.setupStore.destinationPath = folder.path
+        let cluster = DuplicateCluster(
+            kind: .exactDuplicate,
+            members: ["keep.jpg", "copy.jpg"].map {
+                PhotoCandidate(path: folder.appendingPathComponent($0).path, size: 100, modificationTime: 0)
+            },
+            suggestedKeeperIDs: [folder.appendingPathComponent("keep.jpg").path],
+            bytesIfPruned: 100,
+            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .exactDuplicate))
+        )
+        harness.deduplicateEngine.clustersToEmit = [cluster]
+        harness.deduplicateEngine.commitEvents = [
+            .started(totalToDelete: 1),
+            .complete(DeduplicateCommitSummary(
+                deletedCount: 1, failedCount: 0, bytesReclaimed: 100, receiptPath: nil, hardDelete: false
+            )),
+        ]
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        appState.historyStore.setDestinationRoot(folder.path)
+        await appState.historyStore.loadEntries()
+        XCTAssertTrue(appState.historyStore.entries.isEmpty)
+        appState.startDeduplicateScan()
+        let scanned = await waitForCondition { harness.deduplicateSessionStore.status == .readyToReview }
+        XCTAssertTrue(scanned)
+        harness.deduplicateSessionStore.acceptSuggestionsForCluster(cluster)
+        // The receipt the real engine would have written during the cleanup.
+        try Data("{}".utf8).write(to: logs.appendingPathComponent("dedupe_audit_receipt_20260101_000000.json"))
+
+        appState.commitDeduplicateDecisions()
+
+        let reloaded = await waitForCondition { !appState.historyStore.entries.isEmpty }
+        XCTAssertTrue(reloaded, "History must list the cleanup without being reopened")
+    }
+
     @MainActor
     private func recentBookmarks(_ harness: AppStateHarness) -> DeduplicateRecentFolderBookmarks {
         DeduplicateRecentFolderBookmarks(

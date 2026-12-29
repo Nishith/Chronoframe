@@ -436,7 +436,7 @@ final class DeduplicateStatusViewTests: XCTestCase {
         ))
 
         XCTAssertEqual(copy.message, "Moved 3 files to Trash · 1 MB recoverable")
-        XCTAssertEqual(copy.warning, "1 item failed — see History for details.")
+        XCTAssertEqual(copy.warning, "1 item could not be moved to the Trash and was not deleted.")
     }
 
     func testRevertedStatusCopyKeepsPartialFailuresVisuallySeparate() {

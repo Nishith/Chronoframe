@@ -56,6 +56,8 @@ public final class DeduplicateSessionStore: ObservableObject {
     /// Called once a restore's stream has ended, so the folder lock is released
     /// and History can be read again. nil by default.
     public var onRevertFinished: (@MainActor () -> Void)?
+    /// The same for a cleanup: its stream has ended, so History can show its receipt.
+    public var onCommitFinished: (@MainActor () -> Void)?
     /// Called when a cleanup is added to the recent folders, while the folder's
     /// security scope is still open.
     public var onRunRecorded: (@MainActor (_ folderPath: String, _ records: [DeduplicateFolderHistoryRecord]) -> Void)?
@@ -647,11 +649,13 @@ public final class DeduplicateSessionStore: ObservableObject {
                     await MainActor.run { [weak self] in
                         guard let self, self.currentRunEpoch == epoch else { return }
                         self.finishCancelledCommitStreamIfNeeded()
+                        self.onCommitFinished?()
                     }
                 } catch {
                     await MainActor.run { [weak self] in
                         guard let self, self.currentRunEpoch == epoch else { return }
                         self.applyStreamError(error)
+                        self.onCommitFinished?()
                     }
                 }
             }

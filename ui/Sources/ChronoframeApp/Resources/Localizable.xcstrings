@@ -733,6 +733,40 @@
         }
       }
     },
+    "1 item could not be moved to the Trash and was not deleted." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Element konnte nicht in den Papierkorb bewegt werden und wurde nicht gelöscht."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 item could not be moved to the Trash and was not deleted."
+          }
+        }
+      }
+    },
+    "%lld items could not be moved to the Trash and were not deleted." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Elemente konnten nicht in den Papierkorb bewegt werden und wurden nicht gelöscht."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld items could not be moved to the Trash and were not deleted."
+          }
+        }
+      }
+    },
     "1 item could not be restored and was left as it is." : {
       "extractionState" : "manual",
       "localizations" : {

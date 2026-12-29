@@ -376,6 +376,7 @@ final class AppState: ObservableObject {
         self.deduplicateSessionStore.onRevertFinished = { [weak historyStore = self.historyStore] in
             Task { await historyStore?.loadEntries() }
         }
+        self.deduplicateSessionStore.onCommitFinished = self.deduplicateSessionStore.onRevertFinished
         self.historyStore.onEntriesLoaded = { [weak mediaLookupStore] entries, destinationRoot in
             await mediaLookupStore?.ingest(from: entries, destinationRoot: destinationRoot)
         }
