@@ -8,6 +8,15 @@ import XCTest
 #endif
 @testable import ChronoframeApp
 
+/// Folder access whose panels a step can answer.
+@MainActor
+protocol HeadlessFolderPanels: FolderAccessServicing {
+    var nextChosenFolder: URL? { get set }
+    var nextChosenFolders: [URL] { get set }
+}
+
+extension MockFolderAccessService: HeadlessFolderPanels {}
+
 /// The app as it ships, without a window: a real `AppState` over the real organize, deduplicate
 /// and Verify engines, on temporary folders. Only the system edge is faked: folder panels and
 /// bookmarks, Finder, the Trash, PhotoKit, StoreKit and the licence (unlimited).
@@ -19,12 +28,14 @@ final class HeadlessAppHarness {
     let library: URL
     let trash: URL
     private let state: URL
-    let folderAccess = MockFolderAccessService()
+    let folderAccess: any HeadlessFolderPanels
     let finder = MockFinderService()
     let profiles = MockProfilesRepository()
     let defaults: UserDefaults
     let appState: AppState
     private let suiteName: String
+    /// False for a relaunched harness, which shares the first one's folders and preferences.
+    private let ownsFolders: Bool
     /// Under the app's own staging root, so staged paths are recognised as staged, in a folder
     /// of its own, so clearing it at launch touches nothing else.
     private let dropStaging = DroppedItemStager.stagingRoot
@@ -34,22 +45,30 @@ final class HeadlessAppHarness {
     var runStore: RunSessionStore { appState.runSessionStore }
     var dedupe: DeduplicateSessionStore { appState.deduplicateSessionStore }
 
-    init() throws {
-        root = FileManager.default.temporaryDirectory
+    /// `panels` stands in for the folder panels and bookmarks (the mock by default);
+    /// `relaunching` opens the app again over the same folders and preferences, as after quitting.
+    init(panels: (any HeadlessFolderPanels)? = nil, relaunching previous: HeadlessAppHarness? = nil) throws {
+        folderAccess = panels ?? MockFolderAccessService()
+        root = previous?.root ?? FileManager.default.temporaryDirectory
             .appendingPathComponent("Headless-\(UUID().uuidString)", isDirectory: true)
             .resolvingSymlinksInPath()
+        ownsFolders = previous == nil
         library = root.appendingPathComponent("Library", isDirectory: true)
         trash = root.appendingPathComponent("Trash", isDirectory: true)
         state = root.appendingPathComponent("State", isDirectory: true)
-        for folder in [library, trash, state] {
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        if ownsFolders {
+            for folder in [library, trash, state] {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            }
         }
         let state = self.state
         let trash = self.trash
 
-        suiteName = temporaryDefaultsSuiteName("Headless")
+        suiteName = previous?.suiteName ?? temporaryDefaultsSuiteName("Headless")
         defaults = UserDefaults(suiteName: suiteName)!
-        defaults.removePersistentDomain(forName: suiteName)
+        if previous == nil {
+            defaults.removePersistentDomain(forName: suiteName)
+        }
 
         let preferences = PreferencesStore(defaults: defaults)
         let profiles = self.profiles
@@ -130,9 +149,10 @@ final class HeadlessAppHarness {
 
     func destroy() {
         appState.stopWatchingSources()
+        try? FileManager.default.removeItem(at: dropStaging)
+        guard ownsFolders else { return }
         defaults.removePersistentDomain(forName: suiteName)
         try? FileManager.default.removeItem(at: root)
-        try? FileManager.default.removeItem(at: dropStaging)
     }
 
     // MARK: - Folders on disk
@@ -288,6 +308,12 @@ final class HeadlessAppHarness {
         _ = dedupe.prepareReviewedCommitPlan()
         appState.commitDeduplicateDecisions()
         try await wait("the cleanup") { self.dedupe.status == .completed || self.dedupeFailed }
+    }
+
+    /// The same, where the list of protected folders may be holding removal back.
+    func acceptSuggestionsAndCleanUpIfAllowed() async throws {
+        guard dedupe.protectionBlock == nil else { return }
+        try await acceptSuggestionsAndCleanUp()
     }
 
     var dedupeFailed: Bool {
