@@ -32,7 +32,7 @@ struct SetupView: View {
         SetupScreenModel(
             setupStore: setupStore,
             preferencesStore: preferencesStore,
-            isRunInProgress: runSessionStore.isRunning
+            isRunInProgress: appState.isRunInProgress
         )
     }
 

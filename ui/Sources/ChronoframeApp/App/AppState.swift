@@ -130,7 +130,7 @@ final class AppState: ObservableObject {
         },
         isRunActive: { [weak self] in
             guard let self else { return false }
-            return self.runSessionStore.isRunning || self.runSessionStore.isCancelling
+            return self.isRunInProgress
         },
         isImportPending: { [weak self] in
             guard let self else { return false }

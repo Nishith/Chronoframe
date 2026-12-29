@@ -205,6 +205,11 @@ struct SetupScreenModel {
         self.context = context
     }
 
+    /// Add Folders…, Choose Destination… and Refresh Profiles, as in the menu.
+    var canChangeSetup: Bool {
+        CommandEnablement.canChangeSetup(isRunInProgress: context.isRunInProgress)
+    }
+
     var canStartRun: Bool {
         !context.selectedProfileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || (!context.sourcePath.isEmpty && !context.destinationPath.isEmpty && !isBlocked)

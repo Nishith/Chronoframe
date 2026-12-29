@@ -40,13 +40,13 @@ struct AppCommands: Commands {
                 Task { await appState.chooseSourceFolder() }
             }
             .keyboardShortcut("o", modifiers: [.command])
-            .disabled(runSessionStore.isRunning || runSessionStore.isCancelling)
+            .disabled(!appState.canChangeSetup)
 
             Button("Choose Destination…") {
                 Task { await appState.chooseDestinationFolder() }
             }
             .keyboardShortcut("o", modifiers: [.command, .shift])
-            .disabled(runSessionStore.isRunning || runSessionStore.isCancelling)
+            .disabled(!appState.canChangeSetup)
 
             Divider()
 
@@ -54,7 +54,7 @@ struct AppCommands: Commands {
                 appState.refreshProfiles()
             }
             .keyboardShortcut("p", modifiers: [.command, .shift])
-            .disabled(runSessionStore.isRunning || runSessionStore.isCancelling)
+            .disabled(!appState.canChangeSetup)
         }
 
         CommandMenu("Organize") {
