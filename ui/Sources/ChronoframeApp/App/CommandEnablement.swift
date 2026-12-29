@@ -27,6 +27,13 @@ enum CommandEnablement {
         hasFolders && !isRunInProgress
     }
 
+    /// Start Copying: there is something to read, and the preview on screen is still the plan
+    /// that would run. The button also needs something planned, which the menu command does not
+    /// ask yet (chronoframe-planning#89).
+    static func canStartCopying(hasFolders: Bool, previewIsStale: Bool) -> Bool {
+        hasFolders && !previewIsStale
+    }
+
     /// Add Folders…, Choose Destination… and Refresh Profiles.
     static func canChangeSetup(isRunInProgress: Bool) -> Bool {
         !isRunInProgress

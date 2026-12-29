@@ -1047,7 +1047,11 @@ struct RunWorkspaceModel {
     }
 
     var canStartTransferFromPreview: Bool {
-        context.metrics.plannedCount > 0 && context.canStartRun && !context.previewReviewIsStale
+        context.metrics.plannedCount > 0
+            && CommandEnablement.canStartCopying(
+                hasFolders: context.canStartRun,
+                previewIsStale: context.previewReviewIsStale
+            )
     }
 
     var previewReviewPath: String? {

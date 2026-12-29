@@ -159,7 +159,103 @@ final class CommandEnablementTests: XCTestCase {
         )
     }
 
+    // MARK: - Start Copying
+
+    func testStartCopyingNeedsFoldersAndAPreviewThatIsCurrent() {
+        for hasFolders in Self.bools {
+            for previewIsStale in Self.bools {
+                XCTAssertEqual(
+                    CommandEnablement.canStartCopying(hasFolders: hasFolders, previewIsStale: previewIsStale),
+                    hasFolders && !previewIsStale,
+                    "folders \(hasFolders) stale \(previewIsStale)"
+                )
+            }
+        }
+    }
+
+    /// The command and the Run screen's model, both read from the same stores after a preview.
+    func testStartCopyingMenuAndButtonAgreeAfterAPreview() async {
+        let harness = AppStateHarness()
+        let appState = harness.makeAppState()
+        appState.selection = .organize
+        harness.setupStore.sourcePath = "/tmp/source"
+        harness.setupStore.destinationPath = "/tmp/destination"
+        await appState.startPreview()
+        let finished = await waitForCondition { appState.runSessionStore.status == .dryRunFinished }
+        XCTAssertTrue(finished)
+
+        assertStartCopying(of: appState, harness: harness, is: true)
+        appState.previewReviewStore.markStale()
+        assertStartCopying(of: appState, harness: harness, is: false)
+    }
+
+    /// The preview says nothing needs copying: the button is off and the command is not.
+    func testStartCopyingCommandAndButtonDisagreeWhenNothingIsPlanned() async {
+        let harness = AppStateHarness()
+        harness.engine.startMode = .events([
+            .complete(RunSummary(
+                status: .dryRunFinished,
+                title: "Preview complete",
+                metrics: RunMetrics(discoveredCount: 3, alreadyInDestinationCount: 3),
+                artifacts: RunArtifactPaths(destinationRoot: "/tmp/destination")
+            )),
+        ])
+        let appState = harness.makeAppState()
+        appState.selection = .organize
+        harness.setupStore.sourcePath = "/tmp/source"
+        harness.setupStore.destinationPath = "/tmp/destination"
+        await appState.startPreview()
+        let finished = await waitForCondition { appState.runSessionStore.status == .dryRunFinished }
+        XCTAssertTrue(finished)
+
+        let button = runModel(of: appState, harness: harness).canStartTransferFromPreview
+        XCTAssertFalse(button)
+        XCTExpectFailure("Start Copying menu command stays on with nothing planned, chronoframe-planning#89") {
+            XCTAssertEqual(AppCommands.canStartCopyingCommand(for: appState), button)
+        }
+    }
+
+    func testStartCopyingButtonAndMenuCommandAskOneRule() throws {
+        try assertDisabled(
+            in: "App/AppCommands.swift",
+            after: "Button(LocalizedStringKey(Self.startCopyingCommandTitle))",
+            is: ["!Self.canStartCopyingCommand(for: appState)"]
+        )
+        try assertDisabled(
+            in: "Views/Run/RunSectionViews.swift",
+            after: "Label(\"Start Copying\", systemImage",
+            is: ["!model.canStartTransferFromPreview"]
+        )
+    }
+
     // MARK: - Helpers
+
+    private func runModel(of appState: AppState, harness: AppStateHarness) -> RunWorkspaceModel {
+        RunWorkspaceModel(
+            runSessionStore: harness.runSessionStore,
+            runLogStore: harness.runLogStore,
+            historyStore: harness.historyStore,
+            canStartRun: appState.canStartRun,
+            previewReviewStore: appState.previewReviewStore
+        )
+    }
+
+    private func assertStartCopying(
+        of appState: AppState,
+        harness: AppStateHarness,
+        is expected: Bool,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) {
+        XCTAssertEqual(AppCommands.canStartCopyingCommand(for: appState), expected, "menu command", file: file, line: line)
+        XCTAssertEqual(
+            runModel(of: appState, harness: harness).canStartTransferFromPreview,
+            expected,
+            "button",
+            file: file,
+            line: line
+        )
+    }
 
     private func assertSetupFolderButtons(
         of appState: AppState,
