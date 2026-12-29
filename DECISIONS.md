@@ -1,5 +1,13 @@
 # Decisions
 
+## 2.1 review fixes (proposal, 2026-12-28)
+
+- **Transfer and recovery.** Resolve the selected root once per operation. Use directory descriptors for the walk, temporary file, verification, installation and cleanup. Refuse a moved queue before reserving allowance. Start Over rebuilds the paths under the selected destination. Guessing a new prefix could misdirect a copy or invalidate its receipt.
+- **Cleanup.** Keep the legacy naming rules for interrupted transfers. Only a single-link regular file qualifies. Skip a matching directory and its contents.
+- **Deduplicate review.** Reuse the Keep defaults from local change `6e78581b`. Explicit acceptance of suggestions remains available. Exact-copy survivor checks are documented in D-DDP-129.
+- **Photos.** Require the final ready checkpoint before handing staging to Organize. A failed write leaves the previous checkpoint available for recovery.
+- **Partial free months.** Stop before a shared sequence that would exceed the allowance, including its companions. Preserve the planner's ordering and leave the group intact.
+
 ## Owner decisions on the 2.1 checklist, Section 1 (2026-12-12)
 
 The owner took every recommendation.
