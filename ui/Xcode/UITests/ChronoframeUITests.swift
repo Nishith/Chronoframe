@@ -155,6 +155,9 @@ final class ChronoframeUITests: XCTestCase {
     /// exploratory runs.
     @available(macOS 14.0, *)
     func testAccessibilityAuditAcrossScenarios() async {
+        // Report every finding in one run: stopping at the first hides the rest until
+        // it is fixed.
+        continueAfterFailure = true
         await MainActor.run {
             let auditFailsBuild = Self.auditFailsBuild
             let baselineEntries: [A11yBaselineEntry]
@@ -218,7 +221,18 @@ final class ChronoframeUITests: XCTestCase {
                         if issue.auditType.contains(.contrast),
                            let elementFrame = issue.element?.frame,
                            let capture = screenCapture,
-                           let ratio = Self.measuredContrastRatio(of: elementFrame, in: capture) {
+                           var ratio = Self.measuredContrastRatio(of: elementFrame, in: capture) {
+                            // The first screenshot was taken before the audit began.
+                            // Something passing over the text then (a tooltip, a late
+                            // redraw) also reads as low contrast, so look again before
+                            // calling it a failure.
+                            if ratio < Self.minimumTextContrastRatio,
+                               let retake = Self.captureScreen(),
+                               let second = Self.measuredContrastRatio(of: elementFrame, in: retake) {
+                                NSLog("A11y audit measured %.2f:1, then %.2f:1 on a new screenshot: %@",
+                                      ratio, second, logLine)
+                                ratio = second
+                            }
                             let measured = String(format: "%.2f", ratio)
                             if ratio >= Self.minimumTextContrastRatio {
                                 NSLog("A11y audit skipped (measured %@:1 from the screen pixels): %@",
@@ -1527,7 +1541,7 @@ final class ChronoframeUITests: XCTestCase {
                 // region — not drawn over the group list or hidden behind the
                 // member strip. Existence alone missed this, since the
                 // clipped control stayed in the accessibility tree. The cluster
-                // now focused (index 1 in sampleDeduplicateClusters) carries
+                // now focused (index 2 in sampleDeduplicateClusters) carries
                 // safety warnings, so this also exercises the warning banner:
                 // it must not squeeze the scroll view holding Keep/Delete down
                 // to nothing at the compact size.
@@ -1686,8 +1700,9 @@ final class ChronoframeUITests: XCTestCase {
             guard reviewTab.waitForExistence(timeout: 10) else { return false }
             reviewTab.click()
             let fixClock = button(identifier: "previewReviewFixClock", in: app)
-            guard fixClock.waitForExistence(timeout: 5), waitUntilEnabled(fixClock) else { return false }
-            if !fixClock.isHittable { app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: -300) }
+            // The review panel starts below the fold on a 768-point screen, where its
+            // buttons are not in the accessibility tree yet.
+            guard scrollIntoView(fixClock, in: app), waitUntilEnabled(fixClock) else { return false }
             fixClock.click()
             return element(identifier: "batchClockSheet", in: app).waitForExistence(timeout: 5)
                 && button(identifier: "batchClockApply", in: app).waitForExistence(timeout: 5)

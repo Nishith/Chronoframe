@@ -432,6 +432,7 @@ struct VerifyView: View {
                 )
             }
             .frame(minHeight: 160)
+            .accessibilityLabel(Text(LocalizedStringKey(VerifyCopy.findingsTableLabel), bundle: .module))
             .accessibilityIdentifier(AccessibilityIdentifiers.Verify.findingsTable)
 
             if outcome.summary.changed + outcome.summary.missing > 0 {
@@ -464,6 +465,9 @@ struct VerifyView: View {
         .help(path)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: path))
+        // An ignored-children element has no role of its own; without one VoiceOver
+        // cannot say what the cell is.
+        .accessibilityAddTraits(.isStaticText)
     }
 
     /// The reason wraps instead of being cut off; the tooltip and VoiceOver get the
@@ -483,6 +487,7 @@ struct VerifyView: View {
         .help(full)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: full))
+        .accessibilityAddTraits(.isStaticText)
     }
 
     /// The date above the time, so the date columns can stay narrow.
@@ -498,6 +503,7 @@ struct VerifyView: View {
         .help(full)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: full))
+        .accessibilityAddTraits(.isStaticText)
     }
 
     // MARK: - Actions

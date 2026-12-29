@@ -156,6 +156,8 @@ struct RunHeroSection: View {
                 }
                 .menuStyle(.borderedButton)
                 .disabled(!model.context.canStartRun)
+                // The label's text is drawn but not exposed on the pop-up button itself.
+                .accessibilityLabel("Choose Another Month")
                 .accessibilityIdentifier(AccessibilityIdentifiers.runFreeMonthMenu)
 
                 unlockEverythingButton

@@ -5651,6 +5651,23 @@
         }
       }
     },
+    "Findings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ergebnisse"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Findings"
+          }
+        }
+      }
+    },
     "Filter findings" : {
       "extractionState" : "manual",
       "localizations" : {

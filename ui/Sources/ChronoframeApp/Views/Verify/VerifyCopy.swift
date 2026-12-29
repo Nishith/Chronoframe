@@ -67,6 +67,8 @@ enum VerifyCopy {
     static let never = "Never"
     /// Spoken label for the findings filter, whose visible label is hidden.
     static let filterLabel = "Filter findings"
+    /// Spoken label for the findings table, which has no visible title.
+    static let findingsTableLabel = "Findings"
 
     // MARK: Actions
 
@@ -128,7 +130,7 @@ enum VerifyCopy {
         fileColumn, statusColumn, lastVerifiedColumn, changeFoundColumn,
         filterAll, filterChanged, filterMissing, filterCouldNotCheck, filterNotTracked, never,
         markExpectedButton, markExpectedConfirmTitle, markExpectedConfirmButton, exportButton,
-        scheduleToggle, everyWeek, everyMonth, scheduleIntervalLabel, filterLabel,
+        scheduleToggle, everyWeek, everyMonth, scheduleIntervalLabel, filterLabel, findingsTableLabel,
         receiptMatchesTemplate, receiptMatchesTemplateOne, receiptMismatchesTemplate, receiptMismatchesTemplateOne,
         trackingConfirmTemplate, trackingConfirmTemplateOne,
         trackedTemplate, lastCheckedTemplate, nextCheckTemplate,

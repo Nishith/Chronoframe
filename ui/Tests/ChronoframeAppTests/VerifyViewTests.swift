@@ -531,6 +531,45 @@ final class VerifyViewTests: XCTestCase {
         }
         XCTAssertTrue(VerifyView.offersStartTracking(canStartTracking: store.canStartTracking, phase: store.phase))
     }
+
+    /// The table has no visible title, so VoiceOver needs a spoken one
+    /// (chronoframe-planning#150).
+    func testFindingsTableHasASpokenLabel() async throws {
+        // SwiftUI fills in accessibility values only while an assistive app is asking,
+        // and only for a window that is on screen (parked here outside every display).
+        let assistive = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        NSApplication.shared.accessibilitySetValue(true as NSNumber, forAttribute: assistive)
+        defer { NSApplication.shared.accessibilitySetValue(false as NSNumber, forAttribute: assistive) }
+
+        let appState = UITestAppStateFactory.make(scenario: .verifyFindings)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1024, height: 740),
+            styleMask: [.titled], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = NSHostingView(rootView: VerifyView(appState: appState))
+        window.orderFrontRegardless()
+        window.setFrameOrigin(NSPoint(x: -5000, y: -5000))
+
+        func table(in element: Any?, depth: Int = 0) -> NSTableView? {
+            if let found = element as? NSTableView { return found }
+            guard depth < 12, let element = element as? NSAccessibilityProtocol else { return nil }
+            return (element.accessibilityChildren() ?? []).lazy.compactMap { table(in: $0, depth: depth + 1) }.first
+        }
+        var found: NSTableView?
+        _ = await waitForCondition(timeoutNanoseconds: 5_000_000_000) {
+            window.layoutIfNeeded()
+            found = table(in: window.contentView)
+            return found?.accessibilityIdentifier() == AccessibilityIdentifiers.Verify.findingsTable
+        }
+        let findings = found
+        try XCTSkipUnless(
+            findings?.accessibilityIdentifier() == AccessibilityIdentifiers.Verify.findingsTable,
+            "SwiftUI publishes no accessibility values in this session"
+        )
+        XCTAssertEqual(findings?.accessibilityLabel(), AppLocalization.string(VerifyCopy.findingsTableLabel))
+    }
     #endif
 
     // MARK: Supporting behavior
