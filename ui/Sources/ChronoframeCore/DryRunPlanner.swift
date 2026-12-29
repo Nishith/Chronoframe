@@ -435,6 +435,9 @@ public struct DryRunPlanner: Sendable {
         var duplicateSequences = destinationIndex.snapshot.sequenceState.duplicatesByDate
         var overflowDates: Set<String> = []
         var infoMessages: [String] = []
+        // The folders and loose files behind a staged source; each is a source root of its own.
+        let stagedItems = Self.stagedItemPaths(inSourceRoot: sourceRoot)
+        let chosenFolders = PlanningPathBuilder.chosenFolderSet(stagedItems)
         var transfers: [PlannedTransfer] = []
         // INV-37: RAW+JPEG partners share one number per day.
         var pairAllocator = planningSpool.pairedSequenceAllocator
@@ -497,6 +500,7 @@ public struct DryRunPlanner: Sendable {
                             namingRules: namingRules,
                             folderStructure: folderStructure,
                             sourceRoot: sourceRoot.path,
+                            chosenFolders: chosenFolders,
                             eventNameOverride: record.eventNameOverride,
                             minimumSequenceWidth: dayWidth
                         ),
@@ -544,6 +548,7 @@ public struct DryRunPlanner: Sendable {
                             namingRules: namingRules,
                             folderStructure: folderStructure,
                             sourceRoot: sourceRoot.path,
+                            chosenFolders: chosenFolders,
                             eventNameOverride: duplicate.eventNameOverride,
                             minimumSequenceWidth: dayWidth
                         ),
@@ -585,7 +590,7 @@ public struct DryRunPlanner: Sendable {
             try Self.throwIfCancelled(isCancelled)
             let suggestions = EventSuggestionEngine.suggestions(
                 for: eventCandidates,
-                chosenFolders: Self.stagedItemPaths(inSourceRoot: sourceRoot)
+                chosenFolders: stagedItems
             )
             for (sourcePath, suggestion) in suggestions {
                 try Self.throwIfCancelled(isCancelled)
@@ -937,6 +942,9 @@ public struct DryRunPlanner: Sendable {
         var duplicateSequences = destinationIndex.snapshot.sequenceState.duplicatesByDate
         var overflowDates: Set<String> = []
         var infoMessages: [String] = []
+        // The folders and loose files behind a staged source; each is a source root of its own.
+        let stagedItems = Self.stagedItemPaths(inSourceRoot: sourceRoot)
+        let chosenFolders = PlanningPathBuilder.chosenFolderSet(stagedItems)
         var transfers: [PlannedTransfer] = []
         // INV-37: RAW+JPEG partners share one number per day.
         var pairAllocator = planningSpool.pairedSequenceAllocator
@@ -999,6 +1007,7 @@ public struct DryRunPlanner: Sendable {
                             namingRules: namingRules,
                             folderStructure: folderStructure,
                             sourceRoot: sourceRoot.path,
+                            chosenFolders: chosenFolders,
                             eventNameOverride: record.eventNameOverride,
                             minimumSequenceWidth: dayWidth
                         ),
@@ -1046,6 +1055,7 @@ public struct DryRunPlanner: Sendable {
                             namingRules: namingRules,
                             folderStructure: folderStructure,
                             sourceRoot: sourceRoot.path,
+                            chosenFolders: chosenFolders,
                             eventNameOverride: duplicate.eventNameOverride,
                             minimumSequenceWidth: dayWidth
                         ),
@@ -1087,7 +1097,7 @@ public struct DryRunPlanner: Sendable {
             try Self.throwIfCancelled(isCancelled)
             let suggestions = EventSuggestionEngine.suggestions(
                 for: eventCandidates,
-                chosenFolders: Self.stagedItemPaths(inSourceRoot: sourceRoot)
+                chosenFolders: stagedItems
             )
             for (sourcePath, suggestion) in suggestions {
                 try Self.throwIfCancelled(isCancelled)

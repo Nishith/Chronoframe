@@ -1,5 +1,9 @@
 # Decisions
 
+## Remaining 2.1 issues, Organize (2026-12-29)
+
+- **Year / Month / Event folders (#139, approved 2026-12-28).** Each folder or loose file of a several-folder source is a source root of its own, so its name is never an event folder. A Takeout year folder ("Photos from 2019") is never an event folder either. That second rule also applies to a single chosen folder, so a Takeout export chosen alone now files under Year / Month instead of Year / Month / Photos from 2019. All other single-folder destinations are unchanged. An event name the person set still wins. The camera-clock sheet uses the same rule (INV-36).
+
 ## 2.1 final testing (approved fixes, 2026-12-29)
 
 - **Reorganize and Undo (#154, #141).** Allow the selected root to be a link. Reorganize and its undo use held directory descriptors and refuse links below it, even on a local fallback. For a repeated Organize undo, resolve the deepest surviving ancestor before checking the boundary. Presence and hash checks still decide what may be deleted.

@@ -564,10 +564,18 @@ public enum EventSuggestionEngine {
     }
 
     private static func isGenericFolderName(_ value: String) -> Bool {
-        let name = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        let name = normalizedFolderName(value)
+        return genericFolderNames.contains(name) || isTakeoutYearFolderName(name)
+    }
+
+    static func isTakeoutYearFolder(named value: String) -> Bool {
+        isTakeoutYearFolderName(normalizedFolderName(value))
+    }
+
+    private static func normalizedFolderName(_ value: String) -> String {
+        value.trimmingCharacters(in: .whitespacesAndNewlines)
             .precomposedStringWithCanonicalMapping
             .lowercased()
-        return genericFolderNames.contains(name) || isTakeoutYearFolderName(name)
     }
 
     /// Google Takeout's per-year folders, "Photos from 2019" and its

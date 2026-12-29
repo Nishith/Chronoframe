@@ -1016,6 +1016,26 @@ final class ChronoframeCoreBatchClockPlannerTests: XCTestCase {
 
     // MARK: - Folder structures
 
+    /// The sheet promises the folder the planner uses (INV-36): a chosen folder of
+    /// a several-folder source names no event (chronoframe-planning#139).
+    // AGENTS-INVARIANT: 36
+    func testChosenFoldersNameNoEventInTheClockPreview() {
+        let context = BatchClockContext(
+            sourceRoot: "/staging", destinationRoot: "/dest", folderStructure: .yyyyMonEvent,
+            sourceFolders: ["/cards/A", "/cards/B/"]
+        )
+        func folder(_ path: String) -> String {
+            BatchClockPlanner.destinationFolder(
+                sourcePath: path, date: utc(2024, 6, 14, 9, 0, 0), bucketTimeZoneOffsetSeconds: 0,
+                isExactCopy: false, eventName: nil, context: context
+            )
+        }
+        XCTAssertEqual(folder("/cards/A/a.jpg"), "/dest/2024/Jun")
+        XCTAssertEqual(folder("/cards/B/b.jpg"), "/dest/2024/Jun")
+        XCTAssertEqual(folder("/cards/A/Trip/c.jpg"), "/dest/2024/Jun/Trip")
+        XCTAssertEqual(folder("/cards/A/Photos from 2019/d.jpg"), "/dest/2024/Jun")
+    }
+
     func testYearMonthEventStructureUsesTheAcceptedEventName() throws {
         let eventContext = BatchClockContext(sourceRoot: "/src", destinationRoot: "/dest", folderStructure: .yyyyMonEvent)
         let named = item("/src/Trip/a.jpg", date: utc(2024, 6, 14, 9, 0, 0), event: "June Trip")
