@@ -582,7 +582,7 @@ final class ChronoframeCoreDatabaseTests: XCTestCase {
         }
     }
 
-    func testVersion4DatabaseMigratesToVersion7KeepingEveryOverride() throws {
+    func testVersion4DatabaseMigratesToVersion8KeepingEveryOverride() throws {
         let dbURL = temporaryDirectoryURL.appendingPathComponent(".organize_cache.db")
         try writeVersion4File(at: dbURL, overridesTableSQL: versionFourOverridesTable)
 
@@ -627,7 +627,7 @@ final class ChronoframeCoreDatabaseTests: XCTestCase {
         try assertVersionFourOverridesSurvived(database)
     }
 
-    func testVersion5DatabaseFromBatchClockMigratesToVersion7KeepingBatchColumns() throws {
+    func testVersion5DatabaseFromBatchClockMigratesToVersion8KeepingBatchColumns() throws {
         // A v5 file as the batch camera-clock change wrote it: batch columns, no
         // Takeout kept-source column.
         let dbURL = temporaryDirectoryURL.appendingPathComponent(".organize_cache.db")
@@ -686,7 +686,16 @@ final class ChronoframeCoreDatabaseTests: XCTestCase {
     }
 
     // AGENTS-INVARIANT: 36
-    func testVersion6DatabaseMigratesToVersion7PreservingExistingBatchItemsAndConflictSources() throws {
+    func testVersion6DatabaseMigratesToVersion8PreservingExistingBatchItemsAndConflictSources() throws {
+        try checkBatchUpgrade(fromVersion: 6)
+    }
+
+    // AGENTS-INVARIANT: 38
+    func testVersion7DatabaseMigratesToVersion8PreservingScopeAndBatchUndo() throws {
+        try checkBatchUpgrade(fromVersion: 7)
+    }
+
+    private func checkBatchUpgrade(fromVersion version: Int) throws {
         let dbURL = temporaryDirectoryURL.appendingPathComponent(".organize_cache.db")
         let legacyBatchID = UUID()
         var rawDatabase: OpaquePointer?
@@ -719,6 +728,14 @@ final class ChronoframeCoreDatabaseTests: XCTestCase {
             INSERT INTO Meta VALUES ('schema_version', '6');
         """
         XCTAssertEqual(sqlite3_exec(rawDatabase, schemaSix, nil, nil, nil), SQLITE_OK)
+        if version == 7 {
+            let upgrade = """
+                ALTER TABLE ReviewOverrideBatchItems ADD COLUMN prior_conflict_accepted_source TEXT;
+                UPDATE ReviewOverrideBatchItems SET prior_conflict_accepted_source = '\(DateResolutionSource.takeoutMetadata.rawValue)';
+                UPDATE Meta SET value = '7' WHERE key = 'schema_version';
+            """
+            XCTAssertEqual(sqlite3_exec(rawDatabase, upgrade, nil, nil, nil), SQLITE_OK)
+        }
         sqlite3_close(rawDatabase)
 
         let database = try OrganizerDatabase(url: dbURL)
@@ -726,13 +743,14 @@ final class ChronoframeCoreDatabaseTests: XCTestCase {
 
         XCTAssertEqual(try database.schemaVersion(), 8)
 
-        // Pre-existing v6 batch still undoes cleanly with NULL prior_conflict_accepted_source.
+        // The prior conflict source first appeared in v7. Neither schema had a scope flag.
         let legacyUndo = try database.undoReviewOverrideBatch(id: legacyBatchID, undoneAt: Date(timeIntervalSince1970: 20))
         XCTAssertEqual(legacyUndo, ReviewOverrideBatchUndoResult(restored: 1, removed: 0, keptBecauseChanged: 0))
         let legacyIdentity = try XCTUnwrap(FileIdentity(rawValue: "11_legacy"))
         let restoredLegacy = try XCTUnwrap(database.loadReviewOverride(identity: legacyIdentity, sourcePath: "/src/legacy.jpg"))
         XCTAssertTrue(restoredLegacy.dateConflictAccepted)
-        XCTAssertNil(restoredLegacy.dateConflictAcceptedSource)
+        XCTAssertEqual(restoredLegacy.dateConflictAcceptedSource, version == 7 ? .takeoutMetadata : nil)
+        XCTAssertFalse(restoredLegacy.dateIsItemSpecific)
 
         // Newly applied batch on the migrated database preserves dateConflictAcceptedSource across undo.
         let takeoutIdentity = try XCTUnwrap(FileIdentity(rawValue: "12_takeout"))
