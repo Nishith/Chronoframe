@@ -2001,6 +2001,70 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
         }
     }
 
+    // AGENTS-INVARIANT: 1
+    func testLinkedMonthIsRefusedByBothCopyPaths() throws {
+        for workers in [1, 2] {
+            let env = try makeEnvironment(jobCount: 2)
+            defer { env.database.close(); env.logger.close() }
+            let year = env.destinationRoot.appendingPathComponent("2024")
+            try FileManager.default.createDirectory(at: year, withIntermediateDirectories: false)
+            try FileManager.default.createSymbolicLink(
+                at: year.appendingPathComponent("01"), withDestinationURL: env.sourceRoot)
+            let result = try TransferExecutor().execute(
+                queuedJobs: env.jobs, database: env.database, destinationRoot: env.destinationRoot,
+                verifyCopies: true, runLogger: env.logger, maxConcurrentCopies: workers, runID: UUID())
+            XCTAssertEqual(result.failedCount, 2)
+            XCTAssertEqual(result.copiedCount, 0)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: env.sourceRoot.appendingPathComponent("01").path))
+            XCTAssertEqual(try readAuditReceipt(in: env.destinationRoot).transferCount, 0)
+        }
+    }
+
+    #if DEBUG
+    // AGENTS-INVARIANT: 2
+    func testParentRedirectedDuringFlushCannotRedirectInstallOrCleanup() throws {
+        let env = try makeEnvironment(jobCount: 1)
+        defer { env.database.close(); env.logger.close() }
+        let day = env.destinationRoot.appendingPathComponent("2024/01/01")
+        let saved = env.destinationRoot.appendingPathComponent("saved")
+        let source = env.sourceRoot
+        var executor = TransferExecutor()
+        executor.fullFsync = { descriptor in
+            do {
+                try FileManager.default.moveItem(at: day, to: saved)
+                try FileManager.default.createSymbolicLink(at: day, withDestinationURL: source)
+            } catch { XCTFail("Could not redirect the test folder: \(error)") }
+            return fcntl(descriptor, F_FULLFSYNC)
+        }
+        let result = try executor.execute(
+            queuedJobs: env.jobs, database: env.database, destinationRoot: env.destinationRoot,
+            verifyCopies: true, runLogger: env.logger, runID: UUID())
+        XCTAssertEqual(result.failedCount, 1)
+        XCTAssertEqual(result.copiedCount, 0)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: saved.path), [])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: source.path), ["photo_0.jpg"])
+        XCTAssertEqual(try readAuditReceipt(in: env.destinationRoot).transferCount, 0)
+    }
+    #endif
+
+    // AGENTS-INVARIANT: 1
+    func testDestinationAcceptsSelectedAliasButRejectsSiblingAndParentComponents() throws {
+        let env = try makeEnvironment(jobCount: 1)
+        defer { env.database.close(); env.logger.close() }
+        let alias = temporaryDirectoryURL.appendingPathComponent("selected")
+        try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: env.destinationRoot)
+        let boundary = try TransferDestination(rootURL: alias)
+        XCTAssertTrue(boundary.permits(env.jobs[0]))
+        XCTAssertThrowsError(try boundary.parent(of: alias.path + "-old/a.jpg", create: true))
+        XCTAssertThrowsError(try boundary.parent(of: alias.path + "/absent/../a.jpg", create: true))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: alias.appendingPathComponent("absent").path))
+        let result = try TransferExecutor().execute(
+            queuedJobs: env.jobs, database: env.database, destinationRoot: alias,
+            verifyCopies: true, runLogger: env.logger, runID: UUID())
+        XCTAssertEqual(result.copiedCount, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: env.jobs[0].destinationPath))
+    }
+
     /// Creates a fresh source/destination pair, a SQLite cache, and N seeded
     /// PENDING jobs whose source files exist on disk with deterministic content.
     /// `payloadStride` lets a test vary the file sizes (useful for byte tracking).
@@ -2104,13 +2168,15 @@ extension ChronoframeCoreTransferExecutorBehaviorTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let photo = folder.appendingPathComponent("family.jpg")
         try Data("unique".utf8).write(to: photo)
+        let nested = folder.appendingPathComponent("Unknown_002.jpg.tmp")
+        try Data("unique".utf8).write(to: nested)
         let link = temporaryDirectoryURL.appendingPathComponent("Unknown_003.jpg.tmp")
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: photo)
         let hardLink = temporaryDirectoryURL.appendingPathComponent("Unknown_004.jpg.tmp")
         try FileManager.default.linkItem(at: photo, to: hardLink)
 
         XCTAssertEqual(TransferExecutor().cleanupTemporaryFiles(at: temporaryDirectoryURL), 0)
-        for url in [photo, link, hardLink] {
+        for url in [photo, link, hardLink, nested] {
             XCTAssertEqual(try Data(contentsOf: url), Data("unique".utf8))
         }
     }
