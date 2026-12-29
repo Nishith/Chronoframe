@@ -71,6 +71,28 @@ final class DeduplicateScannerTests: XCTestCase {
     }
     #endif
 
+    /// Vision waits for work of its own while it analyzes a photo. With one photo per core that work
+    /// never got a thread, and the scan never ended: CI's shard 16 on a 3-core runner.
+    func testScanLeavesSwiftConcurrencyAThreadWhileEveryWorkerIsAnalyzing() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let workers = max(2, ProcessInfo.processInfo.activeProcessorCount)
+        for index in 0..<workers {
+            try Data("photo \(index)".utf8).write(to: directory.appendingPathComponent("\(index).jpg"))
+        }
+        let analyzer = AsyncWorkDependentAnalyzer(workers: workers)
+        var completed = false
+        for try await event in DeduplicateScanner(imageAnalyzer: analyzer).scan(
+            configuration: DeduplicateConfiguration(destinationPath: directory.path, workerCount: workers)
+        ) {
+            if case .complete = event { completed = true }
+        }
+        XCTAssertTrue(completed)
+        XCTAssertEqual(analyzer.callCount, workers)
+        XCTAssertEqual(analyzer.starvedCount, 0, "analysis held every thread Swift concurrency has")
+    }
+
     func testScannerDiscoversCr3AndRw2RawFiles() async throws {
         let temporaryDirectory = URL(fileURLWithPath: NSTemporaryDirectory())
             .appendingPathComponent("ScannerRawDiscovery-\(UUID().uuidString)")
@@ -297,6 +319,39 @@ final class DeduplicateScannerTests: XCTestCase {
         XCTAssertEqual(cachedAdditional.smileScore, 0.81)
         XCTAssertEqual(cachedAdditional.subjectSharpness, 0.72)
         XCTAssertEqual(cachedAdditional.subjectMotionBlur, 0.08)
+    }
+}
+
+/// Blocks until a Swift task has run, as Vision does, once every worker is analyzing. The waits
+/// end by themselves, so a starved scan fails the test and does not hang it.
+private final class AsyncWorkDependentAnalyzer: DedupeImageAnalyzing, @unchecked Sendable {
+    private let everyWorkerStarted = DispatchGroup()
+    private let lock = NSLock()
+    private var calls = 0
+    private var starved = 0
+    private let workers: Int
+
+    init(workers: Int) {
+        self.workers = workers
+        for _ in 0..<workers { everyWorkerStarted.enter() }
+    }
+
+    var callCount: Int { lock.withLock { calls } }
+    var starvedCount: Int { lock.withLock { starved } }
+
+    func analyze(url: URL, size: Int64) -> DedupeImageAnalysis {
+        let isExpected = lock.withLock { () -> Bool in
+            calls += 1
+            return calls <= workers
+        }
+        if isExpected { everyWorkerStarted.leave() }
+        _ = everyWorkerStarted.wait(timeout: .now() + 5)
+        let ran = DispatchSemaphore(value: 0)
+        Task.detached(priority: Task.currentPriority) { ran.signal() }
+        if ran.wait(timeout: .now() + 2) == .timedOut {
+            lock.withLock { starved += 1 }
+        }
+        return DedupeImageAnalysis(quality: PhotoQualityScore(composite: 0.5, sharpness: 0.5, faceScore: nil))
     }
 }
 
