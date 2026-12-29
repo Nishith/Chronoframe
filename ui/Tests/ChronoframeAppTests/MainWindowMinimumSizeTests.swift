@@ -106,7 +106,7 @@ final class MainWindowMinimumSizeTests: XCTestCase {
             return appState.runSessionStore.status == .finished
         case .verifyFindings:
             return appState.verifyStore.outcome != nil && appState.verifyStore.phase == .idle
-        case .deduplicateReviewWide, .deduplicateReviewCompact, .deduplicateReviewSmallestWindow:
+        case .deduplicateReviewWide, .deduplicateReviewCompact, .deduplicateReviewSmallestWindow, .deduplicateReviewProtected:
             return appState.deduplicateSessionStore.status == .readyToReview
         case .deduplicateReviewLanes:
             // The scenario accepts some groups once its scan is done.

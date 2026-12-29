@@ -75,6 +75,7 @@ enum UITestAppStateFactory {
         var watchedSourcesStore: WatchedSourcesStore? = nil
         var photosImportStore: PhotosImportStore? = nil
         var verifyStore: GuardianVerifyStore? = nil
+        var folderRulesStore: any DeduplicateFolderRulesStoring = DeduplicateFolderRulesFileStore()
 
         switch scenario {
         case .setupIncompleteRun:
@@ -221,13 +222,18 @@ enum UITestAppStateFactory {
             engine = previewReviewEngine(sourcePath: "", destinationPath: "")
             route = .organize(.setup)
 
-        case .deduplicateReviewWide, .deduplicateReviewCompact, .deduplicateReviewSmallestWindow, .deduplicateReviewLanes:
-            setupStore.destinationPath = "/Volumes/Archive/Chronoframe Library"
+        case .deduplicateReviewWide, .deduplicateReviewCompact, .deduplicateReviewSmallestWindow, .deduplicateReviewLanes, .deduplicateReviewProtected:
+            let protected = scenario == .deduplicateReviewProtected ? protectedFolderFixture() : nil
+            if let protected { folderRulesStore = protected.rulesStore }
+            setupStore.destinationPath = protected?.root.path ?? "/Volumes/Archive/Chronoframe Library"
             historyStore = HistoryStore(destinationRoot: setupStore.destinationPath)
             engine = previewReviewEngine(sourcePath: "/Volumes/Card/April Session", destinationPath: setupStore.destinationPath)
             route = .deduplicate
             let lanesFixture = scenario == .deduplicateReviewLanes ? sampleDeduplicateLanesFixture() : nil
-            let clusters = lanesFixture?.clusters ?? sampleDeduplicateClusters()
+            let clusters = lanesFixture?.clusters ?? protected.map {
+                // The group the review opens on spans a protected folder and one that can still be protected.
+                sampleDeduplicateClusters(root: $0.root.path, openingGroupFolders: [$0.folder, "Phone Imports"])
+            } ?? sampleDeduplicateClusters()
             let deduplicateEngine = MockDeduplicateEngine(
                 clusters: clusters,
                 summary: DeduplicateSummary(
@@ -283,6 +289,7 @@ enum UITestAppStateFactory {
             watchedSourcesStore: watchedSourcesStore,
             photosImportStore: photosImportStore,
             verifyStore: verifyStore,
+            deduplicateFolderRulesStore: folderRulesStore,
             folderAccessService: folderAccessService,
             finderService: finderService,
             profilesRepository: repository,
@@ -327,10 +334,13 @@ enum UITestAppStateFactory {
             }
         }
         if let deduplicateSessionStore {
-            // Empty rules until WP-06a passes the real folder rules.
+            // Only the protected-folders scenario has a list; the others resolve to no rules.
+            let destination = setupStore.destinationPath
             deduplicateSessionStore.startScan(configuration: preferencesStore.makeDeduplicateConfiguration(
-                destinationPath: setupStore.destinationPath,
-                folderRules: ResolvedDeduplicateFolderRules(protectedFolders: [], preferredFolders: [], problems: [])
+                destinationPath: destination,
+                folderRules: scenario == .deduplicateReviewProtected
+                    ? DeduplicateFolderRulesResolver.resolve(folderRulesStore.load(folderPath: destination), root: destination)
+                    : ResolvedDeduplicateFolderRules(protectedFolders: [], preferredFolders: [], problems: [])
             ))
             if !acceptedAfterScan.isEmpty {
                 // Clusters arrive on the scan stream, so the acceptance waits for the review.
@@ -443,6 +453,32 @@ enum UITestAppStateFactory {
             return (folders, stagingDirectory, destination)
         } catch {
             preconditionFailure("Could not create the multi-folder UI fixture: \(error)")
+        }
+    }
+
+    /// A scenario-owned temporary library with one protected folder. The folder has to exist:
+    /// a protected folder that cannot be found stops every removal.
+    private static func protectedFolderFixture() -> (root: URL, folder: String, rulesStore: DeduplicateFolderRulesFileStore) {
+        let folder = "Family Originals"
+        do {
+            let base = FileManager.default.temporaryDirectory
+                .appendingPathComponent("ChronoframeUITest-\(UUID().uuidString)", isDirectory: true)
+            let root = base.appendingPathComponent("Chronoframe Library", isDirectory: true)
+            try FileManager.default.createDirectory(
+                at: root.appendingPathComponent(folder, isDirectory: true),
+                withIntermediateDirectories: true
+            )
+            let rulesStore = DeduplicateFolderRulesFileStore(
+                directory: base.appendingPathComponent("Folder Rules", isDirectory: true)
+            )
+            try rulesStore.save(DeduplicateFolderRules(
+                folderPath: root.path,
+                protectedRelativePaths: [folder],
+                savedAt: Date(timeIntervalSinceReferenceDate: 763_948_800)
+            ))
+            return (root, folder, rulesStore)
+        } catch {
+            preconditionFailure("Could not create the protected-folder UI fixture: \(error)")
         }
     }
 
@@ -874,7 +910,10 @@ enum UITestAppStateFactory {
         return (clusters, identities, Array(clusters.prefix(2)))
     }
 
-    private static func sampleDeduplicateClusters() -> [DuplicateCluster] {
+    private static func sampleDeduplicateClusters(
+        root: String = "/Volumes/Archive/Chronoframe Library",
+        openingGroupFolders: [String] = []
+    ) -> [DuplicateCluster] {
         var clusters: [DuplicateCluster] = []
         for index in 0..<12 {
             let kind: ClusterKind = index.isMultiple(of: 3) ? .nearDuplicate : .burst
@@ -884,8 +923,10 @@ enum UITestAppStateFactory {
             for memberIndex in 0..<3 {
                 let sequence = index * 3 + memberIndex
                 let qualityScore = memberIndex == 0 ? 0.95 : 0.72 - Double(memberIndex) * 0.08
+                // Index 1 is the first burst, and bursts are listed first.
+                let folder = index == 1 && memberIndex < openingGroupFolders.count ? "\(openingGroupFolders[memberIndex])/" : ""
                 members.append(PhotoCandidate(
-                    path: "/Volumes/Archive/Chronoframe Library/2007-03-21_\(String(format: "%03d", sequence)).jpg",
+                    path: "\(root)/\(folder)2007-03-21_\(String(format: "%03d", sequence)).jpg",
                     size: Int64(memberIndex + 1) * 1_024_000,
                     modificationTime: 763_948_800,
                     captureDate: captureDate,

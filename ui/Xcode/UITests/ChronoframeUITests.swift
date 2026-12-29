@@ -22,6 +22,26 @@ final class ChronoframeUITests: XCTestCase {
         case settingsDiagnostics
         case deduplicateReviewWide
         case deduplicateReviewCompact
+        case deduplicateReviewSmallestWindow
+        case deduplicateReviewLanes
+        case deduplicateReviewProtected
+        case runPreviewOverAllowance
+        case photosImport
+        case guidedFirstRun
+        case verifyFindings
+        case fixCameraClock
+
+        /// The app's name for the state to launch. The camera-clock sheet has none of its
+        /// own: it is opened by hand from a preview that has rows to correct.
+        var appScenarioName: String {
+            self == .fixCameraClock ? "previewDateConflict" : rawValue
+        }
+
+        /// A development Mac may have finished onboarding already, which would hide the
+        /// guided setup.
+        var launchArguments: [String] {
+            self == .guidedFirstRun ? ["-didOnboard", "NO"] : []
+        }
 
         var opensSettingsOnLaunch: Bool {
             switch self {
@@ -1425,8 +1445,7 @@ final class ChronoframeUITests: XCTestCase {
     /// group waits, and disabled once there is none left to accept.
     @MainActor
     func testDeduplicateAcceptIdenticalCopiesIsEnabledOnlyWhileIdenticalGroupsWait() {
-        // Six identical groups, two of them already accepted. This scenario has
-        // no case in `Scenario`, which would add it to the accessibility audit.
+        // Six identical groups, two of them already accepted.
         let app = Self.launchApp(scenarioNamed: "deduplicateReviewLanes")
         defer { app.terminate() }
 
@@ -1448,8 +1467,6 @@ final class ChronoframeUITests: XCTestCase {
 
     func testDeduplicateReviewKeepsActionsVisibleAtWideAndCompactSizes() async {
         await MainActor.run {
-            // The smallest shipping window has no case in `Scenario`, which would add it to
-            // the accessibility audit.
             for scenario in ["deduplicateReviewWide", "deduplicateReviewCompact", "deduplicateReviewSmallestWindow"] {
                 let app = Self.launchApp(scenarioNamed: scenario)
 
@@ -1566,17 +1583,24 @@ final class ChronoframeUITests: XCTestCase {
 
     @MainActor
     private static func launchApp(_ scenario: Scenario, additionalEnvironment: [String: String] = [:]) -> XCUIApplication {
-        let app = launchApp(scenarioNamed: scenario.rawValue, additionalEnvironment: additionalEnvironment)
+        let app = launchApp(
+            scenarioNamed: scenario.appScenarioName,
+            additionalEnvironment: additionalEnvironment,
+            additionalArguments: scenario.launchArguments
+        )
         if scenario.opensSettingsOnLaunch {
             ensureSettingsWindowExists(in: app)
         }
         return app
     }
 
-    /// Launches a scenario by the app's own name for it. For a scenario that
-    /// has no case in `Scenario`, and so is not part of the accessibility audit.
+    /// Launches a scenario by the app's own name for it.
     @MainActor
-    private static func launchApp(scenarioNamed scenarioName: String, additionalEnvironment: [String: String] = [:]) -> XCUIApplication {
+    private static func launchApp(
+        scenarioNamed scenarioName: String,
+        additionalEnvironment: [String: String] = [:],
+        additionalArguments: [String] = []
+    ) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["CHRONOFRAME_UI_TEST_SCENARIO"] = scenarioName
         app.launchEnvironment["CHRONOFRAME_UI_TEST_DISABLE_NOTIFICATIONS"] = "1"
@@ -1591,6 +1615,7 @@ final class ChronoframeUITests: XCTestCase {
         }
         app.launchEnvironment.merge(additionalEnvironment) { _, new in new }
         app.launchArguments += ["--chronoframe-ui-test-scenario", scenarioName, "-AppleTimeZone", "UTC", "-TZ", "UTC", "-ApplePersistenceIgnoreState", "YES"]
+        app.launchArguments += additionalArguments
         app.launch()
         app.activate()
         ensurePrimaryWindowExists(in: app)
@@ -1635,9 +1660,37 @@ final class ChronoframeUITests: XCTestCase {
                 && element(identifier: "profileName-Meridian Travel", in: app).waitForExistence(timeout: 5)
         case .settingsSections, .settingsLayout, .settingsPerformance, .settingsDeduplicate, .settingsLicense, .settingsDiagnostics:
             return app.windows[settingsWindowIdentifier].waitForExistence(timeout: 5)
-        case .deduplicateReviewWide, .deduplicateReviewCompact:
+        case .deduplicateReviewWide, .deduplicateReviewCompact, .deduplicateReviewSmallestWindow:
             return element(identifier: "dedupeReviewClusterList", in: app).waitForExistence(timeout: 5)
                 && element(identifier: "dedupeCommitFooter", in: app).waitForExistence(timeout: 10)
+        case .deduplicateReviewLanes:
+            // The unlock button appears once the two accepted groups outrun the free removals.
+            return element(identifier: "dedupe.lanes", in: app).waitForExistence(timeout: 10)
+                && button(identifier: "dedupe.unlockAll", in: app).waitForExistence(timeout: 10)
+        case .deduplicateReviewProtected:
+            return element(identifier: "dedupeCommitFooter", in: app).waitForExistence(timeout: 10)
+                && element(identifier: "dedupeProtectedBadge", in: app).waitForExistence(timeout: 10)
+        case .runPreviewOverAllowance:
+            return button(identifier: "runFreeMonthCopy", in: app).waitForExistence(timeout: 10)
+                && button(identifier: "runUnlockEverything", in: app).waitForExistence(timeout: 5)
+        case .photosImport:
+            return element(identifier: "photosAssetCell-sample-asset-0", in: app).waitForExistence(timeout: 10)
+                && button(identifier: "photosImportButton", in: app).waitForExistence(timeout: 5)
+        case .guidedFirstRun:
+            return element(identifier: "guided.source.pictures", in: app).waitForExistence(timeout: 5)
+                && element(identifier: "guided.useFullSetup", in: app).waitForExistence(timeout: 5)
+        case .verifyFindings:
+            return element(identifier: "verify.findingsTable", in: app).waitForExistence(timeout: 10)
+        case .fixCameraClock:
+            let reviewTab = app.radioButtons["Review (1)"]
+            guard reviewTab.waitForExistence(timeout: 10) else { return false }
+            reviewTab.click()
+            let fixClock = button(identifier: "previewReviewFixClock", in: app)
+            guard fixClock.waitForExistence(timeout: 5), waitUntilEnabled(fixClock) else { return false }
+            if !fixClock.isHittable { app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: -300) }
+            fixClock.click()
+            return element(identifier: "batchClockSheet", in: app).waitForExistence(timeout: 5)
+                && button(identifier: "batchClockApply", in: app).waitForExistence(timeout: 5)
         }
     }
 
@@ -2298,6 +2351,9 @@ final class ChronoframeUITests: XCTestCase {
             return "Watched Folders"
         case .historyPopulated:
             return nil
+        case .deduplicateReviewSmallestWindow, .deduplicateReviewLanes, .deduplicateReviewProtected,
+             .runPreviewOverAllowance, .photosImport, .guidedFirstRun, .verifyFindings, .fixCameraClock:
+            return nil
         case .profilesPopulated,
              .settingsSections,
              .settingsLayout,
@@ -2313,9 +2369,10 @@ final class ChronoframeUITests: XCTestCase {
 
     private static func organizeTabIdentifier(for scenario: Scenario) -> String {
         switch scenario {
-        case .setupReady, .setupMultiFolder:
+        case .setupReady, .setupMultiFolder, .guidedFirstRun:
             return "organizeTab.setup"
-        case .setupIncompleteRun, .runPreviewReview, .runCopyComplete, .previewDateConflict:
+        case .setupIncompleteRun, .runPreviewReview, .runCopyComplete, .previewDateConflict,
+             .runPreviewOverAllowance, .fixCameraClock:
             return "organizeTab.run"
         case .healthDashboard:
             return "organizeTab.health"
@@ -2331,7 +2388,12 @@ final class ChronoframeUITests: XCTestCase {
              .settingsLicense,
              .settingsDiagnostics,
              .deduplicateReviewWide,
-             .deduplicateReviewCompact:
+             .deduplicateReviewCompact,
+             .deduplicateReviewSmallestWindow,
+             .deduplicateReviewLanes,
+             .deduplicateReviewProtected,
+             .photosImport,
+             .verifyFindings:
             return "organizeTab.setup"
         }
     }

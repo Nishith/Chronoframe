@@ -194,6 +194,49 @@ final class AppStateTests: XCTestCase {
         XCTAssertTrue(guided.historyStore.entries.isEmpty)
     }
 
+    /// The accessibility audit walks the UI tests' own `Scenario` enum, so a screen the app
+    /// can stage but that enum leaves out is never audited.
+    func testAccessibilityAuditListsEveryUITestScenario() throws {
+        let uiTests = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Xcode/UITests/ChronoframeUITests.swift")
+        let source = try String(contentsOf: uiTests, encoding: .utf8)
+        let start = try XCTUnwrap(source.range(of: "private enum Scenario: String, CaseIterable {"))
+        let end = try XCTUnwrap(source.range(of: "var ", range: start.upperBound..<source.endIndex))
+        let listed = Set(
+            source[start.upperBound..<end.lowerBound]
+                .split(separator: "\n")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { $0.hasPrefix("case ") }
+                .map { String($0.dropFirst("case ".count)) }
+        )
+
+        let missing = UITestScenario.allCases.map(\.rawValue).filter { !listed.contains($0) }
+
+        XCTAssertEqual(missing, [], "Not audited: \(missing.joined(separator: ", "))")
+    }
+
+    /// The review reads the folder list again when it appears, so the fixture's protected
+    /// folder has to exist and be in the list the app state reads, not only in the scan.
+    @MainActor
+    func testProtectedReviewFixtureKeepsItsProtectionAfterTheFolderListIsReread() async throws {
+        let scenario = try XCTUnwrap(UITestScenario(rawValue: "deduplicateReviewProtected"))
+        let appState = UITestAppStateFactory.make(scenario: scenario)
+        let store = appState.deduplicateSessionStore
+        let ready = await waitForCondition(timeoutNanoseconds: 10_000_000_000) { store.status == .readyToReview }
+        XCTAssertTrue(ready)
+
+        appState.refreshDeduplicateFolderRules()
+
+        // The review lists bursts first and opens on the first photo of the first one.
+        let group = try XCTUnwrap(store.clusters.first { $0.kind == .burst })
+        XCTAssertTrue(store.isKeptByProtection(path: group.members[0].path))
+        XCTAssertFalse(store.isKeptByProtection(path: group.members[1].path))
+        XCTAssertNil(store.protectionBlock)
+    }
+
     @MainActor
     func testUITestDefaultsSuiteIsATemporaryFileDuringUnitTests() throws {
         let name = "Chronoframe-UITest-\(UITestScenario.setupReady.rawValue)"
