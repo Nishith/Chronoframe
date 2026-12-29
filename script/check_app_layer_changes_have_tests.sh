@@ -10,9 +10,16 @@
 # test (e.g. a 7-source-file scrub with a single trivial test edit).
 #
 # The check is a heuristic nudge, not a proof: if the diff touches App-layer
-# source, it must also touch a test file. It cannot verify the test is
+# source, it must also touch a test that can reach that source:
+#     ui/Sources/ChronoframeApp/          -> ui/Tests/ChronoframeAppTests/
+#                                            or ui/Xcode/UITests/
+#     ui/Sources/ChronoframeAppCore/Stores/ -> ui/Tests/ChronoframeAppCoreTests/
+#                                            or ui/Tests/ChronoframeAppTests/
+# A change in both needs both rules met. It cannot verify the test is
 # *relevant* — code review still owns that — but it makes "fix with zero
 # tests" a deliberate, visible choice instead of the default.
+#
+# script/test_app_layer_test_guard.sh covers these rules.
 #
 # Usage:
 #     script/check_app_layer_changes_have_tests.sh [BASE_REF]
@@ -32,8 +39,11 @@ cd "$ROOT_DIR"
 # App-layer source globs: the view/store/coordinator code that the coverage
 # gate does not meaningfully reach. Core executors are intentionally excluded
 # — they are covered by the coverage gate and the invariants script.
-APP_LAYER_REGEX='^ui/Sources/ChronoframeApp/|^ui/Sources/ChronoframeAppCore/Stores/'
-TEST_REGEX='^ui/Tests/'
+# A Core test cannot see a view, so each layer names the test folders that can.
+VIEW_REGEX='^ui/Sources/ChronoframeApp/'
+VIEW_TEST_REGEX='^ui/Tests/ChronoframeAppTests/|^ui/Xcode/UITests/'
+STORE_REGEX='^ui/Sources/ChronoframeAppCore/Stores/'
+STORE_TEST_REGEX='^ui/Tests/ChronoframeAppCoreTests/|^ui/Tests/ChronoframeAppTests/'
 SKIP_TOKEN='[skip-app-test-check]'
 
 # Resolve the base ref.
@@ -62,22 +72,35 @@ if [[ -z "$changed_files" ]]; then
     exit 0
 fi
 
-app_layer_changes="$(printf '%s\n' "$changed_files" | grep -E "$APP_LAYER_REGEX" || true)"
-test_changes="$(printf '%s\n' "$changed_files" | grep -E "$TEST_REGEX" || true)"
+matching() {
+    printf '%s\n' "$changed_files" | grep -E "$1" || true
+}
 
-if [[ -z "$app_layer_changes" ]]; then
+view_changes="$(matching "$VIEW_REGEX")"
+store_changes="$(matching "$STORE_REGEX")"
+
+if [[ -z "$view_changes" && -z "$store_changes" ]]; then
     echo "✓ No App-layer source changes in ${DIFF_RANGE}; nothing to check."
     exit 0
 fi
 
-if [[ -n "$test_changes" ]]; then
-    n_app="$(printf '%s\n' "$app_layer_changes" | wc -l | tr -d ' ')"
-    n_test="$(printf '%s\n' "$test_changes" | wc -l | tr -d ' ')"
+view_untested=""
+store_untested=""
+if [[ -n "$view_changes" && -z "$(matching "$VIEW_TEST_REGEX")" ]]; then
+    view_untested="$view_changes"
+fi
+if [[ -n "$store_changes" && -z "$(matching "$STORE_TEST_REGEX")" ]]; then
+    store_untested="$store_changes"
+fi
+
+if [[ -z "$view_untested" && -z "$store_untested" ]]; then
+    n_app="$(printf '%s\n' "$view_changes" "$store_changes" | grep -c .)"
+    n_test="$(matching "$VIEW_TEST_REGEX|$STORE_TEST_REGEX" | grep -c .)"
     echo "✓ ${n_app} App-layer source file(s) changed alongside ${n_test} test file(s)."
     exit 0
 fi
 
-# App-layer source changed with no test change. Honor the escape hatch.
+# App-layer source changed with no matching test change. Honor the escape hatch.
 commit_messages="$(git log --format='%B' "$DIFF_RANGE")"
 if printf '%s' "$commit_messages" | grep -qF "$SKIP_TOKEN"; then
     echo "⚠ App-layer source changed with no test change, but ${SKIP_TOKEN} is present — skipping."
@@ -85,7 +108,16 @@ if printf '%s' "$commit_messages" | grep -qF "$SKIP_TOKEN"; then
 fi
 
 echo "✗ App-layer source changed in ${DIFF_RANGE} with no accompanying test change:" >&2
-printf '%s\n' "$app_layer_changes" | sed 's/^/    /' >&2
+if [[ -n "$view_untested" ]]; then
+    echo >&2
+    printf '%s\n' "$view_untested" | sed 's/^/    /' >&2
+    echo "  needs a change under ui/Tests/ChronoframeAppTests/ or ui/Xcode/UITests/" >&2
+fi
+if [[ -n "$store_untested" ]]; then
+    echo >&2
+    printf '%s\n' "$store_untested" | sed 's/^/    /' >&2
+    echo "  needs a change under ui/Tests/ChronoframeAppCoreTests/ or ui/Tests/ChronoframeAppTests/" >&2
+fi
 echo >&2
 echo "  Add or update a test for this change. The App layer (views, view-models," >&2
 echo "  coordinators, stores) is where most bugs slip past the coverage gate." >&2
