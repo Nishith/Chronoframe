@@ -113,6 +113,22 @@ final class DeduplicateProtectedReviewTests: XCTestCase {
         XCTAssertNotEqual(store.decisions.byPath[protectedA.path], .delete)
     }
 
+    /// VoiceOver names the keeper the star is on, not the clusterer's pick.
+    func testRowAndQuickReviewLabelsNameTheStarredKeeper() async throws {
+        let store = try await scannedStore([groupA, groupB])
+        store.applyFolderRules(rules(protecting: [albums]))
+
+        let starred = { (member: PhotoCandidate) in store.isSuggestedKeeper(member, in: self.groupA) }
+        for label in [
+            DeduplicateAccessibilityText.clusterRowLabel(cluster: groupA, isSuggestedKeeper: starred),
+            DeduplicateAccessibilityText.rapidTriageLabel(
+                cluster: groupA, currentIndex: 0, totalCount: 2, isSuggestedKeeper: starred
+            ),
+        ] {
+            XCTAssertTrue(label.contains("suggested keeper a prot"), label)
+        }
+    }
+
     // AGENTS-INVARIANT: 35
     func testProtectedMemberReadsKeepEvenWithASavedDelete() async throws {
         let store = try await scannedStore([groupA, groupB])

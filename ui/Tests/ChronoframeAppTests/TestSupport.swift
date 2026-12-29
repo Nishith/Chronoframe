@@ -25,6 +25,30 @@ func appTestScanSnapshot(for clusters: [DuplicateCluster]) -> DeduplicateScanSna
     return DeduplicateScanSnapshot(identitiesByPath: identities)
 }
 
+/// The labels for a group with no protected folder, where the star is the clusterer's pick.
+extension DeduplicateAccessibilityText {
+    private static func scannerPick(_ cluster: DuplicateCluster) -> (PhotoCandidate) -> Bool {
+        { cluster.suggestedKeeperIDs.prefix(1).contains($0.id) }
+    }
+
+    static func suggestedKeeperName(in cluster: DuplicateCluster) -> String? {
+        suggestedKeeperName(in: cluster, isSuggestedKeeper: scannerPick(cluster))
+    }
+
+    static func clusterRowLabel(cluster: DuplicateCluster) -> String {
+        clusterRowLabel(cluster: cluster, isSuggestedKeeper: scannerPick(cluster))
+    }
+
+    static func rapidTriageLabel(cluster: DuplicateCluster, currentIndex: Int, totalCount: Int) -> String {
+        rapidTriageLabel(
+            cluster: cluster,
+            currentIndex: currentIndex,
+            totalCount: totalCount,
+            isSuggestedKeeper: scannerPick(cluster)
+        )
+    }
+}
+
 @MainActor
 func waitForCondition(
     timeoutNanoseconds: UInt64 = 1_000_000_000,
