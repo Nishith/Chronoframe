@@ -241,7 +241,7 @@ struct ClusterDetailPane: View {
     /// flicker modes. Falls back to a single large preview otherwise.
     @ViewBuilder
     private func previewArea(for focused: PhotoCandidate?, cluster: DuplicateCluster, review: DeduplicateProtectedReview) -> some View {
-        let pair = sideBySidePair(for: focused, in: cluster, review: review)
+        let pair = cluster.comparisonMembers(focusedPath: focused?.path, isSuggestedKeeper: review.isSuggestedKeeper)
         if let pair {
             GeometryReader { geometry in
                 if geometry.size.width >= 480 {
@@ -283,25 +283,6 @@ struct ClusterDetailPane: View {
             case .other: return DesignTokens.ColorSystem.inkSecondary
             }
         }
-    }
-
-    private struct ComparisonPair {
-        let left: PhotoCandidate
-        let right: PhotoCandidate
-    }
-
-    private func sideBySidePair(for focused: PhotoCandidate?, in cluster: DuplicateCluster, review: DeduplicateProtectedReview) -> ComparisonPair? {
-        guard cluster.members.count >= 2 else { return nil }
-        let keeper = cluster.members.first(where: { review.isSuggestedKeeper($0) }) ?? cluster.members[0]
-        let other: PhotoCandidate
-        if let focused, focused.id != keeper.id {
-            other = focused
-        } else if let firstOther = cluster.members.first(where: { $0.id != keeper.id }) {
-            other = firstOther
-        } else {
-            return nil
-        }
-        return ComparisonPair(left: keeper, right: other)
     }
 
     private func comparisonPane(member: PhotoCandidate, role: ComparisonRole, cluster: DuplicateCluster, review: DeduplicateProtectedReview) -> some View {

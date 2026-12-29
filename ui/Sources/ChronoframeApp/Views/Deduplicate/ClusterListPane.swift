@@ -99,6 +99,7 @@ enum DedupeAccessibilityFocusSelection {
 /// recoverable bytes. Selecting a row sets the focused cluster in the
 /// parent view.
 struct ClusterListPane: View {
+    @ObservedObject var sessionStore: DeduplicateSessionStore
     let clusters: [DuplicateCluster]
     let decisions: DedupeDecisions
     let approvedClusterIDs: Set<DuplicateCluster.ID>
@@ -173,6 +174,7 @@ struct ClusterListPane: View {
                         ForEach(list) { cluster in
                             ClusterRow(
                                 cluster: cluster,
+                                isSuggestedKeeper: { sessionStore.isSuggestedKeeper($0, in: cluster) },
                                 decisions: decisions,
                                 isApproved: approvedClusterIDs.contains(cluster.id),
                                 recoverableBytes: bytesByCluster[cluster.id] ?? 0,
@@ -227,6 +229,7 @@ struct ClusterListPane: View {
 
 private struct ClusterRow: View {
     let cluster: DuplicateCluster
+    let isSuggestedKeeper: (PhotoCandidate) -> Bool
     let decisions: DedupeDecisions
     let isApproved: Bool
     let recoverableBytes: Int64
@@ -444,9 +447,4 @@ private struct ClusterRow: View {
         case .low: return "exclamationmark.triangle.fill"
         }
     }
-
-    private func isSuggestedKeeper(_ member: PhotoCandidate) -> Bool {
-        cluster.suggestedKeeperIDs.prefix(1).contains(member.id)
-    }
-
 }

@@ -530,6 +530,23 @@ final class DeduplicateProtectedReviewTests: XCTestCase {
 
     // MARK: - Keeper star
 
+    // AGENTS-INVARIANT: 35
+    func testComparisonUsesProtectedKeeperAndFocusedOtherMember() async throws {
+        let group = cluster(members: [keeperA, dupB, protectedA])
+        let store = try await scannedStore([group])
+        store.applyFolderRules(rules(protecting: [albums]))
+        let pair = try XCTUnwrap(group.comparisonMembers(focusedPath: dupB.path) {
+            store.isSuggestedKeeper($0, in: group)
+        })
+        XCTAssertEqual(pair.left, protectedA)
+        XCTAssertEqual(pair.right, dupB)
+        let review = DeduplicateProtectedReview(cluster: group, store: store)
+        XCTAssertTrue(review.isSuggestedKeeper(pair.left))
+        let quick = QuickReviewScope.comparisonPair(for: group) { store.isSuggestedKeeper($0, in: $1) }
+        XCTAssertEqual(quick?.leftPath, pair.left.path)
+        XCTAssertEqual(quick?.rightPath, keeperA.path)
+    }
+
     func testSuggestedStarSitsOnTheProtectedMemberOfAnExactGroup() async throws {
         let store = try await scannedStore([groupA, groupB])
         store.applyFolderRules(rules(protecting: [albums]))

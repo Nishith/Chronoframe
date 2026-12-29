@@ -79,14 +79,10 @@ enum QuickReviewScope {
         for cluster: DuplicateCluster?,
         isSuggestedKeeper: (PhotoCandidate, DuplicateCluster) -> Bool
     ) -> ComparisonPair? {
-        guard let cluster, cluster.members.count >= 2 else { return nil }
-        let keeper = cluster.members.first { isSuggestedKeeper($0, cluster) }
-            ?? cluster.members.first
-        guard let keeper,
-              let other = cluster.members.first(where: { $0.id != keeper.id }) else {
-            return nil
-        }
-        return ComparisonPair(leftPath: keeper.path, rightPath: other.path)
+        guard let cluster, let pair = cluster.comparisonMembers(focusedPath: nil, isSuggestedKeeper: {
+            isSuggestedKeeper($0, cluster)
+        }) else { return nil }
+        return ComparisonPair(leftPath: pair.left.path, rightPath: pair.right.path)
     }
 }
 

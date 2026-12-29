@@ -499,6 +499,7 @@ struct DeduplicateView: View {
 
     private var reviewClusterList: some View {
         ClusterListPane(
+            sessionStore: sessionStore,
             clusters: sessionStore.clusters,
             decisions: sessionStore.decisions,
             approvedClusterIDs: sessionStore.approvedClusterIDs,
@@ -1160,22 +1161,13 @@ struct DeduplicateView: View {
     }
 
     private var sideBySideComparisonPaths: (left: String, right: String)? {
-        guard let cluster = focusedCluster, cluster.members.count >= 2 else { return nil }
-        let keeper = cluster.members.first(where: { member in
-            cluster.suggestedKeeperIDs.prefix(1).contains(member.id)
-        }) ?? cluster.members[0]
-        let other: PhotoCandidate
-        if let focusedPath = focusedMemberPath,
-           let focused = cluster.members.first(where: { $0.path == focusedPath }),
-           focused.id != keeper.id {
-            other = focused
-        } else if let firstOther = cluster.members.first(where: { $0.id != keeper.id }) {
-            other = firstOther
-        } else {
-            return nil
-        }
-        return (left: keeper.path, right: other.path)
+        guard let cluster = focusedCluster,
+              let pair = cluster.comparisonMembers(focusedPath: focusedMemberPath, isSuggestedKeeper: {
+                  sessionStore.isSuggestedKeeper($0, in: cluster)
+              }) else { return nil }
+        return (left: pair.left.path, right: pair.right.path)
     }
+
     private static func formattedDuration(_ seconds: TimeInterval) -> String {
         let formatter = DateComponentsFormatter()
         formatter.allowedUnits = [.minute, .second]
@@ -1870,5 +1862,26 @@ private struct RecentFolderMosaic: View {
                 .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
             return Array(sorted.prefix(limit))
         }.value
+    }
+}
+
+extension DuplicateCluster {
+    func comparisonMembers(
+        focusedPath: String?,
+        isSuggestedKeeper: (PhotoCandidate) -> Bool
+    ) -> (left: PhotoCandidate, right: PhotoCandidate)? {
+        guard members.count >= 2 else { return nil }
+        let keeper = members.first(where: isSuggestedKeeper) ?? members[0]
+        let other: PhotoCandidate
+        if let focusedPath,
+           let focused = members.first(where: { $0.path == focusedPath }),
+           focused.id != keeper.id {
+            other = focused
+        } else if let firstOther = members.first(where: { $0.id != keeper.id }) {
+            other = firstOther
+        } else {
+            return nil
+        }
+        return (left: keeper, right: other)
     }
 }
