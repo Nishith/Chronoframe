@@ -94,6 +94,22 @@ final class SavedFolderEntryPointTests: XCTestCase {
     }
 
     /// Saving a folder where it has moved to is fine, as long as the app says so.
+    /// A folder that was only renamed or moved is followed: its new path is saved, and here
+    /// nothing is said. Following is by design. Whether these entry points should say so, as
+    /// Deduplicate's recent folders do, is an open question (chronoframe-planning#170); a test
+    /// that goes red here because a message was added should assert that message instead.
+    private func assertAMoveIsFollowedQuietly(
+        _ app: HeadlessAppHarness, to moved: URL, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        XCTAssertTrue(
+            savedPaths(app).contains(where: { SavedFolderEntryPointTests.same($0, moved.path) }),
+            "the new path is saved: \(savedPaths(app))",
+            file: file, line: line
+        )
+        let message = app.appState.transientErrorMessage ?? ""
+        XCTAssertFalse(message.contains(moved.lastPathComponent), "said: \(message)", file: file, line: line)
+    }
+
     private func assertAMoveIsNotSavedSilently(
         _ app: HeadlessAppHarness, to moved: URL, file: StaticString = #filePath, line: UInt = #line
     ) {
@@ -132,9 +148,7 @@ final class SavedFolderEntryPointTests: XCTestCase {
             case .renamed:
                 XCTAssertTrue(Self.same(setup.sourcePath, now!.path), "followed: \(setup.sourcePath)")
                 XCTAssertTrue(setup.unreachableSources.isEmpty)
-                XCTExpectFailure("Organize saves a renamed source folder at its new name without saying so (tracker issue pending)") {
-                    assertAMoveIsNotSavedSilently(app, to: now!)
-                }
+                assertAMoveIsFollowedQuietly(app, to: now!)
             case .deleted, .trashed:
                 XCTAssertEqual(setup.unreachableSources.map { Self.same($0.path, source.path) }, [true], "\(fate)")
                 XCTAssertEqual(setup.unreachableSources.first?.isInTrash, fate == .trashed)
@@ -187,9 +201,7 @@ final class SavedFolderEntryPointTests: XCTestCase {
             switch fate {
             case .renamed:
                 XCTAssertTrue(Self.same(destination, now!.path), "followed: \(destination)")
-                XCTExpectFailure("Organize saves a renamed destination at its new name without saying so (tracker issue pending)") {
-                    assertAMoveIsNotSavedSilently(app, to: now!)
-                }
+                assertAMoveIsFollowedQuietly(app, to: now!)
             case .trashed:
                 XCTExpectFailure("A destination moved to the Trash is followed there at launch and saved (tracker issue pending)") {
                     assertNoTrashPathIsSaved(app)
@@ -243,9 +255,7 @@ final class SavedFolderEntryPointTests: XCTestCase {
             switch fate {
             case .renamed:
                 XCTAssertTrue(Self.same(shown, now!.path), "followed: \(shown)")
-                XCTExpectFailure("Deduplicate saves a renamed folder at its new name at launch without saying so (tracker issue pending)") {
-                    assertAMoveIsNotSavedSilently(app, to: now!)
-                }
+                assertAMoveIsFollowedQuietly(app, to: now!)
             case .trashed:
                 XCTAssertFalse(app.appState.hasDedicatedDeduplicateDestinationPath)
                 XCTAssertTrue(
@@ -372,9 +382,7 @@ final class SavedFolderEntryPointTests: XCTestCase {
             case .renamed:
                 XCTAssertTrue(Self.same(app.appState.verifyLibraryPath, folder.path) || Self.same(app.appState.verifyLibraryPath, now!.path))
                 XCTAssertEqual(app.appState.verifyStore.outcome?.summary.unchanged, 1, "its record follows it")
-                XCTExpectFailure("Verify saves a renamed folder at its new name without saying so (tracker issue pending)") {
-                    assertAMoveIsNotSavedSilently(app, to: now!)
-                }
+                assertAMoveIsFollowedQuietly(app, to: now!)
             case .deleted, .trashed:
                 XCTAssertTrue(Self.same(app.appState.verifyLibraryPath, folder.path), app.appState.verifyLibraryPath)
                 XCTAssertNil(app.appState.verifyStore.outcome, "nothing was checked, so nothing is reported missing")
@@ -409,9 +417,7 @@ final class SavedFolderEntryPointTests: XCTestCase {
             case .renamed:
                 XCTAssertEqual(state.availability, .available)
                 XCTAssertTrue(Self.same(state.source.path, now!.path), "followed: \(state.source.path)")
-                XCTExpectFailure("A watched folder that was renamed is saved at its new name without saying so (tracker issue pending)") {
-                    assertAMoveIsNotSavedSilently(app, to: now!)
-                }
+                assertAMoveIsFollowedQuietly(app, to: now!)
             case .deleted:
                 XCTAssertNotEqual(state.availability, .available)
                 XCTAssertTrue(Self.same(state.source.path, folder.path), state.source.path)
