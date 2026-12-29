@@ -7,7 +7,7 @@ import XCTest
 @testable import ChronoframeAppCore
 
 /// Every fixture is encoded locally from pixels and synthetic metadata.
-final class PhotosCaptureDateTests: XCTestCase {
+class PhotosCaptureDateTests: XCTestCase {
     private var root: URL!
 
     override func setUpWithError() throws {
@@ -191,8 +191,7 @@ final class PhotosCaptureDateTests: XCTestCase {
             ).export(plan: PhotosExportPlan(entries: [
                 PhotosAssetExportEntry(assetID: "stripped", mediaKind: .photo, stagingStem: "stripped", creationDate: instant),
             ]), to: staging)
-            let result = try DryRunPlanner().plan(
-                sourceRoot: staging,
+            let result = try planOnSelectedPath(DryRunPlanner(), sourceRoot: staging,
                 destinationRoot: root.appendingPathComponent("destination-\(seconds)"),
                 sourceDateHints: receipt.sourceDateHints
             )
@@ -206,7 +205,7 @@ final class PhotosCaptureDateTests: XCTestCase {
         try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
         let clip = source.appendingPathComponent("clip.mov")
         try writeMovie(at: clip, date: "2026-01-30T12:34:56-0800")
-        let result = try DryRunPlanner().plan(sourceRoot: source, destinationRoot: root.appendingPathComponent("destination"))
+        let result = try planOnSelectedPath(DryRunPlanner(), sourceRoot: source, destinationRoot: root.appendingPathComponent("destination"))
         XCTAssertEqual(result.previewReviewItems.first?.dateSource, .videoMetadata)
         XCTAssertTrue(try XCTUnwrap(result.copyJobs.first).destinationPath.contains("2026/01/30"))
     }
@@ -235,7 +234,7 @@ final class PhotosCaptureDateTests: XCTestCase {
         let exported = try await PhotosExportExecutor(exporter: FixturePhotosExporter(urls: [clip])).export(plan: PhotosExportPlan(entries: [
             PhotosAssetExportEntry(assetID: "clip", mediaKind: .video, stagingStem: "VID_20240717_120000", creationDate: Date()),
         ]), to: staging)
-        let result = try DryRunPlanner().plan(sourceRoot: staging, destinationRoot: root.appendingPathComponent("destination"), sourceDateHints: exported.sourceDateHints)
+        let result = try planOnSelectedPath(DryRunPlanner(), sourceRoot: staging, destinationRoot: root.appendingPathComponent("destination"), sourceDateHints: exported.sourceDateHints)
         XCTAssertEqual(result.previewReviewItems.first?.dateSource, .filename)
         XCTAssertTrue(try XCTUnwrap(result.copyJobs.first).destinationPath.contains("2024/07/17"))
     }
@@ -248,12 +247,12 @@ final class PhotosCaptureDateTests: XCTestCase {
             PhotosAssetExportEntry(assetID: "clip", mediaKind: .video, stagingStem: "clip", creationDate: Date()),
         ]), to: staging)
         let destination = root.appendingPathComponent("destination")
-        _ = try DryRunPlanner().plan(sourceRoot: staging, destinationRoot: destination, sourceDateHints: receipt.sourceDateHints)
+        _ = try planOnSelectedPath(DryRunPlanner(), sourceRoot: staging, destinationRoot: destination, sourceDateHints: receipt.sourceDateHints)
         let path = try XCTUnwrap(receipt.exportedFiles.first?.path)
         let attributes = try FileManager.default.attributesOfItem(atPath: path)
         try Data("replaced".utf8).write(to: URL(fileURLWithPath: path))
         try FileManager.default.setAttributes([.modificationDate: attributes[.modificationDate]!], ofItemAtPath: path)
-        XCTAssertThrowsError(try DryRunPlanner().plan(sourceRoot: staging, destinationRoot: destination, sourceDateHints: receipt.sourceDateHints)) { error in
+        XCTAssertThrowsError(try planOnSelectedPath(DryRunPlanner(), sourceRoot: staging, destinationRoot: destination, sourceDateHints: receipt.sourceDateHints)) { error in
             XCTAssertTrue(error.localizedDescription.contains("prepare the import again"))
         }
     }
@@ -268,7 +267,7 @@ final class PhotosCaptureDateTests: XCTestCase {
         let path = try XCTUnwrap(receipt.exportedFiles.first?.path)
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: path) }
-        XCTAssertThrowsError(try DryRunPlanner().plan(sourceRoot: staging, destinationRoot: root.appendingPathComponent("destination"), sourceDateHints: receipt.sourceDateHints)) { error in
+        XCTAssertThrowsError(try planOnSelectedPath(DryRunPlanner(), sourceRoot: staging, destinationRoot: root.appendingPathComponent("destination"), sourceDateHints: receipt.sourceDateHints)) { error in
             XCTAssertTrue(error.localizedDescription.contains("changed or couldn't be read"))
             XCTAssertTrue(error.localizedDescription.contains("Your Photos library was not changed"))
         }
@@ -288,7 +287,7 @@ final class PhotosCaptureDateTests: XCTestCase {
         // Only the surviving half is discovered after the other one vanishes.
         try FileManager.default.removeItem(atPath: try XCTUnwrap(receipt.exportedFiles.last?.path))
 
-        XCTAssertThrowsError(try DryRunPlanner().plan(sourceRoot: staging, destinationRoot: destination, sourceDateHints: receipt.sourceDateHints)) { error in
+        XCTAssertThrowsError(try planOnSelectedPath(DryRunPlanner(), sourceRoot: staging, destinationRoot: destination, sourceDateHints: receipt.sourceDateHints)) { error in
             XCTAssertTrue(error.localizedDescription.contains("prepare the import again"))
         }
         do {
@@ -313,7 +312,7 @@ final class PhotosCaptureDateTests: XCTestCase {
         try database.saveReviewOverride(ReviewOverride(identity: identity, sourcePath: file.path,
             captureDate: ISO8601DateFormatter().date(from: "2024-07-17T00:00:00Z")))
         database.close()
-        let result = try DryRunPlanner().plan(sourceRoot: staging, destinationRoot: destination,
+        let result = try planOnSelectedPath(DryRunPlanner(), sourceRoot: staging, destinationRoot: destination,
             sourceDateHints: [SourceDateHint.pathKey(for: file.path): hint])
         XCTAssertEqual(result.previewReviewItems.first?.dateSource, .userOverride)
         XCTAssertTrue(try XCTUnwrap(result.copyJobs.first).destinationPath.contains("2024/07/17"))
@@ -338,8 +337,7 @@ final class PhotosCaptureDateTests: XCTestCase {
         )
         let hints = [SourceDateHint.pathKey(for: file.path): hint]
 
-        let result = try DryRunPlanner().plan(
-            sourceRoot: staging,
+        let result = try planOnSelectedPath(DryRunPlanner(), sourceRoot: staging,
             destinationRoot: root.appendingPathComponent("destination"),
             sourceDateHints: hints
         )
@@ -365,8 +363,7 @@ final class PhotosCaptureDateTests: XCTestCase {
         XCTAssertEqual(hint.resolvedDate.dateReviewIssue, .conflictingDates)
         XCTAssertEqual(hint.resolvedDate.alternativeDate?.source, .filename)
 
-        let result = try DryRunPlanner().plan(
-            sourceRoot: staging,
+        let result = try planOnSelectedPath(DryRunPlanner(), sourceRoot: staging,
             destinationRoot: root.appendingPathComponent("destination"),
             sourceDateHints: receipt.sourceDateHints
         )
@@ -394,8 +391,7 @@ final class PhotosCaptureDateTests: XCTestCase {
         XCTAssertEqual(hint.resolvedDate.date, Date(timeIntervalSinceReferenceDate: 18_000_000))
         XCTAssertNil(hint.resolvedDate.dateReviewIssue)
         XCTAssertNil(hint.resolvedDate.alternativeDate)
-        let result = try DryRunPlanner().plan(
-            sourceRoot: staging,
+        let result = try planOnSelectedPath(DryRunPlanner(), sourceRoot: staging,
             destinationRoot: root.appendingPathComponent("destination"),
             sourceDateHints: [SourceDateHint.pathKey(for: file.path): hint]
         )
@@ -494,3 +490,6 @@ private final class FixtureProfiles: ProfilesRepositorying {
     func save(profile: Profile) throws {}
     func deleteProfile(named name: String) throws {}
 }
+
+/// The same tests through the entry points the app uses (LivePathSupport.swift).
+final class PhotosCaptureDateLivePathTests: PhotosCaptureDateTests {}

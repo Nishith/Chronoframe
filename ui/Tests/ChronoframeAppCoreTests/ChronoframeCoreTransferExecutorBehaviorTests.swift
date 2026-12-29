@@ -7,7 +7,7 @@ import XCTest
 /// atomic copy lifecycle, failure-threshold abort, byte tracking, verify cleanup,
 /// orphan `.tmp` cleanup, audit receipt structure, and retry-policy data shape —
 /// so that executor behavior stays stable without relying only on broad fixtures.
-final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
+class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
     private var temporaryDirectoryURL: URL!
 
     override func setUpWithError() throws {
@@ -34,8 +34,8 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
     /// stragglers — the staging file must always be renamed or removed.
     func testSuccessfulCopyLeavesNoTemporaryFiles() throws {
         let env = try makeEnvironment(jobCount: 3)
-        _ = try TransferExecutor().execute(
-            queuedJobs: env.jobs,
+        _ = try executeOnSelectedPath(
+            TransferExecutor(), queuedJobs: env.jobs,
             database: env.database,
             destinationRoot: env.destinationRoot,
             verifyCopies: false,
@@ -72,8 +72,8 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
         try logger.open()
         defer { logger.close() }
 
-        let result = try TransferExecutor().execute(
-            queuedJobs: [job],
+        let result = try executeOnSelectedPath(
+            TransferExecutor(), queuedJobs: [job],
             database: database,
             destinationRoot: destinationRoot,
             verifyCopies: false,
@@ -94,8 +94,8 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
         try Data("edited after planning".utf8).write(to: URL(fileURLWithPath: job.sourcePath))
         let issues = Recorder<RunIssue>()
 
-        let result = try TransferExecutor().execute(
-            queuedJobs: [job],
+        let result = try executeOnSelectedPath(
+            TransferExecutor(), queuedJobs: [job],
             database: env.database,
             destinationRoot: env.destinationRoot,
             verifyCopies: false,
@@ -129,8 +129,8 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
         )
         try Data(preexisting.utf8).write(to: destinationURL)
 
-        let result = try TransferExecutor().execute(
-            queuedJobs: [job],
+        let result = try executeOnSelectedPath(
+            TransferExecutor(), queuedJobs: [job],
             database: env.database,
             destinationRoot: env.destinationRoot,
             verifyCopies: false,
@@ -161,8 +161,8 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
         var executor = TransferExecutor()
         executor.exclusiveRename = Self.exclusiveRenameUnsupported
 
-        let result = try executor.execute(
-            queuedJobs: env.jobs,
+        let result = try executeOnSelectedPath(
+            executor, queuedJobs: env.jobs,
             database: env.database,
             destinationRoot: env.destinationRoot,
             verifyCopies: true,
@@ -199,8 +199,8 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
         var executor = TransferExecutor()
         executor.exclusiveRename = Self.exclusiveRenameUnsupported
 
-        let result = try executor.execute(
-            queuedJobs: [job],
+        let result = try executeOnSelectedPath(
+            executor, queuedJobs: [job],
             database: env.database,
             destinationRoot: env.destinationRoot,
             verifyCopies: true,
@@ -568,8 +568,8 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
         let executor = TransferExecutor(
             failureThresholds: FailureThresholds(consecutive: 2, total: 100)
         )
-        let result = try executor.execute(
-            queuedJobs: jobs,
+        let result = try executeOnSelectedPath(
+            executor, queuedJobs: jobs,
             database: database,
             destinationRoot: destinationRoot,
             verifyCopies: false,
@@ -603,8 +603,8 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
             )
         }
         try env.database.enqueueQueuedJobs(jobs)
-        let result = try TransferExecutor().execute(
-            queuedJobs: jobs,
+        let result = try executeOnSelectedPath(
+            TransferExecutor(), queuedJobs: jobs,
             database: env.database,
             destinationRoot: env.destinationRoot,
             verifyCopies: false,
@@ -672,8 +672,8 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
         try env.database.enqueueQueuedJobs(jobs)
 
         let executor = TransferExecutor(failureThresholds: FailureThresholds(consecutive: 10, total: 3))
-        let result = try executor.execute(
-            queuedJobs: jobs,
+        let result = try executeOnSelectedPath(
+            executor, queuedJobs: jobs,
             database: env.database,
             destinationRoot: env.destinationRoot,
             verifyCopies: false,
@@ -701,8 +701,8 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
         let env = try makeEnvironment(jobCount: 2)
         let progress = Recorder<(completed: Int, total: Int)>()
 
-        let result = try TransferExecutor().execute(
-            queuedJobs: env.jobs,
+        let result = try executeOnSelectedPath(
+            TransferExecutor(), queuedJobs: env.jobs,
             database: env.database,
             destinationRoot: env.destinationRoot,
             verifyCopies: false,
@@ -734,8 +734,8 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
     /// not anything derived from the destination after copy.
     func testBytesTrackingMatchesSourceFileSizes() throws {
         let env = try makeEnvironment(jobCount: 4, payloadStride: 17)
-        let result = try TransferExecutor().execute(
-            queuedJobs: env.jobs,
+        let result = try executeOnSelectedPath(
+            TransferExecutor(), queuedJobs: env.jobs,
             database: env.database,
             destinationRoot: env.destinationRoot,
             verifyCopies: false,
@@ -758,8 +758,8 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
         let env = try makeEnvironment(jobCount: 4)
         let progress = Recorder<(completed: Int, total: Int)>()
 
-        _ = try TransferExecutor().execute(
-            queuedJobs: env.jobs,
+        _ = try executeOnSelectedPath(
+            TransferExecutor(), queuedJobs: env.jobs,
             database: env.database,
             destinationRoot: env.destinationRoot,
             verifyCopies: false,
@@ -831,8 +831,8 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
         try env.database.enqueueQueuedJobs(jobs)
 
         let progress = Recorder<(copied: Int, attempted: Int, total: Int)>()
-        let result = try TransferExecutor().execute(
-            queuedJobs: jobs,
+        let result = try executeOnSelectedPath(
+            TransferExecutor(), queuedJobs: jobs,
             database: env.database,
             destinationRoot: env.destinationRoot,
             verifyCopies: true,
@@ -881,8 +881,8 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
         }
         try env.database.enqueueQueuedJobs(jobs)
 
-        let result = try TransferExecutor().execute(
-            queuedJobs: jobs,
+        let result = try executeOnSelectedPath(
+            TransferExecutor(), queuedJobs: jobs,
             database: env.database,
             destinationRoot: env.destinationRoot,
             verifyCopies: false,
@@ -954,8 +954,8 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
         defer { logger.close() }
 
         let executor = TransferExecutor(failureThresholds: FailureThresholds(consecutive: 2, total: 100))
-        let result = try executor.execute(
-            queuedJobs: jobs,
+        let result = try executeOnSelectedPath(
+            executor, queuedJobs: jobs,
             database: database,
             destinationRoot: destinationRoot,
             verifyCopies: false,
@@ -1239,8 +1239,8 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
         )
         try env.database.updateJobStatus(sourcePath: job.sourcePath, status: .pending)
 
-        let result = try TransferExecutor().execute(
-            queuedJobs: [job],
+        let result = try executeOnSelectedPath(
+            TransferExecutor(), queuedJobs: [job],
             database: env.database,
             destinationRoot: env.destinationRoot,
             verifyCopies: true,
@@ -1286,8 +1286,8 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
             }
         )
 
-        let result = try TransferExecutor(fileCopyStrategy: strategy).execute(
-            queuedJobs: env.jobs,
+        let result = try executeOnSelectedPath(
+            TransferExecutor(fileCopyStrategy: strategy), queuedJobs: env.jobs,
             database: env.database,
             destinationRoot: env.destinationRoot,
             verifyCopies: false,
@@ -1333,8 +1333,8 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
             }
         )
 
-        let result = try TransferExecutor(fileCopyStrategy: strategy).execute(
-            queuedJobs: env.jobs,
+        let result = try executeOnSelectedPath(
+            TransferExecutor(fileCopyStrategy: strategy), queuedJobs: env.jobs,
             database: env.database,
             destinationRoot: env.destinationRoot,
             verifyCopies: false,
@@ -1379,8 +1379,8 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
             nonRetryableErrnos: RetryPolicy.chronoframeDefault.nonRetryableErrnos
         )
 
-        let result = try TransferExecutor(retryPolicy: retryPolicy, fileCopyStrategy: strategy).execute(
-            queuedJobs: env.jobs,
+        let result = try executeOnSelectedPath(
+            TransferExecutor(retryPolicy: retryPolicy, fileCopyStrategy: strategy), queuedJobs: env.jobs,
             database: env.database,
             destinationRoot: env.destinationRoot,
             verifyCopies: false,
@@ -1400,8 +1400,8 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
     /// promise downstream consumers (status, total_jobs, transfers).
     func testCompletedRunWritesAuditReceiptWithExpectedStructure() throws {
         let env = try makeEnvironment(jobCount: 2)
-        _ = try TransferExecutor().execute(
-            queuedJobs: env.jobs,
+        _ = try executeOnSelectedPath(
+            TransferExecutor(), queuedJobs: env.jobs,
             database: env.database,
             destinationRoot: env.destinationRoot,
             verifyCopies: false,
@@ -1983,8 +1983,8 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
             }
         }
 
-        _ = try TransferExecutor(fileHasher: hasher).execute(
-            queuedJobs: env.jobs,
+        _ = try executeOnSelectedPath(
+            TransferExecutor(fileHasher: hasher), queuedJobs: env.jobs,
             database: env.database,
             destinationRoot: env.destinationRoot,
             verifyCopies: true,
@@ -2010,8 +2010,8 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
             try FileManager.default.createDirectory(at: year, withIntermediateDirectories: false)
             try FileManager.default.createSymbolicLink(
                 at: year.appendingPathComponent("01"), withDestinationURL: env.sourceRoot)
-            let result = try TransferExecutor().execute(
-                queuedJobs: env.jobs, database: env.database, destinationRoot: env.destinationRoot,
+            let result = try executeOnSelectedPath(
+            TransferExecutor(), queuedJobs: env.jobs, database: env.database, destinationRoot: env.destinationRoot,
                 verifyCopies: true, runLogger: env.logger, maxConcurrentCopies: workers, runID: UUID())
             XCTAssertEqual(result.failedCount, 2)
             XCTAssertEqual(result.copiedCount, 0)
@@ -2036,8 +2036,8 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
             } catch { XCTFail("Could not redirect the test folder: \(error)") }
             return fcntl(descriptor, F_FULLFSYNC)
         }
-        let result = try executor.execute(
-            queuedJobs: env.jobs, database: env.database, destinationRoot: env.destinationRoot,
+        let result = try executeOnSelectedPath(
+            executor, queuedJobs: env.jobs, database: env.database, destinationRoot: env.destinationRoot,
             verifyCopies: true, runLogger: env.logger, runID: UUID())
         XCTAssertEqual(result.failedCount, 1)
         XCTAssertEqual(result.copiedCount, 0)
@@ -2058,8 +2058,8 @@ final class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
         XCTAssertThrowsError(try boundary.parent(of: alias.path + "-old/a.jpg", create: true))
         XCTAssertThrowsError(try boundary.parent(of: alias.path + "/absent/../a.jpg", create: true))
         XCTAssertFalse(FileManager.default.fileExists(atPath: alias.appendingPathComponent("absent").path))
-        let result = try TransferExecutor().execute(
-            queuedJobs: env.jobs, database: env.database, destinationRoot: alias,
+        let result = try executeOnSelectedPath(
+            TransferExecutor(), queuedJobs: env.jobs, database: env.database, destinationRoot: alias,
             verifyCopies: true, runLogger: env.logger, runID: UUID())
         XCTAssertEqual(result.copiedCount, 1)
         XCTAssertTrue(FileManager.default.fileExists(atPath: env.jobs[0].destinationPath))
@@ -2181,3 +2181,6 @@ extension ChronoframeCoreTransferExecutorBehaviorTests {
         }
     }
 }
+
+/// The same tests through the entry points the app uses (LivePathSupport.swift).
+final class ChronoframeCoreTransferExecutorBehaviorLivePathTests: ChronoframeCoreTransferExecutorBehaviorTests {}

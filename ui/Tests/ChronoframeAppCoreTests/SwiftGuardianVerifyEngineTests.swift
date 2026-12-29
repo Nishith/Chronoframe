@@ -34,7 +34,7 @@ private final class CountingCancellation: @unchecked Sendable {
     }
 }
 
-final class SwiftGuardianVerifyEngineTests: XCTestCase {
+class SwiftGuardianVerifyEngineTests: XCTestCase {
     private var rootURL: URL!
     private var libraryURL: URL!
     private var stateURL: URL!
@@ -1108,7 +1108,7 @@ extension SwiftGuardianVerifyEngineTests {
         let source = rootURL.appendingPathComponent("source")
         let name = "IMG_20240102_101010.jpg"
         try writeFile(name, "old", in: source)
-        let first = try DryRunPlanner().plan(sourceRoot: source, destinationRoot: libraryURL)
+        let first = try planOnSelectedPath(DryRunPlanner(), sourceRoot: source, destinationRoot: libraryURL)
         let path = try XCTUnwrap(first.transfers.first?.destinationPath)
         XCTAssertEqual(try CompanionExecution.run(plan: first, destinationRoot: libraryURL).copiedCount, 1)
         let reader = GuardianVerifyReceiptReader()
@@ -1118,7 +1118,7 @@ extension SwiftGuardianVerifyEngineTests {
         // Receipts record the start of the copy to the nearest second.
         try await Task.sleep(nanoseconds: 1_100_000_000)
         try writeFile(name, "different photo", in: source)
-        let second = try DryRunPlanner().plan(sourceRoot: source, destinationRoot: libraryURL)
+        let second = try planOnSelectedPath(DryRunPlanner(), sourceRoot: source, destinationRoot: libraryURL)
         XCTAssertEqual(second.transfers.first?.destinationPath, path)
         XCTAssertEqual(try CompanionExecution.run(plan: second, destinationRoot: libraryURL).copiedCount, 1)
         XCTAssertEqual(reader.loadCompletedOrganizeReceipts(libraryRoot: libraryURL).receipts.count, 2)
@@ -1175,3 +1175,6 @@ extension SwiftGuardianVerifyEngineTests {
     }
 
 }
+
+/// The same tests through the entry points the app uses (LivePathSupport.swift).
+final class SwiftGuardianVerifyEngineLivePathTests: SwiftGuardianVerifyEngineTests {}

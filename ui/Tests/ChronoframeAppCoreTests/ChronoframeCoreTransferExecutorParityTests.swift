@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import ChronoframeCore
 
-final class ChronoframeCoreTransferExecutorParityTests: XCTestCase {
+class ChronoframeCoreTransferExecutorParityTests: XCTestCase {
     private var temporaryDirectoryURL: URL!
 
     override func setUpWithError() throws {
@@ -80,8 +80,8 @@ final class ChronoframeCoreTransferExecutorParityTests: XCTestCase {
         defer { logger.close() }
 
         let queuedJobs = try database.loadQueuedJobs(status: .pending, orderByInsertion: true)
-        _ = try TransferExecutor().execute(
-            queuedJobs: queuedJobs,
+        _ = try executeOnSelectedPath(
+            TransferExecutor(), queuedJobs: queuedJobs,
             database: database,
             destinationRoot: destinationRoot,
             verifyCopies: manifest.verify,
@@ -487,3 +487,6 @@ private struct ExecutionTransferRow: Decodable, Equatable {
         case hash
     }
 }
+
+/// The same tests through the entry points the app uses (LivePathSupport.swift).
+final class ChronoframeCoreTransferExecutorParityLivePathTests: ChronoframeCoreTransferExecutorParityTests {}

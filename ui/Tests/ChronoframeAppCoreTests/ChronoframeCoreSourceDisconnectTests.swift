@@ -6,7 +6,7 @@ import XCTest
 /// that is unplugged) stops the run instead of skipping every remaining file
 /// (Nishith/chronoframe-planning#80, found in NAS hardware row H5). A single
 /// unreadable file on a source that is still there is skipped, as before.
-final class ChronoframeCoreSourceDisconnectTests: XCTestCase {
+class ChronoframeCoreSourceDisconnectTests: XCTestCase {
     private var temporaryDirectoryURL: URL!
 
     override func setUpWithError() throws {
@@ -105,8 +105,8 @@ final class ChronoframeCoreSourceDisconnectTests: XCTestCase {
         let issues = IssueRecorder()
         let sourceRoot = env.sourceRoot
 
-        let result = try unmountingExecutor(sourceRoot: sourceRoot).execute(
-            queuedJobs: env.jobs,
+        let result = try executeOnSelectedPath(
+            unmountingExecutor(sourceRoot: sourceRoot), queuedJobs: env.jobs,
             database: env.database,
             destinationRoot: env.destinationRoot,
             verifyCopies: true,
@@ -182,8 +182,8 @@ final class ChronoframeCoreSourceDisconnectTests: XCTestCase {
             path == missing ? .failed(ETIMEDOUT) : SourceReachability.checkFolder(ofFileAtPath: path)
         }
 
-        let result = try executor.execute(
-            queuedJobs: env.jobs,
+        let result = try executeOnSelectedPath(
+            executor, queuedJobs: env.jobs,
             database: env.database,
             destinationRoot: env.destinationRoot,
             verifyCopies: true,
@@ -230,8 +230,8 @@ final class ChronoframeCoreSourceDisconnectTests: XCTestCase {
         try env.database.enqueueQueuedJobs([job])
         try FileManager.default.removeItem(at: subfolder)
 
-        let result = try TransferExecutor().execute(
-            queuedJobs: [job] + env.jobs,
+        let result = try executeOnSelectedPath(
+            TransferExecutor(), queuedJobs: [job] + env.jobs,
             database: env.database,
             destinationRoot: env.destinationRoot,
             verifyCopies: true,
@@ -252,8 +252,8 @@ final class ChronoframeCoreSourceDisconnectTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: env.jobs[1].sourcePath)
         defer { _ = try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: env.jobs[1].sourcePath) }
 
-        let result = try TransferExecutor().execute(
-            queuedJobs: env.jobs,
+        let result = try executeOnSelectedPath(
+            TransferExecutor(), queuedJobs: env.jobs,
             database: env.database,
             destinationRoot: env.destinationRoot,
             verifyCopies: true,
@@ -273,8 +273,8 @@ final class ChronoframeCoreSourceDisconnectTests: XCTestCase {
         let env = try makeEnvironment(jobCount: 2)
         try FileManager.default.removeItem(atPath: env.jobs[0].sourcePath)
 
-        let result = try TransferExecutor().execute(
-            queuedJobs: env.jobs,
+        let result = try executeOnSelectedPath(
+            TransferExecutor(), queuedJobs: env.jobs,
             database: env.database,
             destinationRoot: env.destinationRoot,
             verifyCopies: true,
@@ -350,3 +350,6 @@ final class ChronoframeCoreSourceDisconnectTests: XCTestCase {
         return result
     }
 }
+
+/// The same tests through the entry points the app uses (LivePathSupport.swift).
+final class ChronoframeCoreSourceDisconnectLivePathTests: ChronoframeCoreSourceDisconnectTests {}
