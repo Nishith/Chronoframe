@@ -48,7 +48,7 @@ final class SafetyRuleSweepTests: XCTestCase {
             let store = DeduplicateSessionStore(
                 engine: MockDeduplicateEngine(clusters: groups),
                 runHistoryStore: UserDefaultsDeduplicateRunHistoryStore(
-                    defaults: try XCTUnwrap(UserDefaults(suiteName: "SafetyRuleSweep-\(UUID().uuidString)"))
+                    defaults: try XCTUnwrap(UserDefaults(suiteName: temporaryDefaultsSuiteName("SafetyRuleSweep")))
                 ),
                 reviewSnapshotStore: ForgetfulReviewStore()
             )
