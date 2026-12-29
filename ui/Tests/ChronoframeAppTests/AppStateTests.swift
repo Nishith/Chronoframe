@@ -2055,6 +2055,9 @@ final class AppStateTests: XCTestCase {
         await state.reviewAndImportWatchedSource(id: source.id)
         let ready = await waitForCondition { harness.runSessionStore.status == .dryRunFinished }
         XCTAssertTrue(ready && state.hasActiveWatchedImport)
+        // The preview gives up its folder access once History has loaded, just after it finishes.
+        let released = await waitForCondition { harness.folderAccessService.openScopedAccessKeys.isEmpty }
+        XCTAssertTrue(released, "A finished preview holds no folder access")
         return state
     }
 
