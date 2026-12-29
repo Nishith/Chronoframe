@@ -15,4 +15,5 @@ Because 2.0 was Mac App Store only, the Developer ID, notarization and 1-TB benc
 - `ui/archive.sh` is the Developer ID lane. It defaults to release mode and must fail without Developer ID identity, team ID, notarization credentials, and successful stapling. Use `--local` only for non-release ad hoc archives, never as releasable assets.
 - `ChronoframePackagingTool` validates packaged app bundles: `swift run --package-path ui ChronoframePackagingTool ui/build/Chronoframe.app`.
 - `ui/Tests/ChronoframePackagingTests/` uses injectable command runners so signing and Gatekeeper tests stay deterministic.
+- Before a release, run `script/prerelease_disk_image_checks.sh` on a Mac: it organizes with the command-line tool onto throwaway `hdiutil` images (a nearly full APFS volume and a case-sensitive one) and needs no sudo. It is not in CI, where attaching and detaching images is racy.
 - Codex's configured Run action calls `./script/build_and_run.sh`.
