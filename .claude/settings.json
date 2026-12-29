@@ -20,6 +20,7 @@
       "Bash(script/check_no_raw_animations.sh *)",
       "Bash(script/check_photos_import_readonly.sh *)",
       "Bash(script/check_recovery_goes_through_helper.sh *)",
+      "Bash(script/check_release_has_no_ui_fixtures.sh *)",
       "Bash(script/check_storekit_config_matches_policy.sh *)",
       "Bash(script/check_test_dirs_are_targets.sh *)",
       "Bash(script/check_uitest_membership.sh *)",
