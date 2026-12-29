@@ -2270,8 +2270,8 @@ final class ChronoframeUITests: XCTestCase {
         // content below the fold, a positive delta reveals content above it.
         // Scroll and layout updates land asynchronously, so a single
         // unchanged frame does not mean the scroll view is at its limit;
-        // give up only after several consecutive passes that move nothing.
-        var previousFrame = element.frame
+        // wait for each scroll to land, and give up only after several
+        // consecutive passes that move nothing.
         var stalledPasses = 0
         for _ in 0..<40 {
             if isFullyVisible() { return true }
@@ -2284,13 +2284,26 @@ final class ChronoframeUITests: XCTestCase {
             }
             // Otherwise the element is outside the window horizontally (still
             // animating in); scrolling cannot help, so just let it settle.
-            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
-            let currentFrame = element.frame
-            stalledPasses = currentFrame == previousFrame ? stalledPasses + 1 : 0
+            stalledPasses = waitForFrameChange(element, from: frame) ? 0 : stalledPasses + 1
             if stalledPasses >= 3 { break }
-            previousFrame = currentFrame
         }
         return isFullyVisible()
+    }
+
+    /// Whether the element moved from `frame` within `timeout`. A frame read
+    /// straight after a scroll can still be the old one (chronoframe-planning#64).
+    @MainActor
+    private static func waitForFrameChange(
+        _ element: XCUIElement,
+        from frame: CGRect,
+        timeout: TimeInterval = 1
+    ) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if element.frame != frame { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        return element.frame != frame
     }
 
     /// The scroll view with the most area, which on every workspace is the
@@ -2313,7 +2326,8 @@ final class ChronoframeUITests: XCTestCase {
             if element.exists { return true }
             scrollView.scroll(byDeltaX: 0, deltaY: -120)
         }
-        return element.exists
+        // The row the last scroll brought in may not be published yet.
+        return element.waitForExistence(timeout: 1)
     }
 
     /// Scrolls the scroll view holding a review-detail control until the
@@ -2332,9 +2346,13 @@ final class ChronoframeUITests: XCTestCase {
         let scrollView = app.scrollViews.containing(.any, identifier: "dedupeDecisionControl").firstMatch
         guard scrollView.exists else { return }
         for deltaY: CGFloat in [-60, 60] {
+            var stalledPasses = 0
             for _ in 0..<10 {
                 if isVisible() { return }
+                let frame = control.frame
                 scrollView.scroll(byDeltaX: 0, deltaY: deltaY)
+                stalledPasses = waitForFrameChange(control, from: frame) ? 0 : stalledPasses + 1
+                if stalledPasses >= 3 { break }
             }
         }
     }

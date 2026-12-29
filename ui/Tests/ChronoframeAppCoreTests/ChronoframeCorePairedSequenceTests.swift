@@ -5,7 +5,7 @@ import XCTest
 /// INV-37: a RAW file and its JPEG/HEIC partner (same source folder, same base name)
 /// keep one shared base name in the organized library, so Deduplicate still sees
 /// them as a pair (INV-14) after Organize.
-final class ChronoframeCorePairedSequenceTests: XCTestCase {
+class ChronoframeCorePairedSequenceTests: XCTestCase {
     private var temporaryDirectoryURL: URL!
 
     override func setUpWithError() throws {
@@ -193,7 +193,7 @@ final class ChronoframeCorePairedSequenceTests: XCTestCase {
     func testPlannerKeepsARawPairTogetherSoDeduplicateStillPairsIt() async throws {
         let (sourceRoot, destinationRoot) = try writePairSource()
 
-        let serial = try DryRunPlanner().plan(sourceRoot: sourceRoot, destinationRoot: destinationRoot)
+        let serial = try planOnSelectedPath(DryRunPlanner(), sourceRoot: sourceRoot, destinationRoot: destinationRoot)
         let async = try await DryRunPlanner().planAsync(sourceRoot: sourceRoot, destinationRoot: destinationRoot)
 
         for result in [serial, async] {
@@ -229,7 +229,7 @@ final class ChronoframeCorePairedSequenceTests: XCTestCase {
             }
         }
 
-        let serial = try DryRunPlanner().plan(sourceRoot: sourceRoot, destinationRoot: destinationRoot)
+        let serial = try planOnSelectedPath(DryRunPlanner(), sourceRoot: sourceRoot, destinationRoot: destinationRoot)
         let async = try await DryRunPlanner().planAsync(sourceRoot: sourceRoot, destinationRoot: destinationRoot)
 
         for result in [serial, async] {
@@ -291,7 +291,7 @@ extension ChronoframeCorePairedSequenceTests {
     func testReview21PartialMonthPair() throws {
         let (source, destination) = try writePairSource()
         let planner = DryRunPlanner()
-        let initial = try planner.plan(sourceRoot: source, destinationRoot: destination)
+        let initial = try planOnSelectedPath(planner, sourceRoot: source, destinationRoot: destination)
         let chosen = FreeMonthBatchPlanner.select(from: initial, monthKey: "2024-06", limit: 1)
         XCTAssertTrue(chosen.isEmpty, "One place cannot fit the first pair")
         let pair = FreeMonthBatchPlanner.select(from: initial, monthKey: "2024-06", limit: 2)
@@ -300,3 +300,6 @@ extension ChronoframeCorePairedSequenceTests {
         XCTAssertEqual(Set(pair.map { URL(fileURLWithPath: $0.destinationPath).deletingPathExtension() }).count, 1)
     }
 }
+
+/// The same tests through the entry points the app uses (LivePathSupport.swift).
+final class ChronoframeCorePairedSequenceLivePathTests: ChronoframeCorePairedSequenceTests {}

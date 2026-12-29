@@ -11,7 +11,7 @@ import XCTest
 /// the file; a failed save stopped the import only at a save interval the app does not use.
 ///
 /// An invariant gets a sweep here when its rule spans several parts of a feature.
-final class SafetyRuleSweepTests: XCTestCase {
+class SafetyRuleSweepTests: XCTestCase {
     private var root: URL!
 
     override func setUpWithError() throws {
@@ -270,7 +270,7 @@ final class SafetyRuleSweepTests: XCTestCase {
                 metadataReader: builder.metadataReader, scanDateProvider: { TakeoutFixtureBuilder.scanDate }
             ))
             func rows() throws -> [String: PreviewReviewItem] {
-                let items = try planner.plan(sourceRoot: builder.takeoutURL, destinationRoot: destination).previewReviewItems
+                let items = try planOnSelectedPath(planner, sourceRoot: builder.takeoutURL, destinationRoot: destination).previewReviewItems
                 return Dictionary(items.map { (URL(fileURLWithPath: $0.sourcePath).lastPathComponent, $0) }, uniquingKeysWith: { a, _ in a })
             }
 
@@ -752,7 +752,7 @@ final class SafetyRuleSweepTests: XCTestCase {
             "IMG_20240616_090000.CR3", "IMG_20240616_090000.JPG", "IMG_20240616_090000.CR3.xmp",
         ]
         for name in names { try write("contents of \(name)", to: source.appendingPathComponent("trip/\(name)")) }
-        let result = try DryRunPlanner().plan(sourceRoot: source, destinationRoot: destination)
+        let result = try planOnSelectedPath(DryRunPlanner(), sourceRoot: source, destinationRoot: destination)
 
         func stem(_ path: String) -> String { String(URL(fileURLWithPath: path).lastPathComponent.prefix(19)) }
         for limit in 0...(names.count + 1) {
@@ -802,3 +802,6 @@ private final class FailingCheckpointStore: PhotosImportCheckpointStoring, @unch
     }
     func remove(in stagingDirectory: URL) { inner.remove(in: stagingDirectory) }
 }
+
+/// The same tests through the entry points the app uses (LivePathSupport.swift).
+final class SafetyRuleSweepLivePathTests: SafetyRuleSweepTests {}
