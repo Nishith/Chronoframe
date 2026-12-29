@@ -440,6 +440,47 @@ final class VerifyViewTests: XCTestCase {
         XCTAssertEqual(VerifyCopy.dateLines(Date(timeIntervalSince1970: 1_800_000_000)).count, 2)
     }
 
+    // MARK: Whole file names (chronoframe-planning#147)
+
+    /// The name gets its own line, so it never wraps inside the extension; the folder
+    /// goes underneath.
+    func testFindingsFileCellPutsTheNameOnItsOwnLine() {
+        let nested = VerifyCopy.fileLines("2024/06/2024-06-14_003.JPG")
+        XCTAssertEqual(nested.name, "2024-06-14_003.JPG")
+        XCTAssertEqual(nested.folder, "2024/06")
+
+        let topLevel = VerifyCopy.fileLines("IMG_0001.HEIC")
+        XCTAssertEqual(topLevel.name, "IMG_0001.HEIC")
+        XCTAssertNil(topLevel.folder)
+    }
+
+    /// An organized library's names fit the File column even at its narrowest.
+    func testFindingsFileColumnHoldsAnOrganizedFileNameOnOneLine() {
+        let body = NSFont.systemFont(ofSize: DesignTokens.Typography.TypeStyle.body.baseSize)
+        for name in ["2024-06-14_003.JPG", "2024-06-14_012.HEIC", "Unknown_001.HEIC"] {
+            XCTAssertEqual(lines(name, font: body, width: VerifyFindingsColumn.file.width.ideal - 8), 1, name)
+        }
+    }
+
+    /// A reason that only says the status again is left out of the cell, the tooltip
+    /// and VoiceOver.
+    func testFindingsStatusIsNeverSaidTwice() {
+        XCTAssertNil(VerifyCopy.reason(kind: .missing, status: .missing))
+        XCTAssertNil(VerifyCopy.reason(kind: .notTracked, status: .new))
+        XCTAssertEqual(VerifyCopy.reason(kind: .changed, status: .corrupt), "Content changed, date unchanged")
+        XCTAssertEqual(VerifyCopy.reason(kind: .couldNotCheck, status: .dataless), "Not downloaded from iCloud")
+        XCTAssertEqual(VerifyCopy.statusText(kind: .notTracked, status: .new), "Not tracked")
+    }
+
+    /// The summary line and the table column say "last checked" the same way in German.
+    func testGermanSaysLastCheckedOneWay() throws {
+        let german = try germanAppBundle()
+        let column = german.localizedString(forKey: VerifyCopy.lastVerifiedColumn, value: nil, table: nil)
+        let summary = german.localizedString(forKey: VerifyCopy.lastCheckedTemplate, value: nil, table: nil)
+        XCTAssertEqual(column, "Zuletzt geprüft")
+        XCTAssertEqual(summary, "Zuletzt geprüft: %@")
+    }
+
     private func lines(_ text: String, font: NSFont, width: CGFloat) -> Int {
         let line = NSLayoutManager().defaultLineHeight(for: font)
         let height = (text as NSString).boundingRect(

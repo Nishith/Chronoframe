@@ -231,8 +231,23 @@ enum VerifyCopy {
     /// changed, date unchanged". A reason that only repeats the status is left out.
     static func statusText(kind: GuardianVerifyRowKind, status: GuardianIntegrityStatus) -> String {
         let title = AppLocalization.string(kindTitle(kind))
-        guard let detail = detail(for: status), detail != title else { return title }
+        guard let detail = reason(kind: kind, status: status) else { return title }
         return "\(title). \(detail)"
+    }
+
+    /// The reason shown under the status. None where it would only say the status
+    /// again ("Missing" under "Missing", "Not tracked yet" under "Not tracked").
+    static func reason(kind: GuardianVerifyRowKind, status: GuardianIntegrityStatus) -> String? {
+        switch (kind, status) {
+        case (.missing, .missing), (.notTracked, .new): return nil
+        default: return detail(for: status)
+        }
+    }
+
+    /// A row's file name and the folder it is in, so the name can have its own line.
+    static func fileLines(_ relativePath: String) -> (name: String, folder: String?) {
+        guard let slash = relativePath.lastIndex(of: "/") else { return (relativePath, nil) }
+        return (String(relativePath[relativePath.index(after: slash)...]), String(relativePath[..<slash]))
     }
 
     /// The date and the time of a table date on separate lines; "Never" alone when

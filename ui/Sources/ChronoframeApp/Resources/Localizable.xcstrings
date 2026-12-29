@@ -4241,7 +4241,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Änderung gefunden"
+            "value" : "Entdeckt am"
           }
         },
         "en" : {
@@ -5844,7 +5844,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zuletzt überprüft"
+            "value" : "Zuletzt geprüft"
           }
         },
         "en" : {

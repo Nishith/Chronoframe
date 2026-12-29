@@ -404,12 +404,7 @@ struct VerifyView: View {
 
             Table(visible, selection: selection) {
                 TableColumn(AppLocalization.string(VerifyCopy.fileColumn)) { item in
-                    Text(verbatim: item.row.relativePath)
-                        .lineLimit(2)
-                        .truncationMode(.middle)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .help(item.row.relativePath)
-                        .accessibilityLabel(Text(verbatim: item.row.relativePath))
+                    fileCell(item.row.relativePath)
                 }
                 .width(min: VerifyFindingsColumn.file.width.min, ideal: VerifyFindingsColumn.file.width.ideal)
 
@@ -448,13 +443,36 @@ struct VerifyView: View {
         .frame(maxHeight: .infinity, alignment: .top)
     }
 
+    /// The name has its own line, so it never breaks inside the extension; the folder
+    /// sits underneath. The tooltip and VoiceOver get the full path
+    /// (chronoframe-planning#147).
+    private func fileCell(_ path: String) -> some View {
+        let lines = VerifyCopy.fileLines(path)
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: lines.name)
+                .scaledFont(.body)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if let folder = lines.folder {
+                Text(verbatim: folder)
+                    .scaledFont(.label)
+                    .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+        }
+        .help(path)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: path))
+    }
+
     /// The reason wraps instead of being cut off; the tooltip and VoiceOver get the
     /// whole status (chronoframe-planning#123).
     private func statusCell(_ row: GuardianVerifyRow) -> some View {
         let full = VerifyCopy.statusText(kind: row.kind, status: row.status)
         return VStack(alignment: .leading, spacing: 2) {
             Text(LocalizedStringKey(VerifyCopy.kindTitle(row.kind)), bundle: .module)
-            if let detail = VerifyCopy.detail(for: row.status) {
+            if let detail = VerifyCopy.reason(kind: row.kind, status: row.status) {
                 Text(verbatim: detail)
                     .scaledFont(.label)
                     .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
@@ -598,10 +616,10 @@ enum VerifyFindingsColumn: CaseIterable {
 
     var width: (min: CGFloat, ideal: CGFloat, max: CGFloat?) {
         switch self {
-        case .file: return (min: 100, ideal: 110, max: nil)
+        case .file: return (min: 100, ideal: 156, max: nil)
         case .status: return (min: 180, ideal: 180, max: nil)
-        case .lastVerified: return (min: 108, ideal: 108, max: 220)
-        case .changeFound: return (min: 124, ideal: 124, max: 220)
+        case .lastVerified: return (min: 96, ideal: 96, max: 220)
+        case .changeFound: return (min: 96, ideal: 96, max: 220)
         }
     }
 }
