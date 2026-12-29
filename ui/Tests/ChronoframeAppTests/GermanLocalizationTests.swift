@@ -208,6 +208,17 @@ final class GermanLocalizationTests: XCTestCase {
         }
     }
 
+    func testPausedRemovalWordingIsTranslated() throws {
+        let german = try germanAppBundle()
+        for key in [
+            "Removal is paused until “%@” is back or removed from your protected folders. Nothing was changed.",
+            "Removal is paused until these protected folders are back or removed: %@. Nothing was changed.",
+            "Show Protected Folders", "Removal is paused", "Your choices are kept.",
+        ] {
+            XCTAssertNotEqual(AppLocalization.string(key, bundle: german), key, key)
+        }
+    }
+
     /// Deduplicate banner and history metrics pass these lowercase labels as
     /// keys, so each needs its own catalog entry.
     func testDeduplicateMetricLabelsResolveInGerman() throws {

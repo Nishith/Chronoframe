@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(ChronoframeAppCore)
+import ChronoframeAppCore
+#endif
 #if canImport(ChronoframeCore)
 import ChronoframeCore
 #endif
@@ -52,6 +55,15 @@ enum BatchClockCopy {
         let undone = PluralPhrases.batchClockUndone(restored + removed)
         guard kept > 0 else { return undone }
         return undone + " " + PluralPhrases.batchClockKept(kept)
+    }
+
+    static func noticeMessage(_ notice: BatchClockNotice) -> String {
+        switch notice {
+        case .applied(let count):
+            return appliedMessage(count: count)
+        case .undone(let result):
+            return undoMessage(restored: result.restored, removed: result.removed, kept: result.keptBecauseChanged)
+        }
     }
 
     static var unknownCamera: String { AppLocalization.string("Unknown camera") }

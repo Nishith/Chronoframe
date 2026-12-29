@@ -20,10 +20,6 @@ final class BookmarkPathResolverTests: XCTestCase {
         harness.preferencesStore.storeBookmark(
             FolderBookmark(key: "manual.destination", path: "/Volumes/OldArchive", data: Data([0x02]))
         )
-        harness.folderAccessService.resolvedBookmarks["manual.source"] = ResolvedFolderBookmark(
-            url: URL(fileURLWithPath: "/Volumes/NewCard"),
-            refreshedBookmark: FolderBookmark(key: "manual.source", path: "/Volumes/NewCard", data: Data([0x11]))
-        )
         harness.folderAccessService.resolvedBookmarks["manual.destination"] = ResolvedFolderBookmark(
             url: URL(fileURLWithPath: "/Volumes/NewArchive"),
             refreshedBookmark: FolderBookmark(key: "manual.destination", path: "/Volumes/NewArchive", data: Data([0x22]))
@@ -31,11 +27,11 @@ final class BookmarkPathResolverTests: XCTestCase {
 
         resolver.restoreManualPaths(into: harness.setupStore)
 
-        XCTAssertEqual(harness.setupStore.sourcePath, "/Volumes/NewCard")
+        // The source folders are SetupCoordinator's to restore, from one list.
+        XCTAssertEqual(harness.setupStore.sourcePath, "")
+        XCTAssertEqual(harness.preferencesStore.bookmark(for: "manual.source")?.path, "/Volumes/OldCard")
         XCTAssertEqual(harness.setupStore.destinationPath, "/Volumes/NewArchive")
-        XCTAssertEqual(harness.preferencesStore.lastManualSourcePath, "/Volumes/NewCard")
         XCTAssertEqual(harness.preferencesStore.lastManualDestinationPath, "/Volumes/NewArchive")
-        XCTAssertEqual(harness.preferencesStore.bookmark(for: "manual.source")?.path, "/Volumes/NewCard")
         XCTAssertEqual(harness.preferencesStore.bookmark(for: "manual.destination")?.path, "/Volumes/NewArchive")
     }
 
@@ -121,68 +117,6 @@ final class BookmarkPathResolverTests: XCTestCase {
     // MARK: - Folder list bookmarks (CLP WP-04)
 
     @MainActor
-    func testPersistSourceItemBookmarksRemovesStaleKeys() async {
-        let harness = AppStateHarness()
-        let resolver = BookmarkPathResolver(
-            preferencesStore: harness.preferencesStore,
-            folderAccessService: harness.folderAccessService
-        )
-        let urls = ["/Volumes/A", "/Volumes/B", "/Volumes/C"].map { URL(fileURLWithPath: $0) }
-        harness.preferencesStore.storeBookmark(
-            FolderBookmark(key: "manual.source", path: "/Volumes/Single", data: Data([0x01]))
-        )
-
-        await resolver.persistSourceItemBookmarks(for: urls)
-
-        XCTAssertEqual(resolver.sourceItemBookmarkKey(index: 2), "manual.sourceItem.2")
-        XCTAssertEqual(
-            harness.preferencesStore.bookmarkKeys(withPrefix: "manual.sourceItem.").sorted(),
-            ["manual.sourceItem.0", "manual.sourceItem.1", "manual.sourceItem.2"]
-        )
-        XCTAssertEqual(harness.preferencesStore.bookmark(for: "manual.sourceItem.1")?.path, "/Volumes/B")
-
-        await resolver.persistSourceItemBookmarks(for: [urls[2]])
-
-        XCTAssertEqual(
-            harness.preferencesStore.bookmarkKeys(withPrefix: "manual.sourceItem."),
-            ["manual.sourceItem.0"],
-            "Keys beyond the new list must be removed"
-        )
-        XCTAssertEqual(harness.preferencesStore.bookmark(for: "manual.sourceItem.0")?.path, "/Volumes/C")
-        XCTAssertEqual(
-            harness.preferencesStore.bookmark(for: "manual.source")?.path,
-            "/Volumes/Single",
-            "The single-folder bookmark is not a folder-list key"
-        )
-
-        await resolver.persistSourceItemBookmarks(for: [])
-        XCTAssertTrue(harness.preferencesStore.bookmarkKeys(withPrefix: "manual.sourceItem.").isEmpty)
-    }
-
-    @MainActor
-    func testPersistSourceItemBookmarksClearsAKeyWhoseBookmarkCannotBeMade() async {
-        let harness = AppStateHarness()
-        let resolver = BookmarkPathResolver(
-            preferencesStore: harness.preferencesStore,
-            folderAccessService: harness.folderAccessService
-        )
-        harness.preferencesStore.storeBookmark(
-            FolderBookmark(key: "manual.sourceItem.1", path: "/Volumes/Old", data: Data([0x09]))
-        )
-        harness.folderAccessService.bookmarkCreationFailures["manual.sourceItem.1"] = AppTestFailure.expectedFailure("no")
-
-        await resolver.persistSourceItemBookmarks(
-            for: [URL(fileURLWithPath: "/Volumes/A"), URL(fileURLWithPath: "/Volumes/B")]
-        )
-
-        XCTAssertEqual(harness.preferencesStore.bookmark(for: "manual.sourceItem.0")?.path, "/Volumes/A")
-        XCTAssertNil(
-            harness.preferencesStore.bookmark(for: "manual.sourceItem.1"),
-            "A stale bookmark must not survive under an index it no longer describes"
-        )
-    }
-
-    @MainActor
     func testRetainScopedAccessIncludesSourceItems() async {
         let harness = AppStateHarness()
         let resolver = BookmarkPathResolver(
@@ -222,12 +156,15 @@ final class BookmarkPathResolverTests: XCTestCase {
             [["profile.Trip.source", "profile.Trip.destination"]]
         )
 
-        // Saving the list holds scope for the new items too.
+        // After a list change: the listed folders and the destination.
         harness.folderAccessService.scopedAccessRequests = []
-        await resolver.persistSourceItemBookmarks(for: [URL(fileURLWithPath: "/Volumes/New")])
+        resolver.retainManualScopedAccess(
+            sources: [FolderBookmark(key: "manual.sourceItem.0", path: "/Volumes/New", data: Data([0x11]))],
+            mounting: .never
+        )
         XCTAssertEqual(
-            harness.folderAccessService.scopedAccessRequests.last,
-            ["manual.source", "manual.destination", "manual.sourceItem.0"]
+            harness.folderAccessService.scopedAccessRequests,
+            [["manual.destination", "manual.sourceItem.0"]]
         )
     }
 

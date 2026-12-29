@@ -201,10 +201,10 @@ If the app or Mac stopped unexpectedly, reconnect the destination drive before r
 
 ### Deduplicate says removal is paused because of a protected folder
 
-**Problem:** While you review groups, the **Move to Trash** buttons are off, and a line above them says removal is paused, or that Chronoframe couldn't read your list or reach the folder. **Protected Folders** on the Deduplicate start screen shows the cause.
+**Problem:** While you review groups, the **Move to Trash** buttons are off, and a line above them says removal is paused (naming the folder), or that Chronoframe couldn't read your list or reach the folder. **Protected Folders** on the Deduplicate start screen shows the cause.
 
 **Solution:**
-- Leave the review and go back to the Deduplicate start screen. The list can be changed only there, when no scan or review is open.
+- Choose **Show Protected Folders** under that line. It takes you to the Deduplicate start screen, the only place the list can be changed, and keeps your choices: fix the folder there, then choose **Return to Scan**.
 - This is on purpose, and nothing was changed. If Chronoframe can't be sure a protected folder is still where you left it, it pauses removal for every file, not only the files in that folder.
 - A row marked **Can't find this folder** means the folder was renamed, moved or deleted, or its drive isn't connected. Reconnect the drive or put the folder back, or choose **Remove** next to it.
 - A row marked **Can't check this folder** means Chronoframe couldn't look at it, for example because macOS denied access. Fix the access, or remove the entry.
@@ -445,7 +445,7 @@ The NAS Library workspace isn't available in release builds yet. The copy rules,
 
 **Problem:** `ChronoframeCLI` refuses network destinations before it scans, locks, or writes anything. This includes a named `--profile` whose destination is on a network share, even if `--dest` is local, and `--revert` for a receipt in a network destination. It exits with code 2.
 
-**Solution:** Run the organize or revert from the Chronoframe app. Using a NAS as the **source** with a local destination still works in the command line.
+**Solution:** Run the organize or undo from the Chronoframe app. Using a NAS as the **source** with a local destination still works in the command line.
 
 ---
 

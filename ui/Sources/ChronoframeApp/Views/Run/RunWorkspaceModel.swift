@@ -137,6 +137,8 @@ struct RunWorkspaceContext {
     /// resolved one (#81).
     var requestedDestinationRoot: String
     var canStartRun: Bool
+    /// Why Setup's folders can't be previewed, when a listed one can't be reached.
+    var blockedSourceMessage: String?
     var previewReviewIsStale: Bool
     var previewReviewSummary: PreviewReviewSummary
     var previewReviewPath: String?
@@ -181,7 +183,8 @@ struct RunWorkspaceContext {
         organizeAllowanceRemaining: Int? = nil,
         usedFreeTestBatch: Bool = false,
         requestedDestinationRoot: String = "",
-        sourceFolders: [String] = []
+        sourceFolders: [String] = [],
+        blockedSourceMessage: String? = nil
     ) {
         self.status = status
         self.currentMode = currentMode
@@ -199,6 +202,7 @@ struct RunWorkspaceContext {
         self.currentSourceRoot = currentSourceRoot
         self.sourceFolders = sourceFolders
         self.canStartRun = canStartRun
+        self.blockedSourceMessage = blockedSourceMessage
         self.previewReviewIsStale = previewReviewIsStale
         self.previewReviewSummary = previewReviewSummary
         self.previewReviewPath = previewReviewPath
@@ -234,7 +238,8 @@ struct RunWorkspaceModel {
         canStartRun: Bool,
         previewReviewStore: PreviewReviewStore? = nil,
         photosEditedVersionCounts: PhotosImportEditedVersionCounts? = nil,
-        organizeAllowanceRemaining: Int? = nil
+        organizeAllowanceRemaining: Int? = nil,
+        blockedSourceMessage: String? = nil
     ) {
         self.init(
             context: RunWorkspaceContext(
@@ -267,7 +272,8 @@ struct RunWorkspaceModel {
                 organizeAllowanceRemaining: organizeAllowanceRemaining,
                 usedFreeTestBatch: runSessionStore.runUsedFreeTestBatch,
                 requestedDestinationRoot: runSessionStore.requestedConfiguration?.destinationPath ?? "",
-                sourceFolders: runSessionStore.requestedSourceFolders
+                sourceFolders: runSessionStore.requestedSourceFolders,
+                blockedSourceMessage: blockedSourceMessage
             )
         )
     }
@@ -320,6 +326,22 @@ struct RunWorkspaceModel {
 
     private var copiesAlreadyGoneMessage: String {
         String(localized: "The copies in that receipt are no longer there, so there was nothing to remove.", bundle: .module)
+    }
+
+    /// What a finished undo did, in the counts the revert reported.
+    private var undoResultMessage: String {
+        let metrics = outcomeMetrics
+        let removed = PluralPhrases.copiesRemoved(metrics.revertedCount)
+        guard metrics.skippedCount > 0 else { return removed }
+        return removed + " " + PluralPhrases.copiesKeptByUndo(metrics.skippedCount)
+    }
+
+    /// An undo that must be repeated still says what it did remove.
+    private var undoUnfinishedMessage: String {
+        let metrics = outcomeMetrics
+        let unchecked = PluralPhrases.copiesCouldNotBeChecked(metrics.unavailableCount)
+        guard metrics.revertedCount > 0 else { return unchecked }
+        return PluralPhrases.copiesRemoved(metrics.revertedCount) + " " + unchecked
     }
 
     var hasOutcomeIssues: Bool {
@@ -396,6 +418,17 @@ struct RunWorkspaceModel {
     var heroState: RunHeroState {
         switch context.status {
         case .idle:
+            if !context.canStartRun, let blocked = context.blockedSourceMessage {
+                return RunHeroState(
+                    title: String(localized: "Folder can't be reached", bundle: .module),
+                    message: blocked,
+                    badgeTitle: String(localized: "Not started", bundle: .module),
+                    badgeSymbol: "exclamationmark.triangle",
+                    heroSymbol: "eye",
+                    tone: .idle,
+                    primaryAction: .setup
+                )
+            }
             return RunHeroState(
                 title: context.canStartRun ? String(localized: "Preview the plan first", bundle: .module) : String(localized: "Choose your folders first", bundle: .module),
                 message: context.canStartRun
@@ -584,7 +617,7 @@ struct RunWorkspaceModel {
             // the message never says they were removed (D-FAA-113, D-FAA-197).
             return RunHeroState(
                 title: String(localized: "Undo not finished", bundle: .module),
-                message: PluralPhrases.copiesCouldNotBeChecked(outcomeMetrics.unavailableCount),
+                message: undoUnfinishedMessage,
                 badgeTitle: String(localized: "Needs attention", bundle: .module),
                 badgeSymbol: "exclamationmark.triangle.fill",
                 heroSymbol: "exclamationmark.triangle.fill",
@@ -617,7 +650,7 @@ struct RunWorkspaceModel {
         case .reverted:
             return RunHeroState(
                 title: String(localized: "Undo complete", bundle: .module),
-                message: String(localized: "Chronoframe removed the copies listed in that receipt. Copies changed since then were kept.", bundle: .module),
+                message: undoResultMessage,
                 badgeTitle: String(localized: "Undone", bundle: .module),
                 badgeSymbol: "arrow.uturn.backward.circle.fill",
                 heroSymbol: "arrow.uturn.backward.circle.fill",
@@ -707,6 +740,32 @@ struct RunWorkspaceModel {
         context.warningCount + max(context.errorCount, context.issueCount)
     }
 
+    /// Every count on the Run screen is written in full with the locale's
+    /// grouping separator, like the ticker (chronoframe-planning#133).
+    static func countText(_ value: Int, locale: Locale = .current) -> String {
+        value.formatted(.number.locale(locale))
+    }
+
+    var warningCountText: String { Self.countText(context.warningCount) }
+    var errorCountText: String { Self.countText(context.errorCount) }
+    var problemCountText: String { Self.countText(problemCount) }
+
+    /// Label under the ticker's "to copy" figure. "Found" counts photos and
+    /// videos, while the plan also counts the sidecar files copied with them,
+    /// so the label says how many of the files those are
+    /// (chronoframe-planning#135). Display only: the metrics are unchanged.
+    var toCopyTickerLabel: String { Self.toCopyTickerLabel(metrics: context.metrics) }
+
+    static func toCopyTickerLabel(metrics: RunMetrics, locale: Locale = .current, bundle: Bundle = .module) -> String {
+        let sidecars = min(max(0, metrics.plannedCompanionCount), metrics.plannedCount)
+        guard sidecars > 0 else { return AppLocalization.string("to copy", bundle: bundle) }
+        return AppLocalization.format(
+            "to copy, incl. %@",
+            PluralPhrases.sidecarFiles(sidecars, locale: locale, bundle: bundle),
+            bundle: bundle
+        )
+    }
+
     var issueSummaryValue: String {
         let warningCount = context.warningCount
         let errorCount = context.errorCount
@@ -720,24 +779,24 @@ struct RunWorkspaceModel {
         if warningCount > 0 {
             parts.append(warningCount == 1
                 ? String(localized: "1 warning", bundle: .module)
-                : String(localized: "\(String(warningCount)) warnings", bundle: .module))
+                : String(localized: "\(String(Self.countText(warningCount))) warnings", bundle: .module))
         }
         if errorCount > 0 {
             parts.append(errorCount == 1
                 ? String(localized: "1 error", bundle: .module)
-                : String(localized: "\(String(errorCount)) errors", bundle: .module))
+                : String(localized: "\(String(Self.countText(errorCount))) errors", bundle: .module))
         }
         if issueCount > 0 {
             parts.append(issueCount == 1
                 ? String(localized: "1 other problem", bundle: .module)
-                : String(localized: "\(String(issueCount)) other problems", bundle: .module))
+                : String(localized: "\(String(Self.countText(issueCount))) other problems", bundle: .module))
         }
         return parts.joined(separator: ", ")
     }
 
     /// Value of the hero's "Now" line. An empty or idle task reads as "Not started".
     var nowSummaryValue: String {
-        // The engine's "Revert complete" would contradict the hero (D-FAA-197).
+        // The engine's "Undo complete" would contradict the hero (D-FAA-197).
         if undoProblem != nil || (context.status == .reverted && outcomeMetrics.unavailableCount > 0) {
             return heroState.title
         }
@@ -797,7 +856,9 @@ struct RunWorkspaceModel {
         return String(localized: "\(String(formattedBytes(context.metrics.bytesCopied))) of \(String(formattedBytes(context.metrics.bytesTotal)))", bundle: .module)
     }
 
-    var throughputSummaryValue: String {
+    /// Value of the "Rate" line, or nil when there is nothing true to say:
+    /// no average is kept for a run that has ended (chronoframe-planning#134).
+    var throughputSummaryValue: String? {
         let speed = speedSummaryValue
         let eta = etaSummaryValue
         if speed == "—", eta == "—" {
@@ -810,8 +871,13 @@ struct RunWorkspaceModel {
                 return String(localized: "Needs attention", bundle: .module)
             case .finished, .nothingToCopy, .reverted, .reorganized:
                 return String(localized: "Done", bundle: .module)
-            default:
+            case .running where context.currentPhase == .copy && context.progress >= 1:
+                // Every file is done; the receipt is still being written.
+                return String(localized: "Finishing…", bundle: .module)
+            case .running, .preflighting:
                 return String(localized: "Starting…", bundle: .module)
+            case .idle, .dryRunFinished, .revertEmpty, .nothingToReorganize, .cancelled, .failed:
+                return nil
             }
         }
         if eta == "—" {
@@ -820,25 +886,52 @@ struct RunWorkspaceModel {
         return "\(speed) · \(eta)"
     }
 
-    var phaseEntries: [RunPhaseTimelineEntry] {
-        RunPhase.allCases.map { phase in
-            let state: RunPhaseTimelineEntry.State
-            guard let currentPhase = context.currentPhase else {
-                state = .pending
-                return RunPhaseTimelineEntry(phase: phase, state: state)
-            }
+    /// The stages a run of this kind goes through, in order. A copy never
+    /// enters undo or layout change, and those have one stage each.
+    private var runStages: [RunPhase] {
+        let planning: [RunPhase] = [.discovery, .sourceHashing, .destinationIndexing, .classification]
+        switch context.currentMode ?? .transfer {
+        case .preview: return planning
+        case .transfer: return planning + [.copy]
+        case .revert: return [.revert]
+        case .reorganize: return [.reorganize]
+        }
+    }
 
-            let currentIndex = RunPhase.allCases.firstIndex(of: currentPhase) ?? 0
-            let phaseIndex = RunPhase.allCases.firstIndex(of: phase) ?? 0
-            if phaseIndex < currentIndex {
+    /// Whether the run got all the way through. A failed or stopped run shows
+    /// where it stopped, and so does an undo that has to be repeated or that
+    /// removed nothing.
+    private var endedSuccessfully: Bool {
+        switch context.status {
+        case .dryRunFinished, .finished, .nothingToCopy, .revertEmpty, .reorganized, .nothingToReorganize:
+            return true
+        case .reverted:
+            return outcomeMetrics.unavailableCount == 0 && undoProblem != .nothingRemoved
+        case .idle, .preflighting, .running, .cancelled, .failed:
+            return false
+        }
+    }
+
+    var phaseEntries: [RunPhaseTimelineEntry] {
+        let order = RunPhase.allCases
+        let currentIndex = context.currentPhase.flatMap { order.firstIndex(of: $0) }
+        return runStages.map { phase in
+            let state: RunPhaseTimelineEntry.State
+            if endedSuccessfully {
                 state = .complete
-            } else if phase == currentPhase {
-                state = .current
+            } else if let currentIndex, let phaseIndex = order.firstIndex(of: phase), phaseIndex <= currentIndex {
+                state = phaseIndex < currentIndex ? .complete : .current
             } else {
                 state = .pending
             }
             return RunPhaseTimelineEntry(phase: phase, state: state)
         }
+    }
+
+    /// What VoiceOver reads for the stage strip.
+    var phaseStripAccessibilityValue: String {
+        let entries = phaseEntries
+        return TimelinePlurals.phasesComplete(entries.filter { $0.state == .complete }.count, of: entries.count)
     }
 
     var phaseStripTooltip: String {
@@ -873,6 +966,10 @@ struct RunWorkspaceModel {
     }
 
     var showsSourceLine: Bool { !worksOnlyInLibrary }
+
+    /// An undo copies nothing, so the copy counts would all read zero
+    /// (chronoframe-planning#121).
+    var showsCopyTiles: Bool { context.currentMode != .revert }
 
     var showsPreviewReview: Bool {
         context.status == .dryRunFinished
@@ -933,13 +1030,13 @@ struct RunWorkspaceModel {
         case .nothingToCopy:
             return String(localized: "Nothing needed copying.", bundle: .module)
         case .reverted where outcomeMetrics.unavailableCount > 0:
-            return PluralPhrases.copiesCouldNotBeChecked(outcomeMetrics.unavailableCount)
+            return undoUnfinishedMessage
         case .reverted where undoProblem == .nothingRemoved:
             return nothingRemovedMessage
         case .reverted where undoProblem == .alreadyGone:
             return copiesAlreadyGoneMessage
         case .reverted:
-            return String(localized: "Copies changed since the original copy were kept.", bundle: .module)
+            return undoResultMessage
         case .reorganized:
             return String(localized: "Files were moved into the chosen layout and a receipt was saved.", bundle: .module)
         case .nothingToReorganize:
@@ -963,28 +1060,28 @@ struct RunWorkspaceModel {
             RunMetricTileModel(
                 id: "ready-review",
                 title: String(localized: "Ready", bundle: .module),
-                value: abbreviated(summary.readyCount),
+                value: Self.countText(summary.readyCount),
                 caption: String(localized: "Ready to copy.", bundle: .module),
                 tone: .ready
             ),
             RunMetricTileModel(
                 id: "attention-review",
                 title: String(localized: "Needs Attention", bundle: .module),
-                value: abbreviated(summary.needsAttentionCount),
+                value: Self.countText(summary.needsAttentionCount),
                 caption: String(localized: "No date, an unsure date, or unreadable.", bundle: .module),
                 tone: summary.needsAttentionCount > 0 ? .warning : .success
             ),
             RunMetricTileModel(
                 id: "unknown-review",
                 title: String(localized: "No Date", bundle: .module),
-                value: abbreviated(summary.unknownDateCount),
+                value: Self.countText(summary.unknownDateCount),
                 caption: String(localized: "Go to the Unknown_Date folder unless you set a date.", bundle: .module),
                 tone: summary.unknownDateCount > 0 ? .warning : .success
             ),
             RunMetricTileModel(
                 id: "dupe-review",
                 title: String(localized: "Exact Copies", bundle: .module),
-                value: abbreviated(summary.duplicateCount),
+                value: Self.countText(summary.duplicateCount),
                 caption: String(localized: "Exact copies, set aside in the Duplicate folder.", bundle: .module),
                 tone: summary.duplicateCount > 0 ? .warning : .muted
             ),
@@ -996,42 +1093,42 @@ struct RunWorkspaceModel {
             RunMetricTileModel(
                 id: "discovered",
                 title: String(localized: "Found", bundle: .module),
-                value: abbreviated(context.metrics.discoveredCount),
+                value: Self.countText(context.metrics.discoveredCount),
                 caption: String(localized: "Photos and videos in your folders.", bundle: .module),
                 tone: .accent
             ),
             RunMetricTileModel(
                 id: "planned",
                 title: String(localized: "To Copy", bundle: .module),
-                value: abbreviated(context.metrics.plannedCount),
+                value: Self.countText(context.metrics.plannedCount),
                 caption: String(localized: "New files in the plan.", bundle: .module),
                 tone: .ready
             ),
             RunMetricTileModel(
                 id: "already",
                 title: String(localized: "Already There", bundle: .module),
-                value: abbreviated(context.metrics.alreadyInDestinationCount),
+                value: Self.countText(context.metrics.alreadyInDestinationCount),
                 caption: String(localized: "Skipped because the same file is already in the library.", bundle: .module),
                 tone: .success
             ),
             RunMetricTileModel(
                 id: "duplicates",
                 title: String(localized: "Exact Copies", bundle: .module),
-                value: abbreviated(context.metrics.duplicateCount),
+                value: Self.countText(context.metrics.duplicateCount),
                 caption: String(localized: "Set aside in the Duplicate folder.", bundle: .module),
                 tone: .warning
             ),
             RunMetricTileModel(
                 id: "issues",
                 title: String(localized: "Problems", bundle: .module),
-                value: abbreviated(problemCount),
+                value: Self.countText(problemCount),
                 caption: String(localized: "Warnings and files that could not be copied or checked.", bundle: .module),
                 tone: issueTone
             ),
             RunMetricTileModel(
                 id: "copied",
                 title: String(localized: "Copied", bundle: .module),
-                value: abbreviated(context.metrics.copiedCount),
+                value: Self.countText(context.metrics.copiedCount),
                 caption: String(localized: "Files copied so far.", bundle: .module),
                 tone: .success
             ),
@@ -1062,7 +1159,7 @@ struct RunWorkspaceModel {
         case 1:
             return String(localized: "Only the latest warning or error is listed here.", bundle: .module)
         default:
-            return String(localized: "Only the latest \(String(listed)) warnings and errors are listed here.", bundle: .module)
+            return String(localized: "Only the latest \(String(Self.countText(listed))) warnings and errors are listed here.", bundle: .module)
         }
     }
 
@@ -1090,10 +1187,10 @@ struct RunWorkspaceModel {
             return String(localized: "Overview", bundle: .module)
         case .review:
             let count = context.previewReviewSummary.needsAttentionCount
-            return count > 0 ? String(localized: "Review (\(String(count)))", bundle: .module) : String(localized: "Review", bundle: .module)
+            return count > 0 ? String(localized: "Review (\(String(Self.countText(count))))", bundle: .module) : String(localized: "Review", bundle: .module)
         case .issues:
             let count = problemCount
-            return count > 0 ? String(localized: "Problems (\(String(count)))", bundle: .module) : String(localized: "Problems", bundle: .module)
+            return count > 0 ? String(localized: "Problems (\(String(Self.countText(count))))", bundle: .module) : String(localized: "Problems", bundle: .module)
         case .console:
             return String(localized: "Activity", bundle: .module)
         }
@@ -1130,16 +1227,6 @@ struct RunWorkspaceModel {
             return .warning
         }
         return .muted
-    }
-
-    private func abbreviated(_ value: Int) -> String {
-        if value >= 1_000_000 {
-            return String(format: "%.1fM", Double(value) / 1_000_000)
-        }
-        if value >= 1_000 {
-            return String(format: "%.1fK", Double(value) / 1_000)
-        }
-        return "\(value)"
     }
 
     private func formattedETA(_ eta: Double?) -> String {

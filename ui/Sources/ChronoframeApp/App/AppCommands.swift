@@ -54,6 +54,7 @@ struct AppCommands: Commands {
                 appState.refreshProfiles()
             }
             .keyboardShortcut("p", modifiers: [.command, .shift])
+            .disabled(runSessionStore.isRunning || runSessionStore.isCancelling)
         }
 
         CommandMenu("Organize") {
@@ -66,7 +67,7 @@ struct AppCommands: Commands {
                 Task { await appState.startPreview() }
             }
             .keyboardShortcut("r", modifiers: [.command])
-            .disabled(!isOrganizeSelected || !canStartRun || runSessionStore.isRunning)
+            .disabled(!isOrganizeSelected || !appState.canStartSetupRun || runSessionStore.isRunning)
 
             Button(LocalizedStringKey(Self.startCopyingCommandTitle)) {
                 Task { await appState.startTransfer() }
@@ -74,7 +75,7 @@ struct AppCommands: Commands {
             .keyboardShortcut(.return, modifiers: [.command])
             .disabled(!Self.canStartCopyingCommand(
                 isOrganizeSelected: isOrganizeSelected,
-                canStartRun: canStartRun,
+                canStartRun: appState.canStartRun,
                 runStatus: runSessionStore.status,
                 isRunning: runSessionStore.isRunning,
                 isCancelling: runSessionStore.isCancelling,
@@ -154,10 +155,6 @@ struct AppCommands: Commands {
     /// is currently viewing Deduplicate, Verify, or another sidebar tab (CF-47).
     static func stopOrganizeRun(for appState: AppState) {
         appState.cancelOrganizeRun()
-    }
-
-    private var canStartRun: Bool {
-        setupStore.usingProfile || (!setupStore.sourcePath.isEmpty && !setupStore.destinationPath.isEmpty)
     }
 
     private var isOrganizeSelected: Bool {

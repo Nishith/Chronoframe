@@ -315,7 +315,7 @@ struct RunHistoryView: View {
                 ? String(localized: "Choose a destination in Organize › Choose Folders, then a preview will create the first report here.", bundle: .module)
                 : String(localized: "Start a preview or copy to build the first entries in this archive.", bundle: .module)
         }
-        return PluralPhrases.historySummary(reports: historyStore.entries.count, folders: historyStore.transferredSources.count)
+        return PluralPhrases.historySummary(reports: historyStore.entries.count, folders: historyStore.reusableSources.count)
     }
 
     // MARK: - Hero strip (P1.3)
@@ -509,7 +509,7 @@ struct RunHistoryView: View {
         VStack(alignment: .leading, spacing: DesignTokens.Spacing.sm) {
             SectionHeading(
                 title: "Undo Center",
-                message: "Recent copies that have a recovery receipt."
+                message: "Recent copies, duplicate cleanups, and reorganizes that have a recovery receipt."
             )
 
             let receipts = filteredRecoveryReceipts
@@ -558,7 +558,7 @@ struct RunHistoryView: View {
                 .frame(width: 20)
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(recoveryTitle(for: entry))
+                Text(Self.recoveryTitle(for: entry))
                     .font(.subheadline.weight(.semibold))
                 Text("\(entry.createdAt.formatted(date: .abbreviated, time: .shortened)) · \(entry.relativePath)")
                     .font(.caption)
@@ -568,11 +568,13 @@ struct RunHistoryView: View {
 
             Spacer(minLength: DesignTokens.Spacing.md)
 
-            Button(Self.confirmationActionLabel(for: entry)) {
-                pendingRevertEntry = entry
+            if Self.offersUndo(for: entry) {
+                Button(Self.confirmationActionLabel(for: entry)) {
+                    pendingRevertEntry = entry
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
         }
         .padding(.vertical, DesignTokens.Spacing.sm)
     }
@@ -588,8 +590,15 @@ struct RunHistoryView: View {
         }
     }
 
-    private func recoveryTitle(for entry: RunHistoryEntry) -> String {
+    /// A cleanup whose files are all back has nothing left to undo.
+    static func offersUndo(for entry: RunHistoryEntry) -> Bool {
+        entry.restoredAt == nil
+    }
+
+    static func recoveryTitle(for entry: RunHistoryEntry) -> String {
         switch entry.kind {
+        case .dedupeAuditReceipt where entry.restoredAt != nil:
+            return String(localized: "Duplicate cleanup was restored", bundle: .module)
         case .dedupeAuditReceipt:
             return String(localized: "Duplicate cleanup can be restored", bundle: .module)
         case .reorganizeAuditReceipt:
@@ -608,7 +617,7 @@ struct RunHistoryView: View {
                 message: "Folders from completed copies into this destination."
             )
 
-            if historyStore.transferredSources.isEmpty {
+            if historyStore.reusableSources.isEmpty {
                 if historyUnavailable {
                     unavailableHistoryState
                 } else {
@@ -621,7 +630,7 @@ struct RunHistoryView: View {
             } else {
                 DarkroomPanel(variant: .panel) {
                     VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(historyStore.transferredSources.enumerated()), id: \.element.id) { index, record in
+                        ForEach(Array(historyStore.reusableSources.enumerated()), id: \.element.id) { index, record in
                             if index != 0 {
                                 Rectangle()
                                     .fill(DesignTokens.ColorSystem.hairline)
@@ -882,7 +891,8 @@ struct RunHistoryView: View {
                 ShareLink(item: RunArtifactShare.fileURL(for: entry)) {
                     Text("Share…")
                 }
-                if entry.kind == .auditReceipt || entry.kind == .dedupeAuditReceipt || entry.kind == .reorganizeAuditReceipt {
+                if Self.offersUndo(for: entry),
+                   entry.kind == .auditReceipt || entry.kind == .dedupeAuditReceipt || entry.kind == .reorganizeAuditReceipt {
                     Divider()
                     Button("Undo…") {
                         pendingRevertEntry = entry
@@ -1153,10 +1163,12 @@ struct ReceiptDetailSheet: View {
 
                     Spacer()
 
-                    Button("Undo…") {
-                        showingRevertConfirmation = true
+                    if RunHistoryView.offersUndo(for: entry) {
+                        Button("Undo…") {
+                            showingRevertConfirmation = true
+                        }
+                        .buttonStyle(.borderedProminent)
                     }
-                    .buttonStyle(.borderedProminent)
                 }
                 .padding(.top, 12)
             }

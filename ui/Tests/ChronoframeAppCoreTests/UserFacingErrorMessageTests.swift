@@ -163,7 +163,7 @@ final class UserFacingErrorMessageTests: XCTestCase {
             (OrganizerEngineError.destinationMissing, "Choose a destination folder"),
             (DroppedItemStagerError.noItems, "Drag files or folders from Finder"),
             (RevertExecutorError.receiptNotFound(path: "/tmp/missing.json"), "could not be found"),
-            (RevertExecutorError.receiptUnreadable(path: "/tmp/receipt.json", reason: "permission denied"), "could not open this revert receipt"),
+            (RevertExecutorError.receiptUnreadable(path: "/tmp/receipt.json", reason: "permission denied"), "could not open this undo receipt"),
             (ReorganizeExecutorError.destinationNotADirectory(path: "/tmp/file.jpg"), "not a folder"),
             (OrganizerDatabaseError.databaseClosed, "lost access to its transfer queue"),
         ]
@@ -254,12 +254,12 @@ final class UserFacingErrorMessageTests: XCTestCase {
             (
                 "Receipt not found: /Volumes/Archive/.organize_logs/audit_receipt.json",
                 .error,
-                ["selected revert receipt could not be found"]
+                ["selected undo receipt could not be found"]
             ),
             (
                 "Invalid receipt: Malformed JSON at line 1",
                 .error,
-                ["could not read this revert receipt", "Malformed JSON"]
+                ["could not read this undo receipt", "Malformed JSON"]
             ),
             (
                 "Could not remove /Volumes/Archive/IMG_0001.JPG: Permission denied",

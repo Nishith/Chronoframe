@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 import XCTest
 @testable import ChronoframeAppCore
 @testable import ChronoframeCore
@@ -397,6 +398,7 @@ final class PreviewReviewBatchTests: XCTestCase {
         XCTAssertEqual(result.removed, 3)
         // Whole-item snapshots: the stripped issue and the old source come back.
         XCTAssertEqual(store.items, items)
+        XCTAssertFalse(store.rowsAreOutOfDate, "the rows follow the database, so editing goes on")
         XCTAssertTrue(store.isStale)
         XCTAssertNil(store.batchMessage)
     }
@@ -449,6 +451,114 @@ final class PreviewReviewBatchTests: XCTestCase {
         XCTAssertEqual(store.items, rebuilt)
         XCTAssertEqual(try overrideCount(), 0)
         XCTAssertNil(store.lastBatch)
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testUndoAfterARebuildTakesNoSecondCorrectionUntilTheNextRebuild() async throws {
+        let items = makeItems(2)
+        let store = try await makeLoadedStore(items)
+        _ = try await apply(store, .shift(seconds: 7_200))
+        // The rebuilt preview is planned with the correction, so its rows hold the corrected dates.
+        let artifact = try writeArtifact(store.items)
+        await store.load(artifactPath: artifact, destinationRoot: tempDir.path)
+        XCTAssertFalse(store.rowsAreOutOfDate)
+        _ = try await undoNewest(store)
+        XCTAssertTrue(store.rowsAreOutOfDate)
+
+        let second = BatchClockCorrection.shift(seconds: -7_200)
+        let result = await store.applyBatch(preview(store, second), correction: second)
+
+        XCTAssertNil(result, "the rows still show the undone dates, so nothing may be computed from them")
+        XCTAssertNotNil(store.batchMessage)
+        XCTAssertEqual(try overrideCount(), 0)
+        XCTAssertTrue(try ledger().isEmpty)
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testUndoAfterARelaunchRefusesRowEditsUntilARebuiltPreviewIsLoaded() async throws {
+        var items = makeItems(2)
+        items[0].eventSuggestion = EventSuggestion(
+            groupID: "g1", suggestedName: "Trip", source: .sourceFolder, confidence: .high
+        )
+        items[1].issues = [.conflictingDates]
+        items[1].alternativeDate = DateReviewAlternative(date: baseDate, source: .filename)
+        let first = try await makeLoadedStore(items)
+        _ = try await apply(first, .shift(seconds: 7_200))
+        // A new launch: the preview shows the corrected dates and the store remembers nothing.
+        var corrected = first.items
+        corrected[1].issues = [.conflictingDates]
+        corrected[1].alternativeDate = items[1].alternativeDate
+        let store = try await makeLoadedStore(corrected)
+        _ = try await undoNewest(store)
+        XCTAssertTrue(store.rowsAreOutOfDate)
+
+        await store.saveRowEdit(for: store.items[0], pickedDay: baseDate.addingTimeInterval(400_000), eventName: "Trip")
+        await store.saveOverride(for: store.items[0], captureDate: store.items[0].resolvedDate, eventName: nil)
+        await store.acceptSuggestion(for: store.items[0])
+        await store.acceptVisibleSuggestions()
+        await store.keepCurrentDate(for: store.items[1])
+        await store.drainPendingPersists()
+
+        XCTAssertEqual(try overrideCount(), 0, "no row edit may write a date the undo removed")
+        XCTAssertEqual(store.items, corrected)
+        XCTAssertTrue(store.isStale)
+
+        // Leaving and returning to the Run view reads the same artifact: still out of date.
+        await store.load(artifactPath: artifactURL.path, destinationRoot: tempDir.path)
+        await store.acceptSuggestion(for: store.items[0])
+        XCTAssertEqual(try overrideCount(), 0)
+
+        // A rebuilt preview lifts it.
+        _ = try writeArtifact(items)
+        await store.load(artifactPath: artifactURL.path, destinationRoot: tempDir.path)
+        XCTAssertFalse(store.rowsAreOutOfDate)
+        _ = try await apply(store, .shift(seconds: 60))
+        XCTAssertEqual(try overrideCount(), 2)
+    }
+
+    func testTheUndoButtonReportsWhatItDidUntilTheNextRebuild() async throws {
+        let items = makeItems(2)
+        let store = try await makeLoadedStore(items)
+        _ = try await apply(store, .shift(seconds: 7_200))
+        XCTAssertEqual(store.batchNotice, .applied(count: 2))
+
+        let undone = try await undoNewest(store)
+        XCTAssertEqual(store.batchNotice, .undone(undone))
+
+        var rebuilt = items
+        rebuilt[0].resolvedDate = baseDate.addingTimeInterval(500_000)
+        _ = try writeArtifact(rebuilt)
+        await store.load(artifactPath: artifactURL.path, destinationRoot: tempDir.path)
+        XCTAssertNil(store.batchNotice)
+    }
+
+    func testSavingOnlyANewDateLeavesTheSuggestedEventNameUnaccepted() async throws {
+        var items = makeItems(1)
+        items[0].eventSuggestion = EventSuggestion(
+            groupID: "g1", suggestedName: "Trip", source: .sourceFolder, confidence: .high
+        )
+        let store = try await makeLoadedStore(items)
+        let otherDay = try XCTUnwrap(ISO8601DateFormatter().date(from: "2020-02-02T00:00:00Z"))
+
+        // The Event field is pre-filled with the suggestion, and Save passes what it holds.
+        await store.saveRowEdit(for: store.items[0], pickedDay: otherDay, eventName: "Trip")
+
+        XCTAssertEqual(try savedOverride(items[0])?.captureDate, otherDay)
+        XCTAssertNil(try savedOverride(items[0])?.eventName)
+        XCTAssertNil(store.items[0].acceptedEventName)
+
+        // A typed name is saved.
+        await store.saveRowEdit(for: store.items[0], pickedDay: otherDay, eventName: "Beach")
+        XCTAssertEqual(try savedOverride(items[0])?.eventName, "Beach")
+
+        // With a name already accepted, changing the field to the suggestion is a choice.
+        await store.saveRowEdit(for: store.items[0], pickedDay: otherDay, eventName: "Trip")
+        XCTAssertEqual(try savedOverride(items[0])?.eventName, "Trip")
+
+        // And an accepted name survives a later date-only save.
+        let laterDay = otherDay.addingTimeInterval(86_400)
+        await store.saveRowEdit(for: store.items[0], pickedDay: laterDay, eventName: "Trip")
+        XCTAssertEqual(try savedOverride(items[0])?.eventName, "Trip")
     }
 
     func testUndoOnlyTargetsTheNewestBatch() async throws {
@@ -779,6 +889,358 @@ final class PreviewReviewBatchTests: XCTestCase {
         XCTAssertFalse(manager.canUndo, "⌘Z must not offer to undo a batch already undone with the button")
         XCTAssertFalse(manager.canRedo)
         XCTAssertTrue(try ledger().isEmpty)
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testTheButtonUndoDropsRowEditStepsThatHoldTheUndoneDate() throws {
+        let items = itemsWithSuggestions(2)
+        let store = try makeLoadedStoreSynchronously(items)
+        let manager = UndoManager()
+        store.undoManager = manager
+        let batchPreview = preview(store, .shift(seconds: 7_200))
+        _ = runAsync { await store.applyBatch(batchPreview, correction: .shift(seconds: 7_200)) }
+        // A row edit on a corrected row: its Undo step holds the corrected date.
+        _ = runAsync { await store.acceptSuggestion(for: store.items[0]) }
+        _ = runAsync { await store.undoLastBatch() }
+        XCTAssertNil(try savedOverride(items[0])?.captureDate)
+
+        manager.undo()
+        _ = runAsync { await store.drainPendingPersists() }
+
+        XCTAssertNil(try savedOverride(items[0])?.captureDate, "the undone correction came back")
+        XCTAssertEqual(store.items[0].dateSource, .photoMetadata)
+        XCTAssertFalse(manager.canUndo)
+        XCTAssertFalse(manager.canRedo)
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testAnUndoThatCannotUpdateTheRowsWithdrawsTheEditMenuRedo() throws {
+        let store = try makeLoadedStoreSynchronously(makeItems(2))
+        let manager = UndoManager()
+        store.undoManager = manager
+        let first = preview(store, .shift(seconds: 7_200))
+        _ = runAsync { await store.applyBatch(first, correction: .shift(seconds: 7_200)) }
+        // Rebuild: the next preview is planned with the first correction.
+        let artifact = try writeArtifact(store.items)
+        let root = tempDir.path
+        _ = runAsync { await store.load(artifactPath: artifact, destinationRoot: root) }
+        let second = preview(store, .shift(seconds: 60))
+        _ = runAsync { await store.applyBatch(second, correction: .shift(seconds: 60)) }
+        manager.undo()
+        _ = runAsync { await store.drainPendingPersists() }
+        XCTAssertTrue(manager.canRedo)
+
+        // The first batch is older than this preview, so its undo cannot update the rows.
+        _ = runAsync { await store.undoLastBatch() }
+
+        XCTAssertFalse(manager.canRedo, "Redo would write dates computed with the undone correction")
+        XCTAssertFalse(manager.canUndo)
+        XCTAssertTrue(try ledger().isEmpty)
+        XCTAssertEqual(try overrideCount(), 0)
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testARedoThatLandsOnAReplacedPreviewKeepsTheCopyGateClosed() throws {
+        let items = makeItems(2)
+        let store = try makeLoadedStoreSynchronously(items)
+        let manager = UndoManager()
+        store.undoManager = manager
+        let batchPreview = preview(store, .shift(seconds: 7_200))
+        _ = runAsync { await store.applyBatch(batchPreview, correction: .shift(seconds: 7_200)) }
+        manager.undo()
+        _ = runAsync { await store.drainPendingPersists() }
+
+        // Another preview of the same destination, read while the redo is still being written.
+        let replacement = tempDir.appendingPathComponent("preview_review_next.jsonl")
+        try FileManager.default.copyItem(at: artifactURL, to: replacement)
+        let lock = try lockDatabase()
+        manager.redo()
+        let loaded = expectation(description: "replacement loaded")
+        let root = tempDir.path
+        Task { @MainActor in
+            await store.load(artifactPath: replacement.path, destinationRoot: root)
+            loaded.fulfill()
+        }
+        _ = runAsync {
+            while store.artifactPath != replacement.path { try? await Task.sleep(nanoseconds: 5_000_000) }
+        }
+        unlockDatabase(lock)
+        wait(for: [loaded], timeout: 10)
+        _ = runAsync { await store.drainPendingPersists() }
+
+        XCTAssertEqual(try overrideCount(), 2, "the redo was written")
+        XCTAssertEqual(store.items, items, "the replacement preview does not show it")
+        XCTAssertTrue(store.isStale, "so nothing may be copied from it")
+        XCTAssertTrue(store.rowsAreOutOfDate, "nor corrected from it")
+        XCTAssertNotNil(store.lastBatch)
+    }
+
+    func testEditMenuUndoAndRedoReportWhatTheyDid() throws {
+        let store = try makeLoadedStoreSynchronously(makeItems(2))
+        let manager = UndoManager()
+        store.undoManager = manager
+        let batchPreview = preview(store, .shift(seconds: 7_200))
+        _ = runAsync { await store.applyBatch(batchPreview, correction: .shift(seconds: 7_200)) }
+        XCTAssertEqual(store.batchNotice, .applied(count: 2))
+
+        manager.undo()
+        _ = runAsync { await store.drainPendingPersists() }
+        XCTAssertEqual(
+            store.batchNotice,
+            .undone(ReviewOverrideBatchUndoResult(restored: 0, removed: 2, keptBecauseChanged: 0))
+        )
+
+        manager.redo()
+        _ = runAsync {
+            for _ in 0..<500 where store.batchNotice != .applied(count: 2) {
+                try? await Task.sleep(nanoseconds: 5_000_000)
+            }
+        }
+        XCTAssertEqual(store.batchNotice, .applied(count: 2))
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testARedoChosenWhileTheUndoIsStillBeingWrittenCanBeUndoneOnScreen() throws {
+        let items = makeItems(2)
+        let store = try makeLoadedStoreSynchronously(items)
+        let manager = UndoManager()
+        store.undoManager = manager
+        let batchPreview = preview(store, .shift(seconds: 7_200))
+        _ = runAsync { await store.applyBatch(batchPreview, correction: .shift(seconds: 7_200)) }
+
+        // Nothing runs between these two, so the undo write has not landed yet.
+        manager.undo()
+        manager.redo()
+        _ = runAsync {
+            for _ in 0..<500 where store.batchNotice != .applied(count: 2) || store.isBatchWorkPending {
+                try? await Task.sleep(nanoseconds: 5_000_000)
+            }
+        }
+        XCTAssertEqual(try overrideCount(), 2, "the redo was written")
+
+        _ = runAsync { await store.undoLastBatch() }
+
+        XCTAssertEqual(try overrideCount(), 0)
+        XCTAssertEqual(store.items, items, "the screen shows the dates that are saved")
+        XCTAssertFalse(store.rowsAreOutOfDate)
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testAcceptVisibleEventsDoesNotWriteBackDatesUndoneWhileItRuns() async throws {
+        let store = try await makeLoadedStore(itemsWithSuggestions(3))
+        store.filter = .all
+        _ = try await apply(store, .shift(seconds: 7_200))
+
+        let lock = try lockDatabase()
+        let accepting = Task { await store.acceptVisibleSuggestions() }
+        await waitUntil { store.hasPendingWrites }
+        let undoing = Task { await store.undoLastBatch() }
+        await waitUntil { store.isBatchWorkPending }
+        unlockDatabase(lock)
+        await accepting.value
+        _ = await undoing.value
+        await store.drainPendingPersists()
+
+        let saved = try withDatabase { try $0.loadReviewOverrides() }
+        XCTAssertEqual(saved.filter { $0.captureDate != nil }.count, 0, "the undone dates were written back")
+        XCTAssertEqual(saved.compactMap(\.eventName), ["Trip", "Trip", "Trip"])
+        XCTAssertEqual(store.items.map(\.dateSource), [.photoMetadata, .photoMetadata, .photoMetadata])
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testAcceptVisibleEventsKeepsACorrectionAppliedWhileItRuns() async throws {
+        let store = try await makeLoadedStore(itemsWithSuggestions(3))
+        store.filter = .all
+        let batchPreview = preview(store, .shift(seconds: 7_200))
+
+        let lock = try lockExistingDatabase()
+        let accepting = Task { await store.acceptVisibleSuggestions() }
+        await waitUntil { store.hasPendingWrites }
+        let applying = Task { await store.applyBatch(batchPreview, correction: .shift(seconds: 7_200)) }
+        await waitUntil { store.isBatchWorkPending }
+        unlockDatabase(lock)
+        await accepting.value
+        _ = await applying.value
+        await store.drainPendingPersists()
+
+        for row in store.items {
+            XCTAssertEqual(row.dateSource, .userOverride)
+            let saved = try savedOverride(row)
+            XCTAssertEqual(saved?.captureDate, row.resolvedDate, "the correction was erased from the database")
+            XCTAssertEqual(saved?.bucketTimeZoneOffsetSeconds, 19_800)
+            XCTAssertEqual(saved?.eventName, "Trip")
+        }
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testAcceptEventDuringAnUndoUsesTheUndoneRow() async throws {
+        let items = itemsWithSuggestions(2)
+        let store = try await makeLoadedStore(items)
+        _ = try await apply(store, .shift(seconds: 7_200))
+        let corrected = store.items[0]
+
+        let lock = try lockDatabase()
+        let undoing = Task { await store.undoLastBatch() }
+        await waitUntil { store.isBatchWorkPending }
+        let accepting = Task { await store.acceptSuggestion(for: corrected) }
+        await settle()
+        unlockDatabase(lock)
+        _ = await undoing.value
+        await accepting.value
+        await store.drainPendingPersists()
+
+        XCTAssertNil(try savedOverride(items[0])?.captureDate, "the undone date was written back")
+        XCTAssertEqual(try savedOverride(items[0])?.eventName, "Trip")
+        XCTAssertEqual(store.items[0].dateSource, .photoMetadata)
+        XCTAssertEqual(store.items[0].resolvedDate, items[0].resolvedDate)
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testRowSaveDuringAnUndoDoesNotWriteTheUndoneDateBack() async throws {
+        let items = makeItems(2)
+        let store = try await makeLoadedStore(items)
+        _ = try await apply(store, .shift(seconds: 7_200))
+        let corrected = store.items[0]
+
+        let lock = try lockDatabase()
+        let undoing = Task { await store.undoLastBatch() }
+        await waitUntil { store.isBatchWorkPending }
+        let saving = Task { await store.saveRowEdit(for: corrected, pickedDay: self.baseDate, eventName: "Beach") }
+        await settle()
+        unlockDatabase(lock)
+        _ = await undoing.value
+        await saving.value
+        await store.drainPendingPersists()
+
+        let saved = try savedOverride(items[0])
+        XCTAssertNotEqual(saved?.captureDate, corrected.resolvedDate, "the undone date was written back")
+        // What Save does on an uncorrected row: it writes the picked day.
+        XCTAssertEqual(saved?.captureDate, ReviewDateDay.utcMidnight(of: baseDate, in: TimeZone(secondsFromGMT: 0)!))
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testKeepThisDateDuringACorrectionDoesNotEraseIt() async throws {
+        var items = makeItems(2)
+        items[0].issues = [.conflictingDates]
+        items[0].alternativeDate = DateReviewAlternative(date: baseDate, source: .filename)
+        let store = try await makeLoadedStore(items)
+        let batchPreview = preview(store, .shift(seconds: 7_200))
+        let conflicting = store.items[0]
+
+        let lock = try lockExistingDatabase()
+        let applying = Task { await store.applyBatch(batchPreview, correction: .shift(seconds: 7_200)) }
+        await waitUntil { store.isBatchWorkPending }
+        let keeping = Task { await store.keepCurrentDate(for: conflicting) }
+        await settle()
+        unlockDatabase(lock)
+        _ = await applying.value
+        await keeping.value
+        await store.drainPendingPersists()
+
+        XCTAssertEqual(try savedOverride(items[0])?.captureDate, store.items[0].resolvedDate)
+        XCTAssertEqual(try savedOverride(items[0])?.bucketTimeZoneOffsetSeconds, 19_800)
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testSavingACorrectedDateWhileTheCorrectionIsBeingWrittenKeepsItsOffset() async throws {
+        let items = makeItems(2)
+        let store = try await makeLoadedStore(items)
+        let batchPreview = preview(store, .shift(seconds: 7_200))
+        let newDate = try XCTUnwrap(items[0].resolvedDate).addingTimeInterval(7_200)
+
+        let lock = try lockExistingDatabase()
+        let applying = Task { await store.applyBatch(batchPreview, correction: .shift(seconds: 7_200)) }
+        await waitUntil { store.isBatchWorkPending }
+        let saving = Task { await store.saveOverride(for: items[0], captureDate: newDate, eventName: "Beach") }
+        await settle()
+        unlockDatabase(lock)
+        _ = await applying.value
+        await saving.value
+        await store.drainPendingPersists()
+
+        XCTAssertEqual(try savedOverride(items[0])?.bucketTimeZoneOffsetSeconds, 19_800)
+        XCTAssertEqual(store.items[0].bucketTimeZoneOffsetSeconds, 19_800)
+    }
+
+    // AGENTS-INVARIANT: 36
+    func testARowEditStillWaitingWhenAnotherPreviewLoadsIsDropped() async throws {
+        let items = makeItems(2)
+        let store = try await makeLoadedStore(items)
+        let batchPreview = preview(store, .shift(seconds: 7_200))
+        let otherRoot = tempDir.appendingPathComponent("other", isDirectory: true)
+        try FileManager.default.createDirectory(at: otherRoot, withIntermediateDirectories: true)
+        let otherArtifact = otherRoot.appendingPathComponent("preview_review_other.jsonl")
+        try FileManager.default.copyItem(at: artifactURL, to: otherArtifact)
+
+        let lock = try lockExistingDatabase()
+        let applying = Task { await store.applyBatch(batchPreview, correction: .shift(seconds: 7_200)) }
+        await waitUntil { store.isBatchWorkPending }
+        let saving = Task { await store.saveOverride(for: items[0], captureDate: self.baseDate, eventName: nil) }
+        await settle()
+        let loading = Task { await store.load(artifactPath: otherArtifact.path, destinationRoot: otherRoot.path) }
+        await waitUntil { store.destinationRoot == otherRoot.path }
+        unlockDatabase(lock)
+        _ = await applying.value
+        await saving.value
+        await loading.value
+        await store.drainPendingPersists()
+
+        XCTAssertFalse(
+            FileManager.default.fileExists(
+                atPath: otherRoot.appendingPathComponent(EngineArtifactLayout.chronoframeDefault.queueDatabaseFilename).path
+            ),
+            "an edit made on one preview was written to another destination"
+        )
+        XCTAssertEqual(store.items, items)
+    }
+
+    /// Creates the database first: the store cannot open a locked file that has
+    /// no tables yet, so its write would fail instead of waiting.
+    private func lockExistingDatabase() throws -> OpaquePointer {
+        try withDatabase { _ in }
+        return try lockDatabase()
+    }
+
+    private func itemsWithSuggestions(_ count: Int) -> [PreviewReviewItem] {
+        var items = makeItems(count)
+        for index in items.indices {
+            items[index].eventSuggestion = EventSuggestion(
+                groupID: "g", suggestedName: "Trip", source: .sourceFolder, confidence: .high
+            )
+        }
+        return items
+    }
+
+    private func waitUntil(
+        _ condition: @MainActor () -> Bool,
+        file: StaticString = #filePath,
+        line: UInt = #line
+    ) async {
+        for _ in 0..<1_000 {
+            if condition() { break }
+            try? await Task.sleep(nanoseconds: 2_000_000)
+        }
+        XCTAssertTrue(condition(), "timed out", file: file, line: line)
+    }
+
+    /// Lets a task just created run up to its first wait.
+    private func settle() async {
+        try? await Task.sleep(nanoseconds: 50_000_000)
+    }
+
+    /// Holds the database's write lock, so a queued batch write waits until it is released.
+    private func lockDatabase() throws -> OpaquePointer {
+        var handle: OpaquePointer?
+        let path = tempDir.appendingPathComponent(EngineArtifactLayout.chronoframeDefault.queueDatabaseFilename).path
+        XCTAssertEqual(sqlite3_open(path, &handle), SQLITE_OK)
+        let database = try XCTUnwrap(handle)
+        XCTAssertEqual(sqlite3_exec(database, "BEGIN IMMEDIATE", nil, nil, nil), SQLITE_OK)
+        return database
+    }
+
+    private func unlockDatabase(_ database: OpaquePointer) {
+        XCTAssertEqual(sqlite3_exec(database, "COMMIT", nil, nil, nil), SQLITE_OK)
+        sqlite3_close(database)
     }
 
     // MARK: - Synchronous helpers (undo manager tests)

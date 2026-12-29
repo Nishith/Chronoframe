@@ -55,7 +55,7 @@ Use a second, empty folder as the destination, for example `~/Desktop/Sample Lib
    - **Look-alikes**: `IMG_0115` and `IMG_0116`.
 
    Files you remove go to the Trash, and History can undo the removal.
-7. **Undo.** In **History**, choose the copy from step 3 and click **Undo This Copy…**. Chronoframe removes only files whose contents still match the receipt. If you ran step 5 and did not run `restore`, it leaves the changed file where it is.
+7. **Undo.** In **History**, find the copy from step 3 in the **Undo Center**, click **Undo** and confirm. Chronoframe removes only files whose contents still match the receipt. If you ran step 5 and did not run `restore`, it leaves the changed file where it is.
 
 ## How this was checked
 

@@ -25,6 +25,10 @@ final class PluralPhraseTests: XCTestCase {
         XCTAssertEqual(PluralPhrases.copies(3), "3 copies")
         XCTAssertEqual(PluralPhrases.months(1), "1 month")
         XCTAssertEqual(PluralPhrases.months(12), "12 months")
+        XCTAssertEqual(PluralPhrases.days(1), "1 day")
+        XCTAssertEqual(PluralPhrases.days(29), "29 days")
+        XCTAssertEqual(PluralPhrases.years(1), "1 year")
+        XCTAssertEqual(PluralPhrases.years(2), "2 years")
         XCTAssertEqual(PluralPhrases.workers(1), "1 worker")
         XCTAssertEqual(PluralPhrases.workers(8), "8 workers")
     }
@@ -219,6 +223,10 @@ final class PluralPhraseTests: XCTestCase {
         XCTAssertEqual(PluralPhrases.copies(2, bundle: de), "2 Kopien")
         XCTAssertEqual(PluralPhrases.months(1, bundle: de), "1 Monat")
         XCTAssertEqual(PluralPhrases.months(2, bundle: de), "2 Monate")
+        XCTAssertEqual(PluralPhrases.days(1, bundle: de), "1 Tag")
+        XCTAssertEqual(PluralPhrases.days(2, bundle: de), "2 Tage")
+        XCTAssertEqual(PluralPhrases.years(1, bundle: de), "1 Jahr")
+        XCTAssertEqual(PluralPhrases.years(2, bundle: de), "2 Jahre")
         XCTAssertEqual(PluralPhrases.workers(1, bundle: de), "1 Arbeits-Thread")
         XCTAssertEqual(PluralPhrases.workers(4, bundle: de), "4 Arbeits-Threads")
         XCTAssertEqual(

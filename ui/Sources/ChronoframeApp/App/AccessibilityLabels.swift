@@ -1,3 +1,6 @@
+#if canImport(ChronoframeAppCore)
+import ChronoframeAppCore
+#endif
 import Foundation
 
 /// Centralized accessibility labels and hints for elements whose spoken
@@ -17,4 +20,21 @@ enum AccessibilityLabels {
     /// Hint that points VoiceOver/keyboard users at the equivalent button, since
     /// the drop target itself cannot be activated from the keyboard.
     static let dropZoneHint = String(localized: "Or use the Add Folders button to pick folders", bundle: .module)
+
+    // MARK: - Sidebar
+
+    /// Label for a sidebar destination button. It always names the destination;
+    /// while its work runs, it says so in place of the subtitle, because the
+    /// spinner itself is hidden from accessibility.
+    static func sidebarDestination(
+        _ destination: SidebarDestination,
+        isWorking: Bool,
+        bundle: Bundle = .module
+    ) -> String {
+        let title = AppLocalization.string(destination.title, bundle: bundle)
+        guard !isWorking else {
+            return AppLocalization.format("%@, working", title, bundle: bundle)
+        }
+        return "\(title), \(AppLocalization.string(destination.subtitle, bundle: bundle))"
+    }
 }

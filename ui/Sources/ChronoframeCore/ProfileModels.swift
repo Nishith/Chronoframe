@@ -97,6 +97,9 @@ public struct RunHistoryEntry: Identifiable, Equatable, Sendable {
     public let fileSizeBytes: Int64?
     public let createdAt: Date
     public let recoveryState: MutationRecoveryState?
+    /// When a Deduplicate cleanup's files were all put back. Nil while there is
+    /// something left to restore.
+    public let restoredAt: Date?
 
     public init(
         id: UUID = UUID(),
@@ -106,7 +109,8 @@ public struct RunHistoryEntry: Identifiable, Equatable, Sendable {
         relativePath: String? = nil,
         fileSizeBytes: Int64? = nil,
         createdAt: Date,
-        recoveryState: MutationRecoveryState? = nil
+        recoveryState: MutationRecoveryState? = nil,
+        restoredAt: Date? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -116,6 +120,7 @@ public struct RunHistoryEntry: Identifiable, Equatable, Sendable {
         self.fileSizeBytes = fileSizeBytes
         self.createdAt = createdAt
         self.recoveryState = recoveryState
+        self.restoredAt = restoredAt
     }
 }
 

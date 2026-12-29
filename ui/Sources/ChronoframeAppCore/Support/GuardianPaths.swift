@@ -20,6 +20,20 @@ public enum GuardianPaths {
             .appendingPathComponent(identity.libraryUUID, isDirectory: true)
     }
 
+    /// `stateDirectory(for:)` as the shipped engines and schedule files resolve it.
+    /// A test run must give them a temporary directory instead: reaching this from
+    /// XCTest would write into the real Application Support folder, so a debug
+    /// build stops there (chronoframe-planning#131).
+    public static func defaultStateDirectory(for identity: GuardianLibraryIdentity) -> URL {
+        #if DEBUG
+        precondition(
+            NSClassFromString("XCTestCase") == nil,
+            "A test resolved the real Guardian state directory. Give the engine and its schedule file a temporary one."
+        )
+        #endif
+        return stateDirectory(for: identity)
+    }
+
     /// The versioned trusted-digest manifest database.
     public static func manifestURL(for identity: GuardianLibraryIdentity) -> URL {
         stateDirectory(for: identity).appendingPathComponent("manifest.db")

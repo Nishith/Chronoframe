@@ -32,7 +32,7 @@ public struct SwiftGuardianVerifyEngine: GuardianVerifyEngine {
             probe: GuardianLibraryProbe(),
             receiptReader: GuardianVerifyReceiptReader(),
             clock: { Date() },
-            stateDirectory: { GuardianPaths.stateDirectory(for: $0) }
+            stateDirectory: { GuardianPaths.defaultStateDirectory(for: $0) }
         )
     }
 
@@ -116,6 +116,26 @@ public struct SwiftGuardianVerifyEngine: GuardianVerifyEngine {
                 baseline: baseline,
                 receiptMatchCount: receiptMatchCount,
                 receiptMismatchCount: receiptMismatchCount
+            )
+        }
+    }
+
+    // MARK: storedCheck
+
+    public func storedCheck(
+        libraryURL: URL,
+        libraryIdentity: GuardianLibraryIdentity,
+        lastSucceededAt: Date?
+    ) async throws -> GuardianVerifyStoredCheck? {
+        try mapErrors {
+            let paths = try resolvePaths(libraryURL: libraryURL, identity: libraryIdentity)
+            guard FileManager.default.fileExists(atPath: paths.manifestURL.path) else { return nil }
+            let store = try GuardianManifestStore(readingExistingAt: paths.manifestURL)
+            defer { store.close() }
+            return GuardianVerifyStoredCheck(
+                entries: try store.loadAll(),
+                changeLog: loadStoredChangeLog(at: paths.changeLogURL),
+                lastSucceededAt: lastSucceededAt
             )
         }
     }
@@ -326,9 +346,13 @@ public struct SwiftGuardianVerifyEngine: GuardianVerifyEngine {
     }
 
     private func loadChangeLog(at url: URL) -> GuardianVerifyChangeLog {
+        loadStoredChangeLog(at: url) ?? GuardianVerifyChangeLog()
+    }
+
+    private func loadStoredChangeLog(at url: URL) -> GuardianVerifyChangeLog? {
         guard let data = try? Data(contentsOf: url),
               let log = try? JSONDecoder().decode(GuardianVerifyChangeLog.self, from: data)
-        else { return GuardianVerifyChangeLog() }
+        else { return nil }
         return log
     }
 

@@ -114,6 +114,8 @@ public protocol FolderAccessServicing: AnyObject, Sendable {
     /// Opens the panel inside `directory` itself (not at its parent). Falls back to the usual
     /// start place when `directory` does not exist on a local volume.
     @MainActor func chooseFolder(openingAt directory: URL, prompt: String) -> URL?
+    /// The same panel with a sentence saying why the app is asking.
+    @MainActor func chooseFolder(openingAt directory: URL, prompt: String, message: String) -> URL?
     func makeBookmark(for url: URL, key: String) throws -> FolderBookmark
     /// Resolves for a user-started action (`mounting: .allowed`).
     @MainActor func resolveBookmark(_ bookmark: FolderBookmark) -> ResolvedFolderBookmark?
@@ -140,6 +142,10 @@ public extension FolderAccessServicing {
 
     @MainActor func chooseFolder(openingAt directory: URL, prompt: String) -> URL? {
         chooseFolder(startingAt: directory.path, prompt: prompt)
+    }
+
+    @MainActor func chooseFolder(openingAt directory: URL, prompt: String, message: String) -> URL? {
+        chooseFolder(openingAt: directory, prompt: prompt)
     }
 
     @MainActor func resolveBookmark(_ bookmark: FolderBookmark, mounting: BookmarkMounting) -> ResolvedFolderBookmark? {
@@ -189,7 +195,12 @@ public final class FolderAccessService: FolderAccessServicing {
     }
 
     public func chooseFolder(openingAt directory: URL, prompt: String) -> URL? {
+        chooseFolder(openingAt: directory, prompt: prompt, message: "")
+    }
+
+    public func chooseFolder(openingAt directory: URL, prompt: String, message: String) -> URL? {
         let panel = NSOpenPanel()
+        panel.message = message
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false

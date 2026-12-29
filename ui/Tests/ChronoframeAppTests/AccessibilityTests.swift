@@ -76,6 +76,7 @@ final class AccessibilityTests: XCTestCase {
         XCTAssertEqual(AccessibilityIdentifiers.dedupeRemoveProtectedFolderButton, "dedupeRemoveProtectedFolderButton")
         XCTAssertEqual(AccessibilityIdentifiers.dedupeStartNewProtectedListButton, "dedupeStartNewProtectedListButton")
         XCTAssertEqual(AccessibilityIdentifiers.dedupeProtectionBlockNote, "dedupeProtectionBlockNote")
+        XCTAssertEqual(AccessibilityIdentifiers.dedupeShowProtectedFoldersButton, "dedupeShowProtectedFoldersButton")
         XCTAssertEqual(AccessibilityIdentifiers.dedupeProtectThisFolderButton, "dedupeProtectThisFolderButton")
         XCTAssertEqual(AccessibilityIdentifiers.dedupeProtectedBadge, "dedupeProtectedBadge")
         XCTAssertEqual(AccessibilityIdentifiers.dedupeProtectedKeptNote, "dedupeProtectedKeptNote")

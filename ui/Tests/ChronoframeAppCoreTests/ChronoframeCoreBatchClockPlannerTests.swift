@@ -361,6 +361,77 @@ final class ChronoframeCoreBatchClockPlannerTests: XCTestCase {
         XCTAssertEqual(slash.rows.count, 3)
     }
 
+    // AGENTS-INVARIANT: 36
+    func testFolderChoicesListEachChosenFolderAndItsSubfolders() throws {
+        // Several chosen folders are staged, so the source root is the staging folder.
+        let items = [
+            item("/one/A/a.jpg", date: utc(2024, 6, 14, 9, 0, 0)),
+            item("/one/A/Day1/b.jpg", date: utc(2024, 6, 14, 9, 0, 0)),
+            item("/two/B/c.jpg", date: utc(2024, 6, 14, 9, 0, 0)),
+            item("/loose/d.jpg", date: utc(2024, 6, 14, 9, 0, 0)),
+        ]
+
+        let choices = BatchClockPlanner.choices(
+            forFoldersIn: items,
+            sourceRoot: "/caches/drop-1",
+            chosenFolders: ["/one/A", "/two/B", "/loose/d.jpg"]
+        )
+
+        XCTAssertEqual(choices.map(\.id), ["/one/A", "/one/A/Day1", "/two/B"])
+        XCTAssertEqual(choices.map(\.title), ["A", "A/Day1", "B"])
+        XCTAssertEqual(choices.map(\.itemCount), [2, 1, 1])
+
+        let preview = BatchClockPlanner.preview(
+            items: items,
+            selection: BatchClockSelection(folders: ["/one/A"]),
+            correction: .shift(seconds: 60),
+            partners: [:],
+            context: context
+        )
+        XCTAssertEqual(preview.rows.map(\.sourcePath), ["/one/A/Day1/b.jpg", "/one/A/a.jpg"])
+    }
+
+    func testChosenFoldersWithTheSameNameAreToldApart() {
+        let items = [
+            item("/cards/one/DCIM/a.jpg", date: utc(2024, 6, 14, 9, 0, 0)),
+            item("/cards/two/DCIM/100/b.jpg", date: utc(2024, 6, 14, 9, 0, 0)),
+        ]
+
+        let choices = BatchClockPlanner.choices(
+            forFoldersIn: items,
+            sourceRoot: "/caches/drop-1",
+            chosenFolders: ["/cards/one/DCIM", "/cards/two/DCIM"]
+        )
+
+        XCTAssertEqual(choices.map(\.title), ["one/DCIM", "two/DCIM", "two/DCIM/100"])
+    }
+
+    func testFolderChoicesOfOneSourceFolderListOnlyItsSubfolders() {
+        let items = [
+            item("/src/root.jpg", date: utc(2024, 6, 14, 9, 0, 0)),
+            item("/src/Trip/a.jpg", date: utc(2024, 6, 14, 9, 0, 0)),
+            item("/src/Trip/Day1/b.jpg", date: utc(2024, 6, 14, 9, 0, 0)),
+        ]
+
+        let choices = BatchClockPlanner.choices(forFoldersIn: items, sourceRoot: "/src/")
+
+        XCTAssertEqual(choices.map(\.id), ["/src/Trip", "/src/Trip/Day1"])
+        XCTAssertEqual(choices.map(\.title), ["Trip", "Trip/Day1"])
+        XCTAssertEqual(choices.map(\.itemCount), [2, 1])
+    }
+
+    func testFolderChoicesIgnoreRootOrEmptyChosenFoldersWithoutLooping() {
+        let items = [
+            item("/src/Trip/a.jpg", date: utc(2024, 6, 14, 9, 0, 0)),
+        ]
+        let choices = BatchClockPlanner.choices(
+            forFoldersIn: items,
+            sourceRoot: "/src",
+            chosenFolders: ["/", ""]
+        )
+        XCTAssertEqual(choices.map(\.title), ["Trip"])
+    }
+
     func testSelectionByCameraAndByUnknownCamera() throws {
         let items = [
             item("/src/a.jpg", date: utc(2024, 6, 14, 9, 0, 0), camera: "Canon EOS R5"),

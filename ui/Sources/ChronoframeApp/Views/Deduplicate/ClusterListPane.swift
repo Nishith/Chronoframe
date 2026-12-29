@@ -37,6 +37,34 @@ enum DedupeClusterConfidenceFilter: String, CaseIterable {
     }
 }
 
+/// The All / Safe / Check / Risky filter: segments where they fit, a menu where the
+/// column is too narrow for them. Centred segments wider than the column were cut off
+/// on both sides, and German lost "Alle" altogether.
+struct DeduplicateClusterFilterControl: View {
+    @Binding var selection: DedupeClusterConfidenceFilter
+    let count: (DedupeClusterConfidenceFilter) -> Int
+    /// Injected so a layout test can measure the German titles.
+    var bundle: Bundle = AppLocalization.resourceBundle
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            picker.pickerStyle(.segmented)
+            picker.pickerStyle(.segmented).controlSize(.small)
+            picker.pickerStyle(.menu)
+        }
+    }
+
+    private var picker: some View {
+        Picker("Filter", selection: $selection) {
+            ForEach(DedupeClusterConfidenceFilter.allCases, id: \.self) { filter in
+                Text("\(AppLocalization.string(filter.label, bundle: bundle)) (\(count(filter)))")
+                    .tag(filter)
+            }
+        }
+        .labelsHidden()
+    }
+}
+
 /// Canonical review order: safest kinds first, matching the list's visual
 /// grouping, so the default focus lands on the safest group and "next"
 /// always means the next row the user actually sees.
@@ -131,16 +159,10 @@ struct ClusterListPane: View {
                 .padding(.top, DesignTokens.Spacing.xs)
                 .accessibilityElement(children: .combine)
             }
-            Picker("Filter", selection: $confidenceFilter) {
-                ForEach(DedupeClusterConfidenceFilter.allCases, id: \.self) { filter in
-                    Text("\(AppLocalization.string(filter.label)) (\(bucketCount(filter)))")
-                        .tag(filter)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(.horizontal, DesignTokens.Spacing.sm)
-            .padding(.vertical, DesignTokens.Spacing.xs)
+            DeduplicateClusterFilterControl(selection: $confidenceFilter, count: bucketCount)
+                .layoutProbe(.deduplicateFilter)
+                .padding(.horizontal, DesignTokens.Spacing.sm)
+                .padding(.vertical, DesignTokens.Spacing.xs)
 
             // Compute the per-cluster aggregate ONCE per body, not
             // once per visible row. See `recoverableBytesByCluster`.
@@ -193,6 +215,7 @@ struct ClusterListPane: View {
                 }
             }
         }
+        .layoutProbe(.deduplicateClusterList)
         .accessibilityIdentifier(AccessibilityIdentifiers.dedupeReviewClusterList)
         .onChange(of: focusedClusterID) { _, newID in
             guard let newID, let cluster = clusters.first(where: { $0.id == newID }) else { return }
@@ -214,13 +237,6 @@ private struct ClusterRow: View {
     @State private var isHovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
-
-    private static let formatter: ByteCountFormatter = {
-        let formatter = ByteCountFormatter()
-        formatter.allowedUnits = [.useMB, .useGB]
-        formatter.countStyle = .file
-        return formatter
-    }()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -271,7 +287,7 @@ private struct ClusterRow: View {
                         .fill(DesignTokens.ColorSystem.separatorText)
                         .frame(width: 3, height: 3)
                         .accessibilityHidden(true)
-                    Text(Self.formatter.string(fromByteCount: recoverableBytes))
+                    Text(DeduplicateByteCount.string(recoverableBytes))
                         .font(.caption)
                         .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
                 }

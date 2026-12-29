@@ -14,6 +14,7 @@ enum DeduplicateReviewCopy {
     static let savedTitle = "Pick up where you left off"
     static let resumeButtonTitle = "Scan and Restore Review"
     static let discardButtonTitle = "Discard Saved Review"
+    static let discardMessage = "Your photos aren't touched. The next scan starts again from Chronoframe's suggestions."
 
     private static let restoredFormat = "%@ across %@ from %@."
     private static let savedFormat = "%@ and %@ saved %@. Scanning again restores them for files that haven't changed. Nothing is moved to the Trash until you review and confirm."
@@ -61,6 +62,13 @@ enum DeduplicateReviewCopy {
             countPhrase(snapshot.approvals.count, one: "1 reviewed group", many: "%lld reviewed groups"),
             dateText(snapshot.savedAt, locale: locale, timeZone: timeZone)
         )
+    }
+
+    /// The confirmation's question: how many saved choices go. A saved review can hold
+    /// reviewed groups and no choice that counts, which is asked about without a number.
+    static func discardTitle(choices: Int) -> String {
+        guard choices > 0 else { return localized("Discard the saved review?") }
+        return countPhrase(choices, one: "Discard 1 saved choice?", many: "Discard %lld saved choices?")
     }
 
     /// One explicit key for a count of exactly 1, another for every other count.

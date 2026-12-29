@@ -43,6 +43,13 @@ public struct BatchClockApplyResult: Equatable, Sendable {
     public let applied: Int
 }
 
+/// What the last camera-clock apply, undo or redo did. The Review panel turns it
+/// into a sentence until the preview is rebuilt.
+public enum BatchClockNotice: Equatable, Sendable {
+    case applied(count: Int)
+    case undone(ReviewOverrideBatchUndoResult)
+}
+
 @MainActor
 public final class PreviewReviewStore: ObservableObject {
     @Published public private(set) var items: [PreviewReviewItem] = []
@@ -52,13 +59,22 @@ public final class PreviewReviewStore: ObservableObject {
     /// with; nil when the caller did not say. A camera-clock correction must
     /// preview folders with these, not with whatever Setup shows now.
     @Published public private(set) var sourceRoot: String?
+    /// The folders and files behind a staged `sourceRoot`; empty for a plain folder.
+    public private(set) var sourceFolders: [String] = []
     @Published public private(set) var folderStructure: FolderStructure?
     @Published public private(set) var isLoading = false
     @Published public private(set) var isStale = false
+    /// True when saved dates changed in a way the loaded rows could not follow
+    /// (an undo after a rebuild or a relaunch), so the rows may show dates that
+    /// are no longer saved. No correction or row edit is accepted until a
+    /// rebuilt preview is loaded (INV-36).
+    @Published public private(set) var rowsAreOutOfDate = false
     @Published public private(set) var errorMessage: String?
     @Published public var filter: PreviewReviewFilter = .needsAttention
     /// The newest camera-clock batch not yet undone, for this destination.
     @Published public private(set) var lastBatch: ReviewOverrideBatchRecord?
+    /// Set by the store so the panel's buttons and Edit > Undo/Redo report alike.
+    @Published public private(set) var batchNotice: BatchClockNotice?
     /// A plain sentence about the last batch action that did not go through.
     @Published public private(set) var batchMessage: String?
     /// True while a camera-clock write (apply, undo, redo or the ledger read)
@@ -121,6 +137,13 @@ public final class PreviewReviewStore: ObservableObject {
     public func markStale() {
         confirmedStale = true
         isStale = true
+    }
+
+    /// Also drops the Edit menu steps: they hold dates taken from these rows.
+    private func markRowsOutOfDate() {
+        rowsAreOutOfDate = true
+        markStale()
+        clearUndoHistory()
     }
 
     private func beginPendingWrite() {
@@ -192,12 +215,15 @@ public final class PreviewReviewStore: ObservableObject {
         artifactPath = nil
         destinationRoot = nil
         sourceRoot = nil
+        sourceFolders = []
         folderStructure = nil
         isLoading = false
         confirmedStale = false
         isStale = false
+        rowsAreOutOfDate = false
         errorMessage = nil
         lastBatch = nil
+        batchNotice = nil
         batchMessage = nil
         localBatchStates = [:]
         loadedArtifactStamp = nil
@@ -207,13 +233,15 @@ public final class PreviewReviewStore: ObservableObject {
         artifactPath: String?,
         destinationRoot: String?,
         sourceRoot: String? = nil,
-        folderStructure: FolderStructure? = nil
+        folderStructure: FolderStructure? = nil,
+        sourceFolders: [String] = []
     ) async {
         guard let artifactPath, !artifactPath.isEmpty else {
             reset()
             return
         }
         self.sourceRoot = sourceRoot
+        self.sourceFolders = sourceFolders
         self.folderStructure = folderStructure
 
         // Phase 1: when the user edits a preview item and clicks Save,
@@ -241,7 +269,9 @@ public final class PreviewReviewStore: ObservableObject {
         isLoading = true
         confirmedStale = false
         isStale = false
+        rowsAreOutOfDate = false
         errorMessage = nil
+        batchNotice = nil
         // A rebuilt preview replaces the items the snapshots were taken from.
         localBatchStates = [:]
 
@@ -278,7 +308,7 @@ public final class PreviewReviewStore: ObservableObject {
         pickedDay: Date,
         eventName: String?
     ) async {
-        let current = items.first(where: { $0.sourcePath == item.sourcePath }) ?? item
+        guard let current = await rowAfterBatchWrites(for: item) else { return }
         let shownDay = current.resolvedDate.map {
             ReviewDateDay.utcMidnight(
                 of: $0,
@@ -297,7 +327,12 @@ public final class PreviewReviewStore: ObservableObject {
         } else {
             captureDate = pickedDate
         }
-        await saveOverride(for: item, captureDate: captureDate, eventName: eventName)
+        // The Event field is pre-filled with the suggestion. Left as it is, the
+        // suggestion has not been accepted (Accept Event does that).
+        let holdsUnacceptedSuggestion = current.acceptedEventName == nil
+            && ReviewOverride.normalizedEventName(eventName)
+                == ReviewOverride.normalizedEventName(current.eventSuggestion?.suggestedName)
+        await saveOverride(for: current, captureDate: captureDate, eventName: holdsUnacceptedSuggestion ? nil : eventName)
     }
 
     public func saveOverride(
@@ -306,6 +341,7 @@ public final class PreviewReviewStore: ObservableObject {
         eventName: String?,
         actionName: String = "Edit Review Item"
     ) async {
+        guard await rowAfterBatchWrites(for: item) != nil else { return }
         guard let identityRawValue = item.identityRawValue,
               let identity = FileIdentity(rawValue: identityRawValue),
               let destinationRoot else {
@@ -371,7 +407,7 @@ public final class PreviewReviewStore: ObservableObject {
     /// the warning is cleared: the date, its source, and the planned
     /// destination stay as they are.
     public func keepCurrentDate(for item: PreviewReviewItem) async {
-        guard let previous = items.first(where: { $0.sourcePath == item.sourcePath }),
+        guard let previous = await rowAfterBatchWrites(for: item),
               previous.issues.contains(.conflictingDates) else {
             return
         }
@@ -410,15 +446,30 @@ public final class PreviewReviewStore: ObservableObject {
     }
 
     public func acceptSuggestion(for item: PreviewReviewItem) async {
-        guard let suggestedName = item.eventSuggestion?.suggestedName else {
+        guard let current = await rowAfterBatchWrites(for: item),
+              let suggestedName = current.eventSuggestion?.suggestedName else {
             return
         }
         await saveOverride(
-            for: item,
-            captureDate: item.dateSource == .userOverride ? item.resolvedDate : nil,
+            for: current,
+            captureDate: current.dateSource == .userOverride ? current.resolvedDate : nil,
             eventName: suggestedName,
             actionName: CoreL10n.text("Accept Event Name")
         )
+    }
+
+    /// Where every row edit starts. Waits for queued camera-clock writes, so the
+    /// edit is made from the row as it is saved and not as it was before them,
+    /// then returns that row. Nil when no edit may be made: the rows are out of
+    /// date, or another preview was loaded during the wait.
+    private func rowAfterBatchWrites(for item: PreviewReviewItem) async -> PreviewReviewItem? {
+        let artifact = artifactPath
+        let destination = destinationRoot
+        while isBatchWorkPending {
+            await drainPendingPersists()
+        }
+        guard !rowsAreOutOfDate, artifact == artifactPath, destination == destinationRoot else { return nil }
+        return items.first(where: { $0.sourcePath == item.sourcePath }) ?? item
     }
 
     // MARK: - Undo / Redo
@@ -552,8 +603,15 @@ public final class PreviewReviewStore: ObservableObject {
         _ preview: BatchClockPreview,
         correction: BatchClockCorrection
     ) async -> BatchClockApplyResult? {
+        if isBatchWorkPending {
+            await persistQueue?.value
+        }
         guard let destinationRoot, !destinationRoot.isEmpty else {
             batchMessage = CoreL10n.text("Chronoframe needs a destination folder before it can fix the camera clock. Nothing was changed.")
+            return nil
+        }
+        guard !rowsAreOutOfDate else {
+            batchMessage = CoreL10n.text("The dates shown may be out of date, so nothing was changed. Rebuild the preview, then fix the camera clock.")
             return nil
         }
         guard correction.isValid else {
@@ -583,33 +641,31 @@ public final class PreviewReviewStore: ObservableObject {
         }
         guard undoingBatchIDs.insert(targetID).inserted else { return nil }
         defer { undoingBatchIDs.remove(targetID) }
+        batchNotice = nil
         beginPendingWrite()
-        let result = await enqueueBatchWork(destinationRoot: destinationRoot) { database in
-            (targetID, try database.undoReviewOverrideBatch(id: targetID, undoneAt: Date()))
-        }.value
-        switch result {
-        case .failure(let error):
-            endPendingWrite(succeeded: false)
-            batchMessage = Self.undoFailureMessage(for: error)
-            return nil
-        case .success(let output):
-            let (batchID, undone) = output.value
-            // The Edit menu must not offer to undo (or later redo) this batch again.
-            if let target = batchUndoTargets.removeValue(forKey: batchID) {
-                undoManager?.removeAllActions(withTarget: target)
+        // The store follows in the completion, so a row edit waiting on the queue
+        // never runs between the database undo and the rows.
+        let pending = enqueueBatchWork(
+            destinationRoot: destinationRoot,
+            completion: { [weak self] result in
+                guard let self else { return }
+                if case .success = result {
+                    // The Edit menu must not offer to undo or redo this batch again, and a
+                    // row edit's step may hold a date it just undid. A preview loaded
+                    // meanwhile has already dropped both.
+                    if self.destinationRoot == destinationRoot {
+                        self.clearUndoHistory()
+                        self.batchMessage = nil
+                    }
+                }
+                self.finishUndo(result, batchID: targetID, destinationRoot: destinationRoot)
+            },
+            work: { database in
+                try database.undoReviewOverrideBatch(id: targetID, undoneAt: Date())
             }
-            if undone.restored + undone.removed > 0 {
-                restoreLocalItems(forBatch: batchID)
-            } else {
-                localBatchStates[batchID] = nil
-            }
-            endPendingWrite(succeeded: true)
-            batchMessage = nil
-            if self.destinationRoot == destinationRoot, let ledger = output.ledger {
-                lastBatch = ledger.first
-            }
-            return undone
-        }
+        )
+        await persistQueue?.value
+        return try? await pending.value.get().value
     }
 
     /// Updates the loaded items for a batch that was written, keeps the pre-batch
@@ -640,6 +696,7 @@ public final class PreviewReviewStore: ObservableObject {
         confirmedStale = true
         isStale = true
         batchMessage = nil
+        batchNotice = .applied(count: result.applied)
 
         localBatchStates[result.batch.id] = LocalBatchState(
             createdAt: result.batch.createdAt,
@@ -663,6 +720,7 @@ public final class PreviewReviewStore: ObservableObject {
     func performUndo(of batch: ReviewOverrideBatchRecord, destinationRoot batchDestinationRoot: String? = nil) {
         guard let destinationRoot = batchDestinationRoot ?? destinationRoot else { return }
         batchMessage = nil
+        batchNotice = nil
         beginPendingWrite()
         let batchID = batch.id
         enqueueBatchWork(
@@ -686,13 +744,18 @@ public final class PreviewReviewStore: ObservableObject {
         switch result {
         case .failure(let error):
             endPendingWrite(succeeded: false)
-            batchMessage = Self.undoFailureMessage(for: error)
-        case .success(let output):
             if self.destinationRoot == destinationRoot {
-                restoreLocalItems(forBatch: batchID)
+                batchMessage = Self.undoFailureMessage(for: error)
             }
+        case .success(let output):
+            guard self.destinationRoot == destinationRoot else {
+                endPendingWrite(succeeded: false)
+                return
+            }
+            followUndo(output.value, batchID: batchID)
+            batchNotice = .undone(output.value)
             endPendingWrite(succeeded: true)
-            if self.destinationRoot == destinationRoot, let ledger = output.ledger {
+            if let ledger = output.ledger {
                 lastBatch = ledger.first
             }
         }
@@ -708,9 +771,9 @@ public final class PreviewReviewStore: ObservableObject {
         await startApply(entries, rows: rows, kind: kind, detail: detail, destinationRoot: destinationRoot)()
     }
 
-    /// Takes the snapshots and enqueues the write synchronously, so a drain that
-    /// starts right after (a rebuilt preview) waits for it; the returned closure
-    /// awaits the write and updates the store.
+    /// Enqueues the write synchronously, so a drain that starts right after (a
+    /// rebuilt preview) waits for it; the returned closure awaits the write and
+    /// updates the store.
     private func startApply(
         _ entries: [ReviewOverrideBatchEntry],
         rows: [BatchClockPreviewRow],
@@ -721,45 +784,50 @@ public final class PreviewReviewStore: ObservableObject {
         let batchID = UUID()
         let createdAt = Date()
         let artifactAtStart = artifactPath
-        let itemIndexes = Self.indexes(of: items)
-        var snapshots: [String: PreviewReviewItem] = [:]
-        for entry in entries {
-            if let index = itemIndexes[entry.sourcePath] {
-                snapshots[entry.sourcePath] = items[index]
-            }
-        }
 
         beginPendingWrite()
-        let pending = enqueueBatchWork(destinationRoot: destinationRoot) { database in
-            let record = try database.applyReviewOverrideBatch(
-                id: batchID,
-                kind: kind,
-                detail: detail,
-                createdAt: createdAt,
-                entries: entries
-            )
-            try? database.pruneReviewOverrideBatches(keepNewest: PreviewReviewStore.retainedBatchCount)
-            return record
-        }
+        let landed = LandedApply()
+        enqueueBatchWork(
+            destinationRoot: destinationRoot,
+            completion: { [weak self] outcome in
+                landed.result = self?.finishApply(
+                    outcome,
+                    entries: entries,
+                    rows: rows,
+                    destinationRoot: destinationRoot,
+                    artifactAtStart: artifactAtStart
+                )
+            },
+            work: { database in
+                let record = try database.applyReviewOverrideBatch(
+                    id: batchID,
+                    kind: kind,
+                    detail: detail,
+                    createdAt: createdAt,
+                    entries: entries
+                )
+                try? database.pruneReviewOverrideBatches(keepNewest: PreviewReviewStore.retainedBatchCount)
+                return record
+            }
+        )
+        let queued = persistQueue
 
-        return { [weak self] in
-            let outcome = await pending.value
-            return self?.finishApply(
-                outcome,
-                entries: entries,
-                rows: rows,
-                snapshots: snapshots,
-                destinationRoot: destinationRoot,
-                artifactAtStart: artifactAtStart
-            )
+        return {
+            await queued?.value
+            return landed.result
         }
+    }
+
+    /// Carries what an apply's completion did back to the caller awaiting it.
+    @MainActor
+    private final class LandedApply {
+        var result: BatchClockApplyResult?
     }
 
     private func finishApply(
         _ outcome: Result<BatchDatabaseOutput<ReviewOverrideBatchRecord>, Error>,
         entries: [ReviewOverrideBatchEntry],
         rows: [BatchClockPreviewRow],
-        snapshots: [String: PreviewReviewItem],
         destinationRoot: String,
         artifactAtStart: String?
     ) -> BatchClockApplyResult? {
@@ -776,25 +844,56 @@ public final class PreviewReviewStore: ObservableObject {
             let result = BatchClockApplyResult(batch: output.value, applied: entries.count)
             // The batch is written either way. Only the preview it was made from
             // takes its dates and its Undo step: another preview loaded meanwhile
-            // may hold rows with the same paths.
-            guard self.destinationRoot == destinationRoot, artifactPath == artifactAtStart else {
+            // may hold rows with the same paths, and out-of-date rows stay locked.
+            guard self.destinationRoot == destinationRoot, artifactPath == artifactAtStart, !rowsAreOutOfDate else {
                 endPendingWrite(succeeded: false)
+                // This destination's preview was replaced during the write, so
+                // its rows may not hold what was just written.
+                if self.destinationRoot == destinationRoot {
+                    markRowsOutOfDate()
+                    batchNotice = .applied(count: result.applied)
+                    lastBatch = output.ledger?.first ?? output.value
+                }
                 return result
             }
             endPendingWrite(succeeded: true)
-            completeApply(result, snapshots: snapshots, rows: rows)
+            // Taken now, not when the write was queued: an undo still being written
+            // then has put the rows back since, and they are what this batch replaces.
+            completeApply(result, snapshots: snapshots(of: entries), rows: rows)
             lastBatch = output.ledger?.first ?? output.value
             return result
         }
     }
 
+    /// The loaded items a batch is about to change, for its undo.
+    private func snapshots(of entries: [ReviewOverrideBatchEntry]) -> [String: PreviewReviewItem] {
+        let indexes = Self.indexes(of: items)
+        var snapshots: [String: PreviewReviewItem] = [:]
+        for entry in entries {
+            if let index = indexes[entry.sourcePath] {
+                snapshots[entry.sourcePath] = items[index]
+            }
+        }
+        return snapshots
+    }
+
+    /// Brings the loaded rows in line with a database undo, or marks them out
+    /// of date when fewer rows could be put back than were undone.
+    private func followUndo(_ undone: ReviewOverrideBatchUndoResult, batchID: UUID) {
+        if restoreLocalItems(forBatch: batchID) < undone.restored + undone.removed {
+            markRowsOutOfDate()
+        }
+    }
+
     /// Puts the loaded items of a batch back from their snapshots, for the rows
-    /// that still hold what the batch wrote. The event name stays as it is now.
-    private func restoreLocalItems(forBatch id: UUID) {
+    /// that still hold what the batch wrote, and returns how many it put back.
+    /// The event name stays as it is now.
+    private func restoreLocalItems(forBatch id: UUID) -> Int {
         guard let state = localBatchStates.removeValue(forKey: id),
               state.artifactPath == artifactPath else {
-            return
+            return 0
         }
+        var restoredCount = 0
         var updated = items
         let indexes = Self.indexes(of: updated)
         for (sourcePath, snapshot) in state.snapshots {
@@ -812,8 +911,10 @@ public final class PreviewReviewStore: ObservableObject {
             var restored = snapshot
             restored.acceptedEventName = current.acceptedEventName
             updated[index] = restored
+            restoredCount += 1
         }
         items = updated
+        return restoredCount
     }
 
     private func undoTarget(for batchID: UUID) -> BatchUndoTarget {
@@ -868,6 +969,10 @@ public final class PreviewReviewStore: ObservableObject {
         changedRows: [BatchClockPreviewRow],
         destinationRoot: String
     ) {
+        guard !rowsAreOutOfDate else {
+            batchMessage = CoreL10n.text("The dates shown may be out of date, so nothing was changed. Rebuild the preview, then fix the camera clock.")
+            return
+        }
         let entries = changedRows.compactMap { row -> ReviewOverrideBatchEntry? in
             guard let identity = row.identity, let newDate = row.newDate else { return nil }
             return ReviewOverrideBatchEntry(

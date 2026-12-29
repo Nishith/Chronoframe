@@ -208,13 +208,13 @@ public enum RevertExecutorError: LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case let .receiptNotFound(path):
-            return "The selected revert receipt could not be found. It may have been moved or deleted. Receipt: \(path)."
+            return "The selected undo receipt could not be found. It may have been moved or deleted. Receipt: \(path)."
         case let .receiptUnreadable(path, reason):
-            return "Chronoframe could not open this revert receipt. Check that the file is still available and try again. Receipt: \(path). Details: \(reason)"
+            return "Chronoframe could not open this undo receipt. Check that the file is still available and try again. Receipt: \(path). Details: \(reason)"
         case let .invalidReceipt(reason):
-            return "Chronoframe could not read this revert receipt. Choose a different receipt or run a new transfer. Details: \(reason)"
+            return "Chronoframe could not read this undo receipt. Choose a different receipt or run a new transfer. Details: \(reason)"
         case let .unsupportedSchema(version):
-            return "This revert receipt was created by a newer version of Chronoframe (schema v\(version)). Update Chronoframe to revert it."
+            return "This undo receipt was created by a newer version of Chronoframe (schema v\(version)). Update Chronoframe to undo it."
         }
     }
 }
@@ -352,6 +352,10 @@ public struct RevertExecutor: Sendable {
         var skippedCount = 0
         var missingCount = 0
         var unavailableCount = 0
+        // Folders that lost a file, cleared only once every entry is counted:
+        // a missing file under a folder already removed can read as outside a
+        // linked destination.
+        var foldersRemovedFrom: Set<URL> = []
 
         // When the destination itself cannot be reached (drive not mounted),
         // every path under it reads as missing; none of them is known to be gone.
@@ -375,7 +379,7 @@ public struct RevertExecutor: Sendable {
                 observer.onIssue(
                     RunIssue(
                         severity: .warning,
-                        message: "Refusing to revert path outside destination: \(destinationPath)"
+                        message: "Undo did not remove a path outside the destination: \(destinationPath)"
                     )
                 )
                 observer.onTaskProgress(revertedPaths.count + skippedCount, transfers.count)
@@ -418,12 +422,18 @@ public struct RevertExecutor: Sendable {
             ) {
             case .reverted:
                 revertedPaths.append(destinationPath)
+                foldersRemovedFrom.insert(destinationURL.deletingLastPathComponent())
             case let .skipped(issue):
                 skippedCount += 1
                 observer.onIssue(issue)
             }
 
             observer.onTaskProgress(revertedPaths.count + skippedCount, transfers.count)
+        }
+
+        // Also reached after a cancel, for what was removed before it.
+        for folder in foldersRemovedFrom {
+            removeEmptiedFolders(from: folder, boundaryPath: boundaryPath)
         }
 
         return RevertExecutionResult(
@@ -464,7 +474,7 @@ public struct RevertExecutor: Sendable {
             if code == ELOOP {
                 return .skipped(RunIssue(
                     severity: .warning,
-                    message: "Refusing to revert symlink at destination: \(destinationPath)"
+                    message: "Undo did not remove a symlink at the destination: \(destinationPath)"
                 ))
             }
             return .skipped(RunIssue(
@@ -472,8 +482,7 @@ public struct RevertExecutor: Sendable {
                 message: "Could not open \(destinationPath): \(String(cString: strerror(code)))"
             ))
         }
-        var didClose = false
-        defer { if !didClose { _ = Darwin.close(fd) } }
+        defer { _ = Darwin.close(fd) }
 
         // 2. fstat the fd. Must be a regular file (defensive — O_NOFOLLOW
         // already rules out symlinks, but the descriptor could still be a
@@ -489,7 +498,7 @@ public struct RevertExecutor: Sendable {
         guard (fdStat.st_mode & S_IFMT) == S_IFREG else {
             return .skipped(RunIssue(
                 severity: .warning,
-                message: "Refusing to revert non-regular file at destination: \(destinationPath)"
+                message: "Undo did not remove a non-regular file at the destination: \(destinationPath)"
             ))
         }
 
@@ -522,7 +531,7 @@ public struct RevertExecutor: Sendable {
         if !isStillInside {
             return .skipped(RunIssue(
                 severity: .warning,
-                message: "Refusing to revert path outside destination (post-hash re-check): \(destinationPath)"
+                message: "Undo did not remove a path outside the destination (post-hash re-check): \(destinationPath)"
             ))
         }
 
@@ -563,7 +572,7 @@ public struct RevertExecutor: Sendable {
             // remove something other than what we hashed.
             return .skipped(RunIssue(
                 severity: .warning,
-                message: "Refusing to revert: destination entry changed during revert: \(destinationPath)"
+                message: "Undo did not remove a destination entry that changed during undo: \(destinationPath)"
             ))
         }
 
@@ -582,17 +591,61 @@ public struct RevertExecutor: Sendable {
             ))
         }
 
-        // Close the data fd explicitly so the empty-parent cleanup below
-        // does not hold it open across a possible rmdir.
-        _ = Darwin.close(fd)
-        didClose = true
+        return .reverted
+    }
 
-        // 7. Best-effort empty-parent cleanup, unchanged in spirit.
-        if let contents = try? fileManager.contentsOfDirectory(atPath: parentPath),
-           contents.isEmpty {
-            try? fileManager.removeItem(at: parentURL)
+    /// Removes `folder` and then each folder above it, only while it is empty,
+    /// stopping below the destination root. `unlinkat(..., AT_REMOVEDIR)` fails
+    /// on a folder that holds anything at all, hidden files included, so nothing
+    /// is ever removed with its contents. Each directory below the root is
+    /// opened via `openat(..., O_DIRECTORY | O_NOFOLLOW)` so a concurrent
+    /// symlink swap cannot escape the boundary; a link anywhere below the root
+    /// leaves every folder in place, even one that leads back to the root. Paths
+    /// holding `.` or `..` are left alone. Failures are ignored.
+    private func removeEmptiedFolders(from folder: URL, boundaryPath: String) {
+        let components = folder.pathComponents
+        guard !components.contains(".."), !components.contains(".") else { return }
+        // `folder` and each folder above it, deepest first, spelled as the
+        // receipt has them. A fixed list, so the walk always ends.
+        let chain = (1...components.count).reversed().map {
+            NSString.path(withComponents: Array(components.prefix($0)))
+        }
+        // The highest one that is the destination root. The root may itself be a
+        // link; a lower one that only resolves to it is a link to check.
+        guard let rootIndex = chain.lastIndex(where: {
+            SafePathContainment.resolvedPath(for: URL(fileURLWithPath: $0, isDirectory: true), treatAsDirectory: true)
+                == boundaryPath
+        }) else { return }
+        let rootComponentCount = components.count - rootIndex
+        let relativeComponents = Array(components[rootComponentCount...])
+        guard !relativeComponents.isEmpty else { return }
+
+        let rootFd = open(boundaryPath, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard rootFd >= 0 else { return }
+
+        var openedFds: [Int32] = [rootFd]
+        defer {
+            for fd in openedFds.reversed() {
+                close(fd)
+            }
+        }
+        for component in relativeComponents {
+            guard let parentFd = openedFds.last else { return }
+            let nextFd = component.withCString { ptr in
+                openat(parentFd, ptr, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+            }
+            guard nextFd >= 0 else { return }
+            openedFds.append(nextFd)
         }
 
-        return .reverted
+        for index in stride(from: relativeComponents.count - 1, through: 0, by: -1) {
+            let childFd = openedFds.removeLast()
+            close(childFd)
+            let parentFd = openedFds[index]
+            let rc = relativeComponents[index].withCString { ptr in
+                unlinkat(parentFd, ptr, AT_REMOVEDIR)
+            }
+            guard rc == 0 else { return }
+        }
     }
 }

@@ -117,6 +117,8 @@ final class AppStateTests: XCTestCase {
                 stagingParentURL: harness.photosStagingParent
             ),
             mediaLookupStore: lookupStore,
+            guardianStore: harness.makeGuardianStore(),
+            verifyStore: harness.makeVerifyStore(),
             folderAccessService: harness.folderAccessService,
             finderService: harness.finderService,
             profilesRepository: harness.repository,
@@ -256,8 +258,13 @@ final class AppStateTests: XCTestCase {
     }
 
     @MainActor
-    func testBootstrapRestoresManualBookmarksAndRefreshesHistory() {
+    func testBootstrapRestoresManualBookmarksAndRefreshesHistory() throws {
         let harness = AppStateHarness()
+        let newCard = FileManager.default.temporaryDirectory
+            .appendingPathComponent("NewCard-\(UUID().uuidString)", isDirectory: true)
+            .resolvingSymlinksInPath()
+        try FileManager.default.createDirectory(at: newCard, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: newCard) }
         harness.preferencesStore.storeBookmark(
             FolderBookmark(key: "manual.source", path: "/Volumes/OldCard", data: Data([0x01]))
         )
@@ -265,8 +272,8 @@ final class AppStateTests: XCTestCase {
             FolderBookmark(key: "manual.destination", path: "/Volumes/OldArchive", data: Data([0x02]))
         )
         harness.folderAccessService.resolvedBookmarks["manual.source"] = ResolvedFolderBookmark(
-            url: URL(fileURLWithPath: "/Volumes/NewCard"),
-            refreshedBookmark: FolderBookmark(key: "manual.source", path: "/Volumes/NewCard", data: Data([0x11]))
+            url: newCard,
+            refreshedBookmark: FolderBookmark(key: "manual.source", path: newCard.path, data: Data([0x11]))
         )
         harness.folderAccessService.resolvedBookmarks["manual.destination"] = ResolvedFolderBookmark(
             url: URL(fileURLWithPath: "/Volumes/NewArchive"),
@@ -275,11 +282,11 @@ final class AppStateTests: XCTestCase {
 
         let appState = harness.makeAppState()
 
-        XCTAssertEqual(appState.setupStore.sourcePath, "/Volumes/NewCard")
+        XCTAssertEqual(appState.setupStore.sourcePath, newCard.path)
         XCTAssertEqual(appState.setupStore.destinationPath, "/Volumes/NewArchive")
-        XCTAssertEqual(appState.preferencesStore.lastManualSourcePath, "/Volumes/NewCard")
+        XCTAssertEqual(appState.preferencesStore.lastManualSourcePath, newCard.path)
         XCTAssertEqual(appState.preferencesStore.lastManualDestinationPath, "/Volumes/NewArchive")
-        XCTAssertEqual(appState.preferencesStore.bookmark(for: "manual.source")?.path, "/Volumes/NewCard")
+        XCTAssertEqual(appState.preferencesStore.bookmark(for: "manual.source")?.path, newCard.path)
         XCTAssertEqual(appState.preferencesStore.bookmark(for: "manual.destination")?.path, "/Volumes/NewArchive")
         XCTAssertEqual(appState.historyStore.destinationRoot, "/Volumes/NewArchive")
     }
@@ -305,7 +312,7 @@ final class AppStateTests: XCTestCase {
     }
 
     @MainActor
-    func testBootstrapForgetsOrganizeFoldersThatAreNowInTheTrash() {
+    func testBootstrapForgetsATrashedDestinationAndBlocksOnATrashedSource() {
         let harness = AppStateHarness()
         saveTrashedFolder(harness, key: "manual.source", name: "Old Card")
         saveTrashedFolder(harness, key: "manual.destination", name: "Old Library")
@@ -316,12 +323,13 @@ final class AppStateTests: XCTestCase {
 
         XCTAssertEqual(appState.setupStore.sourcePath, "")
         XCTAssertEqual(appState.setupStore.destinationPath, "", "A copy must never go to the Trash")
-        XCTAssertEqual(harness.preferencesStore.lastManualSourcePath, "")
+        XCTAssertEqual(harness.setupStore.unreachableSources.map(\.isInTrash), [true])
+        XCTAssertFalse(appState.canStartRun)
         XCTAssertEqual(harness.preferencesStore.lastManualDestinationPath, "")
         XCTAssertNil(harness.preferencesStore.bookmark(for: "manual.destination"))
         XCTAssertEqual(appState.historyStore.destinationRoot, "")
         XCTAssertTrue(appState.transientErrorMessage?.contains("“Old Library” is in the Trash") == true)
-        XCTAssertTrue(appState.transientErrorMessage?.contains("“Old Card” is in the Trash") == true)
+        XCTAssertTrue(appState.transientErrorMessage?.contains("“Old Card” is in the Trash. Put it back") == true)
     }
 
     /// A folder the person chose inside the Trash on purpose is left alone.
@@ -844,6 +852,259 @@ final class AppStateTests: XCTestCase {
         )
     }
 
+    // MARK: - Use on a recent Deduplicate folder (chronoframe-planning#124)
+
+    /// The sandboxed app can only reach an earlier folder through its own bookmark.
+    @MainActor
+    func testUseResolvesTheRecentFolderBookmarkAndOpensTheFolder() throws {
+        let folder = try makeTemporaryFolder("Recent")
+        let harness = AppStateHarness()
+        let recents = recentBookmarks(harness)
+        recents.store(FolderBookmark(key: "x", path: folder.path, data: Data([0x11])), forFolder: folder.path)
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+
+        appState.useDeduplicateHistoryFolder(historyRecord(folder.path))
+
+        XCTAssertNil(appState.transientErrorMessage)
+        XCTAssertEqual(appState.deduplicateDestinationPath, folder.path)
+        XCTAssertEqual(harness.preferencesStore.bookmark(for: "deduplicate.destination")?.path, folder.path)
+        let key = DeduplicateRecentFolderBookmarks.key(for: folder.path)
+        XCTAssertTrue(harness.folderAccessService.scopedAccessRequests.contains([key]))
+        XCTAssertEqual(
+            harness.folderAccessService.openScopesAtValidation.first,
+            [[key]],
+            "The folder is checked inside its bookmark's scope"
+        )
+        XCTAssertTrue(harness.folderAccessService.openScopedAccessKeys.isEmpty, "The scope is closed afterwards")
+        XCTAssertTrue(harness.folderAccessService.openingAtCalls.isEmpty, "No picker is needed")
+    }
+
+    /// An entry recorded by an older build has no bookmark, and the sandbox refuses the plain path.
+    @MainActor
+    func testUseWithoutABookmarkAsksToChooseTheFolderAgain() throws {
+        let folder = try makeTemporaryFolder("Older")
+        let harness = AppStateHarness()
+        harness.preferencesStore.lastDeduplicateDestinationPath = "/Volumes/Existing"
+        harness.folderAccessService.validationFailures[folder.path] =
+            FolderValidationError.unreadable(role: .destination, path: folder.path)
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+
+        appState.useDeduplicateHistoryFolder(historyRecord(folder.path))
+
+        XCTAssertEqual(harness.folderAccessService.openingAtCalls.map(\.directory.path), [folder.path])
+        XCTAssertEqual(
+            harness.folderAccessService.openingAtMessages,
+            ["Choose “Older” again to let Chronoframe open it."]
+        )
+        XCTAssertNil(appState.transientErrorMessage, "The folder is there, so it is not called unavailable")
+        XCTAssertEqual(harness.preferencesStore.lastDeduplicateDestinationPath, "/Volumes/Existing", "Cancelled")
+    }
+
+    @MainActor
+    func testChoosingTheFolderAgainOpensItAndRemembersItsBookmark() throws {
+        let folder = try makeTemporaryFolder("Older")
+        let harness = AppStateHarness()
+        let record = historyRecord(folder.path)
+        _ = UserDefaultsDeduplicateRunHistoryStore(defaults: harness.defaults).recordRun(
+            destinationPath: folder.path,
+            summary: DeduplicateCommitSummary(
+                deletedCount: 1, failedCount: 0, bytesReclaimed: 1, receiptPath: nil, hardDelete: false
+            ),
+            completedAt: Date()
+        )
+        let store = DeduplicateSessionStore(
+            engine: harness.deduplicateEngine,
+            runHistoryStore: UserDefaultsDeduplicateRunHistoryStore(defaults: harness.defaults)
+        )
+        harness.folderAccessService.bookmarkResolutionFailures = [DeduplicateRecentFolderBookmarks.key(for: folder.path)]
+        // Refused as a plain path; the folder the panel returns is granted.
+        harness.folderAccessService.validationFailuresOnce[folder.path] =
+            FolderValidationError.unreadable(role: .destination, path: folder.path)
+        harness.folderAccessService.nextChosenFolder = folder
+        let appState = harness.makeAppState(deduplicateSessionStore: store, performInitialBootstrap: false)
+
+        appState.useDeduplicateHistoryFolder(record)
+
+        XCTAssertNil(appState.transientErrorMessage)
+        XCTAssertEqual(appState.deduplicateDestinationPath, folder.path)
+        XCTAssertEqual(
+            harness.preferencesStore.bookmark(for: DeduplicateRecentFolderBookmarks.key(for: folder.path))?.path,
+            folder.path,
+            "The next Use needs no panel"
+        )
+    }
+
+    @MainActor
+    func testUseRefreshesAStaleRecentFolderBookmark() throws {
+        let folder = try makeTemporaryFolder("Stale")
+        let harness = AppStateHarness()
+        let key = DeduplicateRecentFolderBookmarks.key(for: folder.path)
+        harness.preferencesStore.storeBookmark(FolderBookmark(key: key, path: folder.path, data: Data([0x01])))
+        harness.folderAccessService.resolvedBookmarks[key] = ResolvedFolderBookmark(
+            url: folder,
+            refreshedBookmark: FolderBookmark(key: key, path: folder.path, data: Data([0x02]))
+        )
+        // Keep the refreshed data: the Deduplicate folder's own bookmark can't be made.
+        harness.folderAccessService.bookmarkCreationFailures["deduplicate.destination"] =
+            AppTestFailure.expectedFailure("bookmark denied")
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+
+        appState.useDeduplicateHistoryFolder(historyRecord(folder.path))
+
+        XCTAssertEqual(harness.preferencesStore.bookmark(for: key)?.data, Data([0x02]))
+    }
+
+    /// chronoframe-planning#104: a bookmark follows its folder into the Trash.
+    @MainActor
+    func testUseDoesNotFollowARecentFolderIntoTheTrash() {
+        let harness = AppStateHarness()
+        harness.preferencesStore.lastDeduplicateDestinationPath = "/Volumes/Existing"
+        let path = "/Users/someone/Desktop/Old Scan"
+        let key = DeduplicateRecentFolderBookmarks.key(for: path)
+        harness.preferencesStore.storeBookmark(FolderBookmark(key: key, path: path, data: Data([0x01])))
+        harness.folderAccessService.resolvedBookmarks[key] = ResolvedFolderBookmark(
+            url: URL(fileURLWithPath: "/Users/someone/.Trash/Old Scan")
+        )
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+
+        appState.useDeduplicateHistoryFolder(historyRecord(path))
+
+        XCTAssertEqual(
+            appState.transientErrorMessage,
+            "“Old Scan” is in the Trash, so Chronoframe stopped using it. Put it back, then choose it again."
+        )
+        XCTAssertEqual(harness.preferencesStore.lastDeduplicateDestinationPath, "/Volumes/Existing")
+        XCTAssertNil(harness.preferencesStore.bookmark(for: "deduplicate.destination"))
+        XCTAssertNil(harness.preferencesStore.bookmark(for: key))
+        XCTAssertTrue(harness.folderAccessService.openingAtCalls.isEmpty)
+    }
+
+    /// A bookmark follows a renamed folder. Using it where it is now is fine;
+    /// doing that without saying so is not.
+    @MainActor
+    func testUseSaysAFolderWasRenamedAndRecordsItsNewPath() throws {
+        let moved = try makeTemporaryFolder("Photos Old")
+        let oldPath = moved.deletingLastPathComponent().appendingPathComponent("Photos").path
+        let harness = AppStateHarness()
+        let history = UserDefaultsDeduplicateRunHistoryStore(defaults: harness.defaults)
+        _ = history.recordRun(
+            destinationPath: oldPath,
+            summary: DeduplicateCommitSummary(
+                deletedCount: 1, failedCount: 0, bytesReclaimed: 1, receiptPath: nil, hardDelete: false
+            ),
+            completedAt: Date()
+        )
+        let store = DeduplicateSessionStore(engine: harness.deduplicateEngine, runHistoryStore: history)
+        let oldKey = DeduplicateRecentFolderBookmarks.key(for: oldPath)
+        harness.preferencesStore.storeBookmark(FolderBookmark(key: oldKey, path: oldPath, data: Data([0x01])))
+        harness.folderAccessService.resolvedBookmarks[oldKey] = ResolvedFolderBookmark(url: moved)
+        let appState = harness.makeAppState(deduplicateSessionStore: store, performInitialBootstrap: false)
+
+        appState.useDeduplicateHistoryFolder(historyRecord(oldPath))
+
+        XCTAssertEqual(appState.deduplicateDestinationPath, moved.path)
+        XCTAssertEqual(
+            appState.transientErrorMessage,
+            "“Photos” was moved or renamed and is now at \(moved.path). Chronoframe is using it there."
+        )
+        XCTAssertEqual(store.runHistory.map(\.folderPath), [moved.path], "The old row is replaced")
+        XCTAssertEqual(history.load(), store.runHistory)
+        XCTAssertNil(harness.preferencesStore.bookmark(for: oldKey))
+        XCTAssertNotNil(
+            harness.preferencesStore.bookmark(for: DeduplicateRecentFolderBookmarks.key(for: moved.path))
+        )
+    }
+
+    @MainActor
+    func testRecentFolderBookmarksFollowTheListsCap() {
+        let harness = AppStateHarness()
+        let recents = recentBookmarks(harness)
+        let history = UserDefaultsDeduplicateRunHistoryStore(defaults: harness.defaults, limit: 2)
+        let summary = DeduplicateCommitSummary(
+            deletedCount: 1, failedCount: 0, bytesReclaimed: 1, receiptPath: nil, hardDelete: false
+        )
+        for path in ["/Volumes/One", "/Volumes/Two", "/Volumes/Three"] {
+            let records = history.recordRun(destinationPath: path, summary: summary, completedAt: Date())
+            recents.remember(folderPath: path, keeping: records)
+        }
+
+        XCTAssertEqual(
+            Set(harness.preferencesStore.bookmarkKeys(withPrefix: DeduplicateRecentFolderBookmarks.keyPrefix)),
+            Set(["/Volumes/Two", "/Volumes/Three"].map(DeduplicateRecentFolderBookmarks.key(for:)))
+        )
+    }
+
+    /// The bookmark is made when the run is recorded, while the app can still reach the folder.
+    @MainActor
+    func testACleanupBookmarksItsFolder() async {
+        let harness = AppStateHarness()
+        harness.setupStore.destinationPath = "/dest"
+        let cluster = DuplicateCluster(
+            kind: .exactDuplicate,
+            members: [
+                PhotoCandidate(path: "/dest/keep.jpg", size: 100, modificationTime: 0, qualityScore: 0.9),
+                PhotoCandidate(path: "/dest/copy.jpg", size: 100, modificationTime: 0, qualityScore: 0.4),
+            ],
+            suggestedKeeperIDs: ["/dest/keep.jpg"],
+            bytesIfPruned: 100,
+            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .exactDuplicate))
+        )
+        harness.deduplicateEngine.clustersToEmit = [cluster]
+        harness.deduplicateEngine.commitEvents = [
+            .started(totalToDelete: 1),
+            .complete(DeduplicateCommitSummary(
+                deletedCount: 1, failedCount: 0, bytesReclaimed: 100, receiptPath: nil, hardDelete: false
+            )),
+        ]
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        appState.startDeduplicateScan()
+        let scanned = await waitForCondition { harness.deduplicateSessionStore.status == .readyToReview }
+        XCTAssertTrue(scanned)
+        harness.deduplicateSessionStore.acceptSuggestionsForCluster(cluster)
+
+        appState.commitDeduplicateDecisions()
+        let committed = await waitForCondition { harness.deduplicateSessionStore.status == .completed }
+        XCTAssertTrue(committed)
+
+        XCTAssertEqual(
+            harness.preferencesStore.bookmark(for: DeduplicateRecentFolderBookmarks.key(for: "/dest"))?.path,
+            "/dest"
+        )
+    }
+
+    @MainActor
+    private func recentBookmarks(_ harness: AppStateHarness) -> DeduplicateRecentFolderBookmarks {
+        DeduplicateRecentFolderBookmarks(
+            preferencesStore: harness.preferencesStore,
+            folderAccessService: harness.folderAccessService
+        )
+    }
+
+    private func makeTemporaryFolder(_ name: String) throws -> URL {
+        let parent = FileManager.default.temporaryDirectory
+            .appendingPathComponent("recent-\(UUID().uuidString)", isDirectory: true)
+        let folder = parent.appendingPathComponent(name, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: parent) }
+        return URL(fileURLWithPath: folder.path, isDirectory: true)
+    }
+
+    private func historyRecord(_ path: String) -> DeduplicateFolderHistoryRecord {
+        DeduplicateFolderHistoryRecord(
+            folderPath: path,
+            lastRunAt: Date(),
+            runCount: 1,
+            lastDeletedCount: 2,
+            lastFailedCount: 0,
+            lastBytesReclaimed: 1_024,
+            totalDeletedCount: 2,
+            totalFailedCount: 0,
+            totalBytesReclaimed: 1_024,
+            lastReceiptPath: nil,
+            lastHardDelete: false
+        )
+    }
+
     @MainActor
     func testBatchClockContextUsesTheSetupFoldersAndStructure() {
         let harness = AppStateHarness()
@@ -971,6 +1232,60 @@ final class AppStateTests: XCTestCase {
         let context = try XCTUnwrap(appState.batchClockContext)
         XCTAssertEqual(context.sourceRoot, "/watched", "the run's source, not Setup's")
         XCTAssertEqual(context.folderStructure, .yyyyMonEvent, "the run's structure, not Settings'")
+    }
+
+    /// Several chosen folders are staged; the sheet needs the folders, not the
+    /// staging folder (chronoframe-planning#113).
+    @MainActor
+    func testBatchClockContextListsTheFoldersBehindAStagedSource() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AppStateStagedContext-\(UUID().uuidString)", isDirectory: true)
+            .resolvingSymlinksInPath()
+        let folders = ["A", "B"].map { directory.appendingPathComponent($0, isDirectory: true) }
+        for folder in folders {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        let stager = DroppedItemStager()
+        let staged = try stager.stage(urls: folders).sourceDirectory
+        defer {
+            stager.cleanup(stagingDirectory: staged)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let artifact = directory.appendingPathComponent("preview_review_test.jsonl")
+        try Data().write(to: artifact)
+
+        let harness = AppStateHarness()
+        harness.setupStore.sourcePath = staged.path
+        harness.setupStore.destinationPath = directory.path
+        harness.engine.preflightResult = .success(
+            RunPreflight(
+                configuration: RunConfiguration(mode: .preview, sourcePath: staged.path, destinationPath: directory.path),
+                resolvedSourcePath: staged.path,
+                resolvedDestinationPath: directory.path,
+                pendingJobCount: 0
+            )
+        )
+        harness.engine.startMode = .events([
+            .complete(
+                RunSummary(
+                    status: .dryRunFinished,
+                    title: "Preview complete",
+                    metrics: RunMetrics(plannedCount: 1),
+                    artifacts: RunArtifactPaths(
+                        destinationRoot: directory.path,
+                        previewReviewPath: artifact.path
+                    )
+                )
+            )
+        ])
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+
+        await appState.startPreview()
+        let finished = await waitForCondition { appState.runSessionStore.summary != nil }
+        XCTAssertTrue(finished)
+        await appState.loadPreviewReviewForCurrentRun()
+
+        XCTAssertEqual(appState.batchClockContext?.sourceFolders, folders.map(\.path))
     }
 
     // AGENTS-INVARIANT: 36
@@ -1378,12 +1693,17 @@ final class AppStateTests: XCTestCase {
     }
 
     @MainActor
-    func testFacadeRoutesProfileAndHistoryActionsAcrossCollaborators() async {
+    func testFacadeRoutesProfileAndHistoryActionsAcrossCollaborators() async throws {
         let harness = AppStateHarness()
+        let card = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Card-\(UUID().uuidString)", isDirectory: true)
+            .resolvingSymlinksInPath()
+        try FileManager.default.createDirectory(at: card, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: card) }
         harness.repository.profiles = [
-            Profile(name: "travel", sourcePath: "/Volumes/Card", destinationPath: "/Volumes/Trips")
+            Profile(name: "travel", sourcePath: card.path, destinationPath: "/Volumes/Trips")
         ]
-        harness.preferencesStore.storeBookmark(FolderBookmark(key: "manual.source", path: "/Volumes/Card", data: Data([0x01])))
+        harness.preferencesStore.storeBookmark(FolderBookmark(key: "manual.source", path: card.path, data: Data([0x01])))
         harness.preferencesStore.storeBookmark(FolderBookmark(key: "manual.destination", path: "/Volumes/Trips", data: Data([0x02])))
         let appState = harness.makeAppState()
 
@@ -1393,7 +1713,7 @@ final class AppStateTests: XCTestCase {
         appState.saveCurrentPathsAsProfile()
 
         let record = TransferredSourceRecord(
-            sourcePath: "/Volumes/Card",
+            sourcePath: card.path,
             firstTransferredAt: Date(),
             lastTransferredAt: Date(),
             runCount: 1,
@@ -1405,7 +1725,7 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(appState.selection, .organize)
         XCTAssertEqual(appState.organizeSubSelection, .setup)
         XCTAssertEqual(appState.setupStore.selectedProfileName, "")
-        XCTAssertEqual(appState.setupStore.sourcePath, "/Volumes/Card")
+        XCTAssertEqual(appState.setupStore.sourcePath, card.path)
         XCTAssertEqual(harness.repository.savedProfiles.last?.name, "archive")
     }
 
@@ -1436,6 +1756,8 @@ final class AppStateTests: XCTestCase {
             historyStore: harness.historyStore,
             runSessionStore: harness.runSessionStore,
             deduplicateSessionStore: store,
+            guardianStore: harness.makeGuardianStore(),
+            verifyStore: harness.makeVerifyStore(),
             folderAccessService: harness.folderAccessService,
             finderService: harness.finderService,
             profilesRepository: harness.repository,
@@ -1663,6 +1985,8 @@ final class AppStateTests: XCTestCase {
                 exporter: AppStatePhotosExporterStub(),
                 stagingParentURL: harness.photosStagingParent
             ),
+            guardianStore: harness.makeGuardianStore(),
+            verifyStore: harness.makeVerifyStore(),
             folderAccessService: harness.folderAccessService,
             finderService: harness.finderService,
             profilesRepository: harness.repository,
@@ -2431,6 +2755,8 @@ final class AppStateTests: XCTestCase {
                 exporter: AppStatePhotosExporterStub(),
                 stagingParentURL: harness.photosStagingParent
             ),
+            guardianStore: harness.makeGuardianStore(),
+            verifyStore: harness.makeVerifyStore(),
             folderAccessService: harness.folderAccessService,
             finderService: harness.finderService,
             profilesRepository: harness.repository,

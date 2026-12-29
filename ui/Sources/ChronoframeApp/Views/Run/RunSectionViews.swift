@@ -197,8 +197,8 @@ struct RunHeroSection: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(!appState.canStartRun)
-            .accessibilityHint(appState.canStartRun ? "Builds the plan without copying anything" : "Choose your folders first")
+            .disabled(!appState.canStartSetupRun)
+            .accessibilityHint(appState.canStartSetupRun ? "Builds the plan without copying anything" : "Choose your folders first")
 
         case .transfer:
             Button {
@@ -316,7 +316,9 @@ struct RunProgressSurface: View {
         VStack(alignment: .leading, spacing: 6) {
             SummaryLine(title: "Files", value: model.fileProgressSummaryValue)
             SummaryLine(title: "Data", value: model.byteProgressSummaryValue)
-            SummaryLine(title: "Rate", value: model.throughputSummaryValue)
+            if let rate = model.throughputSummaryValue {
+                SummaryLine(title: "Rate", value: rate)
+            }
         }
     }
 }
@@ -410,8 +412,9 @@ struct RunTickerSection: View {
             TickerRow.Entry(
                 id: "planned",
                 value: metrics.plannedCount.formatted(),
-                label: "to copy",
-                tone: .neutral
+                label: model.toCopyTickerLabel,
+                tone: .neutral,
+                isVerbatimLabel: true
             ),
             TickerRow.Entry(
                 id: "copied",
@@ -433,7 +436,7 @@ struct RunTickerSection: View {
             ),
             TickerRow.Entry(
                 id: "issues",
-                value: "\(model.problemCount)",
+                value: model.problemCountText,
                 label: "problems",
                 tone: model.context.errorCount > 0 || model.context.issueCount > 0
                     ? .danger
@@ -554,9 +557,9 @@ struct RunSnapshotPanel: View {
                 SummaryLine(title: "Status", value: model.heroState.badgeTitle)
                 SummaryLine(title: "Speed", value: model.speedSummaryValue)
                 SummaryLine(title: "ETA", value: model.etaSummaryValue)
-                SummaryLine(title: "Warnings", value: "\(model.context.warningCount)", valueColor: model.warningTone.color)
-                SummaryLine(title: "Errors", value: "\(model.context.errorCount)", valueColor: model.errorTone.color)
-                SummaryLine(title: "Problems", value: "\(model.problemCount)", valueColor: model.issueTone.color)
+                SummaryLine(title: "Warnings", value: model.warningCountText, valueColor: model.warningTone.color)
+                SummaryLine(title: "Errors", value: model.errorCountText, valueColor: model.errorTone.color)
+                SummaryLine(title: "Problems", value: model.problemCountText, valueColor: model.issueTone.color)
             }
         }
     }
@@ -637,9 +640,9 @@ struct RunIssuesPanel: View {
                     Text("Problems")
                         .scaledFont(.cardTitle)
 
-                    SummaryLine(title: "Warnings", value: "\(model.context.warningCount)", valueColor: model.warningTone.color)
-                    SummaryLine(title: "Errors", value: "\(model.context.errorCount)", valueColor: model.errorTone.color)
-                    SummaryLine(title: "Problems", value: "\(model.problemCount)", valueColor: model.issueTone.color)
+                    SummaryLine(title: "Warnings", value: model.warningCountText, valueColor: model.warningTone.color)
+                    SummaryLine(title: "Errors", value: model.errorCountText, valueColor: model.errorTone.color)
+                    SummaryLine(title: "Problems", value: model.problemCountText, valueColor: model.issueTone.color)
                 }
             }
 

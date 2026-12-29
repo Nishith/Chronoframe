@@ -46,6 +46,25 @@ final class VerifyAppStateTests: XCTestCase {
         return url
     }
 
+    /// A check made by a test must leave its record in the harness's temporary
+    /// directory, never in the real Application Support (#131).
+    func testCheckWritesItsRecordUnderTheHarnessDirectory() async throws {
+        let harness = AppStateHarness()
+        let chosen = makeFolder("isolated")
+        try Data("x".utf8).write(to: chosen.appendingPathComponent("a.jpg"))
+        harness.folderAccessService.nextChosenFolder = chosen
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        await appState.chooseVerifyFolder()
+
+        await appState.runVerify()
+
+        let uuid = try XCTUnwrap(appState.verifyStore.libraryIdentity?.libraryUUID)
+        let manifest = harness.guardianStateParent
+            .appendingPathComponent(uuid, isDirectory: true)
+            .appendingPathComponent("manifest.db")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: manifest.path))
+    }
+
     func testVerifyFolderDefaultsToEmptyAndPickerStartsAtDestination() async {
         let harness = AppStateHarness()
         let destination = makeFolder("organized")

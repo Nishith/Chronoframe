@@ -1640,7 +1640,7 @@ final class SwiftOrganizerEngineIntegrationTests: XCTestCase {
                 return "phaseStarted:\(phase.rawValue)"
             case let .phaseCompleted(phase, _):
                 return "phaseCompleted:\(phase.rawValue)"
-            case let .copyPlanReady(count):
+            case let .copyPlanReady(count, _):
                 return "copyPlanReady:\(count)"
             case let .complete(summary):
                 return "complete:\(summary.status.rawValue)"
@@ -1744,7 +1744,7 @@ extension SwiftOrganizerEngineIntegrationTests {
         var phaseProgressCount = 0
         for try await event in stream {
             switch event {
-            case let .copyPlanReady(count): planReadyCount = count
+            case let .copyPlanReady(count, _): planReadyCount = count
             case .phaseProgress(let phase, _, _, _, _, _, _) where phase == .reorganize: phaseProgressCount += 1
             case let .complete(s): summary = s
             default: break

@@ -173,10 +173,25 @@ enum MatchReasonFormatter {
     private static func formattedTimeDelta(_ seconds: TimeInterval, locale: Locale) -> String {
         let abs = Swift.abs(seconds)
         if abs < 2 { return String(localized: "< 1s", bundle: .module) }
-        if abs < 60 { return secondsText(abs, fractionDigits: 0, locale: locale) }
-        if abs < 3600 { return decimal(String(localized: "%.1f min", bundle: .module), abs / 60, locale: locale) }
-        return decimal(String(localized: "%.1f hr", bundle: .module), abs / 3600, locale: locale)
+        // Each unit rounds to the nearest; a value that rounds up to the next
+        // unit reads in that unit ("1 day", not "24.0 hr").
+        func stays(_ value: Double, below limit: Double) -> Bool {
+            (Double(String(format: "%.1f", value)) ?? value) < limit
+        }
+        if abs.rounded() < 60 { return secondsText(abs, fractionDigits: 0, locale: locale) }
+        if stays(abs / 60, below: 60) { return decimal(String(localized: "%.1f min", bundle: .module), abs / 60, locale: locale) }
+        if stays(abs / 3600, below: 24) { return decimal(String(localized: "%.1f hr", bundle: .module), abs / 3600, locale: locale) }
+        // Longer gaps count whole days, months or years.
+        let secondsPerYear = 365.25 * secondsPerDay
+        let secondsPerMonth = secondsPerYear / 12
+        let days = max(1, (abs / secondsPerDay).rounded())
+        if days * secondsPerDay < secondsPerMonth { return PluralPhrases.days(Int(days)) }
+        let months = max(1, (abs / secondsPerMonth).rounded())
+        if months < 12 { return PluralPhrases.months(Int(months)) }
+        return PluralPhrases.years(Int(max(1, (abs / secondsPerYear).rounded())))
     }
+
+    private static let secondsPerDay: TimeInterval = 86_400
 
     /// "12s" / "1.5s": the number is formatted here and the unit comes from the
     /// shared `%@s` template ("12 s" in German).

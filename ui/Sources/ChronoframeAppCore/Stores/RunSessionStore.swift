@@ -980,7 +980,7 @@ public final class RunSessionStore: ObservableObject {
                 metrics.missingCount = result.missingCount ?? metrics.missingCount
                 metrics.unavailableCount = result.unavailableCount ?? metrics.unavailableCount
                 logStore.append(
-                    "Revert complete: \(result.revertedCount ?? 0) reverted, \(result.skippedCount ?? 0) preserved, \(result.missingCount ?? 0) already missing\((result.unavailableCount ?? 0) > 0 ? ", \(result.unavailableCount ?? 0) couldn't be checked" : "")."
+                    "Undo complete: \(result.revertedCount ?? 0) removed, \(result.skippedCount ?? 0) kept, \(result.missingCount ?? 0) already missing\((result.unavailableCount ?? 0) > 0 ? ", \(result.unavailableCount ?? 0) couldn't be checked" : "")."
                 )
             case .reorganize:
                 metrics.movedCount = result.movedCount ?? metrics.movedCount
@@ -991,8 +991,9 @@ public final class RunSessionStore: ObservableObject {
                 )
             }
 
-        case let .copyPlanReady(count):
+        case let .copyPlanReady(count, companionCount):
             metrics.plannedCount = count
+            metrics.plannedCompanionCount = companionCount
             logStore.append(count == 1 ? "Plan ready: 1 file queued for copy." : "Plan ready: \(count) files queued for copy.")
 
         case let .dateHistogram(buckets):
@@ -1054,14 +1055,21 @@ public final class RunSessionStore: ObservableObject {
             }
             // Record this source path in the per-destination "completed sources" log
             // before refreshing, so the refresh re-reads the updated file.
+            var stagedSources: [String]?
             if finalSummary.status == .finished || finalSummary.status == .nothingToCopy {
                 let sourcePath = lastPreflight?.resolvedSourcePath
                     ?? lastPreflight?.configuration.sourcePath
                     ?? ""
-                // Don't record drag-and-drop staging dirs: their paths are
-                // ephemeral (cleared on next launch) so "Use as source
-                // again" would be broken and the entry would look like gibberish.
-                if !DroppedItemStager.isStagingPath(sourcePath) {
+                // Don't record staging dirs (drag-and-drop, Photos import):
+                // they are deleted afterwards, so "Use as source again" would
+                // be broken and the entry would look like gibberish. Several
+                // folders are staged together, so the folders behind the
+                // staging one are recorded instead (below); a Photos import has
+                // none, and its copies are only counted.
+                let isPhotosImport = requestedConfiguration?.sourceAssetIdentifiers.isEmpty == false
+                if isPhotosImport || DroppedItemStager.isStagingPath(sourcePath) {
+                    stagedSources = requestedSourceFolders
+                } else {
                     historyStore.recordSuccessfulTransfer(
                         sourcePath: sourcePath,
                         destinationRoot: finalSummary.artifacts.destinationRoot,
@@ -1074,6 +1082,14 @@ public final class RunSessionStore: ObservableObject {
             let completionEpoch = currentRunEpoch
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                if let stagedSources {
+                    await self.historyStore.recordStagedTransfer(
+                        chosenItems: stagedSources,
+                        outcomeRecordPath: finalSummary.artifacts.outcomeRecordPath,
+                        destinationRoot: refreshRoot,
+                        copiedCount: finalSummary.metrics.copiedCount
+                    )
+                }
                 await self.historyStore.loadEntries()
                 guard self.currentRunEpoch == completionEpoch else { return }
                 self.closeSecurityScope()

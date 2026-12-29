@@ -12,6 +12,9 @@ import Foundation
 /// Where the planner will put files, as far as folders are concerned.
 public struct BatchClockContext: Equatable, Sendable {
     public var sourceRoot: String
+    /// The folders and files chosen together when `sourceRoot` is the staging
+    /// folder that lists them; empty for a plain source folder.
+    public var sourceFolders: [String]
     public var destinationRoot: String
     public var folderStructure: FolderStructure
     public var namingRules: PlannerNamingRules
@@ -20,9 +23,11 @@ public struct BatchClockContext: Equatable, Sendable {
         sourceRoot: String,
         destinationRoot: String,
         folderStructure: FolderStructure,
-        namingRules: PlannerNamingRules = .chronoframeDefault
+        namingRules: PlannerNamingRules = .chronoframeDefault,
+        sourceFolders: [String] = []
     ) {
         self.sourceRoot = sourceRoot
+        self.sourceFolders = sourceFolders
         self.destinationRoot = destinationRoot
         self.folderStructure = folderStructure
         self.namingRules = namingRules
@@ -201,21 +206,53 @@ public struct BatchClockPreview: Equatable, Sendable {
 
 public enum BatchClockPlanner {
     /// Every directory that holds items or is an ancestor of one, below the
-    /// source root, with the number of items beneath it, sorted by path.
-    public static func choices(forFoldersIn items: [PreviewReviewItem], sourceRoot: String) -> [BatchClockChoice] {
-        let root = trimmingTrailingSlashes(sourceRoot)
-        let prefix = root + "/"
+    /// source root, with the number of items beneath it, sorted by path. With
+    /// `chosenFolders` (a staged source, whose items lie outside the source
+    /// root) each chosen folder is listed under its name, with its subfolders.
+    public static func choices(
+        forFoldersIn items: [PreviewReviewItem],
+        sourceRoot: String,
+        chosenFolders: [String] = []
+    ) -> [BatchClockChoice] {
+        let chosen = chosenFolders.map(trimmingTrailingSlashes).filter { !$0.isEmpty }
+        let listsChosen = !chosen.isEmpty
+        // Outermost first, so a chosen folder inside another is titled under it.
+        let roots = (listsChosen ? chosen : [trimmingTrailingSlashes(sourceRoot)].filter { !$0.isEmpty })
+            .sorted { $0.count < $1.count }
+        let labels = listsChosen ? folderLabels(chosen) : [:]
+
         var counts: [String: Int] = [:]
-        for item in items where item.sourcePath.hasPrefix(prefix) {
+        var titles: [String: String] = [:]
+        for item in items {
             var folder = parentDirectory(of: item.sourcePath)
-            while folder.hasPrefix(prefix) {
+            while !folder.isEmpty, let root = roots.first(where: {
+                folder.hasPrefix($0 + "/") || (listsChosen && folder == $0)
+            }) {
                 counts[folder, default: 0] += 1
+                let below = String(folder.dropFirst(root.count))
+                titles[folder] = labels[root].map { $0 + below } ?? String(below.dropFirst())
                 folder = parentDirectory(of: folder)
             }
         }
         return counts.keys.sorted().map { folder in
-            BatchClockChoice(id: folder, title: String(folder.dropFirst(prefix.count)), itemCount: counts[folder] ?? 0)
+            BatchClockChoice(id: folder, title: titles[folder] ?? folder, itemCount: counts[folder] ?? 0)
         }
+    }
+
+    /// Each folder's name, with as many parent names as it takes to tell it
+    /// apart from the other folders.
+    private static func folderLabels(_ folders: [String]) -> [String: String] {
+        let components = Set(folders).map { ($0, $0.split(separator: "/")) }
+        var labels: [String: String] = [:]
+        for (folder, parts) in components {
+            var length = 1
+            while length < parts.count,
+                  components.contains(where: { $0.0 != folder && $0.1.suffix(length) == parts.suffix(length) }) {
+                length += 1
+            }
+            labels[folder] = parts.suffix(length).joined(separator: "/")
+        }
+        return labels
     }
 
     /// Camera models by item count (largest first, then by name), with

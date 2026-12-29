@@ -199,6 +199,50 @@ final class HistoryStoreTests: XCTestCase {
         }
     }
 
+    /// A cleanup's restore record follows its receipt to the Trash, and stays
+    /// when the receipt stays.
+    func testRemovingACleanupTakesItsRestoreRecordWithIt() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("HistoryStoreTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        func cleanup(_ name: String) throws -> (receipt: URL, record: URL, entry: RunHistoryEntry) {
+            let receipt = tempDir.appendingPathComponent("dedupe_audit_receipt_\(name).json")
+            let record = tempDir.appendingPathComponent("dedupe_restore_record_dedupe_audit_receipt_\(name).json")
+            try Data("{}".utf8).write(to: receipt)
+            try Data("{}".utf8).write(to: record)
+            return (receipt, record, RunHistoryEntry(
+                kind: .dedupeAuditReceipt, title: name, path: receipt.path, createdAt: .now
+            ))
+        }
+        func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
+
+        let one = try cleanup("one")
+        let stuck = try cleanup("stuck")
+        let all = try cleanup("all")
+        var trashed: [String] = []
+        let store = HistoryStore(entries: [one.entry, stuck.entry, all.entry], trashItem: { url in
+            if url.lastPathComponent == stuck.receipt.lastPathComponent {
+                throw TestFailure.expectedFailure("Trash is unavailable")
+            }
+            trashed.append(url.lastPathComponent)
+            try FileManager.default.removeItem(at: url)
+        })
+
+        store.remove(entry: one.entry)
+        XCTAssertEqual(trashed, [one.receipt, one.record].map(\.lastPathComponent), "Receipt first")
+
+        store.remove(entry: stuck.entry)
+        XCTAssertTrue(exists(stuck.record), "Its receipt is still there")
+
+        store.removeAll()
+        XCTAssertFalse(exists(all.receipt))
+        XCTAssertFalse(exists(all.record))
+        XCTAssertTrue(exists(stuck.receipt))
+        XCTAssertTrue(exists(stuck.record))
+    }
+
     func testRemoveAllKeepsFailedItemsAndReportsCount() throws {
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("HistoryStoreTests-\(UUID().uuidString)", isDirectory: true)

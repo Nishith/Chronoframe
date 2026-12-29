@@ -28,6 +28,8 @@ public final class GuardianVerifyStore: ObservableObject {
     @Published public private(set) var libraryIdentity: GuardianLibraryIdentity?
     @Published public private(set) var outcome: GuardianVerifyOutcome?
     @Published public private(set) var trackingResult: GuardianVerifyTrackingResult?
+    /// The last check as the records have it, shown until this session checks the folder.
+    @Published public private(set) var lastCheck: GuardianVerifyStoredCheck?
     @Published public private(set) var scheduleState: GuardianScheduleState = GuardianScheduleState()
     /// A plain, reassuring status/error line. Never raw error text.
     @Published public private(set) var statusMessage: String?
@@ -62,6 +64,7 @@ public final class GuardianVerifyStore: ObservableObject {
     /// captures it at the start; a result that comes back under a different value
     /// belongs to a folder the user has left and is discarded (D-GVF-117).
     private var folderGeneration = 0
+    private var lastCheckGeneration: UInt64 = 0
 
     public init(
         engine: any GuardianVerifyEngine,
@@ -107,10 +110,28 @@ public final class GuardianVerifyStore: ObservableObject {
         activeToken?.cancel()
         activeToken = nil
         folderGeneration += 1
+        lastCheckGeneration &+= 1
         outcome = nil
         trackingResult = nil
+        lastCheck = nil
         dismissPendingInteraction()
         statusMessage = nil
+    }
+
+    /// Read what the records say about the last check. Checks nothing, writes nothing
+    /// and leaves the schedule and the baseline alone (INV-33). Records that can't be
+    /// read show nothing; Check Now reports the problem.
+    public func loadLastCheck() async {
+        guard let libraryIdentity, let libraryURL else { return }
+        let generation = folderGeneration
+        let checkToken = lastCheckGeneration
+        let stored = try? await engine.storedCheck(
+            libraryURL: libraryURL,
+            libraryIdentity: libraryIdentity,
+            lastSucceededAt: scheduleState.lastSucceededAt
+        )
+        guard generation == folderGeneration, checkToken == lastCheckGeneration else { return }
+        lastCheck = stored ?? nil
     }
 
     // MARK: - Check
@@ -164,6 +185,8 @@ public final class GuardianVerifyStore: ObservableObject {
             guard generation == folderGeneration else { return nil }
             activeToken = nil
             outcome = result
+            lastCheck = nil
+            lastCheckGeneration &+= 1
             selectedPaths = []
             phase = .idle
             if !result.summary.isComplete {
@@ -220,6 +243,8 @@ public final class GuardianVerifyStore: ObservableObject {
             guard generation == folderGeneration else { return }
             trackingResult = result
             self.outcome = nil
+            lastCheck = nil
+            lastCheckGeneration &+= 1
             selectedPaths = []
             phase = .idle
             // Remember that this folder has a baseline, so a relaunch can run the
@@ -432,7 +457,8 @@ public final class GuardianVerifyStore: ObservableObject {
         let ancestor = "/" + components[0..<count].joined(separator: "/")
         var buffer = [CChar](repeating: 0, count: Int(PATH_MAX) + 1)
         guard realpath(ancestor, &buffer) != nil else { return nil }
-        var resolved = URL(fileURLWithPath: GuardianMultiRootLock.canonicalPath(URL(fileURLWithPath: String(cString: buffer))))
+        let realPath = buffer.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
+        var resolved = URL(fileURLWithPath: GuardianMultiRootLock.canonicalPath(URL(fileURLWithPath: realPath)))
         for component in components[count...] {
             resolved.appendPathComponent(component)
         }

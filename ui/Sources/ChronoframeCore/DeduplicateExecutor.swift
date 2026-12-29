@@ -400,6 +400,10 @@ public final class DeduplicateExecutor: @unchecked Sendable {
                     var deletedCount = 0
                     var failedCount = 0
                     var bytesReclaimed: Int64 = 0
+                    // Paths this receipt's files are back at now: an earlier
+                    // pass's record, less whatever is no longer there.
+                    let earlierRecord = DeduplicateRestoreRecord.load(for: receiptURL)
+                    var backPaths = Set(earlierRecord?.restoredPaths ?? [])
 
                     for item in receipt.items {
                         if item.method == .hardDelete {
@@ -422,10 +426,21 @@ public final class DeduplicateExecutor: @unchecked Sendable {
                             continue
                         }
                         if FileManager.default.fileExists(atPath: originalURL.path) {
+                            // Already put back: nothing to move, and not a
+                            // failure. Without a record, only the very bytes
+                            // that were trashed count.
+                            if backPaths.contains(item.originalPath)
+                                || Self.holdsTrashedBytes(originalURL, expected: item.expectedIdentity) {
+                                backPaths.insert(item.originalPath)
+                                continue
+                            }
                             failedCount += 1
                             continuation.yield(.itemFailed(originalPath: item.originalPath, errorMessage: "Original path already exists. Chronoframe left it untouched."))
                             continue
                         }
+                        // Nothing is at this path, so it is not back, whatever
+                        // an earlier record says. A successful move re-adds it.
+                        backPaths.remove(item.originalPath)
                         // Verify the Trash item still holds the exact bytes that
                         // were trashed before restoring it. The Trash is a
                         // user-writable location, so a tampered or replaced item
@@ -474,6 +489,7 @@ public final class DeduplicateExecutor: @unchecked Sendable {
                             try fileOperations.moveItem(at: trashURL, to: originalURL)
                             deletedCount += 1
                             bytesReclaimed += item.sizeBytes
+                            backPaths.insert(item.originalPath)
                             continuation.yield(.itemTrashed(originalPath: item.originalPath, trashURL: trashURL, sizeBytes: item.sizeBytes))
                         } catch {
                             failedCount += 1
@@ -481,6 +497,15 @@ public final class DeduplicateExecutor: @unchecked Sendable {
                         }
                     }
 
+                    if !backPaths.isEmpty || earlierRecord != nil {
+                        // Best effort: the files are already back, and without
+                        // the record History only offers Restore again.
+                        try? DeduplicateRestoreRecord(
+                            restoredPaths: backPaths.sorted(),
+                            restoredAt: Date(),
+                            isComplete: receipt.items.allSatisfy { backPaths.contains($0.originalPath) }
+                        ).write(for: receiptURL)
+                    }
                     continuation.yield(.complete(
                         DeduplicateCommitSummary(
                             deletedCount: deletedCount,
@@ -884,6 +909,11 @@ public final class DeduplicateExecutor: @unchecked Sendable {
         } catch {
             return .mismatch("Chronoframe could not verify this item's contents in Trash, so it was left in Trash. Restore it manually if you trust it.")
         }
+    }
+
+    private static func holdsTrashedBytes(_ url: URL, expected: FileIdentity?) -> Bool {
+        guard let expected, case .verified = verifyTrashItem(at: url, expected: expected) else { return false }
+        return true
     }
 
     /// Confirm the Trash path still resolves (no symlink) to the exact

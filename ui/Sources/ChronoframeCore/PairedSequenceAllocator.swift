@@ -47,7 +47,7 @@ struct PairedSequenceAllocator {
         guard rawPairKeysByDate[dateBucket]?.isEmpty == false else { return fileCount }
         var replay = self
         replay.startDay(dateBucket: dateBucket, firstSequence: 1)
-        try enumeratePaths { replay.sequence(for: $0) }
+        try enumeratePaths { _ = replay.sequence(for: $0) }
         return replay.lastAssignedSequence ?? 0
     }
 

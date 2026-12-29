@@ -293,6 +293,30 @@ final class DeduplicateReviewViewsTests: XCTestCase {
         XCTAssertEqual(scope(.identical), [identical.id])
     }
 
+    func testQuickReviewReclaimableCountsOnlyAcceptedGroups() async throws {
+        let first = laneCluster("first", lane: .nearlyIdentical)
+        let second = laneCluster("second", lane: .nearlyIdentical, deletes: 2)
+        let store = try await scannedStore([first, second])
+
+        XCTAssertEqual(QuickReviewScope.reclaimableBytes(in: store), 0, "Nothing accepted, nothing to reclaim")
+
+        store.acceptSuggestionsForCluster(first)
+        XCTAssertEqual(QuickReviewScope.reclaimableBytes(in: store), 100)
+        XCTAssertEqual(QuickReviewScope.reclaimableBytes(in: store), store.reviewedDeletionPlan().totalBytes)
+    }
+
+    /// Quick Review opens with nothing accepted; "Zero KB reclaimable" is not a figure worth showing.
+    func testQuickReviewShowsNoReclaimableFigureAtZero() {
+        XCTAssertNil(QuickReviewScope.reclaimableText(bytes: 0))
+        XCTAssertEqual(QuickReviewScope.reclaimableText(bytes: 8_000), "8 KB reclaimable")
+
+        let cluster = laneCluster("zero", lane: .nearlyIdentical)
+        XCTAssertFalse(
+            DeduplicateAccessibilityText.rapidTriageValue(cluster: cluster, reclaimableBytes: 0).contains("reclaimable"),
+            "VoiceOver hears the same as the header shows"
+        )
+    }
+
     func testAcceptTheRestOnlyForNearlyIdenticalAfterFirstGroup() {
         XCTAssertNil(QuickReviewScope.acceptTheRestCount(lane: .nearlyIdentical, currentIndex: 0, remainingInLane: 5),
                      "Not before the person has passed a group")

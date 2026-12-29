@@ -17,7 +17,7 @@ public struct GuardianVerifyFileSchedulePersistence: GuardianSchedulePersisting 
     private let stateDirectory: @Sendable (GuardianLibraryIdentity) -> URL
 
     public init() {
-        self.init(stateDirectory: { GuardianPaths.stateDirectory(for: $0) })
+        self.init(stateDirectory: { GuardianPaths.defaultStateDirectory(for: $0) })
     }
 
     init(stateDirectory: @escaping @Sendable (GuardianLibraryIdentity) -> URL) {

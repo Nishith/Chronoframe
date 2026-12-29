@@ -101,6 +101,10 @@ struct SetupScreenContext {
     var isRunInProgress: Bool
     var availableProfileCount: Int
     var sourceItems: [SetupSourceItemRow]
+    /// Listed folders that can't be reached; each blocks preview and copy.
+    var unreachableSources: [UnreachableSourceFolder]
+    /// A preview or copy is waiting to hear whether the folders are there.
+    var isCheckingSourceFolders: Bool
 
     init(
         sourcePath: String,
@@ -115,7 +119,9 @@ struct SetupScreenContext {
         verifyCopies: Bool = true,
         isRunInProgress: Bool = false,
         availableProfileCount: Int = 0,
-        sourceItems: [SetupSourceItemRow] = []
+        sourceItems: [SetupSourceItemRow] = [],
+        unreachableSources: [UnreachableSourceFolder] = [],
+        isCheckingSourceFolders: Bool = false
     ) {
         self.sourcePath = sourcePath
         self.destinationPath = destinationPath
@@ -130,6 +136,8 @@ struct SetupScreenContext {
         self.isRunInProgress = isRunInProgress
         self.availableProfileCount = availableProfileCount
         self.sourceItems = sourceItems
+        self.unreachableSources = unreachableSources
+        self.isCheckingSourceFolders = isCheckingSourceFolders
     }
 }
 
@@ -160,7 +168,9 @@ struct SetupScreenModel {
                 verifyCopies: preferencesStore.verifyCopies,
                 isRunInProgress: isRunInProgress,
                 availableProfileCount: setupStore.profiles.count,
-                sourceItems: Self.sourceItemRows(for: setupStore)
+                sourceItems: Self.sourceItemRows(for: setupStore),
+                unreachableSources: setupStore.blockingUnreachableSources,
+                isCheckingSourceFolders: setupStore.isCheckingSourceFolders
             )
         )
     }
@@ -172,24 +182,22 @@ struct SetupScreenModel {
     @MainActor
     private static func sourceItemRows(for setupStore: SetupStore) -> [SetupSourceItemRow] {
         if setupStore.activeProfile == nil, !setupStore.sourceItems.isEmpty {
-            return setupStore.sourceItems.map(row(for:))
+            return setupStore.sourceItems.map { row(for: $0, isFolder: !setupStore.looseFileItems.contains($0)) }
         }
         let sourcePath = setupStore.sourcePath
         if !sourcePath.isEmpty, !DroppedItemStager.isStagingPath(sourcePath) {
-            return [row(for: URL(fileURLWithPath: sourcePath))]
+            return [row(for: URL(fileURLWithPath: sourcePath), isFolder: true)]
         }
         return []
     }
 
-    private static func row(for url: URL) -> SetupSourceItemRow {
-        var isDirectory: ObjCBool = false
-        let exists = FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory)
+    private static func row(for url: URL, isFolder: Bool) -> SetupSourceItemRow {
         let name = url.lastPathComponent
         return SetupSourceItemRow(
             id: url.path,
             name: name.isEmpty ? url.path : name,
             parent: (url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath,
-            isFolder: exists ? isDirectory.boolValue : true
+            isFolder: isFolder
         )
     }
 
@@ -199,7 +207,13 @@ struct SetupScreenModel {
 
     var canStartRun: Bool {
         !context.selectedProfileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || (!context.sourcePath.isEmpty && !context.destinationPath.isEmpty)
+            || (!context.sourcePath.isEmpty && !context.destinationPath.isEmpty && !isBlocked)
+    }
+
+    /// A listed folder that can't be reached stops preview and copy until it is
+    /// back or removed.
+    private var isBlocked: Bool {
+        !context.unreachableSources.isEmpty
     }
 
     var displayedSourcePath: String {
@@ -210,6 +224,9 @@ struct SetupScreenModel {
     }
 
     var sourceStepState: SetupStepState {
+        if isBlocked {
+            return .needed(UnreachableSourceText.summaryValue(context.unreachableSources), .warning)
+        }
         if context.usingDroppedSource || !context.sourcePath.isEmpty {
             return .ready("", .success)
         }
@@ -227,6 +244,9 @@ struct SetupScreenModel {
         if canStartRun {
             return .ready
         }
+        if isBlocked {
+            return .warning
+        }
         if context.usingDroppedSource || !context.sourcePath.isEmpty || !context.destinationPath.isEmpty {
             return .warning
         }
@@ -240,6 +260,9 @@ struct SetupScreenModel {
         if canStartRun {
             return String(localized: "Ready to preview", bundle: .module)
         }
+        if isBlocked {
+            return UnreachableSourceText.badge(context.unreachableSources)
+        }
         if context.usingDroppedSource || !context.sourcePath.isEmpty || !context.destinationPath.isEmpty {
             return String(localized: "One more step", bundle: .module)
         }
@@ -250,6 +273,9 @@ struct SetupScreenModel {
         if canStartRun {
             return "checkmark.circle.fill"
         }
+        if isBlocked {
+            return "exclamationmark.triangle.fill"
+        }
         if context.usingDroppedSource {
             return "square.and.arrow.down.on.square.fill"
         }
@@ -259,6 +285,9 @@ struct SetupScreenModel {
     var sourceSummaryValue: String {
         if let profile = context.activeProfile {
             return profile.sourcePath
+        }
+        if isBlocked {
+            return UnreachableSourceText.summaryValue(context.unreachableSources)
         }
         switch context.sourceItems.count {
         case 0: return String(localized: "Needed", bundle: .module)
@@ -282,6 +311,9 @@ struct SetupScreenModel {
     }
 
     var nextStepSummary: String {
+        if isBlocked {
+            return UnreachableSourceText.nextStep(context.unreachableSources)
+        }
         if context.sourcePath.isEmpty {
             return String(localized: "Add the folders to organize", bundle: .module)
         }
@@ -309,7 +341,10 @@ struct SetupScreenModel {
     }
 
     var readinessMessage: String {
-        canStartRun
+        if let blocked = UnreachableSourceText.blockMessage(context.unreachableSources) {
+            return blocked
+        }
+        return canStartRun
             ? String(localized: "A preview copies nothing. It shows where every file would go, and you decide after that.", bundle: .module)
             : String(localized: "Add a folder and choose a destination to see a preview.", bundle: .module)
     }
@@ -336,6 +371,10 @@ struct SetupScreenModel {
     }
 
     var sourcePathHelper: String {
+        // A count of the reachable folders alone would read as the whole list.
+        if isBlocked {
+            return ""
+        }
         switch context.sourceItems.count {
         case 0: return ""
         case 1: return String(localized: "Chronoframe reads this folder and never changes what is in it.", bundle: .module)
@@ -349,7 +388,7 @@ struct SetupScreenModel {
     }
 
     var primaryAction: SetupPrimaryAction {
-        if context.sourcePath.isEmpty {
+        if isBlocked || context.sourcePath.isEmpty {
             return .chooseSource
         }
         if context.destinationPath.isEmpty {

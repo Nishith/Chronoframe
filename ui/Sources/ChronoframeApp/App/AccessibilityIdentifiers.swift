@@ -27,6 +27,8 @@ enum AccessibilityIdentifiers {
     static let setupSafetyDetailsDisclosure = "setupSafetyDetailsDisclosure"
     static let setupHeroTitle = "setupHeroTitle"
     static let setupSourceItems = "setup.sourceItems"
+    static let setupUnreachableSources = "setup.unreachableSources"
+    static let setupUnreachableSourceRemovePrefix = "setup.unreachableSources.remove."
     static let setupFolderLayoutPicker = "setup.folderLayoutPicker"
     /// Prefix for the per-row remove buttons; the row index is appended.
     static let setupSourceItemRemovePrefix = "setup.sourceItem.remove."
@@ -120,6 +122,7 @@ enum AccessibilityIdentifiers {
     static let dedupeRemoveProtectedFolderButton = "dedupeRemoveProtectedFolderButton"
     static let dedupeStartNewProtectedListButton = "dedupeStartNewProtectedListButton"
     static let dedupeProtectionBlockNote = "dedupeProtectionBlockNote"
+    static let dedupeShowProtectedFoldersButton = "dedupeShowProtectedFoldersButton"
     static let dedupeProtectThisFolderButton = "dedupeProtectThisFolderButton"
     static let dedupeProtectedBadge = "dedupeProtectedBadge"
     static let dedupeProtectedKeptNote = "dedupeProtectedKeptNote"
@@ -260,7 +263,7 @@ enum AccessibilityIdentifiers {
     static let all: [String] = [
         chooseSourceButton, chooseDestinationButton, dropZone, folderStructurePicker,
         profilePicker, previewButton, transferButton, setupPreflightChecklist,
-        setupSafetyDetailsDisclosure, setupHeroTitle, setupSourceItems,
+        setupSafetyDetailsDisclosure, setupHeroTitle, setupSourceItems, setupUnreachableSources,
         consoleScrollView, openDestinationButton, openReportButton, openLogsButton,
         startTransferFromPreviewButton, runFreeMonthCopy, runFreeMonthMenu, runUnlockEverything,
         runWorkspaceTabs, runIdleOnboardingCard,
@@ -282,6 +285,7 @@ enum AccessibilityIdentifiers {
         dedupeRestoredBanner, dedupeRestoredBannerDismiss, dedupeSavedReviewDiscard, dedupeSavedReviewResume,
         dedupeProtectedFoldersCard, dedupeAddProtectedFolderButton, dedupeProtectedFolderRow,
         dedupeRemoveProtectedFolderButton, dedupeStartNewProtectedListButton, dedupeProtectionBlockNote,
+        dedupeShowProtectedFoldersButton,
         dedupeProtectThisFolderButton, dedupeProtectedBadge, dedupeProtectedKeptNote,
         dedupeLanes, dedupeLanesAcceptSafe, dedupeLanesQuickReview,
         dedupeLanesQuickReviewNearlyIdentical, quickReviewAcceptRest, dedupeFreeBatchCommit, dedupeUnlockAll,

@@ -112,6 +112,11 @@ final class CompanionPreviewTests: XCTestCase {
         XCTAssertTrue(warnings(in: preview).isEmpty, "\(warnings(in: preview))")
 
         let transfer = try await run(.transfer)
+        let planReady = transfer.compactMap { event -> [Int]? in
+            guard case let .copyPlanReady(count, companionCount) = event else { return nil }
+            return [count, companionCount]
+        }
+        XCTAssertEqual(planReady, [[3, 1]], "known before the copy ends")
         let result = try summary(of: transfer)
         XCTAssertEqual(result.status, .finished)
         XCTAssertEqual(result.metrics.copiedCount, 3)
