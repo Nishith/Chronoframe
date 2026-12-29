@@ -3,10 +3,10 @@ import SwiftUI
 
 extension View {
     /// Marks a control so a layout test can measure where it ended up and whether
-    /// anything cuts it off. Does nothing in release builds.
+    /// anything cuts it off. Does nothing in shipping builds.
     @ViewBuilder
     func layoutProbe(_ name: LayoutProbeName) -> some View {
-        #if DEBUG
+        #if CHRONOFRAME_UI_FIXTURES
         background(LayoutProbeMarker(name: name))
         #else
         self
@@ -26,7 +26,7 @@ enum LayoutProbeName: String, CaseIterable {
     case deduplicateStartScan
 }
 
-#if DEBUG
+#if CHRONOFRAME_UI_FIXTURES
 /// An AppKit view behind the marked control, the same size as it, so a test can
 /// read its frame through `NSSplitView` and `NSScrollView` boundaries.
 final class LayoutProbeView: NSView {

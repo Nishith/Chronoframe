@@ -460,7 +460,7 @@ final class VerifyViewTests: XCTestCase {
 
     // MARK: Fixture scenario
 
-    #if DEBUG
+    #if CHRONOFRAME_UI_FIXTURES
     /// The `verifyFindings` UI-test scenario: Verify selected, after a check of a
     /// tracked folder that found one of every kind of row, on a neutral path.
     func testVerifyFindingsScenarioShowsEveryKindOfRow() async {

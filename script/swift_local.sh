@@ -11,7 +11,7 @@ export SWIFTPM_MODULECACHE_OVERRIDE="$ROOT/.tmp/modulecache"
 mkdir -p "$XDG_CACHE_HOME" "$CLANG_MODULE_CACHE_PATH"
 cd "$ROOT"
 
-usage="usage: swift_local.sh build | test [FILTER] | suite | coverage | guards [BASE_REF] | xcode | cli ARGS..."
+usage="usage: swift_local.sh build | test [FILTER] | suite | release-tests | coverage | guards [BASE_REF] | xcode | cli ARGS..."
 
 case "${1:-}" in
   build)    swift build --package-path ui --build-tests --disable-sandbox ;;
@@ -26,6 +26,7 @@ case "${1:-}" in
       swift test --package-path ui --disable-sandbox
     fi ;;
   suite)    script/run_swift_test_suites.sh ;;
+  release-tests) script/run_swift_test_suites.sh --release-app ;;
   coverage) script/swift_meaningful_coverage.sh ;;
   guards)
     status=0

@@ -9,18 +9,19 @@ import ChronoframeAppCore
 struct ChronoframeApp: App {
     @NSApplicationDelegateAdaptor(ChronoframeAppDelegate.self) private var appDelegate
     @StateObject private var appState: AppState
+    #if CHRONOFRAME_UI_FIXTURES
     @State private var didOpenScenarioSettings = false
     private let uiTestScenario: UITestScenario?
+    #endif
 
     init() {
-        #if DEBUG
+        #if CHRONOFRAME_UI_FIXTURES
         let scenario = UITestScenario.current()
         self.uiTestScenario = scenario
         self._appState = StateObject(
             wrappedValue: scenario.map { UITestAppStateFactory.make(scenario: $0) } ?? AppState()
         )
         #else
-        self.uiTestScenario = nil
         self._appState = StateObject(wrappedValue: AppState())
         #endif
         RunSessionStore.requestNotificationPermission()
@@ -31,7 +32,11 @@ struct ChronoframeApp: App {
         // approved" is simply false: nothing would change `state`, so nothing
         // would dismiss the sheet until a relaunch or a manual Restore.
         TrialComposition.entitlementStore.startObservingUpdates()
+        #if CHRONOFRAME_UI_FIXTURES
         TipConfiguration.configureIfNeeded(isUITest: uiTestScenario != nil)
+        #else
+        TipConfiguration.configureIfNeeded(isUITest: false)
+        #endif
     }
 
     var body: some Scene {
@@ -60,6 +65,7 @@ struct ChronoframeApp: App {
 
     @ViewBuilder
     private var mainWindowContent: some View {
+        #if CHRONOFRAME_UI_FIXTURES
         if uiTestScenario?.opensSettingsOnLaunch == true {
             Color.clear
                 .frame(width: 1, height: 1)
@@ -70,19 +76,34 @@ struct ChronoframeApp: App {
                     appState.openSettingsWindow()
                 }
         } else {
-            RootSplitView(appState: appState)
-                .accessibilityLabel("Chronoframe")
-                .frame(
-                    minWidth: uiTestScenario == nil
-                        ? DesignTokens.Window.mainMinWidth
-                        : UITestScenario.mainWindowMinWidth,
-                    idealWidth: DesignTokens.Window.mainIdealWidth,
-                    minHeight: uiTestScenario == nil
-                        ? DesignTokens.Window.mainMinHeight
-                        : UITestScenario.mainWindowMinHeight,
-                    idealHeight: DesignTokens.Window.mainIdealHeight
-                )
+            rootContent
         }
+        #else
+        rootContent
+        #endif
+    }
+
+    private var rootContent: some View {
+        RootSplitView(appState: appState)
+            .accessibilityLabel("Chronoframe")
+            .frame(
+                minWidth: mainWindowMinimum.width,
+                idealWidth: DesignTokens.Window.mainIdealWidth,
+                minHeight: mainWindowMinimum.height,
+                idealHeight: DesignTokens.Window.mainIdealHeight
+            )
+    }
+
+    private var mainWindowMinimum: CGSize {
+        #if CHRONOFRAME_UI_FIXTURES
+        if uiTestScenario != nil {
+            return CGSize(
+                width: UITestScenario.mainWindowMinWidth,
+                height: UITestScenario.mainWindowMinHeight
+            )
+        }
+        #endif
+        return CGSize(width: DesignTokens.Window.mainMinWidth, height: DesignTokens.Window.mainMinHeight)
     }
 }
 
@@ -100,7 +121,7 @@ final class ChronoframeAppDelegate: NSObject, NSApplicationDelegate, UNUserNotif
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
-        #if DEBUG
+        #if CHRONOFRAME_UI_FIXTURES
         if UITestScenario.current()?.opensSettingsOnLaunch == true {
             return
         }
@@ -142,7 +163,7 @@ final class ChronoframeAppDelegate: NSObject, NSApplicationDelegate, UNUserNotif
     }
 
     private static var isRunningUITestScenario: Bool {
-        #if DEBUG
+        #if CHRONOFRAME_UI_FIXTURES
         UITestScenario.isRunningScenario()
         #else
         false

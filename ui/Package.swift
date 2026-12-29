@@ -2,6 +2,19 @@
 
 import PackageDescription
 
+// Gates the fixture app states, the launch hook that selects one and the layout
+// probes. Debug builds define it here (and in the Xcode project's Debug
+// configuration); the optimized test run passes it by hand
+// (script/swift_local.sh release-tests). No shipping build may define it
+// (script/check_release_has_no_ui_fixtures.sh).
+let uiFixtures: [SwiftSetting] = [
+    .define("CHRONOFRAME_UI_FIXTURES", .when(configuration: .debug)),
+]
+
+// The optimized run builds only the App tests. The other test targets use
+// `#if DEBUG` test seams in the engine, so they don't compile optimized.
+let appTestsOnly = Context.environment["CHRONOFRAME_APP_TESTS_ONLY"] == "1"
+
 let package = Package(
     name: "ChronoframeUI",
     defaultLocalization: "en",
@@ -43,7 +56,8 @@ let package = Package(
         .executableTarget(
             name: "ChronoframeApp",
             dependencies: ["ChronoframeAppCore"],
-            resources: [.process("Resources")]
+            resources: [.process("Resources")],
+            swiftSettings: uiFixtures
         ),
         .executableTarget(
             name: "ChronoframeCLI",
@@ -88,7 +102,8 @@ let package = Package(
         .testTarget(
             name: "ChronoframeAppTests",
             dependencies: ["ChronoframeApp"],
-            path: "Tests/ChronoframeAppTests"
+            path: "Tests/ChronoframeAppTests",
+            swiftSettings: uiFixtures
         ),
         .testTarget(
             name: "ChronoframeCLIKitTests",
@@ -113,3 +128,7 @@ let package = Package(
         ),
     ]
 )
+
+if appTestsOnly {
+    package.targets.removeAll { $0.type == .test && $0.name != "ChronoframeAppTests" }
+}

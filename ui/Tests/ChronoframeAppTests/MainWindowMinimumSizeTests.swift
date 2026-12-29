@@ -10,7 +10,7 @@ import SwiftUI
 import XCTest
 @testable import ChronoframeApp
 
-#if DEBUG
+#if CHRONOFRAME_UI_FIXTURES
 /// Every screen must fit the main window at its smallest, in every state the UI-test
 /// fixtures can put it in.
 ///

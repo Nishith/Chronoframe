@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 
+#if CHRONOFRAME_UI_FIXTURES
 enum UITestScenario: String, CaseIterable {
     case setupIncompleteRun
     case setupReady
@@ -207,3 +208,4 @@ enum UITestScenario: String, CaseIterable {
         }
     }
 }
+#endif
