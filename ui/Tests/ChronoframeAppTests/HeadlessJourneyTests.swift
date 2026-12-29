@@ -222,13 +222,19 @@ final class HeadlessJourneyTests: XCTestCase {
             "History never offers a Photos import's staging folder as a source"
         )
 
-        // The Photos screen follows its own store.
-        let photos = app.screen(.photos)
-        let selected = await photos.settledTexts()
-        app.appState.photosImportStore.clearSelection()
-        let cleared = await photos.texts { $0 != selected }
-        XCTAssertNotEqual(cleared, selected, "the screen did not follow the selection: \(selected)")
-        photos.close()
+        // Where the import ends: the Run screen. (The Photos screen itself is not hosted: its
+        // thumbnails ask the real Photos library.)
+        let ran = app.screen(.organize)
+        let finishedImport = await ran.texts(saying: "Copy complete")
+        XCTAssertTrue(says(finishedImport, "Copy complete"), "\(finishedImport)")
+        XCTExpectFailure("A Photos import shows its internal staging folder as From (tracker issue pending)") {
+            XCTAssertFalse(says(finishedImport, "photos_import_staging"), "\(finishedImport)")
+        }
+        app.appState.runLogStore.append(issue: RunIssue(severity: .warning, message: "Headless probe"))
+        let warned = await ran.texts { $0.contains("1 warning") }
+        XCTAssertTrue(warned.contains("1 warning"), "the screen did not follow the run log: \(warned)")
+        ran.close()
+        app.appState.runLogStore.clear()
 
         // A watched folder: it counts what arrives, and its import runs from the folder itself.
         let watched = try app.folder("Card Inbox")
