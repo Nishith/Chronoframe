@@ -81,6 +81,9 @@ final class AppState: ObservableObject {
     private let droppedItemStager: DroppedItemStager
     private let showSettingsWindowAction: @MainActor () -> Void
     private let volumeClassifier: NASVolumeClassifier
+    /// Where Verify's and Guardian's per-folder record IDs are kept. Tests pass a suite in a
+    /// temporary folder, because `CFFIXED_USER_HOME` does not move `.standard`.
+    let identityDefaults: UserDefaults
     /// Whether Choose Folders may open as the two-question guided setup. UI-test scenarios that
     /// show another screen turn it off.
     let guidedSetupEligible: Bool
@@ -307,6 +310,7 @@ final class AppState: ObservableObject {
         trialEntitlementResolver: (@MainActor () async -> TrialEntitlementSnapshot)? = nil,
         volumeClassifier: NASVolumeClassifier = .live,
         guidedSetupEligible: Bool = true,
+        identityDefaults: UserDefaults = .standard,
         showSettingsWindowAction: @escaping @MainActor () -> Void = {
             NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
         }
@@ -357,6 +361,7 @@ final class AppState: ObservableObject {
         self.showSettingsWindowAction = showSettingsWindowAction
         self.volumeClassifier = volumeClassifier
         self.guidedSetupEligible = guidedSetupEligible
+        self.identityDefaults = identityDefaults
         self.previewReviewStore.setDestinationScopeProvider { [weak self] destinationRoot in
             self?.destinationSecurityScope(destinationRoot: destinationRoot)
         }
@@ -536,7 +541,7 @@ final class AppState: ObservableObject {
                 )
                 _ = DestinationRecovery.recoverAndReconcile(destinationRoot: root)
                 if GuardianCapability.isEnabled,
-                   let guardianUUID = UserDefaults.standard.string(forKey: "guardian.libraryUUID." + path) {
+                   let guardianUUID = identityDefaults.string(forKey: "guardian.libraryUUID." + path) {
                     let stateDirectory = GuardianPaths.stateDirectory(
                         for: GuardianLibraryIdentity(libraryUUID: guardianUUID)
                     )
@@ -573,7 +578,7 @@ final class AppState: ObservableObject {
     /// Guardian restore recovery only: puts back originals an interrupted restore
     /// left in quarantine. Organize recovery is not run here.
     private func recoverInterruptedGuardianRestores(atPath path: String) {
-        guard let guardianUUID = UserDefaults.standard.string(forKey: "guardian.libraryUUID." + path) else { return }
+        guard let guardianUUID = identityDefaults.string(forKey: "guardian.libraryUUID." + path) else { return }
         let scope = destinationSecurityScope(destinationRoot: path, mounting: .never)
         defer { scope?.close() }
         let stateDirectory = GuardianPaths.stateDirectory(for: GuardianLibraryIdentity(libraryUUID: guardianUUID))
@@ -2251,11 +2256,11 @@ final class AppState: ObservableObject {
     func guardianLibraryIdentity(for path: String) -> GuardianLibraryIdentity {
         let defaultsKey = "guardian.libraryUUID." + path
         let uuid: String
-        if let existing = UserDefaults.standard.string(forKey: defaultsKey) {
+        if let existing = identityDefaults.string(forKey: defaultsKey) {
             uuid = existing
         } else {
             uuid = UUID().uuidString
-            UserDefaults.standard.set(uuid, forKey: defaultsKey)
+            identityDefaults.set(uuid, forKey: defaultsKey)
         }
         let volumeID = (try? URL(fileURLWithPath: path).resourceValues(forKeys: [.volumeUUIDStringKey]))?.volumeUUIDString
         return GuardianLibraryIdentity(libraryUUID: uuid, volumeIdentifier: volumeID)
