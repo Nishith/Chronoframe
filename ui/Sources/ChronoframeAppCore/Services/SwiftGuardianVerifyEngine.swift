@@ -63,7 +63,7 @@ public struct SwiftGuardianVerifyEngine: GuardianVerifyEngine {
 
             // The probe is read-only and runs before any state is created, so a
             // cancelled check leaves nothing behind.
-            let probed = try probe.probe(libraryRoot: libraryURL, isCancelled: isCancelled)
+            let probed = try probe.probe(libraryRoot: libraryURL, useDropManifest: false, isCancelled: isCancelled)
 
             if isCancelled() { throw CancellationError() }
 
@@ -185,6 +185,7 @@ public struct SwiftGuardianVerifyEngine: GuardianVerifyEngine {
             )
             // Receipts that exist but can't be placed in this folder (it was renamed or
             // moved and nothing they record is left) are not "no provenance" either.
+            if resolved.reason == .conflictingReceipts { throw GuardianVerifyEngineError.receiptsConflict }
             guard !resolved.requiresRefusal else { throw GuardianVerifyEngineError.receiptsDontMatchFolder }
             let provenance = resolved.identities
             let seeded = updater.seedTrusted(

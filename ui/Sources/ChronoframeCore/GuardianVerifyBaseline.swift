@@ -159,6 +159,8 @@ public enum GuardianVerifyBaseline {
         case noTransferMapsUnderRoot
         /// Two different recorded roots would each fit the folder equally well.
         case recordedRootIsAmbiguous
+        /// Multiple receipts record different identities for the same path.
+        case conflictingReceipts
     }
 
     public struct ResolvedProvenance: Equatable, Sendable {
@@ -254,7 +256,9 @@ public enum GuardianVerifyBaseline {
             identities.removeValue(forKey: key)
         }
         let reason: ProvenanceRefusal?
-        if ambiguous {
+        if !conflicted.isEmpty {
+            reason = .conflictingReceipts
+        } else if ambiguous {
             reason = .recordedRootIsAmbiguous
         } else if receiptsWithTransfers > 0, mappedTransfers == 0 {
             reason = .noTransferMapsUnderRoot

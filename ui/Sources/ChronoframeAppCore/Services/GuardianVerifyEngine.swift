@@ -91,6 +91,8 @@ public enum GuardianVerifyEngineError: LocalizedError, Equatable {
     /// placed in the folder as it is now (renamed, moved, remounted), or the place is
     /// ambiguous, so the copies can't be told apart from later changes.
     case receiptsDontMatchFolder
+    /// Different receipts record different identities for the same path.
+    case receiptsConflict
     /// Any I/O or store failure; never raw text.
     case failed
 
@@ -108,6 +110,8 @@ public enum GuardianVerifyEngineError: LocalizedError, Equatable {
             return CoreL10n.text("Some of this folder's copy receipts couldn't be read, so Chronoframe didn't start tracking. Nothing was changed.")
         case .receiptsDontMatchFolder:
             return CoreL10n.text("This folder's copy receipts don't match where its files are now, so Chronoframe didn't start tracking. Nothing was changed.")
+        case .receiptsConflict:
+            return CoreL10n.text("Some copy receipts disagree about the contents of the same file, so Chronoframe didn't start tracking. Nothing was changed.")
         case .failed:
             return CoreL10n.text("Chronoframe couldn't finish checking this folder. Your files were not changed.")
         }

@@ -1077,3 +1077,46 @@ final class SwiftGuardianVerifyEngineTests: XCTestCase {
         XCTAssertEqual(reader.loadCompletedOrganizeReceipts(libraryRoot: plainRoot).receipts.count, 1)
     }
 }
+
+extension SwiftGuardianVerifyEngineTests {
+
+    // AGENTS-INVARIANT: 33
+    func testReview21ReceiptConflict() async throws {
+        let url = try writeFile("a.jpg", "one")
+        try writeReceipt(transfers: [(url, try identityRawValue(of: "a.jpg"))])
+        try writeFile("a.jpg", "two")
+        try writeReceipt(
+            named: "audit_receipt_20260102_000000.json", transfers: [(url, try identityRawValue(of: "a.jpg"))])
+        try writeFile("a.jpg", "bad")
+        try writeFile("unrelated.jpg", "new")
+        let outcome = try await verify()
+        let before = try loadManifest()
+        do {
+            _ = try await engine.startTracking(
+                libraryURL: libraryURL, outcome: outcome, libraryIdentity: identity)
+            XCTFail("Conflicting receipts must refuse the whole tracking operation")
+        } catch let error as GuardianVerifyEngineError {
+            XCTAssertEqual(error, .receiptsConflict)
+        }
+        XCTAssertEqual(try loadManifest(), before)
+        XCTAssertNotEqual(try loadManifest()["a.jpg"]?.trustState, .trusted)
+    }
+    // AGENTS-INVARIANT: 33
+    func testReview21Manifest() async throws {
+        try standardLibrary()
+        let first = try await verify()
+        _ = try await engine.startTracking(libraryURL: libraryURL, outcome: first, libraryIdentity: identity)
+        for manifest in [
+            #"{"items":[]}"#,
+            #"{"items":[{"path":"a.jpg","isDirectory":false}]}"#,
+            "invalid JSON",
+        ] {
+            try writeFile(".chronoframe_drop_manifest.json", manifest)
+            let outcome = try await verify()
+            XCTAssertEqual(outcome.summary.missing, 0)
+            XCTAssertEqual(outcome.summary.unchanged, 3)
+            XCTAssertTrue(outcome.baseline.isComplete)
+        }
+    }
+
+}

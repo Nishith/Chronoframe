@@ -117,6 +117,7 @@ public enum MediaDiscovery {
 
     public static func enumerateMediaFiles(
         at rootURL: URL,
+        useDropManifest: Bool = true,
         isCancelled: @Sendable () -> Bool = { false },
         onDirectoryIssue: (@Sendable (DirectoryIssue) -> Void)? = nil,
         onExcluded: ((RunExcludedItem) -> Void)? = nil,
@@ -124,6 +125,7 @@ public enum MediaDiscovery {
     ) throws {
         try enumerateMediaFiles(
             at: rootURL,
+            useDropManifest: useDropManifest,
             isCancelled: isCancelled,
             onDirectoryIssue: onDirectoryIssue,
             onExcluded: onExcluded,
@@ -134,6 +136,7 @@ public enum MediaDiscovery {
 
     private static func enumerateMediaFiles(
         at rootURL: URL,
+        useDropManifest: Bool = true,
         isCancelled: @Sendable () -> Bool,
         onDirectoryIssue: (@Sendable (DirectoryIssue) -> Void)?,
         onExcluded: ((RunExcludedItem) -> Void)?,
@@ -141,7 +144,7 @@ public enum MediaDiscovery {
         visitTakeoutCandidatePath: ((String) throws -> Void)? = nil,
         _ body: (String) throws -> Void
     ) throws {
-        switch readDropManifest(at: rootURL) {
+        switch useDropManifest ? readDropManifest(at: rootURL) : .absent {
         case let .present(manifest):
             try enumerateManifest(manifest, rootURL: rootURL, isCancelled: isCancelled, onDirectoryIssue: onDirectoryIssue, onExcluded: onExcluded, visitFilePath: body, visitCompanionPath: visitCompanionPath, visitTakeoutCandidatePath: visitTakeoutCandidatePath)
             return
