@@ -11,6 +11,22 @@ enum CommandEnablement {
         isRunning || isCancelling
     }
 
+    /// Setup's own folders can be previewed or copied: a profile, or a folder to read and a
+    /// destination with no listed folder out of reach.
+    static func hasRunnableFolders(
+        usingProfile: Bool,
+        sourcePath: String,
+        destinationPath: String,
+        hasUnreachableSource: Bool
+    ) -> Bool {
+        usingProfile || (!sourcePath.isEmpty && !destinationPath.isEmpty && !hasUnreachableSource)
+    }
+
+    /// Preview Plan and Rebuild Preview. `hasFolders` is for the source that would be previewed.
+    static func canPreview(hasFolders: Bool, isRunInProgress: Bool) -> Bool {
+        hasFolders && !isRunInProgress
+    }
+
     /// Add Folders…, Choose Destination… and Refresh Profiles.
     static func canChangeSetup(isRunInProgress: Bool) -> Bool {
         !isRunInProgress
@@ -27,5 +43,15 @@ extension AppState {
 
     var canChangeSetup: Bool {
         CommandEnablement.canChangeSetup(isRunInProgress: isRunInProgress)
+    }
+
+    /// Previewing what the Run screen shows, which may be a pending import.
+    var canPreview: Bool {
+        CommandEnablement.canPreview(hasFolders: canStartRun, isRunInProgress: isRunInProgress)
+    }
+
+    /// Previewing the folders listed in Setup.
+    var canPreviewFromSetup: Bool {
+        CommandEnablement.canPreview(hasFolders: canStartSetupRun, isRunInProgress: isRunInProgress)
     }
 }

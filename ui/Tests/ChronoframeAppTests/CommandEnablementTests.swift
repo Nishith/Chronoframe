@@ -66,6 +66,99 @@ final class CommandEnablementTests: XCTestCase {
         try assertDisabled(in: sections, after: "Button(\"Refresh Profiles\"", is: ["!model.canChangeSetup", "!model.canChangeSetup"])
     }
 
+    // MARK: - Preview Plan
+
+    func testFoldersCanRunWithAProfileOrWithBothFoldersInReach() {
+        for usingProfile in Self.bools {
+            for sourcePath in ["", "/source"] {
+                for destinationPath in ["", "/destination"] {
+                    for unreachable in Self.bools {
+                        XCTAssertEqual(
+                            CommandEnablement.hasRunnableFolders(
+                                usingProfile: usingProfile,
+                                sourcePath: sourcePath,
+                                destinationPath: destinationPath,
+                                hasUnreachableSource: unreachable
+                            ),
+                            usingProfile || (sourcePath == "/source" && destinationPath == "/destination" && !unreachable),
+                            "profile \(usingProfile) source '\(sourcePath)' destination '\(destinationPath)' unreachable \(unreachable)"
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    func testPreviewNeedsFoldersAndNoRunInProgress() {
+        for hasFolders in Self.bools {
+            for isRunInProgress in Self.bools {
+                XCTAssertEqual(
+                    CommandEnablement.canPreview(hasFolders: hasFolders, isRunInProgress: isRunInProgress),
+                    hasFolders && !isRunInProgress,
+                    "folders \(hasFolders) running \(isRunInProgress)"
+                )
+            }
+        }
+    }
+
+    /// Setup's button reads its screen model and the menu reads `appState.canPreviewFromSetup`.
+    func testSetupPreviewButtonModelAgreesWithTheMenuCommand() async {
+        let harness = AppStateHarness()
+        let appState = harness.makeAppState()
+        func modelSays() -> Bool {
+            SetupScreenModel(
+                setupStore: harness.setupStore,
+                preferencesStore: harness.preferencesStore,
+                isRunInProgress: appState.isRunInProgress
+            ).canPreview
+        }
+
+        XCTAssertFalse(appState.canPreviewFromSetup)
+        XCTAssertFalse(modelSays())
+
+        harness.setupStore.sourcePath = "/tmp/source"
+        harness.setupStore.destinationPath = "/tmp/destination"
+        XCTAssertTrue(appState.canPreviewFromSetup)
+        XCTAssertTrue(modelSays())
+
+        harness.engine.startMode = .pending
+        await appState.startPreview()
+        let started = await waitForCondition { appState.runSessionStore.isRunning }
+        XCTAssertTrue(started)
+        XCTAssertFalse(appState.canPreviewFromSetup)
+        XCTAssertFalse(appState.canPreview)
+        XCTAssertFalse(modelSays())
+        appState.cancelOrganizeRun()
+    }
+
+    func testEveryPreviewButtonAndTheMenuCommandAskOneRule() throws {
+        try assertDisabled(
+            in: "App/AppCommands.swift",
+            after: "Button(LocalizedStringKey(Self.previewCommandTitle))",
+            is: ["!isOrganizeSelected || !(appState.organizeSubSelection == .setup ? appState.canPreviewFromSetup : appState.canPreview)"]
+        )
+        try assertDisabled(
+            in: "Views/Setup/SetupSectionViews.swift",
+            after: "private var previewButton: some View {",
+            is: ["!model.canPreview || model.context.isCheckingSourceFolders"]
+        )
+        try assertDisabled(
+            in: "Views/Run/RunSectionViews.swift",
+            after: "Label(\"Preview Plan\", systemImage: \"eye\")",
+            is: ["!appState.canPreview"]
+        )
+        try assertDisabled(
+            in: "Views/Run/PreviewReviewPanel.swift",
+            after: "Label(\"Rebuild Preview\", systemImage",
+            is: ["!appState.canPreview"]
+        )
+        try assertDisabled(
+            in: "Views/Run/RunOutcomeDetailSheet.swift",
+            after: "Label(\"Rebuild Preview\", systemImage",
+            is: ["!appState.canPreviewFromSetup"]
+        )
+    }
+
     // MARK: - Helpers
 
     private func assertSetupFolderButtons(

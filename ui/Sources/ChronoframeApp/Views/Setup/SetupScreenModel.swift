@@ -211,14 +211,23 @@ struct SetupScreenModel {
     }
 
     var canStartRun: Bool {
-        !context.selectedProfileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || (!context.sourcePath.isEmpty && !context.destinationPath.isEmpty && !isBlocked)
+        CommandEnablement.hasRunnableFolders(
+            usingProfile: !context.selectedProfileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            sourcePath: context.sourcePath,
+            destinationPath: context.destinationPath,
+            hasUnreachableSource: isBlocked
+        )
     }
 
     /// A listed folder that can't be reached stops preview and copy until it is
     /// back or removed.
     private var isBlocked: Bool {
         !context.unreachableSources.isEmpty
+    }
+
+    /// Preview Plan, as in the menu.
+    var canPreview: Bool {
+        CommandEnablement.canPreview(hasFolders: canStartRun, isRunInProgress: context.isRunInProgress)
     }
 
     var displayedSourcePath: String {

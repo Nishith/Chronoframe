@@ -614,7 +614,6 @@ struct SetupReadinessSection: View {
     let model: SetupScreenModel
     let preview: () -> Void
     let openSettings: () -> Void
-    let isRunInProgress: Bool
 
     @State private var showsSafetyDetails = false
 
@@ -682,7 +681,7 @@ struct SetupReadinessSection: View {
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent)
-        .disabled(!model.canStartRun || isRunInProgress || model.context.isCheckingSourceFolders)
+        .disabled(!model.canPreview || model.context.isCheckingSourceFolders)
         .accessibilityIdentifier(AccessibilityIdentifiers.previewButton)
         .accessibilityLabel("Preview plan")
         .accessibilityHint(previewHint)

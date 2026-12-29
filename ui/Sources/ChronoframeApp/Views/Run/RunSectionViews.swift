@@ -197,7 +197,7 @@ struct RunHeroSection: View {
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
-            .disabled(!appState.canStartRun)
+            .disabled(!appState.canPreview)
             .accessibilityHint(appState.canStartRun ? "Builds the plan without copying anything" : "Choose your folders first")
 
         case .transfer:

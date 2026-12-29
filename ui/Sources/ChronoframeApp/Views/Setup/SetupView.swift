@@ -112,8 +112,7 @@ struct SetupView: View {
                                     SetupReadinessSection(
                                         model: screenModel,
                                         preview: { Task { await appState.startPreview(fromSetup: true) } },
-                                        openSettings: appState.openSettingsWindow,
-                                        isRunInProgress: runSessionStore.isRunning
+                                        openSettings: appState.openSettingsWindow
                                     )
                                 }
                                 .frame(maxWidth: DesignTokens.Layout.setupFormColumnWidth, alignment: .topLeading)
@@ -206,8 +205,7 @@ struct SetupView: View {
                                 SetupReadinessSection(
                                     model: screenModel,
                                     preview: { Task { await appState.startPreview(fromSetup: true) } },
-                                    openSettings: appState.openSettingsWindow,
-                                    isRunInProgress: runSessionStore.isRunning
+                                    openSettings: appState.openSettingsWindow
                                 )
                             }
                         }

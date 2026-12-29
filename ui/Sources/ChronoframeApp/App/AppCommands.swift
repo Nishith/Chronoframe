@@ -68,8 +68,8 @@ struct AppCommands: Commands {
                 Task { await appState.startPreview(fromSetup: fromSetup) }
             }
             .keyboardShortcut("r", modifiers: [.command])
-            .disabled(!isOrganizeSelected || runSessionStore.isRunning
-                || !(appState.organizeSubSelection == .setup ? appState.canStartSetupRun : appState.canStartRun))
+            .disabled(!isOrganizeSelected
+                || !(appState.organizeSubSelection == .setup ? appState.canPreviewFromSetup : appState.canPreview))
 
             Button(LocalizedStringKey(Self.startCopyingCommandTitle)) {
                 Task { await appState.startTransfer() }
