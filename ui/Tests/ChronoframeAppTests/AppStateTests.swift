@@ -3584,6 +3584,44 @@ final class AppStateTests: XCTestCase {
         )
     }
 
+    /// Entered where the person enters it: protect a folder, move it and leave a link in its place,
+    /// then scan and clean up. The scan lists the moved photo outside every protected folder, so
+    /// only the folder check can stop it (chronoframe-planning#166).
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testAProtectedFolderReplacedByALinkStopsEveryRemoval() async throws {
+        let rig = try protectedFoldersRig()
+        let files = FileManager.default
+        let kept = rig.root.appendingPathComponent("Albums/Best Of", isDirectory: true)
+        try files.createDirectory(at: kept, withIntermediateDirectories: true)
+        rig.appState.addProtectedFolder(kept)
+        XCTAssertNil(rig.appState.transientErrorMessage)
+        let moved = rig.root.appendingPathComponent("Moved", isDirectory: true)
+        try files.moveItem(at: kept, to: moved)
+        try files.createSymbolicLink(at: kept, withDestinationURL: moved)
+
+        let keeper = PhotoCandidate(path: rig.absolutePath("Other/keep.jpg"), size: 100, modificationTime: 0)
+        let copy = PhotoCandidate(path: rig.absolutePath("Moved/copy.jpg"), size: 100, modificationTime: 0)
+        let group = DuplicateCluster(
+            kind: .exactDuplicate,
+            members: [keeper, copy],
+            suggestedKeeperIDs: [keeper.id],
+            bytesIfPruned: 100,
+            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .exactDuplicate))
+        )
+        rig.harness.deduplicateEngine.clustersToEmit = [group]
+        rig.appState.startDeduplicateScan()
+        let store = rig.harness.deduplicateSessionStore
+        let ready = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(ready)
+        XCTAssertEqual(store.protectionBlock?.problems, [.protectedFolderMissing(relativePath: "Albums/Best Of")])
+
+        store.acceptSuggestionsForCluster(group)
+        rig.appState.commitDeduplicateDecisions()
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(rig.harness.deduplicateEngine.commitCallCount, 0, "Nothing is removed until the folder is found")
+    }
+
     /// The person confirmed a plan; the list changed before Clean Up reached the engine (for example
     /// the app came to the front after an edit elsewhere). Nothing is removed, the review is kept,
     /// and the message says to confirm again.
