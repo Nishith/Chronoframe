@@ -1969,6 +1969,23 @@
         }
       }
     },
+    "%lld files are no longer in a duplicate group, so their choices were cleared." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld files are no longer in a duplicate group, so their choices were cleared."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Dateien gehören zu keiner Duplikatgruppe mehr. Ihre Entscheidungen wurden daher verworfen."
+          }
+        }
+      }
+    },
     "%lld groups" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2147,6 +2164,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "1 Datei hat sich geändert. Ihre Entscheidung wurde daher verworfen."
+          }
+        }
+      }
+    },
+    "1 file is no longer in a duplicate group, so its choice was cleared." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 file is no longer in a duplicate group, so its choice was cleared."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Datei gehört zu keiner Duplikatgruppe mehr. Ihre Entscheidung wurde daher verworfen."
           }
         }
       }

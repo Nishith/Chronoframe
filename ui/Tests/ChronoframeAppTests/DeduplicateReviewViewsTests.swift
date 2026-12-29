@@ -18,6 +18,7 @@ final class DeduplicateReviewViewsTests: XCTestCase {
             focusClusterID: nil,
             restoredDecisionCount: 4,
             droppedDecisionCount: 1,
+            unduplicatedDecisionCount: 0,
             restoredGroupCount: 2,
             changedGroupCount: 1,
             settingsChanged: true,
