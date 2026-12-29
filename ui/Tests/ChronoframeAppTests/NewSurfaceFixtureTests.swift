@@ -7,7 +7,7 @@ import SwiftUI
 import XCTest
 @testable import ChronoframeApp
 
-#if DEBUG
+#if CHRONOFRAME_UI_FIXTURES
 /// The surfaces that had no fixture: the camera-clock sheet, a Deduplicate review with a
 /// protected folder, "See Every File…" and Find a Photo. Each is laid out at the smallest window,
 /// in a large one, and in German (chronoframe-planning#165, item 9).
