@@ -74,6 +74,105 @@ final class DeduplicateWindowFitTests: XCTestCase {
         }
     }
 
+    /// Window sizes at which the review stacks the group list over the detail pane.
+    private static func stackedScreenSizes() -> [(name: String, size: CGSize)] {
+        [
+            (CGSize(width: 900, height: 700), DesignTokens.Sidebar.idealWidth),
+            (CGSize(width: 900, height: 700), DesignTokens.Sidebar.maxWidth),
+            (CGSize(width: DesignTokens.Window.mainMinWidth, height: DesignTokens.Window.mainMinHeight),
+             DesignTokens.Sidebar.maxWidth),
+        ].map { window, sidebar in
+            (
+                name: "\(Int(window.width))x\(Int(window.height)) window, \(Int(sidebar))pt sidebar",
+                size: CGSize(width: window.width - sidebar, height: window.height - toolbarHeight)
+            )
+        }
+    }
+
+    /// planning#148: stacked, the warning box was cut off at the top and nothing named the file
+    /// Keep and Delete acted on. The focused group of this scenario is the one with warnings.
+    func testStackedReviewKeepsTheWarningBoxWholeAndNamesTheSelectedFile() async throws {
+        let appState = UITestAppStateFactory.make(scenario: .deduplicateReviewCompact)
+        let ready = await waitForCondition(timeoutNanoseconds: 15_000_000_000) {
+            appState.deduplicateSessionStore.status == .readyToReview
+        }
+        XCTAssertTrue(ready)
+
+        for (sizeName, size) in Self.stackedScreenSizes() {
+            let layout = await layOut(DeduplicateView(appState: appState), size: size, language: "en")
+            guard let list = layout.frame(.deduplicateClusterList),
+                  let detail = layout.frame(.deduplicateDetail),
+                  let banner = layout.frame(.deduplicateWarningBanner),
+                  let decision = layout.frame(.deduplicateDecision) else {
+                XCTFail("No review on screen: \(sizeName) \(layout.names)")
+                continue
+            }
+            XCTAssertLessThanOrEqual(list.maxY, detail.minY + 0.5, "Not stacked: \(sizeName)")
+            XCTAssertGreaterThanOrEqual(
+                banner.minY, detail.minY + DesignTokens.Spacing.sm - 0.5,
+                "The warning box starts above its padding: \(sizeName)"
+            )
+            layout.assertFullyVisible(.deduplicateSelectedFile, inside: detail, sizeName)
+            if let file = layout.frame(.deduplicateSelectedFile) {
+                XCTAssertLessThanOrEqual(file.maxY, decision.minY + 0.5, "Below Keep and Delete: \(sizeName)")
+            }
+            layout.assertFullyVisible(.deduplicateDecision, inside: detail, sizeName)
+            layout.assertFullyVisible(.deduplicateAcceptAndNext, inside: detail, sizeName)
+        }
+
+        // With the preview and the details side by side, the details name the file already.
+        let large = CGSize(width: 1_400, height: 1_043 - Self.toolbarHeight)
+        let layout = await layOut(DeduplicateView(appState: appState), size: large, language: "en")
+        XCTAssertNotNil(layout.frame(.deduplicateDecision))
+        XCTAssertNil(layout.frame(.deduplicateSelectedFile))
+    }
+
+    /// planning#148: the group list cut its caption off after one line.
+    func testGroupCaptionWrapsToASecondLine() async throws {
+        let members = ["/dest/a.jpg", "/dest/b.jpg"].map { PhotoCandidate(path: $0, size: 100, modificationTime: 0) }
+        let cluster = DuplicateCluster(
+            kind: .burst,
+            members: members,
+            suggestedKeeperIDs: [members[0].id],
+            bytesIfPruned: 100,
+            annotation: ClusterAnnotation(confidence: .medium, matchReason: MatchReason(kind: .burst))
+        )
+        let store = DeduplicateSessionStore(engine: MockDeduplicateEngine())
+
+        var heights: [CGFloat] = []
+        for width in [DesignTokens.DeduplicateLayout.clusterListMaxWidth, 150] {
+            let layout = await layOut(
+                ClusterListHost(store: store, cluster: cluster),
+                size: CGSize(width: width, height: 300),
+                language: "en"
+            )
+            heights.append(try XCTUnwrap(layout.frame(.deduplicateGroupCaption), "\(width)pt").height)
+        }
+
+        XCTAssertGreaterThan(heights[1], heights[0] * 1.5, "The narrow column shows one line: \(heights)")
+    }
+
+    private struct ClusterListHost: View {
+        let store: DeduplicateSessionStore
+        let cluster: DuplicateCluster
+        @AccessibilityFocusState private var focused: UUID?
+
+        var body: some View {
+            ClusterListPane(
+                sessionStore: store,
+                clusters: [cluster],
+                decisions: DedupeDecisions(),
+                approvedClusterIDs: [],
+                deletionPlan: DeduplicationPlan(items: []),
+                focusedClusterID: .constant(nil),
+                focusedMemberPath: .constant(nil),
+                thumbnailLoader: DedupeThumbnailLoader(),
+                confidenceFilter: .constant(.all),
+                accessibilityFocusedClusterID: $focused
+            )
+        }
+    }
+
     /// Segments are as wide as their titles, whatever width SwiftUI lays them out in, so
     /// the AppKit control is measured. German is the longer case, and `AppLocalization`
     /// follows the process language, so its titles are passed in.
