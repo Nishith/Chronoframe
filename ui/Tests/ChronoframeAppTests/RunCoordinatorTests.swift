@@ -476,6 +476,8 @@ final class RunCoordinatorTests: XCTestCase {
         XCTAssertNil(coordinator.photosImportEditedVersionCounts, "A run from another source never shows them")
     }
 
+    // Pins the Setup-driven preview on purpose; Rebuild Preview keeps the import (1a7a1afb,
+    // chronoframe-planning#97).
     @MainActor
     func testManualPreviewDiscardsPhotosImportContext() async throws {
         let harness = AppStateHarness()

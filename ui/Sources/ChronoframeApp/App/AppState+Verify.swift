@@ -118,7 +118,7 @@ extension AppState {
     ///   Guardian), so its existing record carries over (D-GVF-167). A bookmark that did
     ///   not resolve, with a different folder now under the saved path, is a new folder.
     func verifyLibraryIdentity(for url: URL, savedPath: String?, bookmarkResolved: Bool) -> GuardianLibraryIdentity {
-        let defaults = UserDefaults.standard
+        let defaults = identityDefaults
         var byFolder = defaults.dictionary(forKey: Self.verifyFolderIdentitiesKey) as? [String: String] ?? [:]
         let folderKey = Self.verifyFolderKey(for: url)
         let saved = defaults.string(forKey: Self.verifyLibraryUUIDKey).flatMap { $0.isEmpty ? nil : $0 }
