@@ -59,6 +59,7 @@ enum SampleFeature: String, CaseIterable, Sendable {
     case wrongCameraClock = "Wrong camera clock"
     case takeoutPair = "Google Takeout photo + .json"
     case takeoutNoise = "Google Takeout album file (left out)"
+    case otherCameraBrand = "Other camera brands"
     case conflictingDates = "Conflicting dates"
 }
 
@@ -104,7 +105,8 @@ struct SampleEntry: Equatable, Sendable {
 /// The fixed contents of the reviewer sample library (B13).
 ///
 /// A small trip to Lisbon, 14–16 June 2024, shot on a phone and two cameras,
-/// plus an old backup, a Google Takeout folder and a photo a friend re-saved.
+/// plus photos from friends' cameras, an old backup, an English and a German
+/// Google Takeout folder and a photo a friend re-saved.
 /// Every picture is drawn by `SampleImageRenderer` from a seed: no photograph,
 /// no bundled asset and no download.
 enum SampleLibrarySpec {
@@ -126,6 +128,11 @@ enum SampleLibrarySpec {
     static let canon = (make: "Canon", model: "Canon EOS R6")
     static let leica = (make: "LEICA CAMERA AG", model: "LEICA Q2")
     static let pixel = (make: "Google", model: "Pixel 3")
+    // Make and model as these cameras write them, capitals and all.
+    static let nikon = (make: "NIKON CORPORATION", model: "NIKON Z 6")
+    static let sony = (make: "SONY", model: "ILCE-7M4")
+    static let fujifilm = (make: "FUJIFILM", model: "X-T5")
+    static let samsung = (make: "samsung", model: "SM-S918B")
 
     /// The Canon shots at the real local time they were taken.
     static let canonTrueTimes: [WallClock] = [
@@ -210,6 +217,24 @@ enum SampleLibrarySpec {
         }
         entries.append(SampleEntry(path: "Leica/L1000042.DNG.xmp", content: .text(xmp), features: [.xmpCompanion]))
 
+        // Friends on the same trip, each with another brand of camera.
+        let friends: [(name: String, seed: UInt64, camera: (make: String, model: String), taken: WallClock)] = [
+            ("DSC_0201.JPG", 201, nikon, lisbon(14, 11, 0)),
+            ("DSC00042.JPG", 202, sony, lisbon(15, 11, 0)),
+            ("DSCF0007.JPG", 203, fujifilm, lisbon(15, 17, 30)),
+            ("20240616_101500.jpg", 204, samsung, lisbon(16, 10, 15)),
+        ]
+        for friend in friends {
+            entries.append(SampleEntry(
+                path: "Trip friends/\(friend.name)",
+                content: .picture(SamplePicture(
+                    seed: friend.seed, caption: friend.camera.model,
+                    captured: friend.taken, make: friend.camera.make, model: friend.camera.model
+                )),
+                features: [.otherCameraBrand]
+            ))
+        }
+
         // An old backup: byte-for-byte copies, including the Leica pair's JPEG.
         for original in ["iPhone/IMG_0101.JPG", "iPhone/IMG_0104.JPG", "Leica/L1000042.JPG"] {
             let name = (original as NSString).lastPathComponent
@@ -268,6 +293,31 @@ enum SampleLibrarySpec {
             features: [.takeoutNoise],
             fileDate: takeoutExportDay
         ))
+
+
+        // The same from an account set to German: Google names both folders in
+        // the account's language.
+        let german = "Takeout/Google Fotos/Fotos von 2019"
+        for (name, seed, suffix, taken) in [
+            ("Strand.jpg", UInt64(3101), ".json",
+             WallClock(year: 2019, month: 10, day: 12, hour: 15, minute: 30, offsetSeconds: nil)),
+            ("Berge.jpg", UInt64(3102), ".supplemental-metadata.json",
+             WallClock(year: 2019, month: 10, day: 13, hour: 10, minute: 0, offsetSeconds: nil)),
+        ] {
+            entries.append(SampleEntry(
+                path: "\(german)/\(name)",
+                content: .picture(SamplePicture(
+                    seed: seed, caption: String(name.dropLast(4)), captured: taken, make: pixel.make, model: pixel.model
+                )),
+                features: [.takeoutPair]
+            ))
+            entries.append(SampleEntry(
+                path: "\(german)/\(name)\(suffix)",
+                content: .text(takeoutSidecar(title: name, taken: taken.date)),
+                features: [.takeoutPair],
+                fileDate: takeoutExportDay
+            ))
+        }
 
         return entries
     }

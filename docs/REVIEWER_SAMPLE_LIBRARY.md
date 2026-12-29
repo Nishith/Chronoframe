@@ -1,6 +1,6 @@
 # Reviewer sample library
 
-A 33-file folder that shows every Chronoframe 2.1 capability in about ten minutes, for anyone without a messy photo archive to hand. Every picture is drawn by a small tool from a number (coloured shapes and a "Sample · …" caption). There are no photographs and no downloads, and nothing comes from the app bundle. The free version covers all of it: the library is well under the 500-file and 100-duplicate free allowances.
+A 41-file folder that shows every Chronoframe 2.1 capability in about ten minutes, for anyone without a messy photo archive to hand. Every picture is drawn by a small tool from a number (coloured shapes and a "Sample · …" caption). There are no photographs and no downloads, and nothing comes from the app bundle. The free version covers all of it: the library is well under the 500-file and 100-duplicate free allowances.
 
 If you downloaded the library as a zip, unzip it anywhere and go straight to [the walkthrough](#walk-through-it-in-the-app). Nothing needs Terminal.
 
@@ -20,15 +20,17 @@ The folder must be new or empty: the tool never overwrites anything. It prints w
 | `Canon/` | 8 photos from the same trip, camera "Canon EOS R6" | A camera clock that was **1 day 3 hours behind** for the whole trip |
 | `Leica/` | `L1000042.DNG` + `L1000042.JPG`, and `L1000042.DNG.xmp` | A RAW+JPEG pair and an `.xmp` edit sidecar (darktable naming) |
 | `Old laptop backup/` | Byte-for-byte copies of `IMG_0101`, `IMG_0104` and the Leica JPEG | Exact duplicates, one of them half of a RAW+JPEG pair |
+| `Trip friends/` | 4 photos from the same trip on Nikon, Sony, Fujifilm and Samsung cameras, with the make and model as each writes them | A camera list with several brands |
 | `From friends/` | `IMG_20190814_103000.JPG`, whose name says 14 Aug 2019 and whose EXIF says 2 Mar 2021 | Conflicting dates |
 | `Takeout/Google Photos/Photos from 2019/` | `harbour.jpg` + `harbour.jpg.json` (dates agree); `market.jpg` (no date inside; file dates are the export day, 2 Nov 2024) + `market.jpg.supplemental-metadata.json` (21 Sep 2019); the album's `metadata.json` | A Google Takeout export |
+| `Takeout/Google Fotos/Fotos von 2019/` | `Strand.jpg` + `Strand.jpg.json`, `Berge.jpg` + `Berge.jpg.supplemental-metadata.json` (dates agree) | The same from an account set to German |
 
 ## Walk through it in the app
 
 Use a second, empty folder as the destination, for example `~/Desktop/Sample Library Organized`.
 
 1. **Preview.** Open **Organize**, then **Choose Folders**. Set the source to `Sample Library` and the destination to the empty folder, then click **Preview**. Nothing is copied yet. What it shows:
-   - 28 photos, plus 4 sidecar files (`.xmp`, `.AAE` and two Takeout `.json`) that will be copied with their photos: 32 files ready. The Takeout album's `metadata.json` is left out.
+   - 34 photos, plus 6 sidecar files (`.xmp`, `.AAE` and four Takeout `.json`) that will be copied with their photos: 40 files ready. The Takeout album's `metadata.json` is left out.
    - **Duplicates**: the 3 files in `Old laptop backup`, planned into the destination's `Duplicate/` folder.
    - **Conflicting Dates**: `IMG_20190814_103000.JPG`. Its EXIF date (2 Mar 2021) is used, and **Use Filename Date** offers 14 Aug 2019.
    - **Low Confidence**: `market.jpg`, which has only the Takeout export day (2 Nov 2024).
@@ -61,13 +63,14 @@ Use a second, empty folder as the destination, for example `~/Desktop/Sample Lib
 
 The generator's tests (`ui/Tests/ChronoframeSampleLibraryToolTests`) read the generated files with Chronoframe's own code, so a change on either side that breaks this walkthrough fails a test. They cover:
 
-- dates, offsets and camera models;
+- dates, offsets and camera models, and the name the camera list shows for each brand;
+- English and German Takeout year folders, which are never offered as event names, and the step 1 counts;
 - the conflicting-date flag and its filename alternative;
 - which owner each sidecar resolves to;
 - the RAW+JPEG pair, exact copies, and the real Deduplicate scanner's groups;
 - the one-byte change, its record, and `restore` putting it back (and refusing when the byte is not the one `damage` wrote).
 
-Steps 1 and 3 match a command-line preview and a real copy on `main`. They were run again on 2026-12-19, after #316 to #318 and #326 merged: 32 files ready, 32 copied, and the RAW and its JPEG shared a number. On-screen steps 2, 5 and 6 still need a check in the app.
+Step 1's counts are checked by a test that plans the generated library (2026-12-29: 40 files ready). Step 3 was last run as a real copy on 2026-12-19, after #316 to #318 and #326 merged, with the library's earlier 33 files: 32 copied, and the RAW and its JPEG shared a number. On-screen steps 2, 5 and 6 still need a check in the app.
 
 ## For maintainers
 
