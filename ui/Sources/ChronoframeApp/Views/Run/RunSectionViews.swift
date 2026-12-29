@@ -250,6 +250,18 @@ struct RunHeroSection: View {
             }
             .buttonStyle(.borderedProminent)
             .accessibilityHint("Opens the Problems tab below to review warnings and errors")
+
+        case .seeEveryFile:
+            Button {
+                appState.previewReviewStore.filter = .all
+                workspaceTab = .review
+            } label: {
+                Label("See Every File…", systemImage: "list.bullet")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityHint("Opens the review list")
+            .accessibilityIdentifier(AccessibilityIdentifiers.runPreviewSeeEveryFile)
         }
     }
 }

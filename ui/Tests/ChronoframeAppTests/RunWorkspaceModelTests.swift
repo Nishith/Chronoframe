@@ -273,6 +273,41 @@ final class RunWorkspaceModelTests: XCTestCase {
         )
     }
 
+    /// A preview that plans nothing still leads to the full file list, and says
+    /// "up to date" only when that is what happened (chronoframe-planning#89).
+    func testPreviewWithNothingToCopyOffersTheFileList() {
+        func hero(_ metrics: RunMetrics, stale: Bool = false) -> RunHeroState {
+            RunWorkspaceModel(context: RunWorkspaceContext(
+                status: .dryRunFinished, currentMode: .preview, currentTaskTitle: "", currentPhase: nil,
+                progress: 1, metrics: metrics, summary: nil, lastErrorMessage: nil,
+                warningCount: 0, errorCount: 0, issueCount: 0, logEntries: [],
+                historyDestinationRoot: "", currentSourceRoot: "",
+                canStartRun: true, previewReviewIsStale: stale
+            )).heroState
+        }
+
+        let upToDate = hero(RunMetrics(discoveredCount: 10, alreadyInDestinationCount: 10))
+        XCTAssertEqual(upToDate.title, "Already up to date")
+        XCTAssertEqual(upToDate.badgeTitle, "Up to date")
+        XCTAssertEqual(upToDate.message, "Everything here is already in your organized library. Nothing needs copying.")
+        XCTAssertEqual(upToDate.primaryAction, .seeEveryFile)
+
+        let unreadable = hero(RunMetrics(discoveredCount: 3, hashErrorCount: 3))
+        XCTAssertEqual(unreadable.title, "Preview ready")
+        XCTAssertEqual(unreadable.primaryAction, .seeEveryFile)
+        let mixed = hero(RunMetrics(discoveredCount: 3, alreadyInDestinationCount: 2, hashErrorCount: 1))
+        XCTAssertEqual(mixed.title, "Preview ready", "an unread file may be new")
+        XCTAssertEqual(mixed.primaryAction, .seeEveryFile)
+
+        // No files means no list to open; the way on is other folders.
+        XCTAssertEqual(hero(RunMetrics()).primaryAction, .setup)
+        // A changed date can change the plan, so a stale preview is not "up to date".
+        let stale = hero(RunMetrics(discoveredCount: 10, alreadyInDestinationCount: 10), stale: true)
+        XCTAssertEqual(stale.title, "Preview ready")
+        XCTAssertEqual(stale.primaryAction, .transfer)
+        XCTAssertEqual(hero(RunMetrics(discoveredCount: 3, plannedCount: 3)).primaryAction, .transfer)
+    }
+
     func testRunningPreviewMessageDoesNotClaimItOnlyReads() {
         let message = heroModel(status: .running, mode: .preview).heroState.message
         XCTAssertEqual(message, "Your originals are never changed and nothing is copied yet. You can keep using your Mac.")

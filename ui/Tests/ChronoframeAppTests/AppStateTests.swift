@@ -4209,7 +4209,7 @@ final class AppStateTests: XCTestCase {
             runStatus: .idle,
             isRunning: false,
             isCancelling: false,
-            previewIsStale: false
+            previewIsStale: false, plannedCount: 3
         ))
         XCTAssertFalse(AppCommands.canStartCopyingCommand(
             isOrganizeSelected: true,
@@ -4217,7 +4217,7 @@ final class AppStateTests: XCTestCase {
             runStatus: .dryRunFinished,
             isRunning: false,
             isCancelling: false,
-            previewIsStale: true
+            previewIsStale: true, plannedCount: 3
         ))
         XCTAssertFalse(AppCommands.canStartCopyingCommand(
             isOrganizeSelected: false,
@@ -4225,7 +4225,7 @@ final class AppStateTests: XCTestCase {
             runStatus: .dryRunFinished,
             isRunning: false,
             isCancelling: false,
-            previewIsStale: false
+            previewIsStale: false, plannedCount: 3
         ))
         XCTAssertTrue(AppCommands.canStartCopyingCommand(
             isOrganizeSelected: true,
@@ -4233,8 +4233,58 @@ final class AppStateTests: XCTestCase {
             runStatus: .dryRunFinished,
             isRunning: false,
             isCancelling: false,
-            previewIsStale: false
+            previewIsStale: false, plannedCount: 3
         ))
+    }
+
+    /// chronoframe-planning#89: the menu command and the Start Copying button
+    /// are on in the same cases, so neither starts a copy of nothing.
+    @MainActor
+    func testStartCopyingMenuAndButtonAgree() {
+        for planned in [0, 3] {
+            for canStart in [true, false] {
+                for stale in [true, false] {
+                    let model = RunWorkspaceModel(context: RunWorkspaceContext(
+                        status: .dryRunFinished, currentMode: .preview, currentTaskTitle: "", currentPhase: nil,
+                        progress: 1, metrics: RunMetrics(plannedCount: planned), summary: nil, lastErrorMessage: nil,
+                        warningCount: 0, errorCount: 0, issueCount: 0, logEntries: [],
+                        historyDestinationRoot: "", currentSourceRoot: "",
+                        canStartRun: canStart, previewReviewIsStale: stale
+                    ))
+                    let menu = AppCommands.canStartCopyingCommand(
+                        isOrganizeSelected: true, canStartRun: canStart, runStatus: .dryRunFinished,
+                        isRunning: false, isCancelling: false, previewIsStale: stale, plannedCount: planned
+                    )
+                    XCTAssertEqual(menu, model.canStartTransferFromPreview, "planned \(planned) start \(canStart) stale \(stale)")
+                    XCTAssertEqual(menu, planned > 0 && canStart && !stale)
+                }
+            }
+        }
+    }
+
+    /// chronoframe-planning#99: a pending import brings its own source, so the
+    /// menu command is on with nothing chosen in Setup.
+    @MainActor
+    func testStartCopyingMenuIsOnForPendingImportsWithoutASetupSource() async throws {
+        let planned = RunSummary(
+            status: .dryRunFinished, title: "Preview complete",
+            metrics: RunMetrics(plannedCount: 1), artifacts: RunArtifactPaths()
+        )
+        let photos = AppStateHarness()
+        photos.engine.startMode = .events([.complete(planned)])
+        let (photosState, _) = try await pendingPhotosPreview(photos)
+        XCTAssertEqual(photos.setupStore.sourcePath, "")
+        XCTAssertFalse(photosState.canStartSetupRun)
+        photosState.selection = .organize
+        XCTAssertTrue(AppCommands.canStartCopyingCommand(for: photosState))
+
+        let watched = AppStateHarness()
+        watched.engine.startMode = .events([.complete(planned)])
+        let watchedState = try await pendingWatchedPreview(watched, sourceURL: makeTemporaryFolder("Watched"))
+        XCTAssertEqual(watched.setupStore.sourcePath, "")
+        XCTAssertFalse(watchedState.canStartSetupRun)
+        watchedState.selection = .organize
+        XCTAssertTrue(AppCommands.canStartCopyingCommand(for: watchedState))
     }
 
     // CF-54b: PreviewReviewPanel.syncedEventName must return "" when acceptedEventName
@@ -4377,19 +4427,19 @@ final class AppStateTests: XCTestCase {
         // !canStartRun, and .finished status.
         XCTAssertFalse(AppCommands.canStartCopyingCommand(
             isOrganizeSelected: true, canStartRun: true, runStatus: .dryRunFinished,
-            isRunning: true, isCancelling: false, previewIsStale: false
+            isRunning: true, isCancelling: false, previewIsStale: false, plannedCount: 3
         ))
         XCTAssertFalse(AppCommands.canStartCopyingCommand(
             isOrganizeSelected: true, canStartRun: true, runStatus: .dryRunFinished,
-            isRunning: false, isCancelling: true, previewIsStale: false
+            isRunning: false, isCancelling: true, previewIsStale: false, plannedCount: 3
         ))
         XCTAssertFalse(AppCommands.canStartCopyingCommand(
             isOrganizeSelected: true, canStartRun: false, runStatus: .dryRunFinished,
-            isRunning: false, isCancelling: false, previewIsStale: false
+            isRunning: false, isCancelling: false, previewIsStale: false, plannedCount: 3
         ))
         XCTAssertFalse(AppCommands.canStartCopyingCommand(
             isOrganizeSelected: true, canStartRun: true, runStatus: .finished,
-            isRunning: false, isCancelling: false, previewIsStale: false
+            isRunning: false, isCancelling: false, previewIsStale: false, plannedCount: 3
         ))
     }
 
