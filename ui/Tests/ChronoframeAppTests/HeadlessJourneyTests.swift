@@ -119,9 +119,10 @@ final class HeadlessJourneyTests: XCTestCase {
         XCTAssertEqual(rows.count, 4)
         let suggested = Set(rows.compactMap { $0.eventSuggestion?.suggestedName })
         XCTAssertEqual(suggested, ["Beach"], "a chosen folder is never offered as an event name")
-        XCTExpectFailure("A chosen folder still becomes an event folder with several source folders (chronoframe-planning#139)") {
-            XCTAssertEqual(eventFolders(rows).intersection(["Birthday Party", "Card Two"]), [])
-        }
+        XCTAssertEqual(
+            eventFolders(rows).intersection(["Birthday Party", "Card Two"]), [],
+            "a chosen folder never becomes an event folder (chronoframe-planning#139)"
+        )
         XCTAssertEqual(try savedOverrides(), [], "a suggestion is not saved until it is accepted")
 
         // Name one photo's event in Review, as its Save button does.
