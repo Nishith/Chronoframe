@@ -1233,7 +1233,7 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
         // which is populated by this event. The fresh-transfer path emits it
         // from the planner result; on resume there's no planner run, so we
         // reconstruct it from the persisted job queue.
-        let resumedHistogram = try resumeDateHistogram(database: database)
+        let resumedHistogram = try resumeDateHistogram(database: database, destinationURL: destinationURL)
         if !resumedHistogram.isEmpty {
             continuation.yield(.dateHistogram(buckets: resumedHistogram))
         }
@@ -1486,9 +1486,16 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
     }
 
     private nonisolated static func resumeDateHistogram(
-        database: OrganizerDatabase
+        database: OrganizerDatabase, destinationURL: URL
     ) throws -> [DateHistogramBucket] {
         let pendingJobs = try database.loadQueuedJobs(status: .pending, orderByInsertion: true)
+        // Check the whole queue before reserving any allowance or running its first job.
+        let destination = try TransferDestination(rootURL: destinationURL)
+        guard pendingJobs.allSatisfy(destination.permits) else {
+            throw OrganizerEngineError.invalidPreflight(CoreL10n.text(
+                "The earlier copy points outside this destination or a folder can’t be opened safely. Check the destination and choose Start Over to rebuild the plan. Your originals are unchanged."
+            ))
+        }
         return CopyPlanBuilder.dateHistogram(
             fromDestinationPaths: pendingJobs.lazy.map { $0.destinationPath },
             namingRules: .chronoframeDefault

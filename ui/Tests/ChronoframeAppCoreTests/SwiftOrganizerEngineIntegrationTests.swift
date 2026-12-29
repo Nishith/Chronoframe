@@ -2313,3 +2313,109 @@ private final class TestProfilesRepository: ProfilesRepositorying {
         profiles.removeAll { $0.name == name }
     }
 }
+
+extension SwiftOrganizerEngineIntegrationTests {
+    // AGENTS-INVARIANT: 19
+    @MainActor
+    func testReview21RenameDestination() async throws {
+        let sourceURL = temporaryDirectoryURL.appendingPathComponent("source", isDirectory: true)
+        let destinationURL = temporaryDirectoryURL.appendingPathComponent("dest", isDirectory: true)
+        try FileManager.default.createDirectory(at: sourceURL, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: destinationURL, withIntermediateDirectories: true)
+
+        let fileURL = sourceURL.appendingPathComponent("incoming/photo.jpg")
+        try FileManager.default.createDirectory(
+            at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("resume-data".utf8).write(to: fileURL)
+        let identity = try FileIdentityHasher().hashIdentity(at: fileURL)
+
+        let database = try OrganizerDatabase(url: destinationURL.appendingPathComponent(".organize_cache.db"))
+        try database.enqueueQueuedJobs([
+            QueuedCopyJob(
+                sourcePath: fileURL.path,
+                destinationPath: destinationURL.appendingPathComponent("2023/06/15/2023-06-15_001.jpg").path,
+                hash: identity.rawValue,
+                status: .pending
+            )
+        ])
+        database.close()
+
+        let authorizer = RecordingAuthorizer()
+        let engine = SwiftOrganizerEngine(
+            authorizer: authorizer,
+            profilesRepository: TestProfilesRepository(
+                profiles: [],
+                profilesFileURL: temporaryDirectoryURL.appendingPathComponent("profiles.yaml")
+            )
+        )
+
+        let moved = temporaryDirectoryURL.appendingPathComponent("moved")
+        try FileManager.default.moveItem(at: destinationURL, to: moved)
+        let prepared = try await engine.prepare(
+            RunConfiguration(
+                mode: .transfer,
+                sourcePath: sourceURL.path,
+                destinationPath: moved.path
+            )
+        )
+        defer { prepared.lease.release() }
+        do {
+            _ = try await Self.collect(engine.resume(prepared.preflight.configuration))
+            XCTFail("A renamed queue must not be resumed")
+        } catch OrganizerEngineError.invalidPreflight(let message) {
+            XCTAssertTrue(message.contains("Start Over"))
+        }
+        XCTAssertEqual(authorizer.authorizeCallCount, 0)
+        let reopened = try OrganizerDatabase(url: moved.appendingPathComponent(".organize_cache.db"))
+        defer { reopened.close() }
+        XCTAssertEqual(try reopened.pendingJobCount(), 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: destinationURL.path))
+
+        XCTAssertFalse(
+            FileManager.default.fileExists(
+                atPath: destinationURL.appendingPathComponent("2023/06/15/2023-06-15_001.jpg").path))
+    }
+    // AGENTS-INVARIANT: 1
+    @MainActor
+    func testReview21LinkedYear() async throws {
+        let sourceURL = temporaryDirectoryURL.appendingPathComponent("source", isDirectory: true)
+        let destinationURL = temporaryDirectoryURL.appendingPathComponent("dest", isDirectory: true)
+        try FileManager.default.createDirectory(at: sourceURL, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: destinationURL, withIntermediateDirectories: true)
+
+        let fileURL = sourceURL.appendingPathComponent("camera/IMG_20240102_101010.jpg")
+        try FileManager.default.createDirectory(
+            at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("alpha".utf8).write(to: fileURL)
+
+        let engine = SwiftOrganizerEngine(
+            authorizer: UnrestrictedTrialAuthorizer(),
+            profilesRepository: TestProfilesRepository(
+                profiles: [],
+                profilesFileURL: temporaryDirectoryURL.appendingPathComponent("profiles.yaml")
+            )
+        )
+
+        try FileManager.default.createSymbolicLink(
+            at: destinationURL.appendingPathComponent("2024"), withDestinationURL: sourceURL)
+        let prepared = try await engine.prepare(
+            RunConfiguration(
+                mode: .transfer,
+                sourcePath: sourceURL.path,
+                destinationPath: destinationURL.path
+            )
+        )
+        defer { prepared.lease.release() }
+        let events = try await Self.collect(engine.start(prepared.preflight.configuration))
+        let summary = events.compactMap { event -> RunSummary? in
+            if case let .complete(summary) = event { return summary }
+            return nil
+        }.last
+        XCTAssertEqual(summary?.metrics.failedCount, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: sourceURL.appendingPathComponent("01").path))
+        XCTAssertFalse(
+            FileManager.default.fileExists(
+                atPath: sourceURL.appendingPathComponent("01/02/2024-01-02_001.jpg").path))
+    }
+
+}

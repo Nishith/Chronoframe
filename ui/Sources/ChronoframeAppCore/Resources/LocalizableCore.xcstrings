@@ -3232,6 +3232,23 @@
         }
       }
     },
+    "The earlier copy points outside this destination or a folder can’t be opened safely. Check the destination and choose Start Over to rebuild the plan. Your originals are unchanged.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The earlier copy points outside this destination or a folder can’t be opened safely. Check the destination and choose Start Over to rebuild the plan. Your originals are unchanged."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der frühere Kopiervorgang verweist auf einen Ort außerhalb dieses Ziels oder ein Ordner lässt sich nicht sicher öffnen. Prüfe das Ziel und wähle „Neu beginnen“, um den Plan neu zu erstellen. Deine Originale sind unverändert."
+          }
+        }
+      }
+    },
     "The destination drive is out of space. Free up space or choose a different destination, then try again.": {
       "extractionState": "manual",
       "localizations": {
