@@ -422,6 +422,48 @@ final class GuardianVerifyStoreTests: XCTestCase {
         XCTAssertNil(store.statusMessage)
         XCTAssertEqual(store.phase, .idle)
         XCTAssertEqual(engine.trackingCount, 1)
+        XCTAssertEqual(engine.verifyCount, 1, "Clean tracking should not rehash the archive")
+    }
+
+    // AGENTS-INVARIANT: 33
+    func testStartTrackingKeepsOutstandingFindingsVisible() async throws {
+        let pending = [row("a.jpg", .changed), row("b.jpg", .missing), row("c.jpg", .couldNotCheck)]
+        let initial = outcome(rows: pending + [row("new.jpg", .notTracked)], trackable: ["new.jpg"], held: 2)
+        let engine = MockGuardianVerifyEngine(verifyResult: .success(initial))
+        engine.trackingResult = .success(GuardianVerifyTrackingResult(
+            trackedFromReceipts: 0, trackedAsToday: 1, heldForReview: 2, trackedAt: now
+        ))
+        let store = makeStore(engine)
+        store.configure(libraryIdentity: identityA, libraryURL: library)
+        await store.verify()
+        engine.verifyResult = .success(outcome(rows: pending, alreadyTrusted: 1, held: 2, unchanged: 1))
+        await store.startTracking()
+
+        let refreshed = try XCTUnwrap(store.outcome)
+        XCTAssertEqual(refreshed.rows, pending)
+        XCTAssertEqual(refreshed.summary.notTracked, 0)
+        XCTAssertFalse(store.canStartTracking)
+        store.selectedPaths = ["b.jpg"]
+        XCTAssertTrue(store.canMarkExpected)
+        XCTAssertTrue(engine.markCalls.isEmpty)
+    }
+
+    func testStoppedTrackingRefreshKeepsPreviousCheckButCannotTrackItTwice() async {
+        let initial = outcome(rows: [row("changed.jpg", .changed), row("new.jpg", .notTracked)],
+                              trackable: ["new.jpg"], held: 1)
+        let engine = MockGuardianVerifyEngine(verifyResult: .success(initial))
+        let store = makeStore(engine)
+        store.configure(libraryIdentity: identityA, libraryURL: library)
+        await store.verify()
+        engine.verifyResult = .failure(CancellationError())
+        await store.startTracking()
+        XCTAssertEqual(engine.verifyCount, 2)
+        XCTAssertEqual(store.outcome, initial)
+        XCTAssertFalse(store.canStartTracking)
+
+        engine.verifyResult = .success(outcome(trackable: ["another.jpg"], alreadyTrusted: 1))
+        await store.verify()
+        XCTAssertTrue(store.canStartTracking)
     }
 
     func testStartTrackingErrorsMapToPlainText() async {

@@ -184,6 +184,7 @@ public final class GuardianVerifyStore: ObservableObject {
             )
             guard generation == folderGeneration else { return nil }
             activeToken = nil
+            recordedCurrentCheck = false
             outcome = result
             lastCheck = nil
             lastCheckGeneration &+= 1
@@ -206,9 +207,13 @@ public final class GuardianVerifyStore: ObservableObject {
 
     // MARK: - Start tracking (explicit only)
 
+    // If a follow-up check is stopped, the last check is still useful for
+    // reviewing findings, but its tracking action has already been applied.
+    private var recordedCurrentCheck = false
+
     /// True after a complete check that left files with no baseline to record.
     public var canStartTracking: Bool {
-        guard let baseline = outcome?.baseline else { return false }
+        guard !recordedCurrentCheck, let baseline = outcome?.baseline else { return false }
         return baseline.isComplete && !baseline.startTrackingPaths.isEmpty
     }
 
@@ -218,7 +223,7 @@ public final class GuardianVerifyStore: ObservableObject {
     ///
     /// With `scheduleInterval` (the app passes the chosen cadence, as it does for a
     /// manual check), tracking also starts the folder's first schedule period, so a
-    /// check doesn't hash the whole archive again straight after it was recorded.
+    /// scheduled check doesn't repeat the work straight after it was recorded.
     public func startTracking(scheduleInterval: TimeInterval? = nil) async {
         if refuseBecauseBusy() { return }
         guard phase == .idle, let outcome, let libraryIdentity, let libraryURL else { return }
@@ -241,8 +246,14 @@ public final class GuardianVerifyStore: ObservableObject {
                 libraryIdentity: libraryIdentity
             )
             guard generation == folderGeneration else { return }
+            recordedCurrentCheck = true
             trackingResult = result
-            self.outcome = nil
+            // A tracking count includes files still held for review. Refresh
+            // those findings against the new baseline, just as Mark Expected
+            // does. Clean first-time tracking needs no second archive scan.
+            let needsReview = result.heldForReview > 0 || result.receiptMismatches > 0
+                || outcome.rows.contains { $0.kind != .notTracked }
+            if !needsReview { self.outcome = nil }
             lastCheck = nil
             lastCheckGeneration &+= 1
             selectedPaths = []
@@ -259,6 +270,10 @@ public final class GuardianVerifyStore: ObservableObject {
                 )
             }
             schedulePersistence.save(scheduleState, for: libraryIdentity)
+            if needsReview {
+                // Keep the last check available if the refresh fails or is stopped.
+                _ = await runVerify(libraryIdentity: libraryIdentity, libraryURL: libraryURL)
+            }
         } catch {
             guard generation == folderGeneration else { return }
             phase = .idle
