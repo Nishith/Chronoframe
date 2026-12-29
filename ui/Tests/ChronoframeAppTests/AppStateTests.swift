@@ -237,6 +237,27 @@ final class AppStateTests: XCTestCase {
         XCTAssertNil(store.protectionBlock)
     }
 
+    /// The UI tests press Accept & Next once on the group the review opens on and then expect
+    /// Move to Trash to be on, with the warning box on the group that follows. Accept & Next
+    /// confirms the choices as they stand, so that first group has to be a safe one (INV-06).
+    @MainActor
+    func testReviewFixturesOpenOnAGroupWhoseAcceptanceSelectsFiles() async throws {
+        for scenario in [UITestScenario.deduplicateReviewWide, .deduplicateReviewCompact, .deduplicateReviewSmallestWindow] {
+            let appState = UITestAppStateFactory.make(scenario: scenario)
+            let store = appState.deduplicateSessionStore
+            let ready = await waitForCondition(timeoutNanoseconds: 10_000_000_000) { store.status == .readyToReview }
+            XCTAssertTrue(ready, scenario.rawValue)
+            let shown = DedupeReviewOrder.sorted(store.clusters)
+            XCTAssertEqual(store.reviewedDeletionPlan().count, 0, scenario.rawValue)
+
+            store.approveCluster(try XCTUnwrap(shown.first).id)
+
+            XCTAssertEqual(store.reviewedDeletionPlan().count, 2, scenario.rawValue)
+            XCTAssertEqual(shown[0].annotation?.warnings, [], scenario.rawValue)
+            XCTAssertEqual(shown[1].annotation?.warnings.isEmpty, false, scenario.rawValue)
+        }
+    }
+
     @MainActor
     func testUITestDefaultsSuiteIsATemporaryFileDuringUnitTests() throws {
         let name = "Chronoframe-UITest-\(UITestScenario.setupReady.rawValue)"

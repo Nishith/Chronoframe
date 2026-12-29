@@ -90,9 +90,9 @@ final class DeduplicateWindowFitTests: XCTestCase {
     }
 
     /// planning#148: stacked, the warning box was cut off at the top and nothing named the file
-    /// Keep and Delete acted on. The focused group of this scenario is the one with warnings.
+    /// Keep and Delete acted on. This scenario opens on the group with warnings.
     func testStackedReviewKeepsTheWarningBoxWholeAndNamesTheSelectedFile() async throws {
-        let appState = UITestAppStateFactory.make(scenario: .deduplicateReviewCompact)
+        let appState = UITestAppStateFactory.make(scenario: .deduplicateReviewProtected)
         let ready = await waitForCondition(timeoutNanoseconds: 15_000_000_000) {
             appState.deduplicateSessionStore.status == .readyToReview
         }
