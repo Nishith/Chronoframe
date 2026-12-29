@@ -541,7 +541,11 @@ public final class DeduplicateScanner: @unchecked Sendable {
                     let scanSnapshot = DeduplicateScanSnapshot(
                         identitiesByPath: identityByPath.filter { mutationTargets.contains($0.key) },
                         sidecarOwners: sidecarOwners,
-                        livePhotoPartnerOwners: livePhotoPartnerOwners
+                        livePhotoPartnerOwners: livePhotoPartnerOwners,
+                        exactGroupPaths: Dictionary(uniqueKeysWithValues: emittedClusters.compactMap { cluster in
+                            guard cluster.kind == .exactDuplicate else { return nil }
+                            return (cluster.id, cluster.members.map(\.path))
+                        })
                     )
 
                     for cluster in emittedClusters {

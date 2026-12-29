@@ -53,10 +53,13 @@ final class DeduplicateExecutorStaleIdentityTests: XCTestCase {
         )
     }
 
-    private func runCommit(_ plan: DeduplicationPlan) async throws -> CommitOutcome {
+    private func runCommit(
+        _ plan: DeduplicationPlan,
+        afterQuarantine: @escaping @Sendable () -> Void = {}
+    ) async throws -> CommitOutcome {
         let trashRoot = temporaryDirectoryURL.appendingPathComponent("Trash", isDirectory: true)
         let executor = DeduplicateExecutor(
-            fileOperations: MovingTrashFileOps(trashRoot: trashRoot)
+            fileOperations: MovingTrashFileOps(trashRoot: trashRoot, afterQuarantine: afterQuarantine)
         )
         var outcome = CommitOutcome()
         for try await event in executor.commit(plan: plan, destinationRoot: temporaryDirectoryURL.path, hardDelete: false, runID: UUID()) {
@@ -244,9 +247,16 @@ final class DeduplicateExecutorStaleIdentityTests: XCTestCase {
 /// scratch directory so tests are deterministic and need no Trash entitlement.
 private final class MovingTrashFileOps: DeduplicateFileOperations, @unchecked Sendable {
     private let trashRoot: URL
+    private let afterQuarantine: @Sendable () -> Void
 
-    init(trashRoot: URL) {
+    init(trashRoot: URL, afterQuarantine: @escaping @Sendable () -> Void) {
         self.trashRoot = trashRoot
+        self.afterQuarantine = afterQuarantine
+    }
+
+    func quarantineItem(at sourceURL: URL, to quarantineURL: URL) throws {
+        try FileManager.default.moveItem(at: sourceURL, to: quarantineURL)
+        afterQuarantine()
     }
 
     func removeItem(at url: URL) throws {
@@ -266,5 +276,140 @@ private final class MovingTrashFileOps: DeduplicateFileOperations, @unchecked Se
 
     func createDirectory(at url: URL, withIntermediateDirectories createIntermediates: Bool) throws {
         try FileManager.default.createDirectory(at: url, withIntermediateDirectories: createIntermediates)
+    }
+}
+
+extension DeduplicateExecutorStaleIdentityTests {
+    private func scanExactGroups(
+        namesByContents: [[String]],
+        configuration: DeduplicateConfiguration
+    ) async throws -> ([DuplicateCluster], DeduplicateScanSnapshot) {
+        for (index, names) in namesByContents.enumerated() {
+            for name in names {
+                try Data(repeating: UInt8(index + 1), count: 512).write(
+                    to: temporaryDirectoryURL.appendingPathComponent(name)
+                )
+            }
+        }
+        var groups = [DuplicateCluster]()
+        var summary: DeduplicateSummary?
+        for try await event in DeduplicateScanner().scan(configuration: configuration) {
+            if case .clusterDiscovered(let cluster) = event, cluster.kind == .exactDuplicate { groups.append(cluster) }
+            if case .complete(let value) = event { summary = value }
+        }
+        return (groups, try XCTUnwrap(summary).scanSnapshot)
+    }
+
+    // AGENTS-INVARIANT: 32
+    func testReview21KeeperDisappears() async throws {
+        let configuration = DeduplicateConfiguration(destinationPath: temporaryDirectoryURL.path)
+        let (groups, snapshot) = try await scanExactGroups(namesByContents: [["A.jpg", "B.jpg"]], configuration: configuration)
+        let cluster = try XCTUnwrap(groups.first)
+        let keeper = try XCTUnwrap(cluster.members.first { $0.id == cluster.suggestedKeeperIDs.first })
+        let plan = DeduplicationPlanner.plan(
+            decisions: DeduplicationPlanner.suggestedDecisions(for: groups, configuration: configuration),
+            clusters: groups, configuration: configuration, snapshot: snapshot
+        )
+        let target = try XCTUnwrap(plan.pathsToDelete.first)
+        XCTAssertNotEqual(target, keeper.path)
+        try FileManager.default.removeItem(atPath: keeper.path)
+        let outcome = try await runCommit(plan)
+        XCTAssertTrue(outcome.trashed.isEmpty)
+        XCTAssertEqual(outcome.stale.map(\.path), [target])
+        XCTAssertTrue(outcome.stale.first?.reason.contains("Scan again") == true)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: target))
+        XCTAssertTrue(try receiptPaths(outcome).isEmpty)
+    }
+
+    func testExactGroupUsesAnotherVerifiedKeeperWhenTheFirstChanges() async throws {
+        let configuration = DeduplicateConfiguration(destinationPath: temporaryDirectoryURL.path)
+        let (groups, snapshot) = try await scanExactGroups(
+            namesByContents: [["A.jpg", "B.jpg", "C.jpg"]],
+            configuration: configuration
+        )
+        let cluster = try XCTUnwrap(groups.first)
+        let paths = cluster.members.map(\.path).sorted()
+        XCTAssertEqual(paths.count, 3)
+        let plan = DeduplicationPlanner.plan(
+            decisions: DedupeDecisions(byPath: [paths[0]: .keep, paths[1]: .keep, paths[2]: .delete]),
+            clusters: groups, configuration: configuration, snapshot: snapshot
+        )
+        try Data(repeating: 0x11, count: 512).write(to: URL(fileURLWithPath: paths[0]))
+        let outcome = try await runCommit(plan)
+        XCTAssertEqual(outcome.trashed, [paths[2]])
+        XCTAssertTrue(outcome.stale.isEmpty)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: paths[1]))
+    }
+
+    func testKeeperDisappearingDuringQuarantineRollsBackTarget() async throws {
+        let configuration = DeduplicateConfiguration(destinationPath: temporaryDirectoryURL.path)
+        let (groups, snapshot) = try await scanExactGroups(namesByContents: [["A.jpg", "B.jpg"]], configuration: configuration)
+        let cluster = try XCTUnwrap(groups.first)
+        let keeper = try XCTUnwrap(cluster.suggestedKeeperIDs.first)
+        let plan = DeduplicationPlanner.plan(
+            decisions: DeduplicationPlanner.suggestedDecisions(for: groups, configuration: configuration),
+            clusters: groups, configuration: configuration, snapshot: snapshot
+        )
+        let target = try XCTUnwrap(plan.pathsToDelete.first)
+        let outcome = try await runCommit(plan) {
+            try? FileManager.default.removeItem(atPath: keeper)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: keeper))
+        XCTAssertTrue(outcome.trashed.isEmpty)
+        XCTAssertEqual(outcome.stale.map(\.path), [target])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: target))
+        XCTAssertTrue(try receiptPaths(outcome).isEmpty)
+    }
+
+    func testReviewedPlanChecksKeeperFromUnreviewedOverlappingExactGroup() async throws {
+        let configuration = DeduplicateConfiguration(destinationPath: temporaryDirectoryURL.path)
+        let (groups, snapshot) = try await scanExactGroups(namesByContents: [["A.jpg", "B.jpg"]], configuration: configuration)
+        let exact = try XCTUnwrap(groups.first)
+        let target = exact.members[0]
+        let exactKeeper = exact.members[1]
+        var nearKeeper = exactKeeper
+        nearKeeper.path = temporaryDirectoryURL.appendingPathComponent("C.jpg").path
+        let near = DuplicateCluster(
+            kind: .nearDuplicate,
+            members: [nearKeeper, target],
+            suggestedKeeperIDs: [nearKeeper.id],
+            bytesIfPruned: target.size
+        )
+        let plan = DeduplicationPlanner.plan(
+            decisions: DedupeDecisions(byPath: [nearKeeper.path: .keep, target.path: .delete]),
+            clusters: [near], configuration: configuration, snapshot: snapshot,
+            fanoutProtectedPaths: Set(exact.members.map(\.path))
+        )
+        XCTAssertEqual(plan.pathsToDelete, [target.path])
+        try FileManager.default.removeItem(atPath: exactKeeper.path)
+        let outcome = try await runCommit(plan)
+        XCTAssertTrue(outcome.trashed.isEmpty)
+        XCTAssertEqual(outcome.stale.map(\.path), [target.path])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: target.path))
+    }
+
+    func testFreeBatchPreservesItsTargetWhenTheKeeperNoLongerMatches() async throws {
+        let configuration = DeduplicateConfiguration(destinationPath: temporaryDirectoryURL.path)
+        let (groups, snapshot) = try await scanExactGroups(
+            namesByContents: [["A.jpg", "B.jpg"], ["C.jpg", "D.jpg"]],
+            configuration: configuration
+        )
+        let batch = try XCTUnwrap(FreeDedupeBatchPlanner.batch(
+            decisions: DeduplicationPlanner.suggestedDecisions(for: groups, configuration: configuration),
+            reviewedClusters: groups, configuration: configuration, snapshot: snapshot,
+            fanoutProtectedPaths: [], limit: 1
+        ))
+        let includedGroup = try XCTUnwrap(groups.first { batch.includedClusterIDs.contains($0.id) })
+        let keeper = try XCTUnwrap(includedGroup.suggestedKeeperIDs.first)
+        let target = try XCTUnwrap(batch.plan.pathsToDelete.first)
+        let originalMtime = try XCTUnwrap(
+            FileManager.default.attributesOfItem(atPath: keeper)[.modificationDate] as? Date
+        )
+        try Data(repeating: 0x11, count: 512).write(to: URL(fileURLWithPath: keeper))
+        try FileManager.default.setAttributes([.modificationDate: originalMtime], ofItemAtPath: keeper)
+        let outcome = try await runCommit(batch.plan)
+        XCTAssertTrue(outcome.trashed.isEmpty)
+        XCTAssertEqual(outcome.stale.map(\.path), [target])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: target))
     }
 }

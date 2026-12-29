@@ -394,8 +394,43 @@ public enum DeduplicationPlanner {
         return DeduplicationPlan(
             items: planItems.values.sorted { $0.path < $1.path },
             editedVariantsKeptCount: keptVariantPaths.count,
-            protectedKeptCount: protectedKept.count
+            protectedKeptCount: protectedKept.count,
+            exactGroups: exactGroups(in: clusters, snapshot: snapshot, targets: planItems)
         )
+    }
+
+    private static func exactGroups(
+        in clusters: [DuplicateCluster],
+        snapshot: DeduplicateScanSnapshot,
+        targets: [String: DeduplicationPlan.Item]
+    ) -> [DeduplicationPlan.ExactGroup] {
+        guard !targets.isEmpty else { return [] }
+        var groupPaths = snapshot.exactGroupPaths
+        for cluster in clusters where cluster.kind == .exactDuplicate && groupPaths[cluster.id] == nil {
+            groupPaths[cluster.id] = cluster.members.map(\.path)
+        }
+
+        // An overlapping group's member may be deleted under another group's
+        // ownership. Use final paths, including pair fanout, and require scan
+        // evidence of the same bytes at a path the whole plan will leave.
+        return groupPaths.keys.sorted { $0.uuidString < $1.uuidString }.flatMap { id in
+            let paths = groupPaths[id, default: []]
+            let selected = paths.compactMap { targets[$0] }
+            guard !selected.isEmpty else { return [DeduplicationPlan.ExactGroup]() }
+            let selectedByIdentity = Dictionary(grouping: selected, by: \.expectedIdentity)
+            var survivorsByIdentity: [FileIdentity: [String]] = [:]
+            for path in paths where targets[path] == nil {
+                guard let identity = snapshot.identitiesByPath[path] else { continue }
+                survivorsByIdentity[identity, default: []].append(path)
+            }
+            return selectedByIdentity.map { identity, items in
+                return DeduplicationPlan.ExactGroup(
+                    identity: identity,
+                    targetPaths: items.map(\.path).sorted(),
+                    survivorPaths: survivorsByIdentity[identity, default: []].sorted()
+                )
+            }.sorted { $0.targetPaths[0] < $1.targetPaths[0] }
+        }
     }
 
     public static func suggestedDecisions(
