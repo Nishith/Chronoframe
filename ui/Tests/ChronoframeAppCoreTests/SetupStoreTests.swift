@@ -95,7 +95,7 @@ final class SetupStoreTests: XCTestCase {
 
     // AGENTS-INVARIANT: 3
     func testMakeConfigurationUsesTrimmedPathsAndPreferenceFlags() {
-        let suiteName = "SetupStoreTests-\(UUID().uuidString)"
+        let suiteName = temporaryDefaultsSuiteName("SetupStoreTests")
         let defaults = UserDefaults(suiteName: suiteName)!
         defaults.removePersistentDomain(forName: suiteName)
 

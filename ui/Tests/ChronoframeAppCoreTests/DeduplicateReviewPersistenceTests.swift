@@ -66,7 +66,8 @@ final class DeduplicateReviewPersistenceTests: XCTestCase {
             kind: .exactDuplicate,
             members: [file1, file2],
             suggestedKeeperIDs: [file1.path],
-            bytesIfPruned: 100
+            bytesIfPruned: 100,
+            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .exactDuplicate))
         )
     }
 
@@ -76,7 +77,7 @@ final class DeduplicateReviewPersistenceTests: XCTestCase {
         snapshotStore: InMemoryDeduplicateReviewSnapshotStore,
         debounce: UInt64
     ) -> DeduplicateSessionStore {
-        let suiteName = "DeduplicateReviewPersistenceTests-\(UUID().uuidString)"
+        let suiteName = temporaryDefaultsSuiteName("DeduplicateReviewPersistenceTests")
         let defaults = UserDefaults(suiteName: suiteName) ?? .standard
         defaults.removePersistentDomain(forName: suiteName)
         addTeardownBlock { defaults.removePersistentDomain(forName: suiteName) }

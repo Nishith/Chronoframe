@@ -26,7 +26,7 @@ final class SafetyPerformancePresetTests: XCTestCase {
     }
 
     private func makeDefaults() -> UserDefaults {
-        let name = "SafetyPerformancePresetTests-\(UUID().uuidString)"
+        let name = temporaryDefaultsSuiteName("SafetyPerformancePresetTests")
         suiteNames.append(name)
         return UserDefaults(suiteName: name)!
     }

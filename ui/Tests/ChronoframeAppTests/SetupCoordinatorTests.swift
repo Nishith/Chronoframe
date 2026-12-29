@@ -388,7 +388,9 @@ final class SetupCoordinatorTests: XCTestCase {
 
         let relaunched = fixture.relaunch()
         relaunched.coordinator.bootstrap()
-        XCTAssertEqual(relaunched.setupStore.sourcePath, folder.path, "The unreachable folder is still shown")
+        XCTAssertEqual(
+            relaunched.setupStore.unreachableSources.map(\.path), [folder.path], "The unreachable folder is still shown"
+        )
 
         await relaunched.coordinator.removeSourceItem(folder)
 
@@ -417,7 +419,7 @@ final class SetupCoordinatorTests: XCTestCase {
 
         await relaunched.coordinator.removeSourceItem(other)
 
-        XCTAssertEqual(relaunched.setupStore.sourcePath, folder.path)
+        XCTAssertEqual(relaunched.setupStore.unreachableSources.map(\.path), [folder.path])
         XCTAssertEqual(fixture.harness.preferencesStore.lastManualSourcePath, folder.path)
     }
 
@@ -662,11 +664,10 @@ final class SetupCoordinatorTests: XCTestCase {
         XCTAssertEqual(preferences.bookmark(for: "manual.sourceItem.3")?.path, second.path)
     }
 
-    /// A list replaced outside this coordinator (a folder from History) ends
-    /// the saved list's unreachable entries, so the next edit does not write
-    /// them back.
+    /// A folder from History replaces the list, unreachable entries included,
+    /// so the next edit does not write them back.
     @MainActor
-    func testForgettingUnreachableItemsKeepsThemOutOfTheNextEdit() async throws {
+    func testReplacingTheListKeepsUnreachableEntriesOutOfTheNextEdit() async throws {
         let fixture = try SetupCoordinatorFixture()
         defer { fixture.tearDown() }
         let first = try fixture.makeFolder("Alpha")
@@ -680,11 +681,11 @@ final class SetupCoordinatorTests: XCTestCase {
         relaunched.coordinator.bootstrap()
         _ = await waitForCondition { relaunched.setupStore.sourceItems.count == 2 }
 
-        relaunched.coordinator.forgetUnreachableSavedItems()
+        await relaunched.coordinator.replaceSources(withPath: first.path)
         await relaunched.coordinator.addSourceItems([fourth])
 
         let preferences = fixture.harness.preferencesStore
-        XCTAssertEqual(preferences.manualSourceItemPaths, [first.path, third.path, fourth.path])
+        XCTAssertEqual(preferences.manualSourceItemPaths, [first.path, fourth.path])
         XCTAssertFalse(preferences.manualSourceItemPaths.contains(second.path))
     }
 
@@ -1146,6 +1147,7 @@ final class SetupCoordinatorTests: XCTestCase {
         let fixture = try SetupCoordinatorFixture()
         defer { fixture.tearDown() }
         let profileFolder = try fixture.makeFolder("ProfileCard")
+        let card = try fixture.makeFolder("Card")
         let setup = fixture.harness.setupStore
         let preferences = fixture.harness.preferencesStore
         let history = HistoryCoordinator(
@@ -1156,8 +1158,8 @@ final class SetupCoordinatorTests: XCTestCase {
             deduplicateSessionStore: fixture.harness.deduplicateSessionStore,
             finderService: fixture.harness.finderService,
             navigate: { _ in },
-            replaceSourceList: { [coordinator = fixture.coordinator!] replace in
-                await coordinator.replaceSourceList(replace)
+            replaceSources: { [coordinator = fixture.coordinator!] path in
+                await coordinator.replaceSources(withPath: path)
             }
         )
 
@@ -1176,7 +1178,7 @@ final class SetupCoordinatorTests: XCTestCase {
         XCTAssertEqual(setup.destinationPath, "/Volumes/YAML-Trips", "Setup for the test")
 
         await history.useHistoricalSource(TransferredSourceRecord(
-            sourcePath: "/Volumes/Card",
+            sourcePath: card.path,
             firstTransferredAt: Date(),
             lastTransferredAt: Date(),
             runCount: 1,
@@ -1185,7 +1187,7 @@ final class SetupCoordinatorTests: XCTestCase {
         ))
 
         XCTAssertFalse(setup.usingProfile)
-        XCTAssertEqual(setup.sourcePath, "/Volumes/Card")
+        XCTAssertEqual(setup.sourcePath, card.path)
         XCTAssertEqual(setup.destinationPath, "/Volumes/YAML-Trips", "The destination shown does not change")
         XCTAssertEqual(preferences.lastManualDestinationPath, "/Volumes/YAML-Trips")
         let manual = preferences.bookmark(for: "manual.destination")

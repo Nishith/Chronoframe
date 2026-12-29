@@ -302,7 +302,11 @@ public struct DryRunPlanner: Sendable {
             }
 
             let override = reviewOverridesByKey[Self.reviewOverrideKey(identity: identity, sourcePath: path)]
-                ?? Self.identityOnlyOverride(identity: identity, overridesByIdentity: reviewOverridesByIdentity)
+                ?? Self.identityOnlyOverride(
+                    identity: identity,
+                    overridesByIdentity: reviewOverridesByIdentity,
+                    takeoutDates: takeoutResolution.datesByMedia
+                )
             let resolvedDate = resolvedWithoutOverride.applying(override)
             // Counted once the review state is final: a Keep or a chosen date
             // on this row has already answered the offer.
@@ -319,6 +323,10 @@ public struct DryRunPlanner: Sendable {
 
             if eventSuggestionMode == .suggest,
                let capturedAt = resolvedDate.date,
+               // A file system date says when the file was written (for a
+               // download, all of them at once), not when the event was.
+               resolvedDate.source != .fileSystemCreation,
+               resolvedDate.source != .fileSystemModification,
                dateBucket != namingRules.unknownDateDirectoryName,
                acceptedEventName == nil {
                 eventCandidates.append(
@@ -427,6 +435,9 @@ public struct DryRunPlanner: Sendable {
         var duplicateSequences = destinationIndex.snapshot.sequenceState.duplicatesByDate
         var overflowDates: Set<String> = []
         var infoMessages: [String] = []
+        // The folders and loose files behind a staged source; each is a source root of its own.
+        let stagedItems = Self.stagedItemPaths(inSourceRoot: sourceRoot)
+        let chosenFolders = PlanningPathBuilder.chosenFolderSet(stagedItems)
         var transfers: [PlannedTransfer] = []
         // INV-37: RAW+JPEG partners share one number per day.
         var pairAllocator = planningSpool.pairedSequenceAllocator
@@ -489,6 +500,7 @@ public struct DryRunPlanner: Sendable {
                             namingRules: namingRules,
                             folderStructure: folderStructure,
                             sourceRoot: sourceRoot.path,
+                            chosenFolders: chosenFolders,
                             eventNameOverride: record.eventNameOverride,
                             minimumSequenceWidth: dayWidth
                         ),
@@ -536,6 +548,7 @@ public struct DryRunPlanner: Sendable {
                             namingRules: namingRules,
                             folderStructure: folderStructure,
                             sourceRoot: sourceRoot.path,
+                            chosenFolders: chosenFolders,
                             eventNameOverride: duplicate.eventNameOverride,
                             minimumSequenceWidth: dayWidth
                         ),
@@ -575,7 +588,10 @@ public struct DryRunPlanner: Sendable {
 
         if eventSuggestionMode == .suggest {
             try Self.throwIfCancelled(isCancelled)
-            let suggestions = EventSuggestionEngine.suggestions(for: eventCandidates)
+            let suggestions = EventSuggestionEngine.suggestions(
+                for: eventCandidates,
+                chosenFolders: stagedItems
+            )
             for (sourcePath, suggestion) in suggestions {
                 try Self.throwIfCancelled(isCancelled)
                 guard var item = reviewItemsBySourcePath[sourcePath] else { continue }
@@ -584,7 +600,15 @@ public struct DryRunPlanner: Sendable {
             }
         }
 
-        let reviewItems = sourcePaths.compactMap { reviewItemsBySourcePath[$0] }
+        let reviewItems = sourcePaths.compactMap { path -> PreviewReviewItem? in
+            guard var item = reviewItemsBySourcePath[path] else { return nil }
+            if let raw = item.identityRawValue, let identity = FileIdentity(rawValue: raw) {
+                item.dateIsItemSpecific = reviewOverridesByKey[
+                    Self.reviewOverrideKey(identity: identity, sourcePath: path)
+                ]?.dateIsItemSpecific == true ? true : nil
+            }
+            return item
+        }
 
         // Histogram describes owners only; companions are appended afterwards.
         let dateHistogram = CopyPlanBuilder.dateHistogram(from: transfers, namingRules: namingRules)
@@ -785,7 +809,11 @@ public struct DryRunPlanner: Sendable {
             }
 
             let override = reviewOverridesByKey[Self.reviewOverrideKey(identity: identity, sourcePath: path)]
-                ?? Self.identityOnlyOverride(identity: identity, overridesByIdentity: reviewOverridesByIdentity)
+                ?? Self.identityOnlyOverride(
+                    identity: identity,
+                    overridesByIdentity: reviewOverridesByIdentity,
+                    takeoutDates: takeoutResolution.datesByMedia
+                )
             let resolvedDate = resolvedWithoutOverride.applying(override)
             // Counted once the review state is final: a Keep or a chosen date
             // on this row has already answered the offer.
@@ -802,6 +830,10 @@ public struct DryRunPlanner: Sendable {
 
             if eventSuggestionMode == .suggest,
                let capturedAt = resolvedDate.date,
+               // A file system date says when the file was written (for a
+               // download, all of them at once), not when the event was.
+               resolvedDate.source != .fileSystemCreation,
+               resolvedDate.source != .fileSystemModification,
                dateBucket != namingRules.unknownDateDirectoryName,
                acceptedEventName == nil {
                 eventCandidates.append(
@@ -910,6 +942,9 @@ public struct DryRunPlanner: Sendable {
         var duplicateSequences = destinationIndex.snapshot.sequenceState.duplicatesByDate
         var overflowDates: Set<String> = []
         var infoMessages: [String] = []
+        // The folders and loose files behind a staged source; each is a source root of its own.
+        let stagedItems = Self.stagedItemPaths(inSourceRoot: sourceRoot)
+        let chosenFolders = PlanningPathBuilder.chosenFolderSet(stagedItems)
         var transfers: [PlannedTransfer] = []
         // INV-37: RAW+JPEG partners share one number per day.
         var pairAllocator = planningSpool.pairedSequenceAllocator
@@ -972,6 +1007,7 @@ public struct DryRunPlanner: Sendable {
                             namingRules: namingRules,
                             folderStructure: folderStructure,
                             sourceRoot: sourceRoot.path,
+                            chosenFolders: chosenFolders,
                             eventNameOverride: record.eventNameOverride,
                             minimumSequenceWidth: dayWidth
                         ),
@@ -1019,6 +1055,7 @@ public struct DryRunPlanner: Sendable {
                             namingRules: namingRules,
                             folderStructure: folderStructure,
                             sourceRoot: sourceRoot.path,
+                            chosenFolders: chosenFolders,
                             eventNameOverride: duplicate.eventNameOverride,
                             minimumSequenceWidth: dayWidth
                         ),
@@ -1058,7 +1095,10 @@ public struct DryRunPlanner: Sendable {
 
         if eventSuggestionMode == .suggest {
             try Self.throwIfCancelled(isCancelled)
-            let suggestions = EventSuggestionEngine.suggestions(for: eventCandidates)
+            let suggestions = EventSuggestionEngine.suggestions(
+                for: eventCandidates,
+                chosenFolders: stagedItems
+            )
             for (sourcePath, suggestion) in suggestions {
                 try Self.throwIfCancelled(isCancelled)
                 guard var item = reviewItemsBySourcePath[sourcePath] else { continue }
@@ -1067,7 +1107,15 @@ public struct DryRunPlanner: Sendable {
             }
         }
 
-        let reviewItems = sourcePaths.compactMap { reviewItemsBySourcePath[$0] }
+        let reviewItems = sourcePaths.compactMap { path -> PreviewReviewItem? in
+            guard var item = reviewItemsBySourcePath[path] else { return nil }
+            if let raw = item.identityRawValue, let identity = FileIdentity(rawValue: raw) {
+                item.dateIsItemSpecific = reviewOverridesByKey[
+                    Self.reviewOverrideKey(identity: identity, sourcePath: path)
+                ]?.dateIsItemSpecific == true ? true : nil
+            }
+            return item
+        }
 
         // Histogram describes owners only; companions are appended afterwards.
         let dateHistogram = CopyPlanBuilder.dateHistogram(from: transfers, namingRules: namingRules)
@@ -1221,6 +1269,14 @@ public struct DryRunPlanner: Sendable {
         )
     }
 
+    /// The folders and files behind a staged source; empty for a plain folder.
+    private static func stagedItemPaths(inSourceRoot sourceRoot: URL) -> [String] {
+        guard case let .items(paths) = MediaDiscovery.dropManifestLookup(inSourceRoot: sourceRoot.path) else {
+            return []
+        }
+        return paths
+    }
+
     private static func deduplicatedPaths(_ paths: [String]) -> [String] {
         var seen: Set<String> = []
         seen.reserveCapacity(paths.count)
@@ -1236,10 +1292,20 @@ public struct DryRunPlanner: Sendable {
 
     private static func identityOnlyOverride(
         identity: FileIdentity,
-        overridesByIdentity: [FileIdentity: [ReviewOverride]]
+        overridesByIdentity: [FileIdentity: [ReviewOverride]],
+        takeoutDates: [String: Date]
     ) -> ReviewOverride? {
-        let overrides = overridesByIdentity[identity] ?? []
-        return overrides.count == 1 ? overrides[0] : nil
+        guard let overrides = overridesByIdentity[identity], overrides.count == 1,
+              let override = overrides.first, !override.dateIsItemSpecific else { return nil }
+        // Older rows have no scope marker. A date matching the original
+        // Takeout offer is treated as an item choice while that offer exists.
+        if override.batchID == nil, let chosen = override.captureDate,
+           let offered = takeoutDates[override.sourcePath],
+           ReviewDateDay.utcMidnight(of: chosen, source: .takeoutMetadata)
+            == ReviewDateDay.utcMidnight(of: offered, source: .takeoutMetadata) {
+            return nil
+        }
+        return override
     }
 
     /// `true` only while the kept decision is what cleared the warning; a

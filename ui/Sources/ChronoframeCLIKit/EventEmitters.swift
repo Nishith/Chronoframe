@@ -69,7 +69,7 @@ public enum JSONLineEmitter {
                 "unavailable": result.unavailableCount,
                 "moved": result.movedCount,
             ])
-        case let .copyPlanReady(count):
+        case let .copyPlanReady(count, _):
             return ["type": "copy_plan_ready", "count": count]
         case let .dateHistogram(buckets):
             return [
@@ -178,7 +178,7 @@ public enum HumanLineEmitter {
             return "\(phase.title): \(completed)/\(total)"
         case let .phaseCompleted(phase, result):
             return completedLine(phase: phase, result: result)
-        case let .copyPlanReady(count):
+        case let .copyPlanReady(count, _):
             return "\(fileCount(count)) ready to copy."
         case let .issue(issue):
             return "\(issue.severity.prefix): \(issue.message)"

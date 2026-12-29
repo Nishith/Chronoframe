@@ -22,7 +22,7 @@ public struct GuardianFileSchedulePersistence: GuardianSchedulePersisting {
     public init() {}
 
     public func load(for identity: GuardianLibraryIdentity) -> GuardianScheduleState {
-        let url = GuardianPaths.scheduleURL(for: identity)
+        let url = Self.scheduleURL(for: identity)
         guard
             let data = try? Data(contentsOf: url),
             let state = try? Self.decoder.decode(GuardianScheduleState.self, from: data)
@@ -33,10 +33,15 @@ public struct GuardianFileSchedulePersistence: GuardianSchedulePersisting {
     }
 
     public func save(_ state: GuardianScheduleState, for identity: GuardianLibraryIdentity) {
-        try? GuardianPaths.ensureStateDirectory(for: identity)
-        let url = GuardianPaths.scheduleURL(for: identity)
+        let url = Self.scheduleURL(for: identity)
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         guard let data = try? Self.encoder.encode(state) else { return }
         try? data.write(to: url, options: .atomic)
+    }
+
+    private static func scheduleURL(for identity: GuardianLibraryIdentity) -> URL {
+        GuardianPaths.defaultStateDirectory(for: identity)
+            .appendingPathComponent(GuardianPaths.scheduleURL(for: identity).lastPathComponent)
     }
 
     private static let encoder: JSONEncoder = {

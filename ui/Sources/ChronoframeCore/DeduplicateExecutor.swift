@@ -154,6 +154,7 @@ public final class DeduplicateExecutor: @unchecked Sendable {
                 let mediaItems = plan.items.filter { $0.pairOrigin != .sidecar }
                 let sidecarItems = plan.items.filter { $0.pairOrigin == .sidecar }
                 var processedPaths = Set<String>()
+                var survivorVerifier = ExactSurvivorVerifier(groups: plan.exactGroups)
 
                 // Media always precedes sidecars. A sidecar's mutation is
                 // conditional on the observed outcomes of every owner.
@@ -197,6 +198,7 @@ public final class DeduplicateExecutor: @unchecked Sendable {
                         results = try Self.quarantineValidateAndTrash(
                             items: unitItems,
                             fileOperations: fileOperations,
+                            verifySurvivors: { survivorVerifier.hasSurvivors(for: unitItems) },
                             prepareJournal: { item, quarantineURL in
                                 let record = try Self.makeIntentRecord(
                                     item: item,
@@ -400,6 +402,10 @@ public final class DeduplicateExecutor: @unchecked Sendable {
                     var deletedCount = 0
                     var failedCount = 0
                     var bytesReclaimed: Int64 = 0
+                    // Paths this receipt's files are back at now: an earlier
+                    // pass's record, less whatever is no longer there.
+                    let earlierRecord = DeduplicateRestoreRecord.load(for: receiptURL)
+                    var backPaths = Set(earlierRecord?.restoredPaths ?? [])
 
                     for item in receipt.items {
                         if item.method == .hardDelete {
@@ -422,10 +428,21 @@ public final class DeduplicateExecutor: @unchecked Sendable {
                             continue
                         }
                         if FileManager.default.fileExists(atPath: originalURL.path) {
+                            // Already put back: nothing to move, and not a
+                            // failure. Without a record, only the very bytes
+                            // that were trashed count.
+                            if backPaths.contains(item.originalPath)
+                                || Self.holdsTrashedBytes(originalURL, expected: item.expectedIdentity) {
+                                backPaths.insert(item.originalPath)
+                                continue
+                            }
                             failedCount += 1
                             continuation.yield(.itemFailed(originalPath: item.originalPath, errorMessage: "Original path already exists. Chronoframe left it untouched."))
                             continue
                         }
+                        // Nothing is at this path, so it is not back, whatever
+                        // an earlier record says. A successful move re-adds it.
+                        backPaths.remove(item.originalPath)
                         // Verify the Trash item still holds the exact bytes that
                         // were trashed before restoring it. The Trash is a
                         // user-writable location, so a tampered or replaced item
@@ -474,6 +491,7 @@ public final class DeduplicateExecutor: @unchecked Sendable {
                             try fileOperations.moveItem(at: trashURL, to: originalURL)
                             deletedCount += 1
                             bytesReclaimed += item.sizeBytes
+                            backPaths.insert(item.originalPath)
                             continuation.yield(.itemTrashed(originalPath: item.originalPath, trashURL: trashURL, sizeBytes: item.sizeBytes))
                         } catch {
                             failedCount += 1
@@ -481,6 +499,15 @@ public final class DeduplicateExecutor: @unchecked Sendable {
                         }
                     }
 
+                    if !backPaths.isEmpty || earlierRecord != nil {
+                        // Best effort: the files are already back, and without
+                        // the record History only offers Restore again.
+                        try? DeduplicateRestoreRecord(
+                            restoredPaths: backPaths.sorted(),
+                            restoredAt: Date(),
+                            isComplete: receipt.items.allSatisfy { backPaths.contains($0.originalPath) }
+                        ).write(for: receiptURL)
+                    }
                     continuation.yield(.complete(
                         DeduplicateCommitSummary(
                             deletedCount: deletedCount,
@@ -523,9 +550,14 @@ public final class DeduplicateExecutor: @unchecked Sendable {
     static func quarantineValidateAndTrash(
         items: [DeduplicationPlan.Item],
         fileOperations: any DeduplicateFileOperations,
+        verifySurvivors: () -> Bool = { true },
         prepareJournal: (DeduplicationPlan.Item, URL) throws -> DeduplicateSpoolRecord,
         recordJournal: (DeduplicateSpoolRecord) throws -> Void
     ) throws -> [MutationResult] {
+        let missingSurvivor = "Chronoframe could not verify a remaining exact copy. Scan again before removing these files."
+        guard verifySurvivors() else {
+            return items.map { MutationResult(item: $0, outcome: .stale(missingSurvivor)) }
+        }
         var quarantined: [(item: DeduplicationPlan.Item, url: URL)] = []
         if let staleItem = items.first(where: { cheapPreflightReason(for: $0) != nil }),
            let reason = cheapPreflightReason(for: staleItem)
@@ -607,6 +639,14 @@ public final class DeduplicateExecutor: @unchecked Sendable {
             }
         }
 
+        // The keeper may have changed while large targets were being hashed.
+        guard verifySurvivors() else {
+            let restoration = restoreQuarantined(quarantined, fileOperations: fileOperations)
+            return items.map { item in
+                let reason = restoration[item.path].map { missingSurvivor + " " + $0 } ?? missingSurvivor
+                return MutationResult(item: item, outcome: .stale(reason))
+            }
+        }
         var trashed: [(item: DeduplicationPlan.Item, trashURL: URL?)] = []
         for (offset, entry) in quarantined.enumerated() {
             do {
@@ -801,6 +841,82 @@ public final class DeduplicateExecutor: @unchecked Sendable {
         let underlying: Error
     }
 
+    private struct ExactSurvivorVerifier {
+        let groups: [DeduplicationPlan.ExactGroup]
+        private var groupsByTarget: [String: [Int]] = [:]
+        private var candidateByGroup: [Int: Int] = [:]
+        private var verifiedEntryByGroup: [Int: stat] = [:]
+
+        init(groups: [DeduplicationPlan.ExactGroup]) {
+            self.groups = groups
+            for (index, group) in groups.enumerated() {
+                for path in group.targetPaths {
+                    groupsByTarget[path, default: []].append(index)
+                }
+            }
+        }
+
+        mutating func hasSurvivors(for items: [DeduplicationPlan.Item]) -> Bool {
+            let groupIndices = Set(items.flatMap { groupsByTarget[$0.path, default: []] })
+            for index in groupIndices {
+                guard hasSurvivor(in: index) else { return false }
+            }
+            return true
+        }
+
+        private mutating func hasSurvivor(in index: Int) -> Bool {
+            let group = groups[index]
+            var candidate = candidateByGroup[index, default: 0]
+            while candidate < group.survivorPaths.count {
+                let path = group.survivorPaths[candidate]
+                if let entry = Self.regularEntry(at: path), Int64(entry.st_size) == group.identity.size {
+                    // Recheck the directory entry before every unit. Reuse the
+                    // hash only while the inode and change timestamps still match.
+                    let unchanged = verifiedEntryByGroup[index].map { Self.sameEntry($0, entry) } ?? false
+                    if unchanged || Self.verifies(path, entry: entry, identity: group.identity) {
+                        verifiedEntryByGroup[index] = entry
+                        candidateByGroup[index] = candidate
+                        return true
+                    }
+                }
+                verifiedEntryByGroup.removeValue(forKey: index)
+                candidate += 1
+            }
+            // A failed candidate stays disqualified for this run. A rescan
+            // can reconsider it if it later comes back.
+            candidateByGroup[index] = candidate
+            return false
+        }
+
+        private static func regularEntry(at path: String) -> stat? {
+            var entry = stat()
+            guard lstat(path, &entry) == 0, entry.st_mode & S_IFMT == S_IFREG else { return nil }
+            return entry
+        }
+
+        private static func verifies(_ path: String, entry: stat, identity: FileIdentity) -> Bool {
+            let descriptor = Darwin.open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+            guard descriptor >= 0 else { return false }
+            defer { _ = Darwin.close(descriptor) }
+            var opened = stat()
+            guard fstat(descriptor, &opened) == 0,
+                  sameEntry(entry, opened),
+                  (try? FileIdentityHasher().hashIdentity(descriptor: descriptor, size: identity.size)) == identity,
+                  let current = regularEntry(at: path)
+            else { return false }
+            return sameEntry(entry, current)
+        }
+
+        private static func sameEntry(_ lhs: stat, _ rhs: stat) -> Bool {
+            lhs.st_dev == rhs.st_dev && lhs.st_ino == rhs.st_ino
+                && lhs.st_mode == rhs.st_mode && lhs.st_size == rhs.st_size && lhs.st_flags == rhs.st_flags
+                && lhs.st_mtimespec.tv_sec == rhs.st_mtimespec.tv_sec
+                && lhs.st_mtimespec.tv_nsec == rhs.st_mtimespec.tv_nsec
+                && lhs.st_ctimespec.tv_sec == rhs.st_ctimespec.tv_sec
+                && lhs.st_ctimespec.tv_nsec == rhs.st_ctimespec.tv_nsec
+        }
+    }
+
     static func cheapPreflightReason(for item: DeduplicationPlan.Item) -> String? {
         var st = stat()
         guard lstat(item.path, &st) == 0 else {
@@ -884,6 +1000,11 @@ public final class DeduplicateExecutor: @unchecked Sendable {
         } catch {
             return .mismatch("Chronoframe could not verify this item's contents in Trash, so it was left in Trash. Restore it manually if you trust it.")
         }
+    }
+
+    private static func holdsTrashedBytes(_ url: URL, expected: FileIdentity?) -> Bool {
+        guard let expected, case .verified = verifyTrashItem(at: url, expected: expected) else { return false }
+        return true
     }
 
     /// Confirm the Trash path still resolves (no symlink) to the exact

@@ -45,7 +45,7 @@ Keywords:
 
 Review notes — the full text lives in `docs/APP_STORE_METADATA.md` and is the version to paste; this is the summary:
 
-> Chronoframe is a sandboxed macOS photo/video organizer. It only accesses folders selected by the reviewer through the standard macOS folder picker. Organize copies files into a chosen destination and does not modify originals. Deduplicate moves reviewer-approved files to the macOS Trash only; it does not hard delete. Approved mutation units may be temporarily renamed inside the selected folder for content verification and interruption recovery. The app runs on-device, does not upload photos, and does not include analytics, telemetry, advertising, or crash reporting services. Local cache, lock, journal, log, and receipt files are created in the selected destination to support preview, recovery, history, and revert.
+> Chronoframe is a sandboxed macOS photo/video organizer. It only accesses folders selected by the reviewer through the standard macOS folder picker. Organize copies files into a chosen destination and does not modify originals. Deduplicate moves reviewer-approved files to the macOS Trash only; it does not hard delete. Approved mutation units may be temporarily renamed inside the selected folder for content verification and interruption recovery. The app runs on-device, does not upload photos, and does not include analytics, telemetry, advertising, or crash reporting services. Local cache, lock, journal, log, and receipt files are created in the selected destination to support preview, recovery, history, and undo.
 
 **The notes must state the allowance in numbers.** Version 2.0 is the first submission with an in-app purchase, and "limited free tier" is the kind of vagueness that gets a build rejected for undisclosed limits. Say 500 files organized and 100 duplicates trashed, say they are cumulative and permanent, say they are scoped per Apple Account per Mac, and say which surfaces stay free and unlimited so a reviewer knows they can exercise the whole app without buying. The account scope matters to a reviewer specifically: the matrix has them switch Apple Accounts and see a fresh allowance, which contradicts the notes unless the notes said so.
 
@@ -59,7 +59,7 @@ Create 6-8 Mac App Store screenshots from a clean, realistic sample library:
 - Deduplicate scan summary.
 - Duplicate cluster review with keep/delete choices.
 - Commit footer showing Trash-only behavior.
-- Run History showing revert availability.
+- Run History showing which runs can be undone.
 - Privacy/help screen showing on-device processing.
 
 Avoid screenshots with personal photos, real names, real file paths, pricing claims, or unsupported promises.
@@ -127,7 +127,7 @@ nothing, so it can only ever pass these vacuously.
   sheet and confirm the product appears with a price from App Store Connect. A
   signed build ignores the local StoreKit configuration entirely, so a missing
   product here means an App Store Connect problem — not a scheme problem.
-- **Fresh customer.** With no owned unlock, show 500 organized files and 100 duplicates available. Relaunch preserves consumption; reverting refunds the corresponding allowance.
+- **Fresh customer.** With no owned unlock, show 500 organized files and 100 duplicates available. Relaunch preserves consumption; undoing a run refunds the corresponding allowance.
 - **Old test-build cache.** A cached legacy grant cannot unlock the shipping app, online or offline. An unavailable StoreKit check must be described as unconfirmed rather than a spent allowance.
 - **Owned unlock offline.** A verified owned non-consumable still wins when app-transaction lookup is unavailable. Check the signed purchase/restore path separately from deterministic tests.
 - **Product-load failure.** Refuse a run with the store unreachable. The sheet

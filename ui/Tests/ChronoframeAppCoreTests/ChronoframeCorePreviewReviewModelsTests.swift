@@ -221,8 +221,52 @@ final class ChronoframeCorePreviewReviewModelsTests: XCTestCase {
         XCTAssertEqual(suggestions["/library/source/Beach/c.jpg"]?.source, .sourceFolder)
         XCTAssertEqual(suggestions["/library/source/Beach/c.jpg"]?.confidence, .medium)
 
-        XCTAssertEqual(suggestions["/library/source/Beta/f.jpg"]?.suggestedName, "Alpha")
+        XCTAssertEqual(suggestions["/library/source/Zoo/e.jpg"]?.groupID, "2024-04-30-2")
+        XCTAssertEqual(suggestions["/library/source/Zoo/e.jpg"]?.suggestedName, "Zoo")
+        XCTAssertEqual(suggestions["/library/source/Beta/f.jpg"]?.suggestedName, "Beta")
+        XCTAssertEqual(suggestions["/library/source/Alpha/g.jpg"]?.suggestedName, "Alpha")
         XCTAssertNil(suggestions["/library/source/root-file.jpg"]?.suggestedName)
+    }
+
+    /// A name is offered only to the files that are in that folder
+    /// (chronoframe-planning#119).
+    func testEventSuggestionsNeverOfferAFolderTheFileIsNotIn() {
+        let sourceRoot = "/library/source"
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        let candidates = [
+            candidate("/library/source/Beach/a.jpg", root: sourceRoot, date: base, bucket: "2023-11-14"),
+            candidate("/library/source/Beach/b.jpg", root: sourceRoot, date: base, bucket: "2023-11-14"),
+            candidate("/library/source/DCIM/c.jpg", root: sourceRoot, date: base, bucket: "2023-11-14"),
+            candidate("/library/source/d.jpg", root: sourceRoot, date: base, bucket: "2023-11-14"),
+        ]
+
+        let suggestions = EventSuggestionEngine.suggestions(for: candidates)
+
+        XCTAssertEqual(suggestions["/library/source/Beach/a.jpg"]?.suggestedName, "Beach")
+        XCTAssertNil(suggestions["/library/source/DCIM/c.jpg"]?.suggestedName)
+        XCTAssertNil(suggestions["/library/source/d.jpg"]?.suggestedName)
+        XCTAssertEqual(suggestions["/library/source/d.jpg"]?.source, .timeCluster)
+    }
+
+    /// Google Takeout's year folders name no event.
+    func testTakeoutYearFoldersAreGenericNames() {
+        let sourceRoot = "/library/source"
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        let generic = ["Photos from 2019", "photos from 2020", "Fotos von 2019", "Fotos de 2019", "Foto da 2019",
+                       "Photos de 2011", "Foto_s van 2018"]
+        let named = ["Photos from Grandma", "Photos from 2019 trip", "Fotos von Oma", "Photos de Paris"]
+        let candidates = (generic + named).map {
+            candidate("/library/source/\($0)/a.jpg", root: sourceRoot, date: base, bucket: "2023-11-14")
+        }
+
+        let suggestions = EventSuggestionEngine.suggestions(for: candidates)
+
+        for folder in generic {
+            XCTAssertNil(suggestions["/library/source/\(folder)/a.jpg"]?.suggestedName, folder)
+        }
+        for folder in named {
+            XCTAssertEqual(suggestions["/library/source/\(folder)/a.jpg"]?.suggestedName, folder)
+        }
     }
 
     private func item(

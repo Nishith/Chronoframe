@@ -78,7 +78,9 @@ A: Yes. In the **Review** tab on the **Preview & Copy** screen, change an item's
 <!-- takeout:begin -->
 **Q: Can Chronoframe use the capture dates from a Google Takeout?**
 
-A: Yes, as a suggestion. A Google Takeout export puts a small `.json` file beside each photo. Chronoframe reads only two things from it: the date the photo was taken and the file name recorded in it. When that date falls more than one calendar day from the date Chronoframe found, the photo appears under **Conflicting dates** in **Preview & Copy**. When Chronoframe found no date at all, it appears under **Unknown date**. Its row then offers a **Use Google Takeout Date** button. Nothing changes until you press that button for that photo, and you can undo your choice.
+A: Yes, as a suggestion. A Google Takeout export puts a small `.json` file beside each photo. Chronoframe reads only two things from it: the date the photo was taken and the file name recorded in it. When that date falls more than one calendar day from the date Chronoframe found, the photo appears under **Conflicting Dates** in **Preview & Copy**, and its row offers a **Use Google Takeout Date** button. Nothing changes until you press that button for that photo, and you can undo your choice.
+
+When Chronoframe finds no date inside the photo or in its name, it shows the file's own date, with low confidence. In a Takeout that file date is usually the day the export was made or unzipped, so the photo is planned into that day. It also appears under **Conflicting Dates** when the Takeout date differs by more than a day. Press **Use Google Takeout Date** on the photo to use the date Google recorded. There is no button that does this for every photo at once.
 
 Chronoframe also copies the matched `.json` beside its photo, named after the photo's new name plus `.json` (or `.supplemental-metadata.json`). It is verified and listed in the receipt like the photo, and undo takes the `.json` away with its photo as long as the `.json` is unchanged.
 
@@ -171,7 +173,7 @@ A: No. An edited version is saved as `<name>-edited.<ext>` beside the original, 
 
 A: Yes. On the Deduplicate start screen, use **Protected Folders** and **Add Folder…** to choose folders inside the one you are cleaning up. A file inside a protected folder is never moved to the Trash by Deduplicate, whatever you mark in review: its row shows a lock and reads Keep. When the copies are exact identical copies in a group Chronoframe rates high confidence, and one of them is protected, Chronoframe suggests keeping the protected one. A RAW+JPEG or Live Photo partner and any `.xmp` or `.aae` sidecar of a protected file stay with it. Folder names match without regard to upper and lower case, so Chronoframe may protect slightly more than you expect, never less. **Protect This Folder** on a photo's context menu adds the folder it sits in.
 
-If Chronoframe can't read your list, or a protected folder is missing or can't be checked (a renamed folder or an unplugged drive, for example), it pauses all removal until you fix or remove the entry, and nothing is changed. Protected folders apply to Deduplicate only: Organize, Reorganize, Revert and Library Guardian ignore them, so Reorganize can still move files in a protected folder. The list is stored on this Mac, outside your photo folders, and is not part of the free allowance in the Mac App Store build. On most drives it stays with the folder you clean up if you rename it or plug its drive in under another name. It starts empty, and the Protected Folders card shows it empty, in two cases: when that folder is deleted and made again, or copied or moved to another drive; and, on a network share that doesn't report a volume ID (some don't), whenever the folder's path changes, because you renamed or moved it or a folder above it, or because the share was mounted under another name. Check the card before you remove anything, and add the folders again in those cases. See [Protected folders](./SAFETY_AND_RECOVERY.md#protected-folders).
+If Chronoframe can't read your list, or a protected folder is missing or can't be checked (a renamed folder or an unplugged drive, for example), it pauses all removal until you fix or remove the entry, and nothing is changed. Protected folders apply to Deduplicate only: Organize, Reorganize, undo and Library Guardian ignore them, so Reorganize can still move files in a protected folder. The list is stored on this Mac, outside your photo folders, and is not part of the free allowance in the Mac App Store build. On most drives it stays with the folder you clean up if you rename it or plug its drive in under another name. It starts empty, and the Protected Folders card shows it empty, in two cases: when that folder is deleted and made again, or copied or moved to another drive; and, on a network share that doesn't report a volume ID (some don't), whenever the folder's path changes, because you renamed or moved it or a folder above it, or because the share was mounted under another name. Check the card before you remove anything, and add the folders again in those cases. See [Protected folders](./SAFETY_AND_RECOVERY.md#protected-folders).
 
 **Q: Can I deduplicate a folder on my NAS?**
 
@@ -260,7 +262,7 @@ swift run --package-path ui ChronoframeCLI --source ~/Photos/Unsorted --dest ~/P
 # Copy files
 swift run --package-path ui ChronoframeCLI --source ~/Photos/Unsorted --dest ~/Photos/Organized
 
-# Revert
+# Undo a run
 swift run --package-path ui ChronoframeCLI --revert ~/Photos/Organized/.organize_logs/audit_receipt_*.json
 ```
 

@@ -17,7 +17,7 @@ records, and what happens after an interruption.
   the executor.
 - Deduplicate moves approved files to the macOS Trash; production code has no
   hard-delete path.
-- Organize, Deduplicate, Reorganize, and Revert serialize access to a destination
+- Organize, Deduplicate, Reorganize, and Undo serialize access to a destination
   so two Chronoframe processes cannot mutate the same library at once.
 - Folders you mark as protected are never a Deduplicate removal target, and
   Deduplicate stops removing anything when it can't confirm that list.
@@ -38,7 +38,7 @@ important library, especially before a large first run or filesystem migration.
 | Deduplicate | Approved destination files move to Trash | Immutable plan, expected content identity, pair-unit rules, protected folders, quarantine and descriptor verification, durable journal, Trash only |
 | Fix Camera Clock | Review overrides in Chronoframe's own cache; no photo or video file | All-or-nothing write, original files and receipts never written, preview marked out of date, undo restores recorded prior values only |
 | Reorganize | Existing destination files move to a new layout | Previewed move plan, content recheck, collision protection, pending receipt, per-item mutation state |
-| Revert | Files created or moved by a recorded run | Receipt scope, current-content verification, path containment, no overwrite |
+| Undo | Files created or moved by a recorded run | Receipt scope, current-content verification, path containment, no overwrite |
 | Verify | Nothing in the folder. Its records are kept in Application Support | Reads only, no destination lock, starts tracking only after a complete scan, a changed or missing file keeps its old record until you mark that file as expected, mirror and restore are not part of it |
 | Guardian scrub | Nothing (read-only integrity check) | No library lock, hashes against a trusted manifest kept outside the library, never advances trust automatically |
 | Guardian mirror | New/updated files on the mirror volume | Copies only from a currently-verified primary, verified copy + atomic no-overwrite rename, divergent mirror quarantined, deletions never propagated, library never written |
@@ -83,9 +83,12 @@ important library, especially before a large first run or filesystem migration.
   layout of files you have already copied is Reorganize, which needs the unlock.
 - **Undo This Copy….** The completion summary offers it for the copy that just
   finished, once History has found that copy's receipt. It asks for confirmation
-  and then runs the same revert History runs for that receipt, with the same
-  receipt scope, content check and path containment described under Revert
-  above. It is not a separate deletion path.
+  and then runs the same undo History runs for that receipt, with the same
+  receipt scope, content check and path containment described under Undo
+  above. It is not a separate deletion path. Run from here or from History, Undo
+  also removes folders it emptied, never a folder that still holds anything
+  (hidden files included), never the destination folder itself, and never through
+  a link.
 - **Free whole month (Mac App Store build).** When a plan is larger than the
   free allowance that is left, the preview says so and offers a free copy of one
   month in place of Start Copying. A month is only a proposal. It holds new
@@ -474,7 +477,7 @@ from the list (leave the review and use the start screen). Chronoframe re-reads 
 list when you switch back to the app and again when a commit starts.
 
 **Deduplicate only.** Protected folders apply to Deduplicate and nothing else.
-Organize (which only copies), Revert, Reorganize and Library Guardian do not read
+Organize (which only copies), Undo, Reorganize and Library Guardian do not read
 the list. Reorganize can still move a file that sits in a protected folder. The
 Protected Folders card says "moved to the Trash", not "untouched", for that
 reason.
@@ -569,7 +572,7 @@ above. A restored choice is only a starting point.
 
 **When it is removed.** After a Deduplicate commit finishes for that folder,
 its saved review is removed, except after a free removal (see Free removal
-below), which keeps it. Reverting a commit does not remove it, and
+below), which keeps it. Undoing a commit does not remove it, and
 choosing a different folder leaves each folder's save alone. To discard one
 yourself, open the Deduplicate start screen for that folder and choose
 **Discard Saved Review** on the "Pick up where you left off" card. The card
@@ -585,6 +588,7 @@ identities recorded in the scan; if the scan has no identity for a file, the
 group is not treated as identical. Nearly identical groups, still labelled Safe,
 go through **Quick Review**, where **Accept the Rest (N)** appears after the
 first group. Look-alikes and less certain groups are looked at one by one.
+Every photo in them starts on Keep (INV-06), so changing one never selects another.
 Accepting only marks files; the plan, the confirmation and the content check
 before anything moves to the Trash are unchanged.
 
@@ -743,10 +747,10 @@ does not repeat a completed mutation.
 Organize copies edit sidecars with the photo they belong to. A companion is an
 ordinary copy job, so it follows every Organize safeguard: it is queued before
 it is copied, copied to a temporary name and verified by content hash, recorded
-in the audit receipt, and never overwrites an existing file. Revert removes a
+in the audit receipt, and never overwrites an existing file. Undo removes a
 companion alongside its photo only when the companion's own content still
 matches the receipt; each file is checked on its own, so a companion you have
-edited since the copy is kept even when its photo is removed. Revert removes a
+edited since the copy is kept even when its photo is removed. Undo removes a
 companion in no other way. The source folder is only read.
 
 A companion with no single matching photo, or whose destination name is already
@@ -780,10 +784,15 @@ recorded in it, nothing else. The file is opened read-only, links are never
 followed, and only a regular file of at most 1 MiB is read. The source folder
 is not changed.
 
-The date is a suggestion (INV-38). It appears in **Preview & Copy** under **Conflicting
-dates** or **Unknown date**, and it never selects a folder or a file name on its
-own. Nothing changes until you press **Use Google Takeout Date** on that photo,
-which saves an ordinary date choice that you can undo.
+The date is a suggestion (INV-38). It is offered in **Preview & Copy**, under
+**Conflicting Dates** when it differs by more than a day from the date Chronoframe
+found, and it never selects a folder or a file name on its own.
+
+When Chronoframe finds no date inside the photo or in its name, it shows the
+file's own date, with low confidence. In a Takeout that file date is usually the
+day the export was made or unzipped, so the photo is planned into that day.
+Nothing changes until you press **Use Google Takeout Date** on that photo, which
+saves an ordinary date choice that you can undo.
 
 The matched `.json` is copied beside its photo as a companion, named after the
 photo's new name plus `.json` or `.supplemental-metadata.json`. It is copied
@@ -871,6 +880,10 @@ Chronoframe stores support artifacts inside the selected destination:
   beside the receipt after a copy, best effort; it never decides whether a copy
   succeeded, and Undo does not read it.
 - `.organize_logs/dedupe_audit_receipt_*.json` — deduplicate receipts.
+- `.organize_logs/dedupe_restore_record_*.json` — which files a restore has put
+  back. It only tells History that a cleanup was restored; it never decides what
+  a restore moves. Removing a cleanup from History moves it to the Trash with
+  its receipt.
 - `.organize_logs/dedupe_audit_receipt_*.json.spool` — append-only deduplicate
   recovery journal retained only when needed.
 - `.organize_logs/reorganize_audit_receipt_*.json` — reorganize receipts.
@@ -879,7 +892,7 @@ Chronoframe stores support artifacts inside the selected destination:
 
 Do not remove these artifacts while an operation is running or while History
 shows interrupted work. Removing them can discard resume, recovery, history, or
-revert information. Completed-run artifacts may be removed if you intentionally
+undo information. Completed-run artifacts may be removed if you intentionally
 accept losing those capabilities; Chronoframe will rebuild performance caches as
 needed.
 

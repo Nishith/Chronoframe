@@ -19,6 +19,8 @@ esac
 THRESHOLD="${1:-95}"
 
 export HOME="$ROOT_DIR/.tmp/home"
+# Foundation ignores HOME for its folder URLs and honors this, so tests stay out of the real home.
+export CFFIXED_USER_HOME="$HOME"
 export XDG_CACHE_HOME="$ROOT_DIR/.tmp/home/Library/Caches"
 export CLANG_MODULE_CACHE_PATH="$ROOT_DIR/.tmp/modulecache"
 export SWIFTPM_MODULECACHE_OVERRIDE="$ROOT_DIR/.tmp/modulecache"

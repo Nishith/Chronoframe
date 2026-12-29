@@ -553,7 +553,11 @@ public final class PhotosImportStore: ObservableObject {
 
             var finished = activeCheckpoint ?? checkpoint
             finished.setState(.ready, at: now())
-            try? checkpointStore.save(finished, in: stagingDirectory)
+            // A pending copy needs a durable ready checkpoint so that relaunch
+            // cleanup never mistakes its source for an interrupted export.
+            guard saveProgress(finished, in: stagingDirectory) else {
+                return stopForCheckpointFailure(fallback: checkpoint, in: stagingDirectory, destination: destination)
+            }
             finishExport()
             resumable = nil
             editedVersionCounts = Self.editedVersionCounts(of: finished)
@@ -645,9 +649,12 @@ public final class PhotosImportStore: ObservableObject {
         in stagingDirectory: URL,
         destination: DestinationCapture?
     ) -> PhotosImportContext? {
-        let kept = pauseExport(.lowSpace, fallback: fallback, in: stagingDirectory)
+        // The write just failed. Report only the checkpoint that survived on disk,
+        // including when the last few assets were coalesced into the ready save.
+        finishExport()
         refreshResumableImport(destination: destination)
-        statusMessage = CorePlurals.importProgressNotSaved(completed: kept.completed.count, total: kept.plan.entries.count)
+        let kept = checkpointStore.load(in: stagingDirectory)?.completed.count
+        statusMessage = CorePlurals.importProgressNotSaved(completed: kept ?? 0, total: fallback.plan.entries.count)
         return nil
     }
 

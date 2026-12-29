@@ -3,8 +3,8 @@ import XCTest
 @testable import ChronoframeAppCore
 @testable import ChronoframeCore
 
-/// Choosing a Google Takeout date is the ordinary review override: nothing
-/// Takeout-specific is saved, and undo brings the offer back (D-TKO-13).
+/// Choosing a Google Takeout date saves a path-scoped review override.
+/// Undo brings the offer back.
 /// Undo is driven through `applyRestore`, never `UndoManager` inside an async
 /// test body (see `PreviewReviewUndoTests`).
 @MainActor
@@ -112,7 +112,7 @@ final class PreviewReviewStoreTakeoutTests: XCTestCase {
         }
         runAsync { await store.drainPendingPersists() }
 
-        // The row becomes an ordinary user override, with no Takeout trace left on it.
+        // The row becomes a user override scoped to this path.
         XCTAssertEqual(store.items[0].resolvedDate, takeoutInstant)
         XCTAssertEqual(store.items[0].dateSource, .userOverride)
         XCTAssertEqual(store.items[0].dateConfidence, .high)
@@ -121,9 +121,11 @@ final class PreviewReviewStoreTakeoutTests: XCTestCase {
         XCTAssertFalse(store.items[0].issues.contains(.conflictingDates))
         XCTAssertNil(store.errorMessage)
 
-        // What is saved is the same record any chosen date saves: the instant, no source.
+        // The saved date is scoped to this item, including after a reload.
         let saved = try XCTUnwrap(savedOverride(for: row))
         XCTAssertEqual(saved.captureDate, takeoutInstant)
+        XCTAssertTrue(saved.dateIsItemSpecific)
+        XCTAssertTrue(store.items[0].dateIsItemSpecific == true)
         XCTAssertFalse(saved.dateConflictAccepted)
 
         // The folder is the UTC day, not the day in the Mac's zone.
@@ -185,6 +187,7 @@ final class PreviewReviewStoreTakeoutTests: XCTestCase {
             XCTAssertEqual(store.items[0], chosen)
             runAsync { await store.drainPendingPersists() }
             XCTAssertEqual(try savedOverride(for: row)?.captureDate, takeoutInstant)
+            XCTAssertTrue(try savedOverride(for: row)?.dateIsItemSpecific == true)
         }
     }
 

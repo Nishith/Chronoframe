@@ -111,6 +111,7 @@ final class TakeoutPlannerDatesTests: XCTestCase {
         for item: PreviewReviewItem,
         destination: URL,
         captureDate: Date? = nil,
+        dateIsItemSpecific: Bool = false,
         dateConflictAccepted: Bool = false,
         dateConflictAcceptedSource: DateResolutionSource? = nil
     ) throws {
@@ -124,6 +125,7 @@ final class TakeoutPlannerDatesTests: XCTestCase {
                 identity: identity,
                 sourcePath: item.sourcePath,
                 captureDate: captureDate,
+                dateIsItemSpecific: dateIsItemSpecific,
                 dateConflictAccepted: dateConflictAccepted,
                 dateConflictAcceptedSource: dateConflictAcceptedSource
             )
@@ -535,6 +537,84 @@ final class TakeoutPlannerDatesTests: XCTestCase {
             XCTAssertEqual(result.takeout, TakeoutPlanSummary())
             XCTAssertTrue(result.previewReviewItems.allSatisfy { $0.alternativeDate == nil })
             XCTAssertEqual(result.exclusions.listed, [RunExcludedItem(path: note.path, reason: .unsupportedType)])
+        }
+    }
+}
+
+extension TakeoutPlannerDatesTests {
+    // AGENTS-INVARIANT: 38
+    func testReview21TakeoutTwins() async throws {
+        let builder = try makeBuilder()
+        let a = try builder.addMedia("A.jpg", in: "First")
+        let b = try builder.addMedia("B.jpg", in: "Second")
+        try Data(contentsOf: a).write(to: b)
+        let chosenDate = utc(2018, 7, 21, 10)
+        _ = try builder.sidecar(for: a, takenAt: chosenDate)
+        _ = try builder.sidecar(for: b, takenAt: utc(2017, 7, 21, 10))
+        let destination = try destination(for: builder)
+        let before = try await runBoth(builder, destination: destination)
+        let chosen = try item(named: "A.jpg", in: before.sync)
+        XCTAssertEqual(chosen.alternativeDate?.date, chosenDate)
+        let other = try item(named: "B.jpg", in: before.sync)
+        XCTAssertEqual(other.alternativeDate?.date, utc(2017, 7, 21, 10))
+        try saveOverride(for: chosen, destination: destination, captureDate: chosenDate)
+        let after = try await runBoth(builder, destination: destination)
+        for result in [after.sync, after.async] {
+            let row = try item(named: "B.jpg", in: result)
+            XCTAssertEqual(
+                row.resolvedDate, other.resolvedDate,
+                "old path \(other.plannedDestinationPath ?? "-"), new \(row.plannedDestinationPath ?? "-")")
+            XCTAssertEqual(row.alternativeDate, other.alternativeDate)
+        }
+    }
+}
+
+extension TakeoutPlannerDatesTests {
+    // AGENTS-INVARIANT: 38
+    func testTakeoutChoiceStaysOnItsPathAfterSidecarRemoval() async throws {
+        let builder = try makeBuilder()
+        let a = try builder.addMedia("A.jpg", in: "First")
+        let b = try builder.addMedia("B.jpg", in: "Second")
+        try Data(contentsOf: a).write(to: b)
+        let chosenDate = utc(2018, 7, 21)
+        let sidecar = try builder.sidecar(for: a, takenAt: chosenDate)
+        _ = try builder.sidecar(for: b, takenAt: utc(2017, 7, 21, 10))
+        let destination = try destination(for: builder)
+        let before = try await runBoth(builder, destination: destination)
+        let chosen = try item(named: "A.jpg", in: before.sync)
+        let other = try item(named: "B.jpg", in: before.sync)
+        try saveOverride(for: chosen, destination: destination, captureDate: chosenDate, dateIsItemSpecific: true)
+        try FileManager.default.removeItem(at: sidecar)
+
+        let after = try await runBoth(builder, destination: destination)
+        for result in [after.sync, after.async] {
+            let aRow = try item(named: "A.jpg", in: result)
+            let bRow = try item(named: "B.jpg", in: result)
+            XCTAssertEqual(aRow.resolvedDate, chosenDate)
+            XCTAssertEqual(aRow.dateIsItemSpecific, true)
+            XCTAssertEqual(bRow.resolvedDate, other.resolvedDate)
+            XCTAssertEqual(bRow.alternativeDate, other.alternativeDate)
+            XCTAssertEqual(bRow.plannedDestinationPath, other.plannedDestinationPath)
+        }
+    }
+
+    // AGENTS-INVARIANT: 38
+    func testOrdinaryOverrideStillFollowsAMovedFile() async throws {
+        let builder = try makeBuilder()
+        let original = try builder.addMedia("A.jpg", in: "First")
+        let destination = try destination(for: builder)
+        let before = try await runBoth(builder, destination: destination)
+        let chosen = try item(named: "A.jpg", in: before.sync)
+        let date = utc(2018, 7, 21)
+        try saveOverride(for: chosen, destination: destination, captureDate: date)
+        let moved = original.deletingLastPathComponent().appendingPathComponent("Moved.jpg")
+        try FileManager.default.moveItem(at: original, to: moved)
+
+        let after = try await runBoth(builder, destination: destination)
+        for result in [after.sync, after.async] {
+            let row = try item(named: "Moved.jpg", in: result)
+            XCTAssertEqual(row.resolvedDate, date)
+            XCTAssertEqual(row.dateSource, .userOverride)
         }
     }
 }

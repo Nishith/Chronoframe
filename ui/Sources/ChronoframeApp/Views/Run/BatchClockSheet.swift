@@ -13,17 +13,25 @@ import SwiftUI
 /// Chronoframe's own records.
 struct BatchClockSheet: View {
     @StateObject private var model: BatchClockSheetModel
-    private let onApplied: (BatchClockApplyResult) -> Void
 
     @Environment(\.dismiss) private var dismiss
+
+    /// The sheet is this narrow in the app's smallest window.
+    static let minimumWidth: CGFloat = 900
+
+    private let dateLocale: Locale
+    private let movesTitle: String
+    private let columns: BatchClockColumnWidths
 
     init(
         items: [PreviewReviewItem],
         context: BatchClockContext,
         store: PreviewReviewStore,
-        openSourceScope: @escaping BatchClockSheetModel.ScopeOpener = { .notNeeded },
-        onApplied: @escaping (BatchClockApplyResult) -> Void
+        openSourceScope: @escaping BatchClockSheetModel.ScopeOpener = { .notNeeded }
     ) {
+        dateLocale = .current
+        movesTitle = BatchClockCopy.rowMoves
+        columns = .fitting(locale: .current, movesTitle: movesTitle)
         _model = StateObject(
             wrappedValue: BatchClockSheetModel(
                 items: items,
@@ -32,7 +40,15 @@ struct BatchClockSheet: View {
                 openSourceScope: openSourceScope
             )
         )
-        self.onApplied = onApplied
+    }
+
+    /// Lets a layout test lay out the sheet around a model it prepared, with the
+    /// dates and the "moves" title of another language.
+    init(model: BatchClockSheetModel, dateLocale: Locale, movesTitle: String) {
+        self.dateLocale = dateLocale
+        self.movesTitle = movesTitle
+        columns = .fitting(locale: dateLocale, movesTitle: movesTitle)
+        _model = StateObject(wrappedValue: model)
     }
 
     var body: some View {
@@ -53,7 +69,7 @@ struct BatchClockSheet: View {
             footer
         }
         .padding(DesignTokens.Layout.contentPadding)
-        .frame(minWidth: 900, idealWidth: 1_100, minHeight: 640, idealHeight: 780)
+        .frame(minWidth: Self.minimumWidth, idealWidth: 1_100, minHeight: 640, idealHeight: 780)
         .darkroom()
         .navigationTitle("Camera Clock Correction")
         .accessibilityElement(children: .contain)
@@ -76,20 +92,13 @@ struct BatchClockSheet: View {
 
             switch model.mode {
             case .shift:
-                HStack(alignment: .center, spacing: 16) {
-                    Picker("Direction", selection: $model.direction) {
-                        Text("Later").tag(BatchClockSheetModel.Direction.later)
-                        Text("Earlier").tag(BatchClockSheetModel.Direction.earlier)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 160)
-
-                    shiftField("Days", value: $model.days, limit: BatchClockCorrection.maxShiftSeconds / 86_400 + 1)
-                    shiftField("Hours", value: $model.hours, limit: BatchClockCorrection.maxShiftSeconds / 3_600 + 1)
-                    shiftField("Minutes", value: $model.minutes, limit: BatchClockCorrection.maxShiftSeconds / 60 + 1)
-                    shiftField("Seconds", value: $model.seconds, limit: BatchClockCorrection.maxShiftSeconds)
-                }
+                BatchClockShiftRow(
+                    direction: $model.direction,
+                    days: $model.days,
+                    hours: $model.hours,
+                    minutes: $model.minutes,
+                    seconds: $model.seconds
+                )
                 if model.shiftWasClamped {
                     Text(verbatim: BatchClockCopy.shiftClampedNote)
                         .scaledFont(.label)
@@ -105,21 +114,6 @@ struct BatchClockSheet: View {
                 .scaledFont(.label)
                 .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private func shiftField(_ title: LocalizedStringKey, value: Binding<Int>, limit: Int) -> some View {
-        HStack(spacing: 4) {
-            TextField(title, value: value, format: .number)
-                .textFieldStyle(.roundedBorder)
-                .multilineTextAlignment(.trailing)
-                .monospacedDigit()
-                .frame(width: 84)
-            Stepper(title, value: value, in: 0...limit)
-                .labelsHidden()
-            Text(title)
-                .scaledFont(.label)
-                .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
         }
     }
 
@@ -213,24 +207,32 @@ struct BatchClockSheet: View {
                     .toggleStyle(.checkbox)
             }
 
+            // The dates and the new folder are what the sheet is for, so they keep
+            // their full width and File and Folder Now give way.
             Table(model.visibleRows) {
                 TableColumn("File") { row in
                     fileCell(row)
                 }
+                .width(min: columns.file, ideal: columns.file)
                 TableColumn("Date Now") { row in
-                    plainCell(model.dateNowText(for: row), row: row)
+                    plainCell(model.dateNowText(for: row, locale: dateLocale), row: row)
                 }
+                .width(min: columns.date, ideal: columns.date)
                 TableColumn("New Date") { row in
-                    plainCell(model.newDateText(for: row), row: row, isSkipped: isSkipped(row))
+                    plainCell(model.newDateText(for: row, locale: dateLocale), row: row, isSkipped: isSkipped(row))
                 }
+                .width(min: columns.date, ideal: columns.date)
                 TableColumn("Folder Now") { row in
                     plainCell(model.folderNowText(for: row), row: row, truncation: .middle)
                 }
+                .width(min: columns.folderNow, ideal: columns.folderNow)
                 TableColumn("New Folder") { row in
                     newFolderCell(row)
                 }
+                .width(min: columns.newFolder, ideal: columns.newFolder)
             }
             .frame(minHeight: 200, maxHeight: .infinity)
+            .accessibilityLabel("Preview")
         }
         .frame(maxHeight: .infinity)
     }
@@ -245,6 +247,7 @@ struct BatchClockSheet: View {
             Text(verbatim: row.fileName)
                 .lineLimit(1)
                 .truncationMode(.middle)
+                .help(row.fileName)
             if let partner = model.partnerLabel(for: row) {
                 Text(verbatim: partner)
                     .scaledFont(.label)
@@ -255,7 +258,8 @@ struct BatchClockSheet: View {
         }
         .rowTint(for: row)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(model.accessibilityLabel(for: row))
+        .accessibilityLabel(model.accessibilityLabel(for: row, locale: dateLocale))
+        .accessibilityAddTraits(.isStaticText)
         .accessibilityIdentifier(AccessibilityIdentifiers.batchClockRow)
     }
 
@@ -275,13 +279,17 @@ struct BatchClockSheet: View {
     }
 
     private func newFolderCell(_ row: BatchClockPreviewRow) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: BatchClockColumnWidths.badgeSpacing) {
             Text(verbatim: model.newFolderText(for: row))
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .help(model.newFolderText(for: row))
             if row.movesToAnotherFolder {
-                MeridianStatusBadge(title: BatchClockCopy.rowMoves, tint: DesignTokens.ColorSystem.accentAction)
+                MeridianStatusBadge(
+                    title: movesTitle,
+                    tint: DesignTokens.ColorSystem.accentAction,
+                    isVerbatim: true
+                )
             }
         }
         .rowTint(for: row)
@@ -308,8 +316,7 @@ struct BatchClockSheet: View {
                 .keyboardShortcut(.cancelAction)
             Button {
                 Task {
-                    if let result = await model.apply() {
-                        onApplied(result)
+                    if await model.apply() != nil {
                         dismiss()
                     }
                 }
@@ -320,6 +327,59 @@ struct BatchClockSheet: View {
             .keyboardShortcut(.defaultAction)
             .disabled(!model.canApply)
             .accessibilityIdentifier(AccessibilityIdentifiers.batchClockApply)
+        }
+    }
+}
+
+/// The direction and the four amounts of a time shift. Whole fields move to a
+/// second line when they don't fit one, so a unit name never breaks.
+struct BatchClockShiftRow: View {
+    struct Titles {
+        var days: LocalizedStringKey = "Days"
+        var hours: LocalizedStringKey = "Hours"
+        var minutes: LocalizedStringKey = "Minutes"
+        var seconds: LocalizedStringKey = "Seconds"
+    }
+
+    @Binding var direction: BatchClockSheetModel.Direction
+    @Binding var days: Int
+    @Binding var hours: Int
+    @Binding var minutes: Int
+    @Binding var seconds: Int
+    var titles = Titles()
+
+    static let lineSpacing: CGFloat = 8
+
+    var body: some View {
+        FlowLayout(horizontalSpacing: 12, verticalSpacing: Self.lineSpacing) {
+            Picker("Direction", selection: $direction) {
+                Text("Later").tag(BatchClockSheetModel.Direction.later)
+                Text("Earlier").tag(BatchClockSheetModel.Direction.earlier)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 160)
+
+            shiftField(titles.days, value: $days, limit: BatchClockCorrection.maxShiftSeconds / 86_400 + 1)
+            shiftField(titles.hours, value: $hours, limit: BatchClockCorrection.maxShiftSeconds / 3_600 + 1)
+            shiftField(titles.minutes, value: $minutes, limit: BatchClockCorrection.maxShiftSeconds / 60 + 1)
+            shiftField(titles.seconds, value: $seconds, limit: BatchClockCorrection.maxShiftSeconds)
+        }
+    }
+
+    private func shiftField(_ title: LocalizedStringKey, value: Binding<Int>, limit: Int) -> some View {
+        HStack(spacing: 4) {
+            TextField(title, value: value, format: .number)
+                .textFieldStyle(.roundedBorder)
+                .multilineTextAlignment(.trailing)
+                .monospacedDigit()
+                .frame(width: 84)
+            Stepper(title, value: value, in: 0...limit)
+                .labelsHidden()
+            Text(title)
+                .scaledFont(.label)
+                .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
+                .fixedSize()
         }
     }
 }
@@ -345,6 +405,7 @@ private struct BatchClockFilterList: View {
                     Text(verbatim: choice.title)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .help(choice.title)
                     Spacer(minLength: 4)
                     Text(choice.itemCount.formatted())
                         .monospacedDigit()
@@ -353,6 +414,7 @@ private struct BatchClockFilterList: View {
             }
             .listStyle(.bordered)
             .frame(height: 110)
+            .accessibilityLabel(Text(title))
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
     }

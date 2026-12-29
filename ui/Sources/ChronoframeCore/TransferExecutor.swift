@@ -263,7 +263,8 @@ public struct TransferExecutor: Sendable {
     public var retryPolicy: RetryPolicy
     public var failureThresholds: FailureThresholds
     public var namingRules: PlannerNamingRules
-    var fileCopyStrategy: TransferFileCopyStrategy
+    // Only the test initializer injects path-based copy operations.
+    private let fileCopyStrategy: TransferFileCopyStrategy?
     private let inFlightReservations = InFlightCopyReservations()
     private let diskSpacePause = DiskSpacePause()
 
@@ -281,9 +282,7 @@ public struct TransferExecutor: Sendable {
     /// Stands in for `renamex_np(…, RENAME_EXCL)`, so tests can reproduce a
     /// filesystem that rejects it. Returns the syscall's result, with `errno`
     /// set on failure.
-    public var exclusiveRename: @Sendable (String, String) -> Int32 = { source, destination in
-        TransferExecutor.systemExclusiveRename(from: source, to: destination)
-    }
+    public var exclusiveRename: (@Sendable (String, String) -> Int32)?
     public var remotePolicyProvider: @Sendable (URL) -> NASRemoteCopyPolicy = { NASRemoteCopyPolicy.resolve(destinationRoot: $0) }
     public var fullFsync: @Sendable (Int32) -> Int32 = { fcntl($0, F_FULLFSYNC) }
     public var plainFsync: @Sendable (Int32) -> Int32 = { fsync($0) }
@@ -303,7 +302,7 @@ public struct TransferExecutor: Sendable {
         self.retryPolicy = retryPolicy
         self.failureThresholds = failureThresholds
         self.namingRules = namingRules
-        self.fileCopyStrategy = .system
+        self.fileCopyStrategy = nil
     }
 
     init(
@@ -336,10 +335,11 @@ public struct TransferExecutor: Sendable {
     }
 
     public func cleanupTemporaryFiles(at destinationRoot: URL) -> Int {
-        guard let enumerator = FileManager.default.enumerator(
+        guard let boundary = try? TransferDestination(rootURL: destinationRoot),
+              let enumerator = FileManager.default.enumerator(
             at: destinationRoot,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            options: [.skipsHiddenFiles]
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles, .skipsPackageDescendants]
         ) else {
             return 0
         }
@@ -353,12 +353,18 @@ public struct TransferExecutor: Sendable {
             let range = NSRange(filename.startIndex..<filename.endIndex, in: filename)
             guard pattern.firstMatch(in: filename, range: range) != nil else { continue }
 
-            do {
-                try FileManager.default.removeItem(at: fileURL)
-                cleanedCount += 1
-            } catch {
+            // Never sweep inside a directory that itself looks like a temp.
+            // Bind the check and nonrecursive unlink to the same parent.
+            guard let parent = try? boundary.parent(of: fileURL.path, create: false) else { continue }
+            var info = stat()
+            guard fstatat(parent.fd, filename, &info, AT_SYMLINK_NOFOLLOW) == 0 else { continue }
+            if info.st_mode & S_IFMT == S_IFDIR {
+                enumerator.skipDescendants()
                 continue
             }
+            guard info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
+                  unlinkat(parent.fd, filename, 0) == 0 else { continue }
+            cleanedCount += 1
         }
 
         // The enumeration above skips hidden folders, so the logs folder's own
@@ -880,6 +886,7 @@ public struct TransferExecutor: Sendable {
         let observerRef = context.observer
         let policy = context.policy
         let destinationRoot = context.destinationRoot
+        let boundary = context.boundary
 
         let semaphore = DispatchSemaphore(value: concurrency)
         let group = DispatchGroup()
@@ -893,6 +900,7 @@ public struct TransferExecutor: Sendable {
                         verifyCopies: verifyCopies,
                         policy: policy,
                         destinationRoot: destinationRoot,
+                        boundary: boundary,
                         runLogger: runLogger,
                         isCancelled: isCancelledRef,
                         onIssue: { issue in observerRef.onIssue(issue) }
@@ -921,16 +929,11 @@ public struct TransferExecutor: Sendable {
         return nil
     }
 
-    fileprivate func removeUnverifiedCopyIfNeeded(
-        atPath path: String,
-        runLogger: PersistentRunLogger
-    ) {
+    fileprivate func removeUnverifiedCopyIfNeeded(_ staged: StagedTransfer, runLogger: PersistentRunLogger) {
         do {
-            if FileManager.default.fileExists(atPath: path) {
-                try FileManager.default.removeItem(atPath: path)
-            }
+            try staged.remove()
         } catch {
-            runLogger.warn("Failed to remove unverified copy: \(path): \(error.localizedDescription)")
+            runLogger.warn("Failed to remove unverified copy: \(staged.path): \(error.localizedDescription)")
         }
     }
 
@@ -950,6 +953,7 @@ public struct TransferExecutor: Sendable {
         verifyCopies: Bool,
         policy: NASRemoteCopyPolicy,
         destinationRoot: URL,
+        boundary: TransferDestination,
         runLogger: PersistentRunLogger,
         isCancelled: @escaping @Sendable () -> Bool = { false },
         onIssue: @escaping @Sendable (RunIssue) -> Void = { _ in }
@@ -986,7 +990,11 @@ public struct TransferExecutor: Sendable {
                 }
             }
 
-            let temporaryPath = try prepareAtomicCopyWithRetry(
+            guard let parent = try boundary.parent(of: job.destinationPath, create: true) else {
+                throw POSIXError(.ENOENT)
+            }
+            let staged = try prepareAtomicCopyWithRetry(
+                parent: parent,
                 sourcePath: job.sourcePath,
                 requestedDestinationPath: job.destinationPath,
                 policy: policy,
@@ -997,17 +1005,17 @@ public struct TransferExecutor: Sendable {
             var verifiedHash: String?
             if verifyCopies {
                 do {
-                    let verifiedIdentity = try fileHasher.hashIdentity(at: URL(fileURLWithPath: temporaryPath))
+                    let verifiedIdentity = try parent.identity(of: staged.path, using: fileHasher)
                     verifiedHash = verifiedIdentity.rawValue
                     if verifiedIdentity.rawValue != job.hash {
-                        removeUnverifiedCopyIfNeeded(atPath: temporaryPath, runLogger: runLogger)
+                        removeUnverifiedCopyIfNeeded(staged, runLogger: runLogger)
                         return .failed(
                             message: "Verification failed: \(job.sourcePath) -> \(job.destinationPath)",
                             logMessage: "Verification failed: \(job.sourcePath) → \(job.destinationPath)"
                         )
                     }
                 } catch {
-                    runLogger.warn("Verification could not read prepared copy; temp copy retained for cleanup: \(temporaryPath): \(error.localizedDescription)")
+                    runLogger.warn("Verification could not read prepared copy; temp copy retained for cleanup: \(staged.path): \(error.localizedDescription)")
                     return .failed(
                         message: "Verification could not read the prepared copy, so Chronoframe did not finalize it: \(job.destinationPath)",
                         logMessage: "Verification hash error before finalize: \(job.sourcePath) → \(job.destinationPath): \(error.localizedDescription)"
@@ -1015,7 +1023,7 @@ public struct TransferExecutor: Sendable {
                 }
             }
 
-            return .prepared(temporaryPath: temporaryPath, verifiedHash: verifiedHash)
+            return .prepared(staged, verifiedHash: verifiedHash)
         } catch let error as NASRemoteCopyError {
             return .runFatal(error)
         } catch {
@@ -1049,15 +1057,15 @@ public struct TransferExecutor: Sendable {
     }
 
     private func prepareAtomicCopy(
+        parent: TransferDirectory,
         sourcePath: String,
         requestedDestinationPath: String,
         policy: NASRemoteCopyPolicy = .local,
         isCancelled: @escaping @Sendable () -> Bool = { false },
         onIssue: @escaping @Sendable (RunIssue) -> Void = { _ in }
-    ) throws -> String {
+    ) throws -> StagedTransfer {
         let destinationURL = URL(fileURLWithPath: requestedDestinationPath)
         let destinationDirectoryURL = destinationURL.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: destinationDirectoryURL, withIntermediateDirectories: true)
         let reservedBytes = try checkDiskSpace(
             sourcePath: sourcePath,
             destinationDirectoryPath: destinationDirectoryURL.path,
@@ -1068,48 +1076,55 @@ public struct TransferExecutor: Sendable {
         // tells the next check what is left.
         defer { inFlightReservations.release(reservedBytes) }
 
-        let temporaryDestinationPath = try uniqueTemporaryCopyPath(for: requestedDestinationPath)
-
-        do {
-            if policy.isRemote {
-                // On network shares, copy data and flush while the temp file is
-                // still writable (so SMB2 FLUSH has write access even for 0444/0400
-                // source files), then apply best-effort metadata (CF-06, INV-02/28).
-                guard fileCopyStrategy.copyData(sourcePath, temporaryDestinationPath) == 0 else {
+        let staged = StagedTransfer(parent: parent, path: try uniqueTemporaryCopyPath(for: requestedDestinationPath))
+        func metadataWarning() {
+            onIssue(RunIssue(
+                severity: .warning,
+                message: "Chronoframe copied and verified this file, but the network folder didn't accept some of its Finder metadata (tags, permissions or dates): \(requestedDestinationPath)"
+            ))
+        }
+        if let fileCopyStrategy {
+            // Fault-injection seam for clone failures, damaged copies and simulated NAS shares.
+            do {
+                if policy.isRemote {
+                    guard fileCopyStrategy.copyData(sourcePath, staged.path) == 0 else { throw currentPOSIXError() }
+                } else if fileCopyStrategy.clone(sourcePath, staged.path) == 0 {
+                    _ = fileCopyStrategy.copyMetadata(sourcePath, staged.path)
+                } else if fileCopyStrategy.copyAll(sourcePath, staged.path) != 0 {
                     throw currentPOSIXError()
                 }
-                try fsyncFile(atPath: temporaryDestinationPath, policy: policy)
-                if fileCopyStrategy.copyMetadata(sourcePath, temporaryDestinationPath) != 0 {
-                    onIssue(RunIssue(
-                        severity: .warning,
-                        message: "Chronoframe copied and verified this file, but the network folder didn't accept some of its Finder metadata (tags, permissions or dates): \(requestedDestinationPath)"
-                    ))
-                }
-            } else {
-                try copyFileContents(from: sourcePath, to: temporaryDestinationPath, policy: policy)
-                try fsyncFile(atPath: temporaryDestinationPath, policy: policy)
+                let file = openat(parent.fd, staged.name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+                guard file >= 0 else { throw currentPOSIXError() }
+                defer { close(file) }
+                try fsyncFile(file, policy: policy)
+                if policy.isRemote && fileCopyStrategy.copyMetadata(sourcePath, staged.path) != 0 { metadataWarning() }
+            } catch {
+                try? staged.remove()
+                throw error
             }
-            return temporaryDestinationPath
-        } catch {
-            if FileManager.default.fileExists(atPath: temporaryDestinationPath) {
-                try? FileManager.default.removeItem(atPath: temporaryDestinationPath)
-            }
-            throw error
+        } else {
+            try staged.copy(
+                from: sourcePath, remote: policy.isRemote,
+                flush: { try fsyncFile($0, policy: policy) }, metadataWarning: metadataWarning
+            )
         }
+        return staged
     }
 
     private func prepareAtomicCopyWithRetry(
+        parent: TransferDirectory,
         sourcePath: String,
         requestedDestinationPath: String,
         policy: NASRemoteCopyPolicy,
         isCancelled: @escaping @Sendable () -> Bool,
         onIssue: @escaping @Sendable (RunIssue) -> Void
-    ) throws -> String {
+    ) throws -> StagedTransfer {
         var lastError: Error?
 
         for attempt in 1...max(1, retryPolicy.maxAttempts) {
             do {
                 return try prepareAtomicCopy(
+                    parent: parent,
                     sourcePath: sourcePath,
                     requestedDestinationPath: requestedDestinationPath,
                     policy: policy,
@@ -1138,7 +1153,8 @@ public struct TransferExecutor: Sendable {
     }
 
     fileprivate func finalizePreparedCopy(
-        temporaryPath: String,
+        staged: StagedTransfer,
+        boundary: TransferDestination,
         requestedDestinationPath: String,
         policy: NASRemoteCopyPolicy = .local,
         beforeRename: (String) throws -> Void = { _ in }
@@ -1152,12 +1168,19 @@ public struct TransferExecutor: Sendable {
                 // namespace mutation. Recovery can now distinguish a missing
                 // final from a finalized copy after process termination.
                 try beforeRename(finalDestinationPath)
-                try renameFile(from: temporaryPath, to: finalDestinationPath, policy: policy)
-                let fileAttributes = try FileManager.default.attributesOfItem(atPath: finalDestinationPath)
+                guard let current = try boundary.parent(of: finalDestinationPath, create: false),
+                      staged.parent.sameDirectory(as: current) else { throw POSIXError(.ESTALE) }
+                try renameFile(staged, to: finalDestinationPath, policy: policy)
+                var attributes = stat()
+                let name = (finalDestinationPath as NSString).lastPathComponent
+                guard fstatat(staged.parent.fd, name, &attributes, AT_SYMLINK_NOFOLLOW) == 0 else {
+                    throw currentPOSIXError()
+                }
                 return (
                     destinationPath: finalDestinationPath,
-                    size: (fileAttributes[.size] as? NSNumber)?.int64Value ?? 0,
-                    modificationTime: (fileAttributes[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+                    size: attributes.st_size,
+                    modificationTime: TimeInterval(attributes.st_mtimespec.tv_sec)
+                        + TimeInterval(attributes.st_mtimespec.tv_nsec) / 1_000_000_000
                 )
             } catch {
                 guard posixCode(from: error) == .EEXIST else {
@@ -1285,49 +1308,7 @@ public struct TransferExecutor: Sendable {
         )
     }
 
-    private func copyFileContents(
-        from sourcePath: String,
-        to destinationPath: String,
-        policy: NASRemoteCopyPolicy = .local,
-        onMetadataFailure: () -> Void = {}
-    ) throws {
-        if policy.isRemote {
-            guard fileCopyStrategy.copyData(sourcePath, destinationPath) == 0 else {
-                throw currentPOSIXError()
-            }
-            if fileCopyStrategy.copyMetadata(sourcePath, destinationPath) != 0 {
-                onMetadataFailure()
-            }
-            return
-        }
-
-        let cloneResult = fileCopyStrategy.clone(sourcePath, destinationPath)
-        if cloneResult == 0 {
-            _ = fileCopyStrategy.copyMetadata(sourcePath, destinationPath)
-            return
-        }
-
-        let result = fileCopyStrategy.copyAll(sourcePath, destinationPath)
-        guard result == 0 else {
-            throw currentPOSIXError()
-        }
-    }
-
-    private func fsyncFile(atPath path: String, policy: NASRemoteCopyPolicy = .local) throws {
-        var fileDescriptor = open(path, O_RDWR | O_CLOEXEC | O_NOFOLLOW)
-        if fileDescriptor < 0, errno == EACCES {
-            // Read-only source files (0444/0400, e.g. locked SD cards) carry their
-            // mode onto the copied temp file; macOS F_FULLFSYNC/fsync operate on an
-            // O_RDONLY descriptor (CF-06, INV-02).
-            fileDescriptor = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW)
-        }
-        guard fileDescriptor >= 0 else {
-            throw currentPOSIXError()
-        }
-        defer {
-            close(fileDescriptor)
-        }
-
+    private func fsyncFile(_ fileDescriptor: Int32, policy: NASRemoteCopyPolicy) throws {
         // F_FULLFSYNC flushes all the way to the storage device on macOS,
         // unlike fsync() which only guarantees flush to the disk controller.
         #if DEBUG
@@ -1363,11 +1344,14 @@ public struct TransferExecutor: Sendable {
         }
     }
 
-    private func renameFile(from sourcePath: String, to destinationPath: String, policy: NASRemoteCopyPolicy = .local) throws {
+    private func renameFile(_ staged: StagedTransfer, to destinationPath: String, policy: NASRemoteCopyPolicy) throws {
+        let fd = staged.parent.fd
+        let name = (destinationPath as NSString).lastPathComponent
         #if DEBUG
-        let result = exclusiveRename(sourcePath, destinationPath)
+        let result = exclusiveRename?(staged.path, destinationPath)
+            ?? renameatx_np(fd, staged.name, fd, name, UInt32(RENAME_EXCL))
         #else
-        let result = Self.systemExclusiveRename(from: sourcePath, to: destinationPath)
+        let result = renameatx_np(fd, staged.name, fd, name, UInt32(RENAME_EXCL))
         #endif
         if result != 0 {
             guard errno == ENOTSUP else {
@@ -1376,7 +1360,7 @@ public struct TransferExecutor: Sendable {
             if policy.isRemote {
                 throw NASRemoteCopyError.atomicNoReplaceUnsupported(destinationPath: destinationPath)
             }
-            try renameClaimingDestination(from: sourcePath, to: destinationPath)
+            try renameClaimingDestination(from: staged.name, to: name, directory: fd)
         }
         // Phase 1 finding (P1, ranked-out from Top 10): fsync the parent
         // directory after the rename so the directory entry survives
@@ -1387,7 +1371,7 @@ public struct TransferExecutor: Sendable {
         // practice that this rarely bites, but the safety contract
         // requires the parent-dir fsync to actually make a completed
         // run crash-recoverable.
-        fsyncParentDirectory(of: destinationPath)
+        _ = fcntl(fd, F_FULLFSYNC)
     }
 
     /// Places a finished copy on a filesystem whose rename cannot refuse to
@@ -1406,10 +1390,12 @@ public struct TransferExecutor: Sendable {
     func renameClaimingDestination(
         from sourcePath: String,
         to destinationPath: String,
+        directory: Int32 = AT_FDCWD,
+        sourceDirectory: Int32? = nil,
         afterClaim: () -> Void = {}
     ) throws {
         let descriptor = destinationPath.withCString {
-            open($0, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, S_IRUSR | S_IWUSR)
+            openat(directory, $0, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, S_IRUSR | S_IWUSR)
         }
         guard descriptor >= 0 else {
             throw currentPOSIXError()
@@ -1419,7 +1405,7 @@ public struct TransferExecutor: Sendable {
         close(descriptor)
         func isClaimedPlaceholder() -> Bool {
             var current = stat()
-            return lstat(destinationPath, &current) == 0
+            return fstatat(directory, destinationPath, &current, AT_SYMLINK_NOFOLLOW) == 0
                 && current.st_dev == claimed.st_dev
                 && current.st_ino == claimed.st_ino
                 && (current.st_mode & S_IFMT) == S_IFREG
@@ -1439,26 +1425,13 @@ public struct TransferExecutor: Sendable {
                 description: "The destination name changed before the copy could be placed: \(destinationPath)"
             )
         }
-        guard rename(sourcePath, destinationPath) == 0 else {
+        guard renameat(sourceDirectory ?? directory, sourcePath, directory, destinationPath) == 0 else {
             let error = currentPOSIXError()
             if isClaimedPlaceholder() {
-                unlink(destinationPath)
+                unlinkat(directory, destinationPath, 0)
             }
             throw error
         }
-    }
-
-    /// Best-effort fsync of the directory containing `childPath`. Logs
-    /// nothing on failure: if the directory itself disappeared or was
-    /// unmounted between the rename and this fsync, the rename has
-    /// already returned success and the caller's contract is unaffected.
-    private func fsyncParentDirectory(of childPath: String) {
-        let parentPath = (childPath as NSString).deletingLastPathComponent
-        guard !parentPath.isEmpty else { return }
-        let descriptor = open(parentPath, O_RDONLY | O_CLOEXEC)
-        guard descriptor >= 0 else { return }
-        defer { close(descriptor) }
-        _ = fcntl(descriptor, F_FULLFSYNC)
     }
 
     private func shouldRetry(after error: Error) -> Bool {
@@ -1582,7 +1555,7 @@ private enum TransferExecutionStopSignal: Error {
 }
 
 fileprivate enum TransferJobOutcome: Sendable {
-    case prepared(temporaryPath: String, verifiedHash: String?)
+    case prepared(StagedTransfer, verifiedHash: String?)
     case copied(destinationPath: String, size: Int64, modificationTime: TimeInterval, verifiedHash: String?)
     case failed(message: String, logMessage: String)
     case skipped(message: String, logMessage: String)
@@ -1619,10 +1592,10 @@ private final class ParallelTransferOutcomes: @unchecked Sendable {
         lock.unlock()
 
         for outcome in remaining {
-            guard case let .prepared(temporaryPath, _) = outcome else {
+            guard case let .prepared(staged, _) = outcome else {
                 continue
             }
-            executor.removeUnverifiedCopyIfNeeded(atPath: temporaryPath, runLogger: runLogger)
+            executor.removeUnverifiedCopyIfNeeded(staged, runLogger: runLogger)
         }
     }
 }
@@ -1858,6 +1831,7 @@ private final class TransferExecutionContext {
     private var stopReason: RunStopReason?
     fileprivate let policy: NASRemoteCopyPolicy
     fileprivate let destinationRoot: URL
+    fileprivate let boundary: TransferDestination
     private var appleDoubleCount = 0
 
     init(
@@ -1877,6 +1851,7 @@ private final class TransferExecutionContext {
         self.database = database
         self.policy = policy
         self.destinationRoot = destinationRoot
+        self.boundary = try TransferDestination(rootURL: destinationRoot)
         self.verifyCopies = verifyCopies
         self.runLogger = runLogger
         self.observer = observer
@@ -1941,6 +1916,7 @@ private final class TransferExecutionContext {
             verifyCopies: verifyCopies,
             policy: policy,
             destinationRoot: destinationRoot,
+            boundary: boundary,
             runLogger: runLogger,
             isCancelled: isCancelled,
             onIssue: { issue in observerRef.onIssue(issue) }
@@ -1957,17 +1933,18 @@ private final class TransferExecutionContext {
         var completedCopy: (destinationPath: String, actualSize: Int64, actualModificationDate: TimeInterval, verifiedHash: String?)?
 
         switch outcome {
-        case let .prepared(temporaryPath, verifiedHash):
+        case let .prepared(staged, verifiedHash):
             do {
                 try database.updateJobMutation(
                     sourcePath: job.sourcePath,
                     runID: runID,
                     intendedDestinationPath: job.destinationPath,
-                    actualDestinationPath: temporaryPath,
+                    actualDestinationPath: staged.path,
                     mutationState: .temporaryWritten
                 )
                 let finalizedCopy = try executor.finalizePreparedCopy(
-                    temporaryPath: temporaryPath,
+                    staged: staged,
+                    boundary: boundary,
                     requestedDestinationPath: job.destinationPath,
                     policy: policy,
                     beforeRename: { finalPath in
@@ -2004,7 +1981,7 @@ private final class TransferExecutionContext {
                     verifiedHash: verifiedHash
                 )
             } catch {
-                executor.removeUnverifiedCopyIfNeeded(atPath: temporaryPath, runLogger: runLogger)
+                executor.removeUnverifiedCopyIfNeeded(staged, runLogger: runLogger)
                 try? database.updateJobMutation(
                     sourcePath: job.sourcePath,
                     runID: runID,

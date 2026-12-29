@@ -27,9 +27,9 @@ Helpful reports include:
 
 - Source files being modified, moved, renamed, or deleted unexpectedly.
 - Destination overwrite or collision bugs.
-- Hash-verification, audit-receipt, Trash, hard-delete, or revert bypasses.
+- Hash-verification, audit-receipt, Trash, hard-delete, or undo bypasses.
 - Preview/executor divergence, stale-plan deletion, quarantine escape, pair-unit rollback, or recovery-journal omissions.
-- Concurrent app, CLI, App Intent, scan, commit, revert, or reorganize operations reaching the same destination despite the operation lock.
+- Concurrent app, CLI, App Intent, scan, commit, undo, or reorganize operations reaching the same destination despite the operation lock.
 - Interrupted-run recovery that treats an inaccessible path as missing, mutates ambiguous state, or loses the ability to account for a moved file.
 - Unsafe handling of symlinks, aliases, package contents, or unusual filesystem entries.
 - Security-scoped bookmark, App Sandbox, external-volume, or Trash behavior that weakens the same guarantees in a distributed build.

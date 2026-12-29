@@ -28,6 +28,8 @@ public final class GuardianVerifyStore: ObservableObject {
     @Published public private(set) var libraryIdentity: GuardianLibraryIdentity?
     @Published public private(set) var outcome: GuardianVerifyOutcome?
     @Published public private(set) var trackingResult: GuardianVerifyTrackingResult?
+    /// The last check as the records have it, shown until this session checks the folder.
+    @Published public private(set) var lastCheck: GuardianVerifyStoredCheck?
     @Published public private(set) var scheduleState: GuardianScheduleState = GuardianScheduleState()
     /// A plain, reassuring status/error line. Never raw error text.
     @Published public private(set) var statusMessage: String?
@@ -62,6 +64,7 @@ public final class GuardianVerifyStore: ObservableObject {
     /// captures it at the start; a result that comes back under a different value
     /// belongs to a folder the user has left and is discarded (D-GVF-117).
     private var folderGeneration = 0
+    private var lastCheckGeneration: UInt64 = 0
 
     public init(
         engine: any GuardianVerifyEngine,
@@ -107,10 +110,28 @@ public final class GuardianVerifyStore: ObservableObject {
         activeToken?.cancel()
         activeToken = nil
         folderGeneration += 1
+        lastCheckGeneration &+= 1
         outcome = nil
         trackingResult = nil
+        lastCheck = nil
         dismissPendingInteraction()
         statusMessage = nil
+    }
+
+    /// Read what the records say about the last check. Checks nothing, writes nothing
+    /// and leaves the schedule and the baseline alone (INV-33). Records that can't be
+    /// read show nothing; Check Now reports the problem.
+    public func loadLastCheck() async {
+        guard let libraryIdentity, let libraryURL else { return }
+        let generation = folderGeneration
+        let checkToken = lastCheckGeneration
+        let stored = try? await engine.storedCheck(
+            libraryURL: libraryURL,
+            libraryIdentity: libraryIdentity,
+            lastSucceededAt: scheduleState.lastSucceededAt
+        )
+        guard generation == folderGeneration, checkToken == lastCheckGeneration else { return }
+        lastCheck = stored ?? nil
     }
 
     // MARK: - Check
@@ -163,7 +184,10 @@ public final class GuardianVerifyStore: ObservableObject {
             )
             guard generation == folderGeneration else { return nil }
             activeToken = nil
+            recordedCurrentCheck = false
             outcome = result
+            lastCheck = nil
+            lastCheckGeneration &+= 1
             selectedPaths = []
             phase = .idle
             if !result.summary.isComplete {
@@ -183,9 +207,13 @@ public final class GuardianVerifyStore: ObservableObject {
 
     // MARK: - Start tracking (explicit only)
 
+    // If a follow-up check is stopped, the last check is still useful for
+    // reviewing findings, but its tracking action has already been applied.
+    private var recordedCurrentCheck = false
+
     /// True after a complete check that left files with no baseline to record.
     public var canStartTracking: Bool {
-        guard let baseline = outcome?.baseline else { return false }
+        guard !recordedCurrentCheck, let baseline = outcome?.baseline else { return false }
         return baseline.isComplete && !baseline.startTrackingPaths.isEmpty
     }
 
@@ -195,7 +223,7 @@ public final class GuardianVerifyStore: ObservableObject {
     ///
     /// With `scheduleInterval` (the app passes the chosen cadence, as it does for a
     /// manual check), tracking also starts the folder's first schedule period, so a
-    /// check doesn't hash the whole archive again straight after it was recorded.
+    /// scheduled check doesn't repeat the work straight after it was recorded.
     public func startTracking(scheduleInterval: TimeInterval? = nil) async {
         if refuseBecauseBusy() { return }
         guard phase == .idle, let outcome, let libraryIdentity, let libraryURL else { return }
@@ -218,8 +246,16 @@ public final class GuardianVerifyStore: ObservableObject {
                 libraryIdentity: libraryIdentity
             )
             guard generation == folderGeneration else { return }
+            recordedCurrentCheck = true
             trackingResult = result
-            self.outcome = nil
+            // A tracking count includes files still held for review. Refresh
+            // those findings against the new baseline, just as Mark Expected
+            // does. Clean first-time tracking needs no second archive scan.
+            let needsReview = result.heldForReview > 0 || result.receiptMismatches > 0
+                || outcome.rows.contains { $0.kind != .notTracked }
+            if !needsReview { self.outcome = nil }
+            lastCheck = nil
+            lastCheckGeneration &+= 1
             selectedPaths = []
             phase = .idle
             // Remember that this folder has a baseline, so a relaunch can run the
@@ -234,6 +270,10 @@ public final class GuardianVerifyStore: ObservableObject {
                 )
             }
             schedulePersistence.save(scheduleState, for: libraryIdentity)
+            if needsReview {
+                // Keep the last check available if the refresh fails or is stopped.
+                _ = await runVerify(libraryIdentity: libraryIdentity, libraryURL: libraryURL)
+            }
         } catch {
             guard generation == folderGeneration else { return }
             phase = .idle
@@ -432,7 +472,8 @@ public final class GuardianVerifyStore: ObservableObject {
         let ancestor = "/" + components[0..<count].joined(separator: "/")
         var buffer = [CChar](repeating: 0, count: Int(PATH_MAX) + 1)
         guard realpath(ancestor, &buffer) != nil else { return nil }
-        var resolved = URL(fileURLWithPath: GuardianMultiRootLock.canonicalPath(URL(fileURLWithPath: String(cString: buffer))))
+        let realPath = buffer.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
+        var resolved = URL(fileURLWithPath: GuardianMultiRootLock.canonicalPath(URL(fileURLWithPath: realPath)))
         for component in components[count...] {
             resolved.appendPathComponent(component)
         }

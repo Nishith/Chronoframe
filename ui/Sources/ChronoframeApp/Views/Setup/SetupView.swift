@@ -56,7 +56,7 @@ struct SetupView: View {
             isEligible: appState.guidedSetupEligible,
             didOnboard: didOnboard,
             sourcePath: setupStore.sourcePath,
-            sourceItemCount: setupStore.sourceItems.count,
+            sourceItemCount: setupStore.sourceItems.count + setupStore.unreachableSources.count,
             destinationPath: setupStore.destinationPath,
             hasHistory: !historyStore.entries.isEmpty,
             hasProfiles: !setupStore.profiles.isEmpty
@@ -96,7 +96,8 @@ struct SetupView: View {
                                         dropZone: dropZone,
                                         chooseSource: { Task { await appState.chooseSourceFolder() } },
                                         addSource: { urls in Task { await appState.applyDrop(urls: urls) } },
-                                        removeSource: { url in Task { await appState.removeSourceItem(url) } }
+                                        removeSource: { url in Task { await appState.removeSourceItem(url) } },
+                                        removeUnreachableSource: { folder in Task { await appState.removeUnreachableSource(folder) } }
                                     )
                                     .id("sourceSection")
 
@@ -110,7 +111,7 @@ struct SetupView: View {
 
                                     SetupReadinessSection(
                                         model: screenModel,
-                                        preview: { Task { await appState.startPreview() } },
+                                        preview: { Task { await appState.startPreview(fromSetup: true) } },
                                         openSettings: appState.openSettingsWindow,
                                         isRunInProgress: runSessionStore.isRunning
                                     )
@@ -128,7 +129,7 @@ struct SetupView: View {
                                     }
 
                                     if !setupStore.sourcePath.isEmpty {
-                                        SetupContactSheetSection(sourcePath: contactSheetPath, sourceURL: contactSheetURL)
+                                        SetupContactSheetSection(sourcePath: contactSheetPath, sourceURL: contactSheetURL, listedFolderName: contactSheetListedName)
                                     }
 
                                     if screenModel.showsSavedSetupSection {
@@ -174,7 +175,8 @@ struct SetupView: View {
                                     dropZone: dropZone,
                                     chooseSource: { Task { await appState.chooseSourceFolder() } },
                                     addSource: { urls in Task { await appState.applyDrop(urls: urls) } },
-                                    removeSource: { url in Task { await appState.removeSourceItem(url) } }
+                                    removeSource: { url in Task { await appState.removeSourceItem(url) } },
+                                    removeUnreachableSource: { folder in Task { await appState.removeUnreachableSource(folder) } }
                                 )
                                 .id("sourceSection")
 
@@ -187,7 +189,7 @@ struct SetupView: View {
                                 .id("destinationSection")
 
                                 if !setupStore.sourcePath.isEmpty {
-                                    SetupContactSheetSection(sourcePath: contactSheetPath, sourceURL: contactSheetURL)
+                                    SetupContactSheetSection(sourcePath: contactSheetPath, sourceURL: contactSheetURL, listedFolderName: contactSheetListedName)
                                 }
 
                                 if screenModel.showsSavedSetupSection {
@@ -203,7 +205,7 @@ struct SetupView: View {
 
                                 SetupReadinessSection(
                                     model: screenModel,
-                                    preview: { Task { await appState.startPreview() } },
+                                    preview: { Task { await appState.startPreview(fromSetup: true) } },
                                     openSettings: appState.openSettingsWindow,
                                     isRunInProgress: runSessionStore.isRunning
                                 )
@@ -258,14 +260,17 @@ struct SetupView: View {
         .motion(.easeInOut(duration: Motion.Duration.fast), value: isDropTargeted)
     }
 
+    /// The folder the contact sheet read, named only when several items are
+    /// listed; with one, "this folder" is clear.
+    static func contactSheetFolderName(listed: [URL], shown: URL?) -> String? {
+        listed.count > 1 ? shown?.lastPathComponent : nil
+    }
+
     /// A staged source is a manifest directory with nothing to show, so the
     /// contact sheet reads the first listed folder instead.
     private var contactSheetFolder: URL? {
         guard DroppedItemStager.isStagingPath(setupStore.sourcePath) else { return nil }
-        return setupStore.sourceItems.first { item in
-            var isDirectory: ObjCBool = false
-            return FileManager.default.fileExists(atPath: item.path, isDirectory: &isDirectory) && isDirectory.boolValue
-        }
+        return setupStore.sourceItems.first { !setupStore.looseFileItems.contains($0) }
     }
 
     private var contactSheetPath: String {
@@ -274,6 +279,10 @@ struct SetupView: View {
 
     private var contactSheetURL: URL? {
         contactSheetFolder ?? setupStore.sourceURL
+    }
+
+    private var contactSheetListedName: String? {
+        Self.contactSheetFolderName(listed: setupStore.sourceItems, shown: contactSheetFolder)
     }
 
     private var dropZone: SetupDropZone {

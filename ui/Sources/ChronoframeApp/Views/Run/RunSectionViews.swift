@@ -156,6 +156,11 @@ struct RunHeroSection: View {
                 }
                 .menuStyle(.borderedButton)
                 .disabled(!model.context.canStartRun)
+                // The label's text is drawn but not exposed on the pop-up button itself.
+                .accessibilityActionsMenu(
+                    label: "Choose Another Month",
+                    hint: "Shows the files first. Nothing is copied until you confirm"
+                )
                 .accessibilityIdentifier(AccessibilityIdentifiers.runFreeMonthMenu)
 
                 unlockEverythingButton
@@ -250,6 +255,18 @@ struct RunHeroSection: View {
             }
             .buttonStyle(.borderedProminent)
             .accessibilityHint("Opens the Problems tab below to review warnings and errors")
+
+        case .seeEveryFile:
+            Button {
+                appState.previewReviewStore.filter = .all
+                workspaceTab = .review
+            } label: {
+                Label("See Every File…", systemImage: "list.bullet")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityHint("Opens the review list")
+            .accessibilityIdentifier(AccessibilityIdentifiers.runPreviewSeeEveryFile)
         }
     }
 }
@@ -316,7 +333,9 @@ struct RunProgressSurface: View {
         VStack(alignment: .leading, spacing: 6) {
             SummaryLine(title: "Files", value: model.fileProgressSummaryValue)
             SummaryLine(title: "Data", value: model.byteProgressSummaryValue)
-            SummaryLine(title: "Rate", value: model.throughputSummaryValue)
+            if let rate = model.throughputSummaryValue {
+                SummaryLine(title: "Rate", value: rate)
+            }
         }
     }
 }
@@ -410,8 +429,9 @@ struct RunTickerSection: View {
             TickerRow.Entry(
                 id: "planned",
                 value: metrics.plannedCount.formatted(),
-                label: "to copy",
-                tone: .neutral
+                label: model.toCopyTickerLabel,
+                tone: .neutral,
+                isVerbatimLabel: true
             ),
             TickerRow.Entry(
                 id: "copied",
@@ -433,7 +453,7 @@ struct RunTickerSection: View {
             ),
             TickerRow.Entry(
                 id: "issues",
-                value: "\(model.problemCount)",
+                value: model.problemCountText,
                 label: "problems",
                 tone: model.context.errorCount > 0 || model.context.issueCount > 0
                     ? .danger
@@ -554,9 +574,9 @@ struct RunSnapshotPanel: View {
                 SummaryLine(title: "Status", value: model.heroState.badgeTitle)
                 SummaryLine(title: "Speed", value: model.speedSummaryValue)
                 SummaryLine(title: "ETA", value: model.etaSummaryValue)
-                SummaryLine(title: "Warnings", value: "\(model.context.warningCount)", valueColor: model.warningTone.color)
-                SummaryLine(title: "Errors", value: "\(model.context.errorCount)", valueColor: model.errorTone.color)
-                SummaryLine(title: "Problems", value: "\(model.problemCount)", valueColor: model.issueTone.color)
+                SummaryLine(title: "Warnings", value: model.warningCountText, valueColor: model.warningTone.color)
+                SummaryLine(title: "Errors", value: model.errorCountText, valueColor: model.errorTone.color)
+                SummaryLine(title: "Problems", value: model.problemCountText, valueColor: model.issueTone.color)
             }
         }
     }
@@ -637,9 +657,9 @@ struct RunIssuesPanel: View {
                     Text("Problems")
                         .scaledFont(.cardTitle)
 
-                    SummaryLine(title: "Warnings", value: "\(model.context.warningCount)", valueColor: model.warningTone.color)
-                    SummaryLine(title: "Errors", value: "\(model.context.errorCount)", valueColor: model.errorTone.color)
-                    SummaryLine(title: "Problems", value: "\(model.problemCount)", valueColor: model.issueTone.color)
+                    SummaryLine(title: "Warnings", value: model.warningCountText, valueColor: model.warningTone.color)
+                    SummaryLine(title: "Errors", value: model.errorCountText, valueColor: model.errorTone.color)
+                    SummaryLine(title: "Problems", value: model.problemCountText, valueColor: model.issueTone.color)
                 }
             }
 

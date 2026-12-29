@@ -2128,7 +2128,7 @@ final class DeduplicateTests: XCTestCase {
         let deleteURL = temporaryDirectory.appendingPathComponent("delete.jpg")
         let keepURL = temporaryDirectory.appendingPathComponent("keep.jpg")
         try Data([0xDD]).write(to: deleteURL)
-        try Data([0xAA]).write(to: keepURL)
+        try Data([0xDD]).write(to: keepURL)
         // The convenience commit path builds the plan from candidate metadata,
         // and the executor revalidates each file's live identity before Trash
         // (Finding #1). Pin the on-disk mtime to a fixed value and give the

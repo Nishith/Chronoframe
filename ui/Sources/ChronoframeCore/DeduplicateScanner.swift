@@ -221,7 +221,7 @@ public final class DeduplicateScanner: @unchecked Sendable {
                     batchedAttrs.reserveCapacity(imagePaths.count)
                     for path in imagePaths {
                         var st = stat()
-                        if lstat(path, &st) == 0 {
+                        if lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG {
                             batchedAttrs[path] = FileAttrs(
                                 size: Int64(st.st_size),
                                 mtime: Double(st.st_mtimespec.tv_sec) + Double(st.st_mtimespec.tv_nsec) / 1_000_000_000
@@ -231,10 +231,12 @@ public final class DeduplicateScanner: @unchecked Sendable {
 
                     for (offset, path) in imagePaths.enumerated() {
                         if cancelFlag.get() { continuation.finish(); return }
+                        // A photo replaced by a pipe after discovery must not
+                        // reach ImageIO, even if hashing already rejected it.
+                        guard let attrs = batchedAttrs[path] else { continue }
                         let url = URL(fileURLWithPath: path)
-                        let attrs = batchedAttrs[path]
-                        let size = attrs?.size ?? 0
-                        let mtime = attrs?.mtime ?? 0
+                        let size = attrs.size
+                        let mtime = attrs.mtime
                         let pairedPath = pairs[path].map { pair in
                             pair.primaryPath == path ? pair.secondaryPath : pair.primaryPath
                         }
@@ -540,8 +542,13 @@ public final class DeduplicateScanner: @unchecked Sendable {
 
                     let scanSnapshot = DeduplicateScanSnapshot(
                         identitiesByPath: identityByPath.filter { mutationTargets.contains($0.key) },
+                        ungroupedIdentitiesByPath: identityByPath.filter { !mutationTargets.contains($0.key) },
                         sidecarOwners: sidecarOwners,
-                        livePhotoPartnerOwners: livePhotoPartnerOwners
+                        livePhotoPartnerOwners: livePhotoPartnerOwners,
+                        exactGroupPaths: Dictionary(uniqueKeysWithValues: emittedClusters.compactMap { cluster in
+                            guard cluster.kind == .exactDuplicate else { return nil }
+                            return (cluster.id, cluster.members.map(\.path))
+                        })
                     )
 
                     for cluster in emittedClusters {
@@ -890,7 +897,7 @@ public final class DeduplicateScanner: @unchecked Sendable {
         for path in candidatePaths {
             if cancelFlag.get() { break }
             var st = stat()
-            guard lstat(path, &st) == 0 else {
+            guard lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG else {
                 metrics.decodeFailed += 1
                 reportProgress()
                 continue
@@ -1007,6 +1014,26 @@ public final class DeduplicateScanner: @unchecked Sendable {
         return max(thermalDelay, lowPowerMode ? 0.025 : 0)
     }
 
+    /// Vision blocks its caller until work of its own has run. On Swift's thread pool, which has
+    /// one thread per core, enough photos at once leave that work no thread and the scan never
+    /// ends, so analysis runs on threads of its own.
+    private static let analysisQueue = DispatchQueue(
+        label: "com.nishith.chronoframe.dedupe-analysis",
+        attributes: .concurrent,
+        autoreleaseFrequency: .workItem
+    )
+
+    private static func analyze(
+        _ request: DedupeAnalysisRequest,
+        with analyzer: any DedupeImageAnalyzing
+    ) async -> DedupeImageAnalysis {
+        await withCheckedContinuation { continuation in
+            analysisQueue.async {
+                continuation.resume(returning: analyzer.analyze(url: request.url, size: request.size))
+            }
+        }
+    }
+
     private static func processAnalysisRequests(
         _ requests: [DedupeAnalysisRequest],
         analyzer: any DedupeImageAnalyzing,
@@ -1019,7 +1046,7 @@ public final class DeduplicateScanner: @unchecked Sendable {
             var results: [Int: DedupeImageAnalysis] = [:]
             for request in requests {
                 if cancelFlag.get() { break }
-                results[request.offset] = analyzer.analyze(url: request.url, size: request.size)
+                results[request.offset] = await analyze(request, with: analyzer)
             }
             return results
         }
@@ -1042,7 +1069,7 @@ public final class DeduplicateScanner: @unchecked Sendable {
 
                 group.addTask {
                     guard !cancelFlag.get() else { return }
-                    let analysis = analyzer.analyze(url: request.url, size: request.size)
+                    let analysis = await analyze(request, with: analyzer)
                     results.store(analysis, at: request.offset)
                 }
             }

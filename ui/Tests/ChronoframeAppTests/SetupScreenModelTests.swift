@@ -30,7 +30,7 @@ final class SetupScreenModelTests: XCTestCase {
 
     @MainActor
     private func makePreferences() -> PreferencesStore {
-        let name = "SetupScreenModelTests-\(UUID().uuidString)"
+        let name = temporaryDefaultsSuiteName("SetupScreenModelTests")
         suiteNames.append(name)
         return PreferencesStore(defaults: UserDefaults(suiteName: name)!)
     }
@@ -80,7 +80,10 @@ final class SetupScreenModelTests: XCTestCase {
         try Data([0x01]).write(to: file)
 
         let store = SetupStore()
-        store.setSourceItems([folderA, folderB, file])
+        store.setSourceItems([folderA, folderB, file], looseFiles: [file])
+        // A row draws from the store: a share that stops answering must not
+        // freeze Setup while it is drawn (chronoframe-planning#127).
+        try FileManager.default.removeItem(at: file)
         let model = SetupScreenModel(setupStore: store, preferencesStore: makePreferences(), isRunInProgress: false)
 
         let rows = model.context.sourceItems

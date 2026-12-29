@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import XCTest
 @testable import ChronoframeCore
@@ -36,6 +37,39 @@ final class ChronoframeCoreMediaDiscoveryTests: XCTestCase {
                 "zeta/IMG_20240102_111111.jpg",
             ]
         )
+    }
+
+    // AGENTS-INVARIANT: 15
+    func testDiscoverySkipsNamedPipesOnDiskAndInDropManifest() throws {
+        try writeFile("photo.jpg")
+        let photo = temporaryDirectoryURL.appendingPathComponent("photo.jpg")
+        let pipe = temporaryDirectoryURL.appendingPathComponent("pipe.jpg")
+        XCTAssertEqual(mkfifo(pipe.path, 0o600), 0)
+
+        func checkDiscovery() throws {
+            var exclusions: [RunExcludedItem] = []
+            let paths = try MediaDiscovery.discoverMediaFiles(
+                at: temporaryDirectoryURL,
+                onExcluded: { exclusions.append($0) }
+            )
+            XCTAssertEqual(normalize(paths), ["photo.jpg"])
+            XCTAssertEqual(exclusions.first { normalize($0.path) == "pipe.jpg" }?.reason, .unsupportedType)
+        }
+        try checkDiscovery()
+        let items = [pipe, photo].map { ["path": $0.path, "isDirectory": false] as [String: Any] }
+        try JSONSerialization.data(withJSONObject: ["items": items])
+            .write(to: temporaryDirectoryURL.appendingPathComponent(".chronoframe_drop_manifest.json"))
+        try checkDiscovery()
+    }
+
+    // AGENTS-INVARIANT: 15
+    func testDiscoveryRefusesPipeInPlaceOfDropManifestWithoutWaitingForWriter() throws {
+        let manifest = temporaryDirectoryURL.appendingPathComponent(".chronoframe_drop_manifest.json")
+        XCTAssertEqual(mkfifo(manifest.path, 0o600), 0)
+        let watchdog = PipeWatchdog(pipe: manifest)
+        let lookup = MediaDiscovery.dropManifestLookup(inSourceRoot: temporaryDirectoryURL.path)
+        XCTAssertFalse(watchdog.stop(), "discovery blocked opening the drop manifest")
+        XCTAssertEqual(lookup, .unreadable)
     }
 
     func testDiscoverMediaFilesSkipsHiddenEntriesAndSkipFiles() throws {

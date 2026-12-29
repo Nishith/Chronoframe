@@ -14,7 +14,17 @@ import XCTest
 /// touching a folder or Application Support.
 private final class VerifyViewTestEngine: GuardianVerifyEngine, @unchecked Sendable {
     let outcome: GuardianVerifyOutcome
-    init(outcome: GuardianVerifyOutcome) { self.outcome = outcome }
+    let stored: GuardianVerifyStoredCheck?
+    init(outcome: GuardianVerifyOutcome, stored: GuardianVerifyStoredCheck? = nil) {
+        self.outcome = outcome
+        self.stored = stored
+    }
+
+    func storedCheck(
+        libraryURL: URL,
+        libraryIdentity: GuardianLibraryIdentity,
+        lastSucceededAt: Date?
+    ) async throws -> GuardianVerifyStoredCheck? { stored }
 
     func verify(
         libraryURL: URL,
@@ -232,6 +242,64 @@ final class VerifyViewTests: XCTestCase {
         }
     }
 
+    // MARK: After a relaunch (chronoframe-planning#136)
+
+    func testStoredCheckShowsUntilThisSessionChecks() {
+        let stored = GuardianVerifyStoredCheck(checkedAt: Date(timeIntervalSince1970: 1_800_000_000), changed: 2, missing: 1, awaitingReview: 0)
+        func block(phase: GuardianVerifyStore.Phase, outcome: GuardianVerifyOutcome?) -> VerifyView.StateBlock {
+            VerifyView.stateBlock(hasFolder: true, phase: phase, outcome: outcome, trackingResult: nil, lastCheck: stored)
+        }
+        XCTAssertEqual(block(phase: .idle, outcome: nil), .lastCheck(stored))
+        XCTAssertEqual(block(phase: .checking, outcome: nil), .checking)
+        XCTAssertEqual(block(phase: .idle, outcome: outcome(findings: [finding("a.jpg", .verified)])), .summary)
+
+        XCTAssertEqual(VerifyCopy.storedCheckLines(stored), ["2 files changed", "1 file missing"])
+        let clean = GuardianVerifyStoredCheck(checkedAt: stored.checkedAt, changed: 0, missing: 0, awaitingReview: 0)
+        XCTAssertEqual(VerifyCopy.storedCheckLines(clean), ["No changed or missing files are waiting for your review."])
+        let held = GuardianVerifyStoredCheck(checkedAt: stored.checkedAt, changed: 0, missing: 0, awaitingReview: 1)
+        XCTAssertEqual(VerifyCopy.storedCheckLines(held), ["1 file is waiting for your review"])
+    }
+
+    func testTheNoteSaysWhatAnIncompleteCheckLeavesOut() {
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        let complete = GuardianVerifyStoredCheck(checkedAt: date, changed: 0, missing: 0, awaitingReview: 0)
+        XCTAssertEqual(
+            VerifyCopy.storedCheckNote(for: complete),
+            "Check Now to compare the files again and list any changes."
+        )
+        let partial = GuardianVerifyStoredCheck(
+            checkedAt: date, changed: 0, missing: 0, awaitingReview: 0, isCompleteCheckDate: false
+        )
+        XCTAssertEqual(
+            VerifyCopy.storedCheckNote(for: partial),
+            "Files the last check couldn't read aren't listed. Check Now to compare the files again and list any changes."
+        )
+    }
+
+    /// The screen itself asks for the stored check when it appears.
+    func testTheScreenLoadsTheStoredCheckWhenItAppears() async {
+        let stored = GuardianVerifyStoredCheck(checkedAt: Date(timeIntervalSince1970: 1_800_000_000), changed: 0, missing: 0, awaitingReview: 0)
+        let store = GuardianVerifyStore(
+            engine: VerifyViewTestEngine(outcome: outcome(findings: []), stored: stored),
+            schedulePersistence: VerifyViewTestSchedule()
+        )
+        store.configure(libraryIdentity: identity, libraryURL: root)
+        let appState = AppStateHarness().makeAppState(performInitialBootstrap: false)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 700, height: 700),
+            styleMask: [.titled], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: VerifyView(appState: appState, store: store))
+        window.layoutIfNeeded()
+
+        let loaded = await waitForCondition(timeoutNanoseconds: 3_000_000_000) { store.lastCheck != nil }
+
+        XCTAssertTrue(loaded)
+        XCTAssertEqual(store.lastCheck, stored)
+        window.contentView = nil
+    }
+
     // MARK: Layout
 
     /// Regression (chronoframe-planning#78): a wrapping line pinned with
@@ -258,6 +326,19 @@ final class VerifyViewTests: XCTestCase {
             XCTAssertNotNil(store.outcome, name)
             assertFitsMainWindow(VerifyView(appState: appState, store: store), name)
         }
+
+        // After a relaunch: the stored check, with no outcome.
+        let relaunched = GuardianVerifyStore(
+            engine: VerifyViewTestEngine(
+                outcome: mixedOutcome,
+                stored: GuardianVerifyStoredCheck(checkedAt: Date(), changed: 3, missing: 2, awaitingReview: 1)
+            ),
+            schedulePersistence: VerifyViewTestSchedule()
+        )
+        relaunched.configure(libraryIdentity: identity, libraryURL: root)
+        await relaunched.loadLastCheck()
+        XCTAssertNotNil(relaunched.lastCheck)
+        assertFitsMainWindow(VerifyView(appState: appState, store: relaunched), "after a relaunch")
 
         // Right after tracking starts: the tracked line, with no outcome.
         let store = makeStore(outcome(findings: untracked))
@@ -295,6 +376,119 @@ final class VerifyViewTests: XCTestCase {
             rootView: view.checkActionsLine.fixedSize().environment(\.locale, Locale(identifier: "en"))
         ).sizeThatFits(in: CGSize(width: smallest, height: 1_000))
         XCTAssertNotEqual(firstLine.width, english.width)
+    }
+
+    // MARK: Findings columns (chronoframe-planning#123)
+
+    /// The reason a file is listed wraps to two lines at most in both languages, even
+    /// with the Status column at its narrowest, and the dates and their headers fit
+    /// the date columns, so none of them is cut off.
+    func testFindingsColumnsFitTheReasonsAndDatesInEnglishAndGerman() throws {
+        let german = try germanAppBundle()
+        let reasons = [
+            VerifyCopy.detailCorrupt, VerifyCopy.detailModified, VerifyCopy.detailMissing,
+            VerifyCopy.detailUnreadable, VerifyCopy.detailDataless,
+            VerifyCopy.detailChangedDuringScan, VerifyCopy.detailNew,
+        ]
+        let cellInset: CGFloat = 16
+        let status = VerifyFindingsColumn.status.width
+        let label = NSFont.systemFont(ofSize: DesignTokens.Typography.TypeStyle.label.baseSize, weight: .medium)
+        for reason in reasons {
+            for text in [reason, german.localizedString(forKey: reason, value: nil, table: nil)] {
+                XCTAssertLessThanOrEqual(lines(text, font: label, width: status.min - cellInset), 2, text)
+            }
+        }
+
+        let body = NSFont.systemFont(ofSize: DesignTokens.Typography.TypeStyle.body.baseSize)
+        let columns: [(VerifyFindingsColumn, String)] = [
+            (.lastVerified, VerifyCopy.lastVerifiedColumn), (.changeFound, VerifyCopy.changeFoundColumn),
+        ]
+        // The longest abbreviated month in either language, on a two-digit day and hour.
+        let date = Date(timeIntervalSince1970: 1_790_769_540)
+        for (column, header) in columns {
+            let room = column.width.ideal
+            for locale in [Locale(identifier: "en_US"), Locale(identifier: "de_DE")] {
+                for line in VerifyCopy.dateLines(date, locale: locale) {
+                    XCTAssertEqual(lines(line, font: body, width: room), 1, line)
+                }
+            }
+            for text in [header, german.localizedString(forKey: header, value: nil, table: nil)] {
+                XCTAssertEqual(lines(text, font: body, width: room), 1, text)
+            }
+        }
+
+        // A file path wraps onto a second line, so its name isn't lost.
+        let path = "2023/01/08/2023-01-08_001.JPG"
+        XCTAssertLessThanOrEqual(lines(path, font: body, width: VerifyFindingsColumn.file.width.ideal), 2)
+
+        // The table doesn't shrink a column below its ideal width, so the ideals, with
+        // the space AppKit adds around the columns, fit the narrowest window beside
+        // the widest sidebar. Anything wider scrolls sideways.
+        let table = DesignTokens.Window.mainMinWidth - DesignTokens.Sidebar.maxWidth - 48
+        let spacing: CGFloat = 80
+        XCTAssertLessThanOrEqual(VerifyFindingsColumn.allCases.map(\.width.ideal).reduce(0, +) + spacing, table)
+    }
+
+    /// The tooltip and VoiceOver get the whole status, which the cell may wrap.
+    func testFindingsCellTextCarriesTheFullStatusAndDate() {
+        XCTAssertEqual(
+            VerifyCopy.statusText(kind: .changed, status: .corrupt),
+            "Changed. Content changed, date unchanged"
+        )
+        XCTAssertEqual(VerifyCopy.statusText(kind: .missing, status: .missing), "Missing", "never said twice")
+        XCTAssertEqual(VerifyCopy.dateLines(nil), ["Never"])
+        XCTAssertEqual(VerifyCopy.dateLines(Date(timeIntervalSince1970: 1_800_000_000)).count, 2)
+    }
+
+    // MARK: Whole file names (chronoframe-planning#147)
+
+    /// The name gets its own line, so it never wraps inside the extension; the folder
+    /// goes underneath.
+    func testFindingsFileCellPutsTheNameOnItsOwnLine() {
+        let nested = VerifyCopy.fileLines("2024/06/2024-06-14_003.JPG")
+        XCTAssertEqual(nested.name, "2024-06-14_003.JPG")
+        XCTAssertEqual(nested.folder, "2024/06")
+
+        let topLevel = VerifyCopy.fileLines("IMG_0001.HEIC")
+        XCTAssertEqual(topLevel.name, "IMG_0001.HEIC")
+        XCTAssertNil(topLevel.folder)
+    }
+
+    /// An organized library's names fit the File column even at its narrowest.
+    func testFindingsFileColumnHoldsAnOrganizedFileNameOnOneLine() {
+        let body = NSFont.systemFont(ofSize: DesignTokens.Typography.TypeStyle.body.baseSize)
+        for name in ["2024-06-14_003.JPG", "2024-06-14_012.HEIC", "Unknown_001.HEIC"] {
+            XCTAssertEqual(lines(name, font: body, width: VerifyFindingsColumn.file.width.ideal - 8), 1, name)
+        }
+    }
+
+    /// A reason that only says the status again is left out of the cell, the tooltip
+    /// and VoiceOver.
+    func testFindingsStatusIsNeverSaidTwice() {
+        XCTAssertNil(VerifyCopy.reason(kind: .missing, status: .missing))
+        XCTAssertNil(VerifyCopy.reason(kind: .notTracked, status: .new))
+        XCTAssertEqual(VerifyCopy.reason(kind: .changed, status: .corrupt), "Content changed, date unchanged")
+        XCTAssertEqual(VerifyCopy.reason(kind: .couldNotCheck, status: .dataless), "Not downloaded from iCloud")
+        XCTAssertEqual(VerifyCopy.statusText(kind: .notTracked, status: .new), "Not tracked")
+    }
+
+    /// The summary line and the table column say "last checked" the same way in German.
+    func testGermanSaysLastCheckedOneWay() throws {
+        let german = try germanAppBundle()
+        let column = german.localizedString(forKey: VerifyCopy.lastVerifiedColumn, value: nil, table: nil)
+        let summary = german.localizedString(forKey: VerifyCopy.lastCheckedTemplate, value: nil, table: nil)
+        XCTAssertEqual(column, "Zuletzt geprüft")
+        XCTAssertEqual(summary, "Zuletzt geprüft: %@")
+    }
+
+    private func lines(_ text: String, font: NSFont, width: CGFloat) -> Int {
+        let line = NSLayoutManager().defaultLineHeight(for: font)
+        let height = (text as NSString).boundingRect(
+            with: NSSize(width: width, height: 1_000),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: font]
+        ).height
+        return Int((height / line).rounded())
     }
 
     private func assertFitsMainWindow(_ view: VerifyView, _ name: String, line: UInt = #line) {
@@ -336,6 +530,45 @@ final class VerifyViewTests: XCTestCase {
             XCTAssertEqual(row.foundAt, UITestVerifyFixture.firstFoundAt, row.relativePath)
         }
         XCTAssertTrue(VerifyView.offersStartTracking(canStartTracking: store.canStartTracking, phase: store.phase))
+    }
+
+    /// The table has no visible title, so VoiceOver needs a spoken one
+    /// (chronoframe-planning#150).
+    func testFindingsTableHasASpokenLabel() async throws {
+        // SwiftUI fills in accessibility values only while an assistive app is asking,
+        // and only for a window that is on screen (parked here outside every display).
+        let assistive = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
+        NSApplication.shared.accessibilitySetValue(true as NSNumber, forAttribute: assistive)
+        defer { NSApplication.shared.accessibilitySetValue(false as NSNumber, forAttribute: assistive) }
+
+        let appState = UITestAppStateFactory.make(scenario: .verifyFindings)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 1024, height: 740),
+            styleMask: [.titled], backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = NSHostingView(rootView: VerifyView(appState: appState))
+        window.orderFrontRegardless()
+        window.setFrameOrigin(NSPoint(x: -5000, y: -5000))
+
+        func table(in element: Any?, depth: Int = 0) -> NSTableView? {
+            if let found = element as? NSTableView { return found }
+            guard depth < 12, let element = element as? NSAccessibilityProtocol else { return nil }
+            return (element.accessibilityChildren() ?? []).lazy.compactMap { table(in: $0, depth: depth + 1) }.first
+        }
+        var found: NSTableView?
+        _ = await waitForCondition(timeoutNanoseconds: 5_000_000_000) {
+            window.layoutIfNeeded()
+            found = table(in: window.contentView)
+            return found?.accessibilityIdentifier() == AccessibilityIdentifiers.Verify.findingsTable
+        }
+        let findings = found
+        try XCTSkipUnless(
+            findings?.accessibilityIdentifier() == AccessibilityIdentifiers.Verify.findingsTable,
+            "SwiftUI publishes no accessibility values in this session"
+        )
+        XCTAssertEqual(findings?.accessibilityLabel(), AppLocalization.string(VerifyCopy.findingsTableLabel))
     }
     #endif
 

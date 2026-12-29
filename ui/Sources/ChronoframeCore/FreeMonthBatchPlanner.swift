@@ -71,7 +71,8 @@ public enum FreeMonthBatchPlanner {
     /// with every companion that names it. The whole month when it is within
     /// `limit`; otherwise whole days in ascending order while the running total
     /// stays within `limit`; if the first day alone exceeds `limit`, owners of
-    /// that day in order while they fit.
+    /// that day in order while they fit. A shared RAW sequence and its sidecars
+    /// occupy one indivisible unit, even on a partial day (INV-37).
     public static func select(
         from result: DryRunPlanningResult,
         monthKey: String,
@@ -107,10 +108,15 @@ public enum FreeMonthBatchPlanner {
             }
 
             if taken.isEmpty, let firstDay = days.first {
+                // Use the actual planned stems. The allocator has already separated
+                // different days, extension collisions and unrelated names.
+                var groups = Dictionary(grouping: firstDay.units) { $0.destinationStem }
                 for unit in firstDay.units {
-                    guard running + unit.size <= limit else { break }
-                    taken.append(unit)
-                    running += unit.size
+                    guard let group = groups.removeValue(forKey: unit.destinationStem) else { continue }
+                    let size = group.reduce(0) { $0 + $1.size }
+                    guard running + size <= limit else { break }
+                    taken.append(contentsOf: group)
+                    running += size
                 }
             }
             chosen = taken
@@ -126,6 +132,9 @@ public enum FreeMonthBatchPlanner {
         let companions: [PlannedTransfer]
         let monthKey: String
         var size: Int { 1 + companions.count }
+        var destinationStem: String {
+            URL(fileURLWithPath: owner.destinationPath).deletingPathExtension().path
+        }
     }
 
     /// Every new, dated owner with the companions that name it.

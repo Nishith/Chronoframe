@@ -1,5 +1,5 @@
 #if canImport(ChronoframeAppCore)
-import ChronoframeAppCore
+@testable import ChronoframeAppCore
 #endif
 import Darwin
 import Dispatch
@@ -43,6 +43,13 @@ func waitForCondition(
     return condition()
 }
 
+/// A `UserDefaults` suite name that keeps its file in the temporary directory. A suite named
+/// without a path is written to the developer's real ~/Library/Preferences, even with
+/// `CFFIXED_USER_HOME` set, because cfprefsd does not read it.
+func temporaryDefaultsSuiteName(_ prefix: String) -> String {
+    NSTemporaryDirectory() + "\(prefix)-\(UUID().uuidString)"
+}
+
 @MainActor
 final class AppStateHarness {
     let suiteName: String
@@ -61,13 +68,22 @@ final class AppStateHarness {
     /// Staging parent of the Photos store `makeAppState` hands to AppState by
     /// default, so a launch refresh never reaches the real Application Support.
     let photosStagingParent: URL
+    /// Guardian and Verify state of the stores `makeAppState` hands to AppState,
+    /// so a check never writes into the real Application Support (#131).
+    let guardianStateParent: URL
 
-    init() {
+    /// `relaunching` reads the preferences another harness wrote, with blank
+    /// stores and services, as after quitting and reopening the app.
+    init(relaunching previous: AppStateHarness? = nil) {
         photosStagingParent = FileManager.default.temporaryDirectory
             .appendingPathComponent("appstate-harness-photos-\(UUID().uuidString)", isDirectory: true)
-        suiteName = "AppStateTests-\(UUID().uuidString)"
+        guardianStateParent = FileManager.default.temporaryDirectory
+            .appendingPathComponent("appstate-harness-guardian-\(UUID().uuidString)", isDirectory: true)
+        suiteName = previous?.suiteName ?? temporaryDefaultsSuiteName("AppStateTests")
         defaults = UserDefaults(suiteName: suiteName)!
-        defaults.removePersistentDomain(forName: suiteName)
+        if previous == nil {
+            defaults.removePersistentDomain(forName: suiteName)
+        }
 
         preferencesStore = PreferencesStore(defaults: defaults)
         setupStore = SetupStore()
@@ -105,16 +121,44 @@ final class AppStateHarness {
 
     deinit {
         try? FileManager.default.removeItem(at: photosStagingParent)
+        try? FileManager.default.removeItem(at: guardianStateParent)
+    }
+
+    func guardianStateDirectory() -> @Sendable (GuardianLibraryIdentity) -> URL {
+        let parent = guardianStateParent
+        return { parent.appendingPathComponent($0.libraryUUID, isDirectory: true) }
+    }
+
+    func makeGuardianStore(engine: (any GuardianEngine)? = nil) -> GuardianStore {
+        GuardianStore(
+            engine: engine ?? SwiftGuardianEngine(stateDirectoryProvider: guardianStateDirectory()),
+            schedulePersistence: AppTestSchedulePersistence()
+        )
+    }
+
+    func makeVerifyStore() -> GuardianVerifyStore {
+        GuardianVerifyStore(
+            engine: SwiftGuardianVerifyEngine(
+                probe: GuardianLibraryProbe(),
+                receiptReader: GuardianVerifyReceiptReader(),
+                clock: { Date() },
+                stateDirectory: guardianStateDirectory()
+            ),
+            schedulePersistence: GuardianVerifyFileSchedulePersistence(stateDirectory: guardianStateDirectory())
+        )
     }
 
     func makeAppState(
         photosImportStore: PhotosImportStore? = nil,
         watchedSourcesStore: WatchedSourcesStore? = nil,
         guardianStore: GuardianStore? = nil,
+        deduplicateSessionStore: DeduplicateSessionStore? = nil,
+        verifyStore: GuardianVerifyStore? = nil,
         performInitialBootstrap: Bool = true,
         restoreBookmarksDuringBootstrap: Bool = true,
         entitlementStore: EntitlementStore? = nil,
         volumeClassifier: NASVolumeClassifier = AppStateHarness.localClassifier,
+        droppedItemStager: DroppedItemStager = DroppedItemStager(),
         showSettingsWindowAction: @escaping @MainActor () -> Void = {}
     ) -> AppState {
         AppState(
@@ -123,7 +167,7 @@ final class AppStateHarness {
             runLogStore: self.runLogStore,
             historyStore: self.historyStore,
             runSessionStore: self.runSessionStore,
-            deduplicateSessionStore: self.deduplicateSessionStore,
+            deduplicateSessionStore: deduplicateSessionStore ?? self.deduplicateSessionStore,
             watchedSourcesStore: watchedSourcesStore,
             photosImportStore: photosImportStore ?? PhotosImportStore(
                 access: AppStatePhotosAccessStub(),
@@ -131,10 +175,12 @@ final class AppStateHarness {
                 exporter: AppStatePhotosExporterStub(),
                 stagingParentURL: photosStagingParent
             ),
-            guardianStore: guardianStore,
+            guardianStore: guardianStore ?? makeGuardianStore(),
+            verifyStore: verifyStore ?? makeVerifyStore(),
             folderAccessService: self.folderAccessService,
             finderService: self.finderService,
             profilesRepository: self.repository,
+            droppedItemStager: droppedItemStager,
             performInitialBootstrap: performInitialBootstrap,
             restoreBookmarksDuringBootstrap: restoreBookmarksDuringBootstrap,
             entitlementStore: entitlementStore,
@@ -164,6 +210,19 @@ final class AppStateHarness {
             flags: 0,
             fileSystemID: 2
         )
+    }
+}
+
+final class AppTestSchedulePersistence: GuardianSchedulePersisting, @unchecked Sendable {
+    private let lock = NSLock()
+    private var states: [String: GuardianScheduleState] = [:]
+
+    func load(for identity: GuardianLibraryIdentity) -> GuardianScheduleState {
+        lock.withLock { states[identity.libraryUUID] ?? GuardianScheduleState() }
+    }
+
+    func save(_ state: GuardianScheduleState, for identity: GuardianLibraryIdentity) {
+        lock.withLock { states[identity.libraryUUID] = state }
     }
 }
 

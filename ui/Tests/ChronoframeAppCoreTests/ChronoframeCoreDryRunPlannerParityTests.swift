@@ -186,6 +186,81 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
         XCTAssertEqual(reviewItem.issues, [])
     }
 
+    // MARK: - Event folders of a several-folder source (chronoframe-planning#139)
+
+    /// Destinations below the destination root, keyed by the source file's name.
+    private func eventDestinations(
+        sourceRoot: URL,
+        name: String
+    ) throws -> [String: String] {
+        let destinationRoot = temporaryDirectoryURL.appendingPathComponent("\(name)-dest", isDirectory: true)
+        try FileManager.default.createDirectory(at: destinationRoot, withIntermediateDirectories: true)
+        let result = try DryRunPlanner(
+            dateResolver: FileDateResolver(metadataReader: NoDateMetadataReader())
+        ).plan(sourceRoot: sourceRoot, destinationRoot: destinationRoot, folderStructure: .yyyyMonEvent)
+        return Dictionary(uniqueKeysWithValues: result.copyJobs.map {
+            (
+                URL(fileURLWithPath: $0.sourcePath).lastPathComponent,
+                String(URL(fileURLWithPath: $0.destinationPath).deletingLastPathComponent().path
+                    .dropFirst(destinationRoot.path.count + 1))
+            )
+        })
+    }
+
+    private func stage(_ items: [URL], name: String) throws -> URL {
+        let staging = temporaryDirectoryURL.appendingPathComponent("\(name)-staging", isDirectory: true)
+        try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+        let entries: [[String: Any]] = items.map { ["path": $0.path, "isDirectory": $0.pathExtension.isEmpty] }
+        try JSONSerialization.data(withJSONObject: ["items": entries, "allowsExternalItems": true])
+            .write(to: staging.appendingPathComponent(".chronoframe_drop_manifest.json"))
+        return staging
+    }
+
+    func testChosenFoldersOfASeveralFolderSourceAreNotEventFolders() throws {
+        let cardA = temporaryDirectoryURL.appendingPathComponent("chosen/A", isDirectory: true)
+        let cardB = temporaryDirectoryURL.appendingPathComponent("chosen/B", isDirectory: true)
+        let loose = temporaryDirectoryURL.appendingPathComponent("chosen/Desktop/IMG_20240604_101010.jpg")
+        try writeMediaFile(at: cardA.appendingPathComponent("IMG_20240601_101010.jpg"), contents: "a")
+        try writeMediaFile(at: cardA.appendingPathComponent("Birthday/IMG_20240602_101010.jpg"), contents: "a-event")
+        try writeMediaFile(at: cardB.appendingPathComponent("IMG_20240603_101010.jpg"), contents: "b")
+        try writeMediaFile(at: loose, contents: "loose")
+
+        let several = try eventDestinations(
+            sourceRoot: stage([cardA, cardB, loose], name: "several"), name: "several"
+        )
+        XCTAssertEqual(several, [
+            "IMG_20240601_101010.jpg": "2024/Jun",
+            "IMG_20240602_101010.jpg": "2024/Jun/Birthday",
+            "IMG_20240603_101010.jpg": "2024/Jun",
+            "IMG_20240604_101010.jpg": "2024/Jun",
+        ])
+
+        // The same folder on its own files the same way.
+        XCTAssertEqual(try eventDestinations(sourceRoot: cardA, name: "single"), [
+            "IMG_20240601_101010.jpg": "2024/Jun",
+            "IMG_20240602_101010.jpg": "2024/Jun/Birthday",
+        ])
+    }
+
+    func testTakeoutYearFoldersAreNotEventFolders() throws {
+        let takeout = temporaryDirectoryURL.appendingPathComponent("Takeout/Google Photos", isDirectory: true)
+        try writeMediaFile(at: takeout.appendingPathComponent("Photos from 2019/IMG_20190601_101010.jpg"), contents: "en")
+        try writeMediaFile(at: takeout.appendingPathComponent("Fotos von 2018/IMG_20180601_101010.jpg"), contents: "de")
+        try writeMediaFile(at: takeout.appendingPathComponent("Summer Trip/IMG_20190602_101010.jpg"), contents: "album")
+        let other = temporaryDirectoryURL.appendingPathComponent("Other", isDirectory: true)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+
+        let expected = [
+            "IMG_20190601_101010.jpg": "2019/Jun",
+            "IMG_20180601_101010.jpg": "2018/Jun",
+            "IMG_20190602_101010.jpg": "2019/Jun/Summer Trip",
+        ]
+        XCTAssertEqual(try eventDestinations(sourceRoot: takeout, name: "takeout"), expected)
+        XCTAssertEqual(
+            try eventDestinations(sourceRoot: stage([takeout, other], name: "takeout2"), name: "takeout2"), expected
+        )
+    }
+
     func testPlannerFlagsConflictAndCarriesAlternativeWithoutChangingDestinationDate() throws {
         let sourceRoot = temporaryDirectoryURL.appendingPathComponent("conflict-source", isDirectory: true)
         let destinationRoot = temporaryDirectoryURL.appendingPathComponent("conflict-dest", isDirectory: true)

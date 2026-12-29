@@ -1268,7 +1268,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chronoframe could not read this revert receipt. Choose a different receipt or run a new transfer."
+            "value": "Chronoframe could not read this undo receipt. Choose a different receipt or run a new transfer."
           }
         },
         "es": {
@@ -1374,7 +1374,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chronoframe could not remove this copied file during revert, so it was left in place. File: %@."
+            "value": "Chronoframe could not remove this copied file during undo, so it was left in place. File: %@."
           }
         },
         "es": {
@@ -3181,6 +3181,23 @@
         }
       }
     },
+    "The dates shown may be out of date, so nothing was changed. Rebuild the preview, then fix the camera clock.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die angezeigten Aufnahmedaten sind möglicherweise veraltet, daher wurde nichts geändert. Erstelle die Vorschau neu und korrigiere dann die Kamerauhr."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The dates shown may be out of date, so nothing was changed. Rebuild the preview, then fix the camera clock."
+          }
+        }
+      }
+    },
     "The NAS became unavailable while Chronoframe was reading this file.": {
       "extractionState": "manual",
       "localizations": {
@@ -3194,6 +3211,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Das NAS war nicht mehr erreichbar, während Chronoframe diese Datei las."
+          }
+        }
+      }
+    },
+    "The earlier copy points outside this destination or a folder can’t be opened safely. Check the destination and choose Start Over to rebuild the plan. Your originals are unchanged.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The earlier copy points outside this destination or a folder can’t be opened safely. Check the destination and choose Start Over to rebuild the plan. Your originals are unchanged."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der frühere Kopiervorgang verweist auf einen Ort außerhalb dieses Ziels oder ein Ordner lässt sich nicht sicher öffnen. Prüfe das Ziel und wähle „Neu beginnen“, um den Plan neu zu erstellen. Deine Originale sind unverändert."
           }
         }
       }
@@ -3327,7 +3361,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The selected revert receipt could not be found. It may have been moved or deleted. Receipt: %@."
+            "value": "The selected undo receipt could not be found. It may have been moved or deleted. Receipt: %@."
           }
         },
         "es": {
@@ -5837,7 +5871,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Revert is not supported by this engine."
+            "value": "Undo is not supported by this engine."
           }
         },
         "de": {
@@ -6525,7 +6559,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nothing to revert"
+            "value": "Nothing to undo"
           }
         },
         "de": {
@@ -6541,7 +6575,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Revert complete"
+            "value": "Undo complete"
           }
         },
         "de": {
@@ -7198,6 +7232,70 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$lld von %2$lld %3$@ übrig"
+          }
+        }
+      }
+    },
+    "%lld of %lld duplicate left": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld of %lld duplicate left"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld von %2$lld Duplikat übrig"
+          }
+        }
+      }
+    },
+    "%lld of %lld duplicates left": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld of %lld duplicates left"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld von %2$lld Duplikaten übrig"
+          }
+        }
+      }
+    },
+    "%lld of %lld file left": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld of %lld file left"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld von %2$lld Datei übrig"
+          }
+        }
+      }
+    },
+    "%lld of %lld files left": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld of %lld files left"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld von %2$lld Dateien übrig"
           }
         }
       }

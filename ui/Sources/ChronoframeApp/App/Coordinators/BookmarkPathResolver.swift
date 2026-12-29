@@ -15,6 +15,15 @@ final class BookmarkPathResolver {
     /// a run acquires its own per-run scope. Replaced wholesale on each
     /// restore; the superseded token stops access when it deinitializes.
     private var restoredPathAccess: SecurityScopedFolderAccess?
+    /// The saved paths `restoredPathAccess` was opened for.
+    private var restoredPaths: [String] = []
+
+    /// The session's access and the saved paths it was asked for, so work that
+    /// outlives a change to the list can hold on to it. A path listed here may
+    /// still be closed (its bookmark did not start), so check that it opens.
+    var sessionAccess: (access: SecurityScopedFolderAccess, paths: [String])? {
+        restoredPathAccess.map { ($0, restoredPaths) }
+    }
 
     /// Saved paths of folders found in the Trash during the current restore
     /// pass, for the one message that names them (chronoframe-planning#104).
@@ -53,6 +62,11 @@ final class BookmarkPathResolver {
         return true
     }
 
+    /// The folder is back where it was saved, or was removed from the list.
+    func forgetTrashed(path: String) {
+        trashedFolderPaths.removeAll { $0 == path }
+    }
+
     init(
         preferencesStore: PreferencesStore,
         folderAccessService: any FolderAccessServicing
@@ -74,32 +88,6 @@ final class BookmarkPathResolver {
         "\(Self.sourceItemKeyPrefix)\(index)"
     }
 
-    /// Writes bookmarks for `urls` under indexes 0..<n and removes every other
-    /// `manual.sourceItem.*` key, so a shorter list leaves nothing behind.
-    func persistSourceItemBookmarks(for urls: [URL]) async {
-        for url in urls {
-            trashedFolderPaths.removeAll { $0 == url.path }
-        }
-        let service = folderAccessService
-        for (index, url) in urls.enumerated() {
-            let key = sourceItemBookmarkKey(index: index)
-            let bookmark = await Task.detached(priority: .userInitiated) {
-                try? service.makeBookmark(for: url, key: key)
-            }.value
-            if let bookmark {
-                preferencesStore.storeBookmark(bookmark)
-            } else {
-                // Never leave an older bookmark under an index it no longer describes.
-                preferencesStore.removeBookmark(for: key)
-            }
-        }
-        let wanted = Set(urls.indices.map { sourceItemBookmarkKey(index: $0) })
-        for key in preferencesStore.bookmarkKeys(withPrefix: Self.sourceItemKeyPrefix) where !wanted.contains(key) {
-            preferencesStore.removeBookmark(for: key)
-        }
-        retainScopedAccess(forProfileName: nil)
-    }
-
     func sourceItemKeysInIndexOrder() -> [String] {
         preferencesStore.bookmarkKeys(withPrefix: Self.sourceItemKeyPrefix)
             .compactMap { key -> (index: Int, key: String)? in
@@ -117,9 +105,22 @@ final class BookmarkPathResolver {
         let bookmark = await Task.detached(priority: .userInitiated) {
             try? service.makeBookmark(for: url, key: key)
         }.value
-        guard let bookmark else { return }
-        preferencesStore.storeBookmark(bookmark)
-        retainScopedAccess(forProfileName: profileName)
+        if let bookmark {
+            preferencesStore.storeBookmark(bookmark)
+        } else if preferencesStore.bookmark(for: key)?.path != url.path {
+            // Never leave another folder's bookmark under the key: it would
+            // bring that folder back at the next launch.
+            if role == .destination,
+               let saved = preferencesStore.bookmark(for: PreferencesStore.historyDestinationBookmarkKey(for: url.path)),
+               saved.path == url.path {
+                preferencesStore.storeBookmark(FolderBookmark(key: key, path: saved.path, data: saved.data))
+            } else {
+                preferencesStore.removeBookmark(for: key)
+            }
+        }
+        // The folder just chosen is mounted; the other saved ones may be on a
+        // share that isn't, and this must not mount it.
+        retainScopedAccess(forProfileName: profileName, mounting: .never)
     }
 
     func removeBookmark(for role: FolderRole, profileName: String?) {
@@ -127,24 +128,10 @@ final class BookmarkPathResolver {
     }
 
     /// `mounting: .never` on launch, so an unmounted share cannot stall it (CF-25).
+    /// Restores the destination and opens session access to the saved folders.
+    /// The source folders are restored by `SetupCoordinator`, from one list.
     func restoreManualPaths(into setupStore: SetupStore, mounting: BookmarkMounting = .allowed) {
-        setupStore.sourcePath = preferencesStore.lastManualSourcePath
         setupStore.destinationPath = preferencesStore.lastManualDestinationPath
-        setupStore.sourceURL = preferencesStore.lastManualSourcePath.isEmpty ? nil : URL(fileURLWithPath: preferencesStore.lastManualSourcePath)
-
-        switch resolveBookmarkOutcome(for: .source, profileName: nil, mounting: mounting) {
-        case let .resolved(sourceURL):
-            setupStore.sourcePath = sourceURL.path
-            setupStore.sourceURL = sourceURL
-            preferencesStore.lastManualSourcePath = sourceURL.path
-        case .movedToTrash:
-            // A thrown-away folder must not stay chosen: a copy could read from it.
-            setupStore.sourcePath = ""
-            setupStore.sourceURL = nil
-            preferencesStore.lastManualSourcePath = ""
-        case .unresolved:
-            break
-        }
 
         switch resolveBookmarkOutcome(for: .destination, profileName: nil, mounting: mounting) {
         case let .resolved(destinationURL):
@@ -189,14 +176,29 @@ final class BookmarkPathResolver {
         retainScopedAccess(forProfileName: profileName, mounting: mounting)
     }
 
+    /// Session access to the listed source folders and the manual destination,
+    /// after the list changed.
+    func retainManualScopedAccess(sources: [FolderBookmark], mounting: BookmarkMounting) {
+        let destination = preferencesStore.bookmark(for: bookmarkKey(for: .destination, profileName: nil))
+        let bookmarks = [destination].compactMap { $0 } + sources.filter { !$0.data.isEmpty }
+        retain(bookmarks, mounting: mounting)
+    }
+
+    private func retain(_ bookmarks: [FolderBookmark], mounting: BookmarkMounting) {
+        restoredPathAccess = bookmarks.isEmpty ? nil : folderAccessService.scopedAccess(for: bookmarks, mounting: mounting)
+        restoredPaths = bookmarks.map(\.path)
+    }
+
     private func retainScopedAccess(forProfileName profileName: String?, mounting: BookmarkMounting = .allowed) {
         let keys = [
             bookmarkKey(for: .source, profileName: profileName),
             bookmarkKey(for: .destination, profileName: profileName),
         ]
-        var bookmarks = keys.compactMap { preferencesStore.bookmark(for: $0) }
+        var bookmarks = keys.compactMap { preferencesStore.bookmark(for: $0) }.filter { !$0.data.isEmpty }
         if profileName == nil {
-            bookmarks += sourceItemKeysInIndexOrder().compactMap { preferencesStore.bookmark(for: $0) }
+            bookmarks += sourceItemKeysInIndexOrder()
+                .compactMap { preferencesStore.bookmark(for: $0) }
+                .filter { !$0.data.isEmpty }
         }
 
         // When profile-specific bookmarks are absent or partial (e.g. a profile
@@ -209,10 +211,12 @@ final class BookmarkPathResolver {
                 bookmarkKey(for: .source, profileName: nil),
                 bookmarkKey(for: .destination, profileName: nil),
             ]
-            bookmarks += manualKeys.compactMap { preferencesStore.bookmark(for: $0) }
+            bookmarks += manualKeys
+                .compactMap { preferencesStore.bookmark(for: $0) }
+                .filter { !$0.data.isEmpty }
         }
 
-        restoredPathAccess = bookmarks.isEmpty ? nil : folderAccessService.scopedAccess(for: bookmarks, mounting: mounting)
+        retain(bookmarks, mounting: mounting)
     }
 
     /// Bookmarks pointing under `/Volumes/` may fail to resolve simply because

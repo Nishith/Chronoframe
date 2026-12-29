@@ -54,6 +54,7 @@ struct AppCommands: Commands {
                 appState.refreshProfiles()
             }
             .keyboardShortcut("p", modifiers: [.command, .shift])
+            .disabled(runSessionStore.isRunning || runSessionStore.isCancelling)
         }
 
         CommandMenu("Organize") {
@@ -63,23 +64,18 @@ struct AppCommands: Commands {
             // also the Deduplicate scan/commit shortcut, and a main-menu key
             // equivalent would otherwise win and launch an organize Transfer.
             Button(LocalizedStringKey(Self.previewCommandTitle)) {
-                Task { await appState.startPreview() }
+                let fromSetup = appState.organizeSubSelection == .setup
+                Task { await appState.startPreview(fromSetup: fromSetup) }
             }
             .keyboardShortcut("r", modifiers: [.command])
-            .disabled(!isOrganizeSelected || !canStartRun || runSessionStore.isRunning)
+            .disabled(!isOrganizeSelected || runSessionStore.isRunning
+                || !(appState.organizeSubSelection == .setup ? appState.canStartSetupRun : appState.canStartRun))
 
             Button(LocalizedStringKey(Self.startCopyingCommandTitle)) {
                 Task { await appState.startTransfer() }
             }
             .keyboardShortcut(.return, modifiers: [.command])
-            .disabled(!Self.canStartCopyingCommand(
-                isOrganizeSelected: isOrganizeSelected,
-                canStartRun: canStartRun,
-                runStatus: runSessionStore.status,
-                isRunning: runSessionStore.isRunning,
-                isCancelling: runSessionStore.isCancelling,
-                previewIsStale: previewReviewStore.isStale || previewReviewStore.hasPendingWrites
-            ))
+            .disabled(!Self.canStartCopyingCommand(for: appState))
 
             Divider()
 
@@ -134,30 +130,41 @@ struct AppCommands: Commands {
         }
     }
 
+    /// The menu observes every store read here.
+    static func canStartCopyingCommand(for appState: AppState) -> Bool {
+        canStartCopyingCommand(
+            isOrganizeSelected: appState.selection == .organize,
+            canStartRun: appState.canStartRun,
+            runStatus: appState.runSessionStore.status,
+            isRunning: appState.runSessionStore.isRunning,
+            isCancelling: appState.runSessionStore.isCancelling,
+            previewIsStale: appState.previewReviewStore.isStale || appState.previewReviewStore.hasPendingWrites,
+            plannedCount: appState.runSessionStore.metrics.plannedCount
+        )
+    }
+
     static func canStartCopyingCommand(
         isOrganizeSelected: Bool,
         canStartRun: Bool,
         runStatus: RunStatus,
         isRunning: Bool,
         isCancelling: Bool,
-        previewIsStale: Bool
+        previewIsStale: Bool,
+        plannedCount: Int
     ) -> Bool {
         isOrganizeSelected
-            && canStartRun
             && !isRunning
             && !isCancelling
             && runStatus == .dryRunFinished
-            && !previewIsStale
+            && RunWorkspaceModel.canStartCopying(
+                plannedCount: plannedCount, canStartRun: canStartRun, previewIsStale: previewIsStale
+            )
     }
 
     /// Organize → Stop must always stop the Organize run even when the user
     /// is currently viewing Deduplicate, Verify, or another sidebar tab (CF-47).
     static func stopOrganizeRun(for appState: AppState) {
         appState.cancelOrganizeRun()
-    }
-
-    private var canStartRun: Bool {
-        setupStore.usingProfile || (!setupStore.sourcePath.isEmpty && !setupStore.destinationPath.isEmpty)
     }
 
     private var isOrganizeSelected: Bool {

@@ -258,7 +258,7 @@ public enum DeduplicatePairDetector {
 
     /// Canonical NFC, lowercased key for grouping sidecar ownership across
     /// case-insensitive volumes (APFS default) and mixed-case inputs (INV-14).
-    static func canonicalSidecarKey(for path: String) -> String {
+    public static func canonicalSidecarKey(for path: String) -> String {
         URL(fileURLWithPath: path)
             .standardizedFileURL
             .path

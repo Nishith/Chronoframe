@@ -274,7 +274,7 @@ struct GuidedSetupView: View {
         switch sourceKind {
         case .folder:
             Task {
-                await appState.startPreview()
+                await appState.startPreview(fromSetup: true)
                 isStarting = false
             }
         case .applePhotos:

@@ -157,6 +157,104 @@ public final class HistoryStore: ObservableObject {
         )
     }
 
+    /// The records that can be used as a source again. `transferredSources`
+    /// also counts files that belong to no chosen folder.
+    public var reusableSources: [TransferredSourceRecord] {
+        transferredSources.filter(\.isReusableFolder)
+    }
+
+    /// Records a copy from several folders or dropped items, which were staged
+    /// together. The staging folder is never recorded: each chosen folder is,
+    /// with the files the Copy Summary lists as copied from inside it, and any
+    /// other copied file is counted without a folder.
+    public func recordStagedTransfer(
+        chosenItems: [String],
+        outcomeRecordPath: String?,
+        destinationRoot: String,
+        copiedCount: Int
+    ) async {
+        let trimmedDest = destinationRoot.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedDest.isEmpty else { return }
+        let scope = destinationScopeProvider?(trimmedDest)
+        defer { scope?.close() }
+
+        let log = self.transferredSourcesLog
+        let records = await Task.detached(priority: .userInitiated) { () -> [TransferredSourceRecord] in
+            let counts = Self.stagedCounts(
+                chosenItems: chosenItems,
+                outcomeRecordPath: outcomeRecordPath,
+                copiedCount: copiedCount
+            )
+            return log.recordTransfers(
+                counts.map { (sourcePath: $0.path, copiedCount: $0.count) },
+                destinationRoot: trimmedDest
+            )
+        }.value
+
+        if self.destinationRoot == trimmedDest {
+            transferredSources = records
+        }
+    }
+
+    /// How many copied files each chosen folder holds. The counts add up to
+    /// `copiedCount`, so the archived total is right even without a readable
+    /// Copy Summary.
+    nonisolated private static func stagedCounts(
+        chosenItems: [String],
+        outcomeRecordPath: String?,
+        copiedCount: Int
+    ) -> [(path: String, count: Int)] {
+        func normalized(_ path: String) -> String {
+            URL(fileURLWithPath: path).standardizedFileURL.path.precomposedStringWithCanonicalMapping
+        }
+        func resolvedNormalized(_ path: String) -> String {
+            URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path.precomposedStringWithCanonicalMapping
+        }
+
+        // Build candidate prefix pairs once for chosenItems (zero per-file disk I/O
+        // while scanning outcome items, and still matches folders whose drive
+        // disconnected or whose source scope is no longer open).
+        let candidatePrefixes: [[String]] = chosenItems.map { path in
+            let raw = normalized(path)
+            let resolved = resolvedNormalized(path)
+            return raw == resolved ? [raw + "/"] : [raw + "/", resolved + "/"]
+        }
+        var found = [Int](repeating: 0, count: chosenItems.count)
+        if let outcomeRecordPath,
+           let record = try? RunOutcomeRecordIO.read(at: URL(fileURLWithPath: outcomeRecordPath)) {
+            for item in record.items where item.outcome == .copiedVerified {
+                let itemPath = normalized(item.sourcePath)
+                if let index = candidatePrefixes.firstIndex(where: { prefixes in
+                    prefixes.contains(where: { itemPath.hasPrefix($0) })
+                }) {
+                    found[index] += 1
+                }
+            }
+        }
+
+        var remaining = max(0, copiedCount)
+        var counts: [(path: String, count: Int)] = []
+        for (index, chosen) in chosenItems.enumerated() {
+            let number = found[index]
+            let isFolder: Bool
+            if number > 0 {
+                // At least one copied file lived beneath `chosen/`, so `chosen` is a folder.
+                isFolder = true
+            } else {
+                var isDirectory: ObjCBool = false
+                isFolder = FileManager.default.fileExists(atPath: chosen, isDirectory: &isDirectory) && isDirectory.boolValue
+            }
+            guard isFolder else { continue }
+            let count = min(number, remaining)
+            remaining -= count
+            counts.append((chosen, count))
+        }
+        if remaining > 0 {
+            counts.append((TransferredSourceRecord.unlistedSourcePath, remaining))
+        }
+        return counts
+    }
+
     /// Removes a source-path record from the per-destination log and updates the list.
     public func removeTransferredSource(_ record: TransferredSourceRecord) {
         let trimmedDest = destinationRoot.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -189,6 +287,7 @@ public final class HistoryStore: ObservableObject {
 
         do {
             try trashItem(url)
+            trashRestoreRecord(of: entry)
             if let index = entries.firstIndex(where: { $0.id == entry.id }) {
                 entries.remove(at: index)
                 #if canImport(CoreSpotlight)
@@ -201,6 +300,16 @@ public final class HistoryStore: ObservableObject {
                 details: error.localizedDescription
             )
         }
+    }
+
+    /// A cleanup's restore record says nothing without its receipt, so it follows
+    /// the receipt to the Trash. Call only once the receipt has gone. Best effort:
+    /// a record left behind is read by nothing.
+    private func trashRestoreRecord(of entry: RunHistoryEntry) {
+        guard entry.kind == .dedupeAuditReceipt else { return }
+        let record = DeduplicateRestoreRecord.url(for: URL(fileURLWithPath: entry.path))
+        guard FileManager.default.fileExists(atPath: record.path) else { return }
+        try? trashItem(record)
     }
 
     /// Moves all artifact files to the Trash and clears the in-memory list.
@@ -220,6 +329,7 @@ public final class HistoryStore: ObservableObject {
 
             do {
                 try trashItem(url)
+                trashRestoreRecord(of: entry)
                 removedIDs.insert(entry.id)
             } catch {
                 failedCount += 1

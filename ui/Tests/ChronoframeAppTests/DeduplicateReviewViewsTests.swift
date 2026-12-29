@@ -18,6 +18,7 @@ final class DeduplicateReviewViewsTests: XCTestCase {
             focusClusterID: nil,
             restoredDecisionCount: 4,
             droppedDecisionCount: 1,
+            unduplicatedDecisionCount: 0,
             restoredGroupCount: 2,
             changedGroupCount: 1,
             settingsChanged: true,
@@ -248,7 +249,7 @@ final class DeduplicateReviewViewsTests: XCTestCase {
         let engine = MockDeduplicateEngine()
         engine.clustersToEmit = clusters
         engine.summary = DeduplicateSummary(scanSnapshot: DeduplicateScanSnapshot(identitiesByPath: identities))
-        let suiteName = "DeduplicateReviewViewsTests-\(UUID().uuidString)"
+        let suiteName = temporaryDefaultsSuiteName("DeduplicateReviewViewsTests")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defaults.removePersistentDomain(forName: suiteName)
         let snapshotDirectory = FileManager.default.temporaryDirectory
@@ -291,6 +292,30 @@ final class DeduplicateReviewViewsTests: XCTestCase {
         XCTAssertEqual(scope(.nearlyIdentical), [nearlyOne.id, nearlyTwo.id], "Reviewed groups are left out, order is kept")
         XCTAssertEqual(scope(.lookAtEach), [lookOne.id])
         XCTAssertEqual(scope(.identical), [identical.id])
+    }
+
+    func testQuickReviewReclaimableCountsOnlyAcceptedGroups() async throws {
+        let first = laneCluster("first", lane: .nearlyIdentical)
+        let second = laneCluster("second", lane: .nearlyIdentical, deletes: 2)
+        let store = try await scannedStore([first, second])
+
+        XCTAssertEqual(QuickReviewScope.reclaimableBytes(in: store), 0, "Nothing accepted, nothing to reclaim")
+
+        store.acceptSuggestionsForCluster(first)
+        XCTAssertEqual(QuickReviewScope.reclaimableBytes(in: store), 100)
+        XCTAssertEqual(QuickReviewScope.reclaimableBytes(in: store), store.reviewedDeletionPlan().totalBytes)
+    }
+
+    /// Quick Review opens with nothing accepted; "Zero KB reclaimable" is not a figure worth showing.
+    func testQuickReviewShowsNoReclaimableFigureAtZero() {
+        XCTAssertNil(QuickReviewScope.reclaimableText(bytes: 0))
+        XCTAssertEqual(QuickReviewScope.reclaimableText(bytes: 8_000), "8 KB reclaimable")
+
+        let cluster = laneCluster("zero", lane: .nearlyIdentical)
+        XCTAssertFalse(
+            DeduplicateAccessibilityText.rapidTriageValue(cluster: cluster, reclaimableBytes: 0).contains("reclaimable"),
+            "VoiceOver hears the same as the header shows"
+        )
     }
 
     func testAcceptTheRestOnlyForNearlyIdenticalAfterFirstGroup() {

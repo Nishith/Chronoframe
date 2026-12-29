@@ -84,7 +84,7 @@ final class ModelAndServiceTests: XCTestCase {
         // or network mount that isn't currently available) falls back to home.
         XCTAssertEqual(
             FolderAccessService.initialPanelDirectoryURL(startingAt: "/Volumes/Photos/Large Library").path,
-            FileManager.default.homeDirectoryForCurrentUser.path
+            FolderAccessService.realHomeDirectoryURL().path
         )
     }
 
@@ -96,7 +96,7 @@ final class ModelAndServiceTests: XCTestCase {
         )
         XCTAssertEqual(
             FolderAccessService.initialPanelDirectoryURL(startingAt: "  ").path,
-            FileManager.default.homeDirectoryForCurrentUser.path
+            FolderAccessService.realHomeDirectoryURL().path
         )
     }
 
@@ -124,7 +124,7 @@ final class ModelAndServiceTests: XCTestCase {
 
     @MainActor
     func testFolderAccessServiceDoesNotProbeProtectedMediaLibraryPaths() {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let home = FolderAccessService.realHomeDirectoryURL().path
 
         XCTAssertEqual(
             FolderAccessService.initialPanelDirectoryURL(startingAt: "\(home)/Music/iTunes").path,
@@ -152,7 +152,7 @@ final class ModelAndServiceTests: XCTestCase {
 
     @MainActor
     func testOpeningAtProtectedMediaLibraryFallsBackToTheStartingPlace() throws {
-        let home = FileManager.default.homeDirectoryForCurrentUser
+        let home = FolderAccessService.realHomeDirectoryURL()
         let fallback = FolderAccessService.initialPanelDirectoryURL(startingAt: nil).path
         var checkedAnExistingLibrary = false
         for name in ["Music", "Movies"] {

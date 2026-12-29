@@ -13,8 +13,6 @@ struct PreviewReviewPanel: View {
     @State private var selectedItemPath: String? = nil
     @State private var quickLookURL: URL? = nil
     @State private var isShowingFixClock = false
-    /// What the last camera-clock apply or undo did, until the preview is rebuilt.
-    @State private var batchNotice: String? = nil
 
     private var reviewFilterPicker: some View {
         Picker("Review Filter", selection: $store.filter) {
@@ -40,7 +38,7 @@ struct PreviewReviewPanel: View {
                         }
                     }
 
-                    if let message = store.batchMessage ?? batchNotice {
+                    if let message = store.batchMessage ?? store.batchNotice.map(BatchClockCopy.noticeMessage) {
                         Text(verbatim: message)
                             .scaledFont(.label)
                             .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
@@ -127,14 +125,9 @@ struct PreviewReviewPanel: View {
                     items: store.items,
                     context: context,
                     store: store,
-                    openSourceScope: { appState.batchClockSourceAccess() }
-                ) { result in
-                    batchNotice = BatchClockCopy.appliedMessage(count: result.applied)
-                }
+                    openSourceScope: { await appState.batchClockSourceAccess() }
+                )
             }
-        }
-        .onChange(of: store.isStale) { _, isStale in
-            if !isStale { batchNotice = nil }
         }
     }
 
@@ -155,19 +148,22 @@ struct PreviewReviewPanel: View {
         } label: {
             Label("Rebuild Preview", systemImage: "arrow.triangle.2.circlepath")
         }
-        .disabled(!model.context.canStartRun)
+        .disabled(!appState.canStartRun)
 
         Button {
             isShowingFixClock = true
         } label: {
             Label("Fix Camera Clock…", systemImage: "clock.arrow.2.circlepath")
         }
-        .disabled(store.items.isEmpty || store.isLoading || appState.batchClockContext == nil)
+        .disabled(
+            store.items.isEmpty || store.isLoading || store.isBatchWorkPending
+                || store.rowsAreOutOfDate || appState.batchClockContext == nil
+        )
         .accessibilityIdentifier(AccessibilityIdentifiers.previewReviewFixClock)
 
         if store.lastBatch != nil {
             Button {
-                Task { await undoLastBatch() }
+                Task { _ = await store.undoLastBatch() }
             } label: {
                 Text("Undo Last Batch")
             }
@@ -180,17 +176,16 @@ struct PreviewReviewPanel: View {
         } label: {
             Label("Accept Visible Events", systemImage: "text.badge.checkmark")
         }
-        .disabled(!store.filteredItems.contains { $0.eventSuggestion?.suggestedName != nil })
+        .disabled(
+            store.rowsAreOutOfDate || store.isBatchWorkPending
+                || !store.filteredItems.contains { $0.eventSuggestion?.suggestedName != nil }
+        )
     }
 
-    private func undoLastBatch() async {
-        batchNotice = nil
-        guard let result = await store.undoLastBatch() else { return }
-        batchNotice = BatchClockCopy.undoMessage(
-            restored: result.restored,
-            removed: result.removed,
-            kept: result.keptBecauseChanged
-        )
+    /// The row editors wait while a camera-clock write is queued: the rows do not
+    /// show its result yet.
+    static func rowEditorsAreDisabled(rowsAreOutOfDate: Bool, isBatchWorkPending: Bool) -> Bool {
+        rowsAreOutOfDate || isBatchWorkPending
     }
 
     /// Resolves the text-field value for a row from the store's current item so
@@ -214,12 +209,22 @@ struct PreviewReviewPanel: View {
     }
 
     private var headerMessage: String {
-        if store.isStale {
+        Self.headerMessage(
+            rowsAreOutOfDate: store.rowsAreOutOfDate,
+            isStale: store.isStale,
+            needsAttentionCount: store.summary.needsAttentionCount
+        )
+    }
+
+    static func headerMessage(rowsAreOutOfDate: Bool, isStale: Bool, needsAttentionCount: Int) -> String {
+        if rowsAreOutOfDate {
+            return String(localized: "The dates shown may be out of date. Rebuild the preview to keep editing.", bundle: .module)
+        }
+        if isStale {
             return String(localized: "Your changes are saved. Rebuild the preview before copying.", bundle: .module)
         }
-        let summary = store.summary
-        if summary.needsAttentionCount > 0 {
-            return PluralPhrases.itemsNeedAttention(summary.needsAttentionCount)
+        if needsAttentionCount > 0 {
+            return PluralPhrases.itemsNeedAttention(needsAttentionCount)
         }
         return String(localized: "The plan is ready to inspect. Originals stay untouched.", bundle: .module)
     }
@@ -308,6 +313,10 @@ private struct PreviewReviewRow: View {
                         editorControls
                     }
                 }
+                .disabled(PreviewReviewPanel.rowEditorsAreDisabled(
+                    rowsAreOutOfDate: store.rowsAreOutOfDate,
+                    isBatchWorkPending: store.isBatchWorkPending
+                ))
             }
         }
         // Resync @State after Save. SwiftUI initialises @State only on

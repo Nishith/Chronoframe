@@ -358,34 +358,17 @@ final class DeduplicateStatusViewTests: XCTestCase {
         XCTAssertLessThan(middle, DesignTokens.DeduplicateLayout.compactClusterListMaxHeight)
     }
 
-    func testTrustSummaryCondensesOnlyInShortWindows() {
-        let threshold = DesignTokens.DeduplicateLayout.condensedTrustSummaryBelowHeight
-        // Minimum window (700pt) minus title bar: the cards would starve the preview.
-        XCTAssertTrue(DeduplicateReviewLayout.usesCondensedTrustSummary(forAvailableHeight: 648, mode: .wide))
-        XCTAssertTrue(DeduplicateReviewLayout.usesCondensedTrustSummary(forAvailableHeight: threshold - 1, mode: .wide))
-        XCTAssertFalse(DeduplicateReviewLayout.usesCondensedTrustSummary(forAvailableHeight: threshold, mode: .wide))
-        // Default window (820pt, about 768pt of review area): one line each, so the
-        // group list keeps its room (#302). The cards come back on a taller window.
-        XCTAssertTrue(DeduplicateReviewLayout.usesCondensedTrustSummary(forAvailableHeight: 768, mode: .wide))
-        XCTAssertFalse(DeduplicateReviewLayout.usesCondensedTrustSummary(forAvailableHeight: 900, mode: .wide))
-        XCTAssertEqual(threshold, 780)
-    }
-
-    func testCompactTrustSummaryDoesNotReturnToCardsWhilePreviewIsStillShort() {
-        // In compact width the group list takes 32% of the height, so the
-        // cards leave under 160pt of preview until the review area is about
-        // 780pt tall. The 720pt wide-layout cut-over must not apply here: one
-        // more point of height would swap ~175pt of preview for the cards.
-        let compactThreshold = DesignTokens.DeduplicateLayout.compactCondensedTrustSummaryBelowHeight
-        XCTAssertGreaterThan(compactThreshold, DesignTokens.DeduplicateLayout.condensedTrustSummaryBelowHeight)
-        for height: CGFloat in [648, 719, 720, 721, 768, compactThreshold - 1] {
-            XCTAssertTrue(
-                DeduplicateReviewLayout.usesCondensedTrustSummary(forAvailableHeight: height, mode: .compact),
-                "Compact layout should stay condensed at \(height)pt"
-            )
-        }
-        XCTAssertFalse(DeduplicateReviewLayout.usesCondensedTrustSummary(forAvailableHeight: compactThreshold, mode: .compact))
-        XCTAssertFalse(DeduplicateReviewLayout.usesCondensedTrustSummary(forAvailableHeight: 1_000, mode: .compact))
+    func testCompactPreviewFitsAShortRegionAndLeavesDetailsShowingInATallOne() {
+        // Short: the whole image, inside the padding.
+        XCTAssertEqual(DeduplicateDetailPreviewLayout.compactPreviewHeight(forRegionHeight: 160), 136)
+        // Too short for that: the floor, and the pane scrolls.
+        XCTAssertEqual(
+            DeduplicateDetailPreviewLayout.compactPreviewHeight(forRegionHeight: 40),
+            DeduplicateDetailPreviewLayout.minimumCompactPreviewHeight
+        )
+        // Tall: most of the region, with the file's details below it.
+        XCTAssertEqual(DeduplicateDetailPreviewLayout.compactPreviewHeight(forRegionHeight: 300), 200)
+        XCTAssertEqual(DeduplicateDetailPreviewLayout.compactPreviewHeight(forRegionHeight: 500), 300)
     }
 
     func testDetailPreviewResizeBoundsPreservePreviewSpace() {
@@ -412,6 +395,28 @@ final class DeduplicateStatusViewTests: XCTestCase {
         )
     }
 
+    /// The decision bar sits between the preview and the strip, so the strip's maximum
+    /// has to leave room for it as well as for the preview.
+    func testStripAtItsMaximumStillLeavesThePreviewBesideTheDecisionBar() {
+        for barHeight: CGFloat in [0, 48, 96] {
+            let paneHeight: CGFloat = 560
+            let shared = DeduplicateDetailPreviewLayout.heightSharedWithPreview(
+                paneHeight: paneHeight,
+                decisionBarHeight: barHeight
+            )
+            let strip = DeduplicateDetailPreviewLayout.clampedThumbnailStripHeight(1_000, availableHeight: shared)
+            let preview = paneHeight - barHeight - DeduplicateDetailPreviewLayout.resizeHandleHeight - strip
+            XCTAssertGreaterThanOrEqual(
+                preview + 0.5,
+                DeduplicateDetailPreviewLayout.minimumPreviewHeight,
+                "Decision bar of \(barHeight) points"
+            )
+        }
+        XCTAssertEqual(
+            DeduplicateDetailPreviewLayout.heightSharedWithPreview(paneHeight: 40, decisionBarHeight: 96), 0
+        )
+    }
+
     func testDetailPreviewThumbnailSizeGrowsWithStripHeight() {
         let compact = DeduplicateDetailPreviewLayout.thumbnailSize(forStripHeight: 126)
         let expanded = DeduplicateDetailPreviewLayout.thumbnailSize(forStripHeight: 260)
@@ -431,7 +436,7 @@ final class DeduplicateStatusViewTests: XCTestCase {
         ))
 
         XCTAssertEqual(copy.message, "Moved 3 files to Trash · 1 MB recoverable")
-        XCTAssertEqual(copy.warning, "1 item failed — see History for details.")
+        XCTAssertEqual(copy.warning, "1 item could not be moved to the Trash and was not deleted.")
     }
 
     func testRevertedStatusCopyKeepsPartialFailuresVisuallySeparate() {
@@ -444,7 +449,7 @@ final class DeduplicateStatusViewTests: XCTestCase {
         ))
 
         XCTAssertEqual(copy.message, "Restored 2 files · 1 MB returned to the destination")
-        XCTAssertEqual(copy.warning, "3 items could not be restored — see History for details.")
+        XCTAssertEqual(copy.warning, "3 items could not be restored and were left as they are.")
     }
 
     func testMatchReasonFormatterExplainsConfidenceReasonsWarningsAndKeepers() {

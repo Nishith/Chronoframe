@@ -33,7 +33,7 @@ Chronoframe always shows you a plan before it changes anything. Your source fold
 | Compare similar shots | Review near-duplicate photos, bursts, RAW+JPEG pairs, and Live Photos |
 | Fix a wrong camera clock | Shift or set the dates of a whole trip's photos in Review, see each old and new folder first, and undo the correction; your originals are never changed |
 | Change the library layout | Safely reorganize an existing destination into a new date structure |
-| Undo a supported run | Revert transfers, dedupe commits, and reorganize runs from History when their receipts still match |
+| Undo a supported run | Undo transfers, dedupe commits, and reorganize runs from History when their receipts still match |
 | Find where a photo went | Type an original file name in History to see where Chronoframe put it, which copy did it, and whether it is still there |
 | Recover after an interruption | Reconcile recorded work on relaunch, or show exactly when a drive or manual action is needed |
 
@@ -47,12 +47,12 @@ Chronoframe always shows you a plan before it changes anything. Your source fold
 - **The preview and commit agree.** Deduplicate executes the same immutable, content-verified plan shown in the commit summary.
 - **One operation at a time.** The app, CLI, and system integrations cannot mutate the same destination concurrently. This guard works on one Mac at a time; it does not coordinate two Macs using the same folder.
 - **Destinations on this Mac or an attached drive.** You can organize photos *from* a NAS, but Chronoframe won't organize *into* a folder on an SMB share, because macOS offers no rename there that refuses to replace an existing file. Deduplicate also refuses network folders, because putting files back from Trash there is unverified.
-- **Receipts are kept.** History records what happened so you can inspect, recover, or revert supported runs.
+- **Receipts are kept.** History records what happened so you can inspect, recover, or undo supported runs.
 - **Ambiguity stops the run.** Changed files, missing recovery evidence, and unavailable drives fail closed instead of being guessed away.
 
 ## Install
 
-[Download Chronoframe from the Mac App Store](https://apps.apple.com/us/app/chronoframe/id6771245052?mt=12). It is free to download: organize 500 files and move 100 duplicates to the Trash before you decide, cumulatively per Apple Account on each Mac. Scanning, previews, duplicate review, and History are free and unlimited, and revert is never gated. A one-time $14.99 US lifetime unlock removes the limits and includes Reorganize, with Family Sharing. No subscription, account, analytics, or uploads.
+[Download Chronoframe from the Mac App Store](https://apps.apple.com/us/app/chronoframe/id6771245052?mt=12). It is free to download: organize 500 files and move 100 duplicates to the Trash before you decide, cumulatively per Apple Account on each Mac. Scanning, previews, duplicate review, and History are free and unlimited, and undo is never gated. A one-time $14.99 US lifetime unlock removes the limits and includes Reorganize, with Family Sharing. No subscription, account, analytics, or uploads.
 
 When a plan is larger than what is left of the free allowance, the preview says so before you click anything. **Start Copying** is replaced by a free copy of one whole month of new photos and videos (the newest month that fits, or the first days of the newest month when none fits) and an **Unlock to Copy Everything** button. A free month never includes exact copies or files with no date, and nothing is copied until you review the listed files and confirm.
 
@@ -78,13 +78,13 @@ When you open Chronoframe with nothing set up, **Choose Folders** asks two quest
 
 ### Check your library's health
 
-The **Health** tab scans the destination on demand and surfaces cleanup opportunities — unknown dates, duplicates, interrupted work, structure drift, and revert safety — with a one-glance health score and shortcuts to act on each.
+The **Health** tab scans the destination on demand and surfaces cleanup opportunities — unknown dates, duplicates, interrupted work, structure drift, and undo records — with a one-glance health score and shortcuts to act on each.
 
 ### Review and undo from History
 
-The **History** tab keeps every run's reports and receipts. Reuse a past source, inspect logs, or open the **Undo Center** to revert a transfer, dedupe commit, or reorganize run when its files still match the receipt. Right after a copy, **Undo This Copy…** on the completion screen does the same hash-checked undo. If a run was interrupted, History distinguishes work that was recovered from work that needs a drive reconnected or manual attention.
+The **History** tab keeps every run's reports and receipts. Reuse a past source, inspect logs, or open the **Undo Center** to undo a transfer, dedupe commit, or reorganize run when its files still match the receipt. Right after a copy, **Undo This Copy…** on the completion screen does the same hash-checked undo. If a run was interrupted, History distinguishes work that was recovered from work that needs a drive reconnected or manual attention.
 
-![Receipts for safer undo. History with copies that can be reverted and a list of reports and receipts.](docs/screenshots/run-history.jpg)
+![Receipts for safer undo. History with copies that can be undone and a list of reports and receipts.](docs/screenshots/run-history.jpg)
 
 ## Deduplicate Photos and Videos
 

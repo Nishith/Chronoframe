@@ -1,5 +1,27 @@
 # Decisions
 
+## Remaining 2.1 issues, Organize (2026-12-29)
+
+- **Year / Month / Event folders (#139, approved 2026-12-28).** Each folder or loose file of a several-folder source is a source root of its own, so its name is never an event folder. A Takeout year folder ("Photos from 2019") is never an event folder either. That second rule also applies to a single chosen folder, so a Takeout export chosen alone now files under Year / Month instead of Year / Month / Photos from 2019. All other single-folder destinations are unchanged. An event name the person set still wins. The camera-clock sheet uses the same rule (INV-36).
+- **French and Dutch Takeout year folders (#144).** Add "Photos de" and "Foto_s van". The evidence is other people's reports about real exports, not an export checked here: French, one export whose largest folder is "Photos de 2011" ([home-cloud 612](https://github.com/ronan-develop/home-cloud/issues/612)); Dutch, three exports ([GPTH Neo 106](https://github.com/Xentraxx/GooglePhotosTakeoutHelper_Neo/issues/106), [GPTH Neo 110](https://github.com/Xentraxx/GooglePhotosTakeoutHelper_Neo/issues/110), [Ownpace 1048](https://github.com/Robbes/Ownpace/pull/1048)). No report of the Polish form was found, so it is not guessed. A generic "any words + year" rule was rejected: it would drop real albums such as "Thailand 2019".
+
+## 2.1 final testing (approved fixes, 2026-12-29)
+
+- **Reorganize and Undo (#154, #141).** Allow the selected root to be a link. Reorganize and its undo use held directory descriptors and refuse links below it, even on a local fallback. For a repeated Organize undo, resolve the deepest surviving ancestor before checking the boundary. Presence and hash checks still decide what may be deleted.
+- **Special files (#159).** Exclude non-regular entries from media discovery. Open files for hashing without blocking and check the open descriptor so a pipe cannot stall the scanner or look like an empty photo.
+- **Import previews (#97).** A rebuild or retry keeps the current import and its staging. An explicit preview of Setup’s folders or a change to the source list, source, destination or profile retires the pending import. Cancelling a picker preserves it.
+- **Camera clock (#145).** Check that every source opens after resolving any needed bookmarks without mounting a drive. Independent read access suffices when a bookmark fails. A timeout or unreadable source blocks correction.
+- **Verify (#163).** Recheck after tracking when findings remain or a receipt disagrees. A stopped refresh leaves the last check visible and prevents recording it twice. A clean first baseline avoids a second full scan.
+- **Deduplicate (#98).** Use the session’s protected-folder keeper rule for every badge and comparison. A focused non-keeper stays on the other side of the comparison.
+
+## 2.1 review fixes (proposal, 2026-12-28)
+
+- **Transfer and recovery.** Resolve the selected root once per operation. Use directory descriptors for the walk, temporary file, verification, installation and cleanup. Refuse a moved queue before reserving allowance. Start Over rebuilds the paths under the selected destination. Guessing a new prefix could misdirect a copy or invalidate its receipt.
+- **Cleanup.** Keep the legacy naming rules for interrupted transfers. Only a single-link regular file qualifies. Skip a matching directory and its contents.
+- **Deduplicate review.** Reuse the Keep defaults from local change `6e78581b`. Explicit acceptance of suggestions remains available. Exact-copy survivor checks are documented in D-DDP-129.
+- **Photos.** Require the final ready checkpoint before handing staging to Organize. A failed write leaves the previous checkpoint available for recovery.
+- **Partial free months.** Stop before a shared sequence that would exceed the allowance, including its companions. Preserve the planner's ordering and leave the group intact.
+
 ## Owner decisions on the 2.1 checklist, Section 1 (2026-12-12)
 
 The owner took every recommendation.

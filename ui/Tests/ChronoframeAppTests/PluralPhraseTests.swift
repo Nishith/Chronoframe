@@ -25,6 +25,10 @@ final class PluralPhraseTests: XCTestCase {
         XCTAssertEqual(PluralPhrases.copies(3), "3 copies")
         XCTAssertEqual(PluralPhrases.months(1), "1 month")
         XCTAssertEqual(PluralPhrases.months(12), "12 months")
+        XCTAssertEqual(PluralPhrases.days(1), "1 day")
+        XCTAssertEqual(PluralPhrases.days(29), "29 days")
+        XCTAssertEqual(PluralPhrases.years(1), "1 year")
+        XCTAssertEqual(PluralPhrases.years(2), "2 years")
         XCTAssertEqual(PluralPhrases.workers(1), "1 worker")
         XCTAssertEqual(PluralPhrases.workers(8), "8 workers")
     }
@@ -215,10 +219,18 @@ final class PluralPhraseTests: XCTestCase {
         let de = try germanAppBundle()
         XCTAssertEqual(PluralPhrases.frames(1, bundle: de), "1 Aufnahme")
         XCTAssertEqual(PluralPhrases.frames(5, bundle: de), "5 Aufnahmen")
-        XCTAssertEqual(PluralPhrases.copies(1, bundle: de), "1 Kopie")
-        XCTAssertEqual(PluralPhrases.copies(2, bundle: de), "2 Kopien")
+        // History counts copy operations, not copied files.
+        XCTAssertEqual(PluralPhrases.copies(1, bundle: de), "1 Kopiervorgang")
+        XCTAssertEqual(PluralPhrases.copies(2, bundle: de), "2 Kopiervorgänge")
+        // The words under "Since …" and on a folder's card.
+        XCTAssertEqual(AppLocalization.string("copy", bundle: de), "Kopiervorgang")
+        XCTAssertEqual(AppLocalization.string("copies", bundle: de), "Kopiervorgänge")
         XCTAssertEqual(PluralPhrases.months(1, bundle: de), "1 Monat")
         XCTAssertEqual(PluralPhrases.months(2, bundle: de), "2 Monate")
+        XCTAssertEqual(PluralPhrases.days(1, bundle: de), "1 Tag")
+        XCTAssertEqual(PluralPhrases.days(2, bundle: de), "2 Tage")
+        XCTAssertEqual(PluralPhrases.years(1, bundle: de), "1 Jahr")
+        XCTAssertEqual(PluralPhrases.years(2, bundle: de), "2 Jahre")
         XCTAssertEqual(PluralPhrases.workers(1, bundle: de), "1 Arbeits-Thread")
         XCTAssertEqual(PluralPhrases.workers(4, bundle: de), "4 Arbeits-Threads")
         XCTAssertEqual(
@@ -231,19 +243,19 @@ final class PluralPhraseTests: XCTestCase {
         )
         XCTAssertEqual(
             PluralPhrases.archiveOverview(frames: 1, copies: 1, bundle: de),
-            "Archivübersicht: 1 Aufnahme archiviert in 1 Kopie."
+            "Archivübersicht: 1 Aufnahme archiviert, 1 Kopiervorgang."
         )
         XCTAssertEqual(
             PluralPhrases.archiveOverview(frames: 5, copies: 3, bundle: de),
-            "Archivübersicht: 5 Aufnahmen archiviert in 3 Kopien."
+            "Archivübersicht: 5 Aufnahmen archiviert, 3 Kopiervorgänge."
         )
         XCTAssertEqual(
             PluralPhrases.timelineSelectedValue(month: "Apr 2021", countPhrase: PluralPhrases.copies(1, bundle: de), monthCount: 1, bundle: de),
-            "Ausgewählter Monat: Apr 2021, 1 Kopie. Die Zeitleiste umfasst 1 Monat."
+            "Ausgewählter Monat: Apr 2021, 1 Kopiervorgang. Die Zeitleiste umfasst 1 Monat."
         )
         XCTAssertEqual(
             PluralPhrases.timelineUnselectedValue(countPhrase: PluralPhrases.copies(2, bundle: de), monthCount: 3, bundle: de),
-            "Zeitleiste mit 2 Kopien in 3 Monaten. Keine Auswahl."
+            "Zeitleiste: 2 Kopiervorgänge in 3 Monaten. Keine Auswahl."
         )
         XCTAssertEqual(
             PluralPhrases.contactSheetShowing(1, bundle: de),

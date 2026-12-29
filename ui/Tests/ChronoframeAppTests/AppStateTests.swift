@@ -117,6 +117,8 @@ final class AppStateTests: XCTestCase {
                 stagingParentURL: harness.photosStagingParent
             ),
             mediaLookupStore: lookupStore,
+            guardianStore: harness.makeGuardianStore(),
+            verifyStore: harness.makeVerifyStore(),
             folderAccessService: harness.folderAccessService,
             finderService: harness.finderService,
             profilesRepository: harness.repository,
@@ -192,6 +194,93 @@ final class AppStateTests: XCTestCase {
         XCTAssertTrue(guided.historyStore.entries.isEmpty)
     }
 
+    /// The accessibility audit walks the UI tests' own `Scenario` enum, so a screen the app
+    /// can stage but that enum leaves out is never audited.
+    func testAccessibilityAuditListsEveryUITestScenario() throws {
+        let uiTests = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Xcode/UITests/ChronoframeUITests.swift")
+        let source = try String(contentsOf: uiTests, encoding: .utf8)
+        let start = try XCTUnwrap(source.range(of: "private enum Scenario: String, CaseIterable {"))
+        let end = try XCTUnwrap(source.range(of: "var ", range: start.upperBound..<source.endIndex))
+        let listed = Set(
+            source[start.upperBound..<end.lowerBound]
+                .split(separator: "\n")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { $0.hasPrefix("case ") }
+                .map { String($0.dropFirst("case ".count)) }
+        )
+
+        let missing = UITestScenario.allCases.map(\.rawValue).filter { !listed.contains($0) }
+
+        XCTAssertEqual(missing, [], "Not audited: \(missing.joined(separator: ", "))")
+    }
+
+    /// The review reads the folder list again when it appears, so the fixture's protected
+    /// folder has to exist and be in the list the app state reads, not only in the scan.
+    @MainActor
+    func testProtectedReviewFixtureKeepsItsProtectionAfterTheFolderListIsReread() async throws {
+        let scenario = try XCTUnwrap(UITestScenario(rawValue: "deduplicateReviewProtected"))
+        let appState = UITestAppStateFactory.make(scenario: scenario)
+        let store = appState.deduplicateSessionStore
+        let ready = await waitForCondition(timeoutNanoseconds: 10_000_000_000) { store.status == .readyToReview }
+        XCTAssertTrue(ready)
+
+        appState.refreshDeduplicateFolderRules()
+
+        // The review lists bursts first and opens on the first photo of the first one.
+        let group = try XCTUnwrap(store.clusters.first { $0.kind == .burst })
+        XCTAssertTrue(store.isKeptByProtection(path: group.members[0].path))
+        XCTAssertFalse(store.isKeptByProtection(path: group.members[1].path))
+        XCTAssertNil(store.protectionBlock)
+    }
+
+    /// The UI tests press Accept & Next once on the group the review opens on and then expect
+    /// Move to Trash to be on, with the warning box on the group that follows. Accept & Next
+    /// confirms the choices as they stand, so that first group has to be a safe one (INV-06).
+    @MainActor
+    func testReviewFixturesOpenOnAGroupWhoseAcceptanceSelectsFiles() async throws {
+        for scenario in [UITestScenario.deduplicateReviewWide, .deduplicateReviewCompact, .deduplicateReviewSmallestWindow] {
+            let appState = UITestAppStateFactory.make(scenario: scenario)
+            let store = appState.deduplicateSessionStore
+            let ready = await waitForCondition(timeoutNanoseconds: 10_000_000_000) { store.status == .readyToReview }
+            XCTAssertTrue(ready, scenario.rawValue)
+            let shown = DedupeReviewOrder.sorted(store.clusters)
+            XCTAssertEqual(store.reviewedDeletionPlan().count, 0, scenario.rawValue)
+
+            store.approveCluster(try XCTUnwrap(shown.first).id)
+
+            XCTAssertEqual(store.reviewedDeletionPlan().count, 2, scenario.rawValue)
+            XCTAssertEqual(shown[0].annotation?.warnings, [], scenario.rawValue)
+            XCTAssertEqual(shown[1].annotation?.warnings.isEmpty, false, scenario.rawValue)
+        }
+    }
+
+    @MainActor
+    func testUITestDefaultsSuiteIsATemporaryFileDuringUnitTests() throws {
+        let name = "Chronoframe-UITest-\(UITestScenario.setupReady.rawValue)"
+        // UI tests run the app without CFFIXED_USER_HOME and keep the plain suite name.
+        XCTAssertEqual(UITestAppStateFactory.defaultsSuiteName(for: .setupReady, environment: [:]), name)
+
+        let isolated = UITestAppStateFactory.defaultsSuiteName(
+            for: .setupReady,
+            environment: ["CFFIXED_USER_HOME": "/unused"]
+        )
+        XCTAssertEqual(isolated, NSTemporaryDirectory() + name)
+
+        // And the preferences really are written there, not to ~/Library/Preferences.
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: isolated))
+        defaults.set(true, forKey: "written")
+        defaults.synchronize()
+        let written = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in FileManager.default.fileExists(atPath: isolated + ".plist") },
+            object: nil
+        )
+        wait(for: [written], timeout: 10)
+    }
+
     @MainActor
     func testUITestAppStateFactorySeedsHistoryAndProfilesScenarios() {
         let historyState = UITestAppStateFactory.make(scenario: .historyPopulated)
@@ -256,8 +345,13 @@ final class AppStateTests: XCTestCase {
     }
 
     @MainActor
-    func testBootstrapRestoresManualBookmarksAndRefreshesHistory() {
+    func testBootstrapRestoresManualBookmarksAndRefreshesHistory() throws {
         let harness = AppStateHarness()
+        let newCard = FileManager.default.temporaryDirectory
+            .appendingPathComponent("NewCard-\(UUID().uuidString)", isDirectory: true)
+            .resolvingSymlinksInPath()
+        try FileManager.default.createDirectory(at: newCard, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: newCard) }
         harness.preferencesStore.storeBookmark(
             FolderBookmark(key: "manual.source", path: "/Volumes/OldCard", data: Data([0x01]))
         )
@@ -265,8 +359,8 @@ final class AppStateTests: XCTestCase {
             FolderBookmark(key: "manual.destination", path: "/Volumes/OldArchive", data: Data([0x02]))
         )
         harness.folderAccessService.resolvedBookmarks["manual.source"] = ResolvedFolderBookmark(
-            url: URL(fileURLWithPath: "/Volumes/NewCard"),
-            refreshedBookmark: FolderBookmark(key: "manual.source", path: "/Volumes/NewCard", data: Data([0x11]))
+            url: newCard,
+            refreshedBookmark: FolderBookmark(key: "manual.source", path: newCard.path, data: Data([0x11]))
         )
         harness.folderAccessService.resolvedBookmarks["manual.destination"] = ResolvedFolderBookmark(
             url: URL(fileURLWithPath: "/Volumes/NewArchive"),
@@ -275,11 +369,11 @@ final class AppStateTests: XCTestCase {
 
         let appState = harness.makeAppState()
 
-        XCTAssertEqual(appState.setupStore.sourcePath, "/Volumes/NewCard")
+        XCTAssertEqual(appState.setupStore.sourcePath, newCard.path)
         XCTAssertEqual(appState.setupStore.destinationPath, "/Volumes/NewArchive")
-        XCTAssertEqual(appState.preferencesStore.lastManualSourcePath, "/Volumes/NewCard")
+        XCTAssertEqual(appState.preferencesStore.lastManualSourcePath, newCard.path)
         XCTAssertEqual(appState.preferencesStore.lastManualDestinationPath, "/Volumes/NewArchive")
-        XCTAssertEqual(appState.preferencesStore.bookmark(for: "manual.source")?.path, "/Volumes/NewCard")
+        XCTAssertEqual(appState.preferencesStore.bookmark(for: "manual.source")?.path, newCard.path)
         XCTAssertEqual(appState.preferencesStore.bookmark(for: "manual.destination")?.path, "/Volumes/NewArchive")
         XCTAssertEqual(appState.historyStore.destinationRoot, "/Volumes/NewArchive")
     }
@@ -305,7 +399,7 @@ final class AppStateTests: XCTestCase {
     }
 
     @MainActor
-    func testBootstrapForgetsOrganizeFoldersThatAreNowInTheTrash() {
+    func testBootstrapForgetsATrashedDestinationAndBlocksOnATrashedSource() {
         let harness = AppStateHarness()
         saveTrashedFolder(harness, key: "manual.source", name: "Old Card")
         saveTrashedFolder(harness, key: "manual.destination", name: "Old Library")
@@ -316,12 +410,13 @@ final class AppStateTests: XCTestCase {
 
         XCTAssertEqual(appState.setupStore.sourcePath, "")
         XCTAssertEqual(appState.setupStore.destinationPath, "", "A copy must never go to the Trash")
-        XCTAssertEqual(harness.preferencesStore.lastManualSourcePath, "")
+        XCTAssertEqual(harness.setupStore.unreachableSources.map(\.isInTrash), [true])
+        XCTAssertFalse(appState.canStartRun)
         XCTAssertEqual(harness.preferencesStore.lastManualDestinationPath, "")
         XCTAssertNil(harness.preferencesStore.bookmark(for: "manual.destination"))
         XCTAssertEqual(appState.historyStore.destinationRoot, "")
         XCTAssertTrue(appState.transientErrorMessage?.contains("“Old Library” is in the Trash") == true)
-        XCTAssertTrue(appState.transientErrorMessage?.contains("“Old Card” is in the Trash") == true)
+        XCTAssertTrue(appState.transientErrorMessage?.contains("“Old Card” is in the Trash. Put it back") == true)
     }
 
     /// A folder the person chose inside the Trash on purpose is left alone.
@@ -844,6 +939,300 @@ final class AppStateTests: XCTestCase {
         )
     }
 
+    // MARK: - Use on a recent Deduplicate folder (chronoframe-planning#124)
+
+    /// The sandboxed app can only reach an earlier folder through its own bookmark.
+    @MainActor
+    func testUseResolvesTheRecentFolderBookmarkAndOpensTheFolder() throws {
+        let folder = try makeTemporaryFolder("Recent")
+        let harness = AppStateHarness()
+        let recents = recentBookmarks(harness)
+        recents.store(FolderBookmark(key: "x", path: folder.path, data: Data([0x11])), forFolder: folder.path)
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+
+        appState.useDeduplicateHistoryFolder(historyRecord(folder.path))
+
+        XCTAssertNil(appState.transientErrorMessage)
+        XCTAssertEqual(appState.deduplicateDestinationPath, folder.path)
+        XCTAssertEqual(harness.preferencesStore.bookmark(for: "deduplicate.destination")?.path, folder.path)
+        let key = DeduplicateRecentFolderBookmarks.key(for: folder.path)
+        XCTAssertTrue(harness.folderAccessService.scopedAccessRequests.contains([key]))
+        XCTAssertEqual(
+            harness.folderAccessService.openScopesAtValidation.first,
+            [[key]],
+            "The folder is checked inside its bookmark's scope"
+        )
+        XCTAssertTrue(harness.folderAccessService.openScopedAccessKeys.isEmpty, "The scope is closed afterwards")
+        XCTAssertTrue(harness.folderAccessService.openingAtCalls.isEmpty, "No picker is needed")
+    }
+
+    /// An entry recorded by an older build has no bookmark, and the sandbox refuses the plain path.
+    @MainActor
+    func testUseWithoutABookmarkAsksToChooseTheFolderAgain() throws {
+        let folder = try makeTemporaryFolder("Older")
+        let harness = AppStateHarness()
+        harness.preferencesStore.lastDeduplicateDestinationPath = "/Volumes/Existing"
+        harness.folderAccessService.validationFailures[folder.path] =
+            FolderValidationError.unreadable(role: .destination, path: folder.path)
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+
+        appState.useDeduplicateHistoryFolder(historyRecord(folder.path))
+
+        XCTAssertEqual(harness.folderAccessService.openingAtCalls.map(\.directory.path), [folder.path])
+        XCTAssertEqual(
+            harness.folderAccessService.openingAtMessages,
+            ["Choose “Older” again to let Chronoframe open it."]
+        )
+        XCTAssertNil(appState.transientErrorMessage, "The folder is there, so it is not called unavailable")
+        XCTAssertEqual(harness.preferencesStore.lastDeduplicateDestinationPath, "/Volumes/Existing", "Cancelled")
+    }
+
+    @MainActor
+    func testChoosingTheFolderAgainOpensItAndRemembersItsBookmark() throws {
+        let folder = try makeTemporaryFolder("Older")
+        let harness = AppStateHarness()
+        let record = historyRecord(folder.path)
+        _ = UserDefaultsDeduplicateRunHistoryStore(defaults: harness.defaults).recordRun(
+            destinationPath: folder.path,
+            summary: DeduplicateCommitSummary(
+                deletedCount: 1, failedCount: 0, bytesReclaimed: 1, receiptPath: nil, hardDelete: false
+            ),
+            completedAt: Date()
+        )
+        let store = DeduplicateSessionStore(
+            engine: harness.deduplicateEngine,
+            runHistoryStore: UserDefaultsDeduplicateRunHistoryStore(defaults: harness.defaults)
+        )
+        harness.folderAccessService.bookmarkResolutionFailures = [DeduplicateRecentFolderBookmarks.key(for: folder.path)]
+        // Refused as a plain path; the folder the panel returns is granted.
+        harness.folderAccessService.validationFailuresOnce[folder.path] =
+            FolderValidationError.unreadable(role: .destination, path: folder.path)
+        harness.folderAccessService.nextChosenFolder = folder
+        let appState = harness.makeAppState(deduplicateSessionStore: store, performInitialBootstrap: false)
+
+        appState.useDeduplicateHistoryFolder(record)
+
+        XCTAssertNil(appState.transientErrorMessage)
+        XCTAssertEqual(appState.deduplicateDestinationPath, folder.path)
+        XCTAssertEqual(
+            harness.preferencesStore.bookmark(for: DeduplicateRecentFolderBookmarks.key(for: folder.path))?.path,
+            folder.path,
+            "The next Use needs no panel"
+        )
+    }
+
+    @MainActor
+    func testUseRefreshesAStaleRecentFolderBookmark() throws {
+        let folder = try makeTemporaryFolder("Stale")
+        let harness = AppStateHarness()
+        let key = DeduplicateRecentFolderBookmarks.key(for: folder.path)
+        harness.preferencesStore.storeBookmark(FolderBookmark(key: key, path: folder.path, data: Data([0x01])))
+        harness.folderAccessService.resolvedBookmarks[key] = ResolvedFolderBookmark(
+            url: folder,
+            refreshedBookmark: FolderBookmark(key: key, path: folder.path, data: Data([0x02]))
+        )
+        // Keep the refreshed data: the Deduplicate folder's own bookmark can't be made.
+        harness.folderAccessService.bookmarkCreationFailures["deduplicate.destination"] =
+            AppTestFailure.expectedFailure("bookmark denied")
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+
+        appState.useDeduplicateHistoryFolder(historyRecord(folder.path))
+
+        XCTAssertEqual(harness.preferencesStore.bookmark(for: key)?.data, Data([0x02]))
+    }
+
+    /// chronoframe-planning#104: a bookmark follows its folder into the Trash.
+    @MainActor
+    func testUseDoesNotFollowARecentFolderIntoTheTrash() {
+        let harness = AppStateHarness()
+        harness.preferencesStore.lastDeduplicateDestinationPath = "/Volumes/Existing"
+        let path = "/Users/someone/Desktop/Old Scan"
+        let key = DeduplicateRecentFolderBookmarks.key(for: path)
+        harness.preferencesStore.storeBookmark(FolderBookmark(key: key, path: path, data: Data([0x01])))
+        harness.folderAccessService.resolvedBookmarks[key] = ResolvedFolderBookmark(
+            url: URL(fileURLWithPath: "/Users/someone/.Trash/Old Scan")
+        )
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+
+        appState.useDeduplicateHistoryFolder(historyRecord(path))
+
+        XCTAssertEqual(
+            appState.transientErrorMessage,
+            "“Old Scan” is in the Trash, so Chronoframe stopped using it. Put it back, then choose it again."
+        )
+        XCTAssertEqual(harness.preferencesStore.lastDeduplicateDestinationPath, "/Volumes/Existing")
+        XCTAssertNil(harness.preferencesStore.bookmark(for: "deduplicate.destination"))
+        XCTAssertNil(harness.preferencesStore.bookmark(for: key))
+        XCTAssertTrue(harness.folderAccessService.openingAtCalls.isEmpty)
+    }
+
+    /// A bookmark follows a renamed folder. Using it where it is now is fine;
+    /// doing that without saying so is not.
+    @MainActor
+    func testUseSaysAFolderWasRenamedAndRecordsItsNewPath() throws {
+        let moved = try makeTemporaryFolder("Photos Old")
+        let oldPath = moved.deletingLastPathComponent().appendingPathComponent("Photos").path
+        let harness = AppStateHarness()
+        let history = UserDefaultsDeduplicateRunHistoryStore(defaults: harness.defaults)
+        _ = history.recordRun(
+            destinationPath: oldPath,
+            summary: DeduplicateCommitSummary(
+                deletedCount: 1, failedCount: 0, bytesReclaimed: 1, receiptPath: nil, hardDelete: false
+            ),
+            completedAt: Date()
+        )
+        let store = DeduplicateSessionStore(engine: harness.deduplicateEngine, runHistoryStore: history)
+        let oldKey = DeduplicateRecentFolderBookmarks.key(for: oldPath)
+        harness.preferencesStore.storeBookmark(FolderBookmark(key: oldKey, path: oldPath, data: Data([0x01])))
+        harness.folderAccessService.resolvedBookmarks[oldKey] = ResolvedFolderBookmark(url: moved)
+        let appState = harness.makeAppState(deduplicateSessionStore: store, performInitialBootstrap: false)
+
+        appState.useDeduplicateHistoryFolder(historyRecord(oldPath))
+
+        XCTAssertEqual(appState.deduplicateDestinationPath, moved.path)
+        XCTAssertEqual(
+            appState.transientErrorMessage,
+            "“Photos” was moved or renamed and is now at \(moved.path). Chronoframe is using it there."
+        )
+        XCTAssertEqual(store.runHistory.map(\.folderPath), [moved.path], "The old row is replaced")
+        XCTAssertEqual(history.load(), store.runHistory)
+        XCTAssertNil(harness.preferencesStore.bookmark(for: oldKey))
+        XCTAssertNotNil(
+            harness.preferencesStore.bookmark(for: DeduplicateRecentFolderBookmarks.key(for: moved.path))
+        )
+    }
+
+    @MainActor
+    func testRecentFolderBookmarksFollowTheListsCap() {
+        let harness = AppStateHarness()
+        let recents = recentBookmarks(harness)
+        let history = UserDefaultsDeduplicateRunHistoryStore(defaults: harness.defaults, limit: 2)
+        let summary = DeduplicateCommitSummary(
+            deletedCount: 1, failedCount: 0, bytesReclaimed: 1, receiptPath: nil, hardDelete: false
+        )
+        for path in ["/Volumes/One", "/Volumes/Two", "/Volumes/Three"] {
+            let records = history.recordRun(destinationPath: path, summary: summary, completedAt: Date())
+            recents.remember(folderPath: path, keeping: records)
+        }
+
+        XCTAssertEqual(
+            Set(harness.preferencesStore.bookmarkKeys(withPrefix: DeduplicateRecentFolderBookmarks.keyPrefix)),
+            Set(["/Volumes/Two", "/Volumes/Three"].map(DeduplicateRecentFolderBookmarks.key(for:)))
+        )
+    }
+
+    /// The bookmark is made when the run is recorded, while the app can still reach the folder.
+    @MainActor
+    func testACleanupBookmarksItsFolder() async {
+        let harness = AppStateHarness()
+        harness.setupStore.destinationPath = "/dest"
+        let cluster = DuplicateCluster(
+            kind: .exactDuplicate,
+            members: [
+                PhotoCandidate(path: "/dest/keep.jpg", size: 100, modificationTime: 0, qualityScore: 0.9),
+                PhotoCandidate(path: "/dest/copy.jpg", size: 100, modificationTime: 0, qualityScore: 0.4),
+            ],
+            suggestedKeeperIDs: ["/dest/keep.jpg"],
+            bytesIfPruned: 100,
+            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .exactDuplicate))
+        )
+        harness.deduplicateEngine.clustersToEmit = [cluster]
+        harness.deduplicateEngine.commitEvents = [
+            .started(totalToDelete: 1),
+            .complete(DeduplicateCommitSummary(
+                deletedCount: 1, failedCount: 0, bytesReclaimed: 100, receiptPath: nil, hardDelete: false
+            )),
+        ]
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        appState.startDeduplicateScan()
+        let scanned = await waitForCondition { harness.deduplicateSessionStore.status == .readyToReview }
+        XCTAssertTrue(scanned)
+        harness.deduplicateSessionStore.acceptSuggestionsForCluster(cluster)
+
+        appState.commitDeduplicateDecisions()
+        let committed = await waitForCondition { harness.deduplicateSessionStore.status == .completed }
+        XCTAssertTrue(committed)
+
+        XCTAssertEqual(
+            harness.preferencesStore.bookmark(for: DeduplicateRecentFolderBookmarks.key(for: "/dest"))?.path,
+            "/dest"
+        )
+    }
+
+    /// The sidebar run count and Undo Center read History's entries (planning#142).
+    @MainActor
+    func testACleanupReloadsHistory() async throws {
+        let folder = try makeTemporaryFolder("cleanup-history")
+        let logs = folder.appendingPathComponent(".organize_logs", isDirectory: true)
+        try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        let harness = AppStateHarness()
+        harness.setupStore.destinationPath = folder.path
+        let cluster = DuplicateCluster(
+            kind: .exactDuplicate,
+            members: ["keep.jpg", "copy.jpg"].map {
+                PhotoCandidate(path: folder.appendingPathComponent($0).path, size: 100, modificationTime: 0)
+            },
+            suggestedKeeperIDs: [folder.appendingPathComponent("keep.jpg").path],
+            bytesIfPruned: 100,
+            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .exactDuplicate))
+        )
+        harness.deduplicateEngine.clustersToEmit = [cluster]
+        harness.deduplicateEngine.commitEvents = [
+            .started(totalToDelete: 1),
+            .complete(DeduplicateCommitSummary(
+                deletedCount: 1, failedCount: 0, bytesReclaimed: 100, receiptPath: nil, hardDelete: false
+            )),
+        ]
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        appState.historyStore.setDestinationRoot(folder.path)
+        await appState.historyStore.loadEntries()
+        XCTAssertTrue(appState.historyStore.entries.isEmpty)
+        appState.startDeduplicateScan()
+        let scanned = await waitForCondition { harness.deduplicateSessionStore.status == .readyToReview }
+        XCTAssertTrue(scanned)
+        harness.deduplicateSessionStore.acceptSuggestionsForCluster(cluster)
+        // The receipt the real engine would have written during the cleanup.
+        try Data("{}".utf8).write(to: logs.appendingPathComponent("dedupe_audit_receipt_20260101_000000.json"))
+
+        appState.commitDeduplicateDecisions()
+
+        let reloaded = await waitForCondition { !appState.historyStore.entries.isEmpty }
+        XCTAssertTrue(reloaded, "History must list the cleanup without being reopened")
+    }
+
+    @MainActor
+    private func recentBookmarks(_ harness: AppStateHarness) -> DeduplicateRecentFolderBookmarks {
+        DeduplicateRecentFolderBookmarks(
+            preferencesStore: harness.preferencesStore,
+            folderAccessService: harness.folderAccessService
+        )
+    }
+
+    private func makeTemporaryFolder(_ name: String) throws -> URL {
+        let parent = FileManager.default.temporaryDirectory
+            .appendingPathComponent("recent-\(UUID().uuidString)", isDirectory: true)
+        let folder = parent.appendingPathComponent(name, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: parent) }
+        return URL(fileURLWithPath: folder.path, isDirectory: true)
+    }
+
+    private func historyRecord(_ path: String) -> DeduplicateFolderHistoryRecord {
+        DeduplicateFolderHistoryRecord(
+            folderPath: path,
+            lastRunAt: Date(),
+            runCount: 1,
+            lastDeletedCount: 2,
+            lastFailedCount: 0,
+            lastBytesReclaimed: 1_024,
+            totalDeletedCount: 2,
+            totalFailedCount: 0,
+            totalBytesReclaimed: 1_024,
+            lastReceiptPath: nil,
+            lastHardDelete: false
+        )
+    }
+
     @MainActor
     func testBatchClockContextUsesTheSetupFoldersAndStructure() {
         let harness = AppStateHarness()
@@ -971,6 +1360,60 @@ final class AppStateTests: XCTestCase {
         let context = try XCTUnwrap(appState.batchClockContext)
         XCTAssertEqual(context.sourceRoot, "/watched", "the run's source, not Setup's")
         XCTAssertEqual(context.folderStructure, .yyyyMonEvent, "the run's structure, not Settings'")
+    }
+
+    /// Several chosen folders are staged; the sheet needs the folders, not the
+    /// staging folder (chronoframe-planning#113).
+    @MainActor
+    func testBatchClockContextListsTheFoldersBehindAStagedSource() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AppStateStagedContext-\(UUID().uuidString)", isDirectory: true)
+            .resolvingSymlinksInPath()
+        let folders = ["A", "B"].map { directory.appendingPathComponent($0, isDirectory: true) }
+        for folder in folders {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        let stager = DroppedItemStager()
+        let staged = try stager.stage(urls: folders).sourceDirectory
+        defer {
+            stager.cleanup(stagingDirectory: staged)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        let artifact = directory.appendingPathComponent("preview_review_test.jsonl")
+        try Data().write(to: artifact)
+
+        let harness = AppStateHarness()
+        harness.setupStore.sourcePath = staged.path
+        harness.setupStore.destinationPath = directory.path
+        harness.engine.preflightResult = .success(
+            RunPreflight(
+                configuration: RunConfiguration(mode: .preview, sourcePath: staged.path, destinationPath: directory.path),
+                resolvedSourcePath: staged.path,
+                resolvedDestinationPath: directory.path,
+                pendingJobCount: 0
+            )
+        )
+        harness.engine.startMode = .events([
+            .complete(
+                RunSummary(
+                    status: .dryRunFinished,
+                    title: "Preview complete",
+                    metrics: RunMetrics(plannedCount: 1),
+                    artifacts: RunArtifactPaths(
+                        destinationRoot: directory.path,
+                        previewReviewPath: artifact.path
+                    )
+                )
+            )
+        ])
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+
+        await appState.startPreview()
+        let finished = await waitForCondition { appState.runSessionStore.summary != nil }
+        XCTAssertTrue(finished)
+        await appState.loadPreviewReviewForCurrentRun()
+
+        XCTAssertEqual(appState.batchClockContext?.sourceFolders, folders.map(\.path))
     }
 
     // AGENTS-INVARIANT: 36
@@ -1378,12 +1821,17 @@ final class AppStateTests: XCTestCase {
     }
 
     @MainActor
-    func testFacadeRoutesProfileAndHistoryActionsAcrossCollaborators() async {
+    func testFacadeRoutesProfileAndHistoryActionsAcrossCollaborators() async throws {
         let harness = AppStateHarness()
+        let card = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Card-\(UUID().uuidString)", isDirectory: true)
+            .resolvingSymlinksInPath()
+        try FileManager.default.createDirectory(at: card, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: card) }
         harness.repository.profiles = [
-            Profile(name: "travel", sourcePath: "/Volumes/Card", destinationPath: "/Volumes/Trips")
+            Profile(name: "travel", sourcePath: card.path, destinationPath: "/Volumes/Trips")
         ]
-        harness.preferencesStore.storeBookmark(FolderBookmark(key: "manual.source", path: "/Volumes/Card", data: Data([0x01])))
+        harness.preferencesStore.storeBookmark(FolderBookmark(key: "manual.source", path: card.path, data: Data([0x01])))
         harness.preferencesStore.storeBookmark(FolderBookmark(key: "manual.destination", path: "/Volumes/Trips", data: Data([0x02])))
         let appState = harness.makeAppState()
 
@@ -1393,7 +1841,7 @@ final class AppStateTests: XCTestCase {
         appState.saveCurrentPathsAsProfile()
 
         let record = TransferredSourceRecord(
-            sourcePath: "/Volumes/Card",
+            sourcePath: card.path,
             firstTransferredAt: Date(),
             lastTransferredAt: Date(),
             runCount: 1,
@@ -1405,7 +1853,7 @@ final class AppStateTests: XCTestCase {
         XCTAssertEqual(appState.selection, .organize)
         XCTAssertEqual(appState.organizeSubSelection, .setup)
         XCTAssertEqual(appState.setupStore.selectedProfileName, "")
-        XCTAssertEqual(appState.setupStore.sourcePath, "/Volumes/Card")
+        XCTAssertEqual(appState.setupStore.sourcePath, card.path)
         XCTAssertEqual(harness.repository.savedProfiles.last?.name, "archive")
     }
 
@@ -1436,6 +1884,8 @@ final class AppStateTests: XCTestCase {
             historyStore: harness.historyStore,
             runSessionStore: harness.runSessionStore,
             deduplicateSessionStore: store,
+            guardianStore: harness.makeGuardianStore(),
+            verifyStore: harness.makeVerifyStore(),
             folderAccessService: harness.folderAccessService,
             finderService: harness.finderService,
             profilesRepository: harness.repository,
@@ -1498,6 +1948,99 @@ final class AppStateTests: XCTestCase {
         checkpoint.setState(.stopped, at: date)
         try PhotosImportFileCheckpointStore().save(checkpoint, in: dir)
         return dir
+    }
+
+    @MainActor
+    private func pendingPhotosPreview(_ harness: AppStateHarness) async throws -> (AppState, URL) {
+        // It has to exist: staging is kept while its destination can't be checked.
+        let destination = try makeTemporaryFolder("PhotosDestination").path
+        harness.setupStore.destinationPath = destination
+        let staging = try seedStoppedCheckpoint(in: harness.photosStagingParent, assetIDs: ["a"], destinationPath: destination)
+        let state = harness.makeAppState(performInitialBootstrap: false, restoreBookmarksDuringBootstrap: false)
+        state.photosImportStore.refreshResumableImport(destination: state.currentDestinationCapture())
+        await state.resumeInterruptedPhotosImport()
+        let ready = await waitForCondition { harness.runSessionStore.status == .dryRunFinished }
+        XCTAssertTrue(ready && state.hasActivePhotosImport)
+        return (state, staging)
+    }
+
+    // AGENTS-INVARIANT: 22
+    @MainActor
+    func testRebuildPreviewKeepsPhotosStagingAndHintsWithoutSetupSource() async throws {
+        let harness = AppStateHarness()
+        let (state, staging) = try await pendingPhotosPreview(harness)
+        let original = try XCTUnwrap(harness.engine.preflightConfigurations.last)
+        state.previewReviewStore.markStale()
+
+        await state.startPreview()
+
+        XCTAssertEqual(harness.engine.preflightConfigurations.count, 2)
+        XCTAssertEqual(harness.engine.preflightConfigurations.last, original)
+        XCTAssertTrue(state.hasActivePhotosImport)
+        XCTAssertEqual(try Data(contentsOf: staging.appendingPathComponent("a.jpg")), Data("bytes-a".utf8))
+    }
+
+    @MainActor
+    func testExplicitSetupPreviewReplacesPendingPhotosImport() async throws {
+        let harness = AppStateHarness()
+        let source = try makeTemporaryFolder("Setup")
+        harness.setupStore.sourcePath = source.path
+        let (state, staging) = try await pendingPhotosPreview(harness)
+
+        await state.startPreview(fromSetup: true)
+
+        XCTAssertEqual(harness.engine.preflightConfigurations.last?.sourcePath, source.path)
+        XCTAssertFalse(state.hasActivePhotosImport)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staging.path))
+    }
+
+    @MainActor
+    func testSetupSourceChangeRetiresPhotosPreviewButCancellingPickerKeepsIt() async throws {
+        let harness = AppStateHarness()
+        let (state, staging) = try await pendingPhotosPreview(harness)
+        await state.chooseSourceFolder()
+        XCTAssertTrue(state.hasActivePhotosImport)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: staging.path))
+
+        let source = try makeTemporaryFolder("Setup")
+        await state.selectSourceFolder(source)
+        XCTAssertFalse(state.hasActivePhotosImport)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: staging.path))
+        XCTAssertEqual(harness.runSessionStore.status, .idle)
+    }
+
+    @MainActor
+    private func pendingWatchedPreview(_ harness: AppStateHarness, sourceURL: URL) async throws -> AppState {
+        let store = WatchedSourcesStore()
+        let source = WatchedSource(path: sourceURL.path, label: "watched")
+        store.insert(source)
+        store.setAvailability(id: source.id, .available)
+        harness.preferencesStore.storeBookmark(FolderBookmark(
+            key: SourceWatchCoordinator.bookmarkKey(for: source.id), path: sourceURL.path, data: Data(sourceURL.path.utf8)
+        ))
+        harness.setupStore.destinationPath = sourceURL.deletingLastPathComponent().appendingPathComponent("library").path
+        let state = harness.makeAppState(watchedSourcesStore: store, performInitialBootstrap: false)
+        await state.reviewAndImportWatchedSource(id: source.id)
+        let ready = await waitForCondition { harness.runSessionStore.status == .dryRunFinished }
+        XCTAssertTrue(ready && state.hasActiveWatchedImport)
+        return state
+    }
+
+    @MainActor
+    func testRebuildPreviewKeepsWatchedImportInsteadOfSwitchingToSetup() async throws {
+        let harness = AppStateHarness()
+        let source = try makeTemporaryFolder("Watched")
+        harness.setupStore.sourcePath = "/tmp/different-source"
+        let state = try await pendingWatchedPreview(harness, sourceURL: source)
+        let original = try XCTUnwrap(harness.engine.preflightConfigurations.last)
+        await state.startPreview()
+        XCTAssertEqual(harness.engine.preflightConfigurations.count, 2)
+        XCTAssertEqual(harness.engine.preflightConfigurations.last, original)
+        XCTAssertTrue(state.hasActiveWatchedImport)
+        let finished = await waitForCondition { harness.runSessionStore.status == .dryRunFinished }
+        XCTAssertTrue(finished)
+        await state.chooseSourceFolder()
+        XCTAssertTrue(state.hasActiveWatchedImport, "Cancelling the picker does not change Setup")
     }
 
     @MainActor
@@ -1584,8 +2127,7 @@ final class AppStateTests: XCTestCase {
     }
     #endif
 
-    /// Editing the folder list changes what a pending watched import would
-    /// copy, so both forwarders drop it first, like their neighbours.
+    /// An actual folder list edit replaces the pending import.
     @MainActor
     func testAddAndRemoveSourceItemsInvalidateWatchedImport() async throws {
         let root = FileManager.default.temporaryDirectory
@@ -1663,6 +2205,8 @@ final class AppStateTests: XCTestCase {
                 exporter: AppStatePhotosExporterStub(),
                 stagingParentURL: harness.photosStagingParent
             ),
+            guardianStore: harness.makeGuardianStore(),
+            verifyStore: harness.makeVerifyStore(),
             folderAccessService: harness.folderAccessService,
             finderService: harness.finderService,
             profilesRepository: harness.repository,
@@ -2043,16 +2587,17 @@ final class AppStateTests: XCTestCase {
         )
 
         // Setup's bookmark does not cover the preview's source, and nothing else opens it.
-        guard case .unavailable = state.batchClockSourceAccess() else {
+        guard case .unavailable = await state.batchClockSourceAccess() else {
             return XCTFail("the sheet must be blocked, not given the wrong folder's access")
         }
         XCTAssertTrue(harness.folderAccessService.scopedAccessRequests.isEmpty)
 
         // A bookmark that covers the preview's source is the one that is opened.
+        state.batchClockFolderProbe = { $0 == "/Volumes/Card/DCIM" || $0 == readableSource.path }
         harness.preferencesStore.storeBookmark(
             FolderBookmark(key: "manual.sourceItem.0", path: "/Volumes/Card", data: Data("card".utf8))
         )
-        if case .opened = state.batchClockSourceAccess() {} else {
+        if case .opened = await state.batchClockSourceAccess() {} else {
             XCTFail("a bookmark for the card should be opened")
         }
         XCTAssertEqual(harness.folderAccessService.scopedAccessRequests.last?.contains("manual.source"), false)
@@ -2065,9 +2610,258 @@ final class AppStateTests: XCTestCase {
             sourceRoot: readableSource.path,
             folderStructure: .yyyyMMDD
         )
-        if case .notNeeded = state.batchClockSourceAccess() {} else {
+        if case .notNeeded = await state.batchClockSourceAccess() {} else {
             XCTFail("a readable source needs no scope")
         }
+    }
+
+    // AGENTS-INVARIANT: 36
+    @MainActor
+    func testBatchClockSourceAccessDoesNotClaimAFailedBookmarkOpened() async throws {
+        let harness = AppStateHarness()
+        let state = harness.makeAppState(performInitialBootstrap: false)
+        let path = try makeTemporaryFolder("Card").path
+        harness.setupStore.sourcePath = path
+        harness.preferencesStore.storeBookmark(FolderBookmark(key: "manual.source", path: path, data: Data(path.utf8)))
+        let service = harness.folderAccessService
+        service.scopeStartFailures = ["manual.source"]
+
+        guard case .notNeeded = await state.batchClockSourceAccess() else {
+            return XCTFail("The readable folder needs no scope, and none started")
+        }
+        state.batchClockFolderProbe = { _ in false }
+        guard case .unavailable = await state.batchClockSourceAccess() else {
+            return XCTFail("The bookmark failed and the app cannot open the folder")
+        }
+        XCTAssertTrue(service.openScopedAccessKeys.isEmpty)
+    }
+
+    // AGENTS-INVARIANT: 36
+    @MainActor
+    func testBatchClockSourceAccessRejectsMissingSingleFolderDespiteItsBookmark() async throws {
+        let harness = AppStateHarness()
+        let state = harness.makeAppState(performInitialBootstrap: false)
+        let path = harness.photosStagingParent.appendingPathComponent("Removed").path
+        harness.setupStore.sourcePath = path
+        harness.preferencesStore.storeBookmark(FolderBookmark(key: "manual.source", path: path, data: Data(path.utf8)))
+
+        guard case .unavailable = await state.batchClockSourceAccess() else {
+            return XCTFail("A saved bookmark does not make a missing source readable")
+        }
+        XCTAssertEqual(harness.folderAccessService.mountingRequests.map(\.mounting), [.never])
+        XCTAssertTrue(harness.folderAccessService.openScopedAccessKeys.isEmpty)
+    }
+
+    // AGENTS-INVARIANT: 36
+    @MainActor
+    func testBatchClockSourceAccessChecksWatchedFolderAfterOpeningWithoutMounting() async throws {
+        let harness = AppStateHarness()
+        let source = try makeTemporaryFolder("Watched")
+        let state = try await pendingWatchedPreview(harness, sourceURL: source)
+        let service = harness.folderAccessService
+        service.mountingRequests = []
+        guard case let .opened(scope) = await state.batchClockSourceAccess() else {
+            return XCTFail("The watched folder is readable")
+        }
+        scope.close()
+        try FileManager.default.removeItem(at: source)
+        guard case .unavailable = await state.batchClockSourceAccess() else {
+            return XCTFail("No correction when the watched source has disappeared")
+        }
+        XCTAssertEqual(service.mountingRequests.map(\.mounting), [.never, .never])
+        XCTAssertTrue(service.openScopedAccessKeys.isEmpty)
+    }
+
+    // MARK: Camera clock access with several chosen folders (chronoframe-planning#138)
+
+    /// The preview's source root is then the staging folder, which the app can
+    /// always read. The chosen folders are what the pair lookup has to open.
+    // AGENTS-INVARIANT: 36
+    @MainActor
+    func testBatchClockSourceAccessOpensEveryChosenFolderOfAStagedPreview() async throws {
+        let fixture = try StagedClockPreview()
+        defer { fixture.remove() }
+        let harness = AppStateHarness()
+        let state = harness.makeAppState(performInitialBootstrap: false)
+        for (index, folder) in fixture.folders.enumerated() {
+            harness.preferencesStore.storeBookmark(
+                FolderBookmark(key: "manual.sourceItem.\(index)", path: folder.path, data: Data(folder.path.utf8))
+            )
+        }
+        await fixture.load(into: state.previewReviewStore)
+
+        guard case let .opened(scope) = await state.batchClockSourceAccess() else {
+            return XCTFail("the chosen folders must be opened")
+        }
+        XCTAssertEqual(
+            harness.folderAccessService.openScopedAccessKeys.flatMap { $0 }.sorted(),
+            ["manual.sourceItem.0", "manual.sourceItem.1"]
+        )
+        XCTAssertEqual(harness.folderAccessService.mountingRequests.map(\.mounting), [.never, .never], "nothing is mounted")
+        scope.close()
+        XCTAssertTrue(harness.folderAccessService.openScopedAccessKeys.isEmpty, "every start needs its stop")
+    }
+
+    // AGENTS-INVARIANT: 36
+    @MainActor
+    func testBatchClockSourceAccessIsBlockedWhenOneChosenFolderCannotBeRead() async throws {
+        let fixture = try StagedClockPreview()
+        defer { fixture.remove() }
+        let harness = AppStateHarness()
+        let state = harness.makeAppState(performInitialBootstrap: false)
+        let first = fixture.folders[0]
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "manual.sourceItem.0", path: first.path, data: Data(first.path.utf8))
+        )
+        await fixture.load(into: state.previewReviewStore)
+
+        // No bookmark covers the second folder, and the app may not open it.
+        try fixture.deny(fixture.folders[1])
+        guard case .unavailable = await state.batchClockSourceAccess() else {
+            return XCTFail("pairs in the second folder would be missed")
+        }
+        XCTAssertTrue(harness.folderAccessService.openScopedAccessKeys.isEmpty, "nothing stays open when blocked")
+
+        // A bookmark that no longer leads to the folder is no access either.
+        let second = fixture.folders[1]
+        harness.preferencesStore.storeBookmark(
+            FolderBookmark(key: "manual.sourceItem.1", path: second.path, data: Data(second.path.utf8))
+        )
+        guard case .unavailable = await state.batchClockSourceAccess() else {
+            return XCTFail("a bookmark that opens nothing must not count")
+        }
+        XCTAssertTrue(harness.folderAccessService.openScopedAccessKeys.isEmpty)
+    }
+
+    // AGENTS-INVARIANT: 36
+    @MainActor
+    func testBatchClockSourceAccessReusesTheSessionsAccessToTheChosenFolders() async throws {
+        let fixture = try StagedClockPreview()
+        defer { fixture.remove() }
+        let harness = AppStateHarness()
+        let state = harness.makeAppState(
+            performInitialBootstrap: false,
+            droppedItemStager: DroppedItemStager(stagingRoot: fixture.directory.appendingPathComponent("list"))
+        )
+        await state.addSourceItems(fixture.folders)
+        await fixture.load(into: state.previewReviewStore)
+        let access = harness.folderAccessService
+        let session = access.openScopedAccessKeys
+        XCTAssertFalse(session.isEmpty, "Setup holds access to the listed folders")
+        let requests = access.scopedAccessRequests.count
+
+        guard case let .opened(scope) = await state.batchClockSourceAccess() else {
+            return XCTFail("the session's access covers both folders")
+        }
+        XCTAssertEqual(access.scopedAccessRequests.count, requests, "no second start")
+
+        // Closing the sheet's scope must not stop the access Setup holds.
+        scope.close()
+        XCTAssertEqual(access.openScopedAccessKeys, session)
+
+        guard case let .opened(second) = await state.batchClockSourceAccess() else {
+            return XCTFail("the session's access still covers both folders")
+        }
+
+        // The list changes while the sheet is still reading: its access stays.
+        await state.removeSourceItem(fixture.folders[1])
+        XCTAssertTrue(session.allSatisfy(access.openScopedAccessKeys.contains))
+        second.close()
+        XCTAssertFalse(session.contains { access.openScopedAccessKeys.contains($0) }, "released with the sheet's work")
+    }
+
+    /// Setup's list was edited after the preview: what is needed is still every
+    /// folder the preview was planned from, and nothing else.
+    // AGENTS-INVARIANT: 36
+    @MainActor
+    func testBatchClockSourceAccessNeedsThePreviewsFoldersAfterTheListWasEdited() async throws {
+        let fixture = try StagedClockPreview()
+        defer { fixture.remove() }
+        let harness = AppStateHarness()
+        let state = harness.makeAppState(performInitialBootstrap: false)
+        let kept = fixture.folders[0]
+        let added = fixture.directory.appendingPathComponent("C", isDirectory: true)
+        try FileManager.default.createDirectory(at: added, withIntermediateDirectories: true)
+        for (index, folder) in [kept, added].enumerated() {
+            harness.preferencesStore.storeBookmark(
+                FolderBookmark(key: "manual.sourceItem.\(index)", path: folder.path, data: Data(folder.path.utf8))
+            )
+        }
+        await fixture.load(into: state.previewReviewStore)
+
+        // The removed folder can still be read, so only the kept one needs opening.
+        guard case let .opened(scope) = await state.batchClockSourceAccess() else {
+            return XCTFail("both of the preview's folders can be read")
+        }
+        XCTAssertEqual(harness.folderAccessService.scopedAccessRequests, [["manual.sourceItem.0"]])
+        scope.close()
+
+        try fixture.deny(fixture.folders[1])
+        guard case .unavailable = await state.batchClockSourceAccess() else {
+            return XCTFail("the removed folder's files are still in the preview")
+        }
+    }
+
+    /// A share that has stopped answering must not freeze the window
+    /// (chronoframe-planning#127): the sheet gives up, and touches nothing more.
+    // AGENTS-INVARIANT: 36
+    @MainActor
+    func testBatchClockSourceAccessGivesUpOnASilentFolderWithoutHoldingTheMainActor() async throws {
+        let fixture = try StagedClockPreview()
+        defer { fixture.remove() }
+        let harness = AppStateHarness()
+        let state = harness.makeAppState(performInitialBootstrap: false)
+        for (index, folder) in fixture.folders.enumerated() {
+            harness.preferencesStore.storeBookmark(
+                FolderBookmark(key: "manual.sourceItem.\(index)", path: folder.path, data: Data(folder.path.utf8))
+            )
+        }
+        await fixture.load(into: state.previewReviewStore)
+        let share = SlowFolder("A")
+        state.sourceProbeTimeout = .milliseconds(500)
+        state.batchClockFolderProbe = { path in await share.isPresent(path) }
+        let answer = BatchClockAccessAnswer()
+
+        let asking = Task { @MainActor in
+            if case .unavailable = await state.batchClockSourceAccess() {
+                answer.isBlocked = true
+            }
+            answer.hasArrived = true
+        }
+        // This runs on the main actor while the question is still unanswered.
+        await share.waitUntilAsked(times: 1)
+        XCTAssertFalse(answer.hasArrived)
+
+        await asking.value
+        XCTAssertTrue(answer.isBlocked, "no answer is no access")
+        XCTAssertTrue(harness.folderAccessService.scopedAccessRequests.isEmpty)
+        await share.wake()
+    }
+
+    // AGENTS-INVARIANT: 36
+    @MainActor
+    func testBatchClockSourceAccessReleasesWhatItOpenedWhenAFolderThenStaysSilent() async throws {
+        let fixture = try StagedClockPreview()
+        defer { fixture.remove() }
+        let harness = AppStateHarness()
+        let state = harness.makeAppState(performInitialBootstrap: false)
+        for (index, folder) in fixture.folders.enumerated() {
+            harness.preferencesStore.storeBookmark(
+                FolderBookmark(key: "manual.sourceItem.\(index)", path: folder.path, data: Data(folder.path.utf8))
+            )
+        }
+        await fixture.load(into: state.previewReviewStore)
+        let share = ShareThatStopsOnceOpened()
+        state.sourceProbeTimeout = .milliseconds(200)
+        state.batchClockFolderProbe = { path in await share.canOpen(path) }
+
+        guard case .unavailable = await state.batchClockSourceAccess() else {
+            return XCTFail("a folder that never answers can't be read for pairs")
+        }
+
+        XCTAssertEqual(harness.folderAccessService.scopedAccessRequests.count, 1)
+        XCTAssertTrue(harness.folderAccessService.openScopedAccessKeys.isEmpty)
+        await share.wake()
     }
 
     /// PR #321: the preview after an unlock follows the finished copy, never whatever
@@ -2146,7 +2940,7 @@ final class AppStateTests: XCTestCase {
             }
         }
         engine.summary = DeduplicateSummary(scanSnapshot: DeduplicateScanSnapshot(identitiesByPath: identities))
-        let suiteName = "AppStateTests-dedupe-\(UUID().uuidString)"
+        let suiteName = temporaryDefaultsSuiteName("AppStateTests-dedupe")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("AppStateTests-dedupe-\(UUID().uuidString)", isDirectory: true)
@@ -2431,6 +3225,8 @@ final class AppStateTests: XCTestCase {
                 exporter: AppStatePhotosExporterStub(),
                 stagingParentURL: harness.photosStagingParent
             ),
+            guardianStore: harness.makeGuardianStore(),
+            verifyStore: harness.makeVerifyStore(),
             folderAccessService: harness.folderAccessService,
             finderService: harness.finderService,
             profilesRepository: harness.repository,
@@ -3519,7 +4315,7 @@ final class AppStateTests: XCTestCase {
             runStatus: .idle,
             isRunning: false,
             isCancelling: false,
-            previewIsStale: false
+            previewIsStale: false, plannedCount: 3
         ))
         XCTAssertFalse(AppCommands.canStartCopyingCommand(
             isOrganizeSelected: true,
@@ -3527,7 +4323,7 @@ final class AppStateTests: XCTestCase {
             runStatus: .dryRunFinished,
             isRunning: false,
             isCancelling: false,
-            previewIsStale: true
+            previewIsStale: true, plannedCount: 3
         ))
         XCTAssertFalse(AppCommands.canStartCopyingCommand(
             isOrganizeSelected: false,
@@ -3535,7 +4331,7 @@ final class AppStateTests: XCTestCase {
             runStatus: .dryRunFinished,
             isRunning: false,
             isCancelling: false,
-            previewIsStale: false
+            previewIsStale: false, plannedCount: 3
         ))
         XCTAssertTrue(AppCommands.canStartCopyingCommand(
             isOrganizeSelected: true,
@@ -3543,8 +4339,58 @@ final class AppStateTests: XCTestCase {
             runStatus: .dryRunFinished,
             isRunning: false,
             isCancelling: false,
-            previewIsStale: false
+            previewIsStale: false, plannedCount: 3
         ))
+    }
+
+    /// chronoframe-planning#89: the menu command and the Start Copying button
+    /// are on in the same cases, so neither starts a copy of nothing.
+    @MainActor
+    func testStartCopyingMenuAndButtonAgree() {
+        for planned in [0, 3] {
+            for canStart in [true, false] {
+                for stale in [true, false] {
+                    let model = RunWorkspaceModel(context: RunWorkspaceContext(
+                        status: .dryRunFinished, currentMode: .preview, currentTaskTitle: "", currentPhase: nil,
+                        progress: 1, metrics: RunMetrics(plannedCount: planned), summary: nil, lastErrorMessage: nil,
+                        warningCount: 0, errorCount: 0, issueCount: 0, logEntries: [],
+                        historyDestinationRoot: "", currentSourceRoot: "",
+                        canStartRun: canStart, previewReviewIsStale: stale
+                    ))
+                    let menu = AppCommands.canStartCopyingCommand(
+                        isOrganizeSelected: true, canStartRun: canStart, runStatus: .dryRunFinished,
+                        isRunning: false, isCancelling: false, previewIsStale: stale, plannedCount: planned
+                    )
+                    XCTAssertEqual(menu, model.canStartTransferFromPreview, "planned \(planned) start \(canStart) stale \(stale)")
+                    XCTAssertEqual(menu, planned > 0 && canStart && !stale)
+                }
+            }
+        }
+    }
+
+    /// chronoframe-planning#99: a pending import brings its own source, so the
+    /// menu command is on with nothing chosen in Setup.
+    @MainActor
+    func testStartCopyingMenuIsOnForPendingImportsWithoutASetupSource() async throws {
+        let planned = RunSummary(
+            status: .dryRunFinished, title: "Preview complete",
+            metrics: RunMetrics(plannedCount: 1), artifacts: RunArtifactPaths()
+        )
+        let photos = AppStateHarness()
+        photos.engine.startMode = .events([.complete(planned)])
+        let (photosState, _) = try await pendingPhotosPreview(photos)
+        XCTAssertEqual(photos.setupStore.sourcePath, "")
+        XCTAssertFalse(photosState.canStartSetupRun)
+        photosState.selection = .organize
+        XCTAssertTrue(AppCommands.canStartCopyingCommand(for: photosState))
+
+        let watched = AppStateHarness()
+        watched.engine.startMode = .events([.complete(planned)])
+        let watchedState = try await pendingWatchedPreview(watched, sourceURL: makeTemporaryFolder("Watched"))
+        XCTAssertEqual(watched.setupStore.sourcePath, "")
+        XCTAssertFalse(watchedState.canStartSetupRun)
+        watchedState.selection = .organize
+        XCTAssertTrue(AppCommands.canStartCopyingCommand(for: watchedState))
     }
 
     // CF-54b: PreviewReviewPanel.syncedEventName must return "" when acceptedEventName
@@ -3687,19 +4533,19 @@ final class AppStateTests: XCTestCase {
         // !canStartRun, and .finished status.
         XCTAssertFalse(AppCommands.canStartCopyingCommand(
             isOrganizeSelected: true, canStartRun: true, runStatus: .dryRunFinished,
-            isRunning: true, isCancelling: false, previewIsStale: false
+            isRunning: true, isCancelling: false, previewIsStale: false, plannedCount: 3
         ))
         XCTAssertFalse(AppCommands.canStartCopyingCommand(
             isOrganizeSelected: true, canStartRun: true, runStatus: .dryRunFinished,
-            isRunning: false, isCancelling: true, previewIsStale: false
+            isRunning: false, isCancelling: true, previewIsStale: false, plannedCount: 3
         ))
         XCTAssertFalse(AppCommands.canStartCopyingCommand(
             isOrganizeSelected: true, canStartRun: false, runStatus: .dryRunFinished,
-            isRunning: false, isCancelling: false, previewIsStale: false
+            isRunning: false, isCancelling: false, previewIsStale: false, plannedCount: 3
         ))
         XCTAssertFalse(AppCommands.canStartCopyingCommand(
             isOrganizeSelected: true, canStartRun: true, runStatus: .finished,
-            isRunning: false, isCancelling: false, previewIsStale: false
+            isRunning: false, isCancelling: false, previewIsStale: false, plannedCount: 3
         ))
     }
 
@@ -3744,6 +4590,31 @@ final class AppStateTests: XCTestCase {
 
         XCTAssertTrue(harness.folderAccessService.scopedAccessRequests.isEmpty)
         XCTAssertTrue(harness.folderAccessService.openScopedAccessKeys.isEmpty)
+    }
+
+    /// With no destination there is nothing to check: no scan, no time, and an
+    /// older result for another folder is not shown (chronoframe-planning#164).
+    @MainActor
+    func testHealthWithoutADestinationRunsNoCheck() async throws {
+        let harness = AppStateHarness()
+        let appState = harness.makeAppState(performInitialBootstrap: false)
+        harness.setupStore.destinationPath = ""
+        XCTAssertEqual(harness.historyStore.destinationRoot, "")
+
+        await appState.refreshLibraryHealth()
+        XCTAssertNil(appState.libraryHealthStore.summary)
+        XCTAssertFalse(HealthDashboardView(appState: appState).hasDestination)
+
+        let destination = try makeTemporaryFolder("Library")
+        harness.setupStore.destinationPath = destination.path
+        await appState.refreshLibraryHealth()
+        XCTAssertNotNil(HealthDashboardView(appState: appState).shownSummary)
+        XCTAssertTrue(HealthDashboardView(appState: appState).hasDestination)
+
+        harness.setupStore.destinationPath = ""
+        XCTAssertEqual(harness.historyStore.destinationRoot, "")
+        XCTAssertNil(HealthDashboardView(appState: appState).shownSummary)
+        XCTAssertEqual(HealthDashboardView(appState: appState).lastCheckSummary, "Not checked yet")
     }
 
     // CF-47 negative: stopping Organize when idle is a safe no-op and does not
@@ -3884,5 +4755,74 @@ private final class ScopeObservingRulesStore: DeduplicateFolderRulesStoring, @un
     func remove(folderPath: String) {
         openScopesAtRemove.append(openScopes())
         base.remove(folderPath: folderPath)
+    }
+}
+
+/// Two chosen folders, staged as one source the way Setup stages several.
+@MainActor
+private struct StagedClockPreview {
+    let directory: URL
+    let folders: [URL]
+    let stagingDirectory: URL
+    let artifact: URL
+
+    init() throws {
+        let base = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AppStateBatchStaged-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
+        directory = base.resolvingSymlinksInPath()
+        folders = ["A", "B"].map { [directory] in directory.appendingPathComponent($0, isDirectory: true) }
+        for folder in folders {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        stagingDirectory = try DroppedItemStager(stagingRoot: directory.appendingPathComponent("drops"))
+            .stage(urls: folders)
+            .sourceDirectory
+        artifact = directory.appendingPathComponent("preview_review_test.jsonl")
+        try Data().write(to: artifact)
+    }
+
+    func load(into store: PreviewReviewStore) async {
+        await store.load(
+            artifactPath: artifact.path,
+            destinationRoot: directory.path,
+            sourceRoot: stagingDirectory.path,
+            folderStructure: .yyyyMMDD,
+            sourceFolders: folders.map(\.path)
+        )
+    }
+
+    /// The folder is there, but opening it is refused, as the sandbox does.
+    func deny(_ folder: URL) throws {
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: folder.path)
+    }
+
+    func remove() {
+        for folder in folders {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path)
+        }
+        try? FileManager.default.removeItem(at: directory)
+    }
+}
+
+@MainActor
+private final class BatchClockAccessAnswer {
+    var hasArrived = false
+    var isBlocked = false
+}
+
+/// Not readable before its bookmark is opened, then silent.
+private actor ShareThatStopsOnceOpened {
+    private var asked: Set<String> = []
+    private let gate = Gate()
+
+    func canOpen(_ path: String) async -> Bool {
+        if asked.insert(path).inserted { return false }
+        await gate.wait()
+        return true
+    }
+
+    func wake() async {
+        await gate.open()
     }
 }

@@ -205,12 +205,16 @@ struct RunTimelineView: View {
         .frame(height: chartHeight)
     }
 
-    private var emptyStateMessage: String {
+    var emptyStateMessage: String {
         switch model.context.status {
         case .idle:
             return String(localized: "Preview the plan to see the timeline of your folders.", bundle: .module)
         case .preflighting, .running:
             return String(localized: "Scanning your folders — bars will appear as files are dated.", bundle: .module)
+        // A plan with nothing in it is not a folder without dates (#90).
+        case .dryRunFinished where model.foundFilesButPlansNoCopy,
+             .nothingToCopy where model.foundFilesButPlansNoCopy:
+            return String(localized: "Nothing new to copy.", bundle: .module)
         default:
             return String(localized: "No dated files found in these folders.", bundle: .module)
         }
@@ -449,7 +453,7 @@ struct RunPhaseStrip: View {
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Phase progress")
-            .accessibilityValue(phasesAccessibilityValue)
+            .accessibilityValue(model.phaseStripAccessibilityValue)
             .accessibilityAddTraits(.isImage)
         }
         .frame(height: 4)
@@ -466,12 +470,6 @@ struct RunPhaseStrip: View {
         case .pending:
             return Color.clear
         }
-    }
-
-    private var phasesAccessibilityValue: String {
-        let completed = model.phaseEntries.filter { $0.state == .complete }.count
-        let total = model.phaseEntries.count
-        return TimelinePlurals.phasesComplete(completed, of: total)
     }
 
     private var currentIndex: Int? {

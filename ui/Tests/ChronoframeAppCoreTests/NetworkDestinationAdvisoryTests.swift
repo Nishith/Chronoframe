@@ -5,7 +5,7 @@ import XCTest
 
 final class NetworkDestinationAdvisoryTests: XCTestCase {
     private func scratchDefaults() -> UserDefaults {
-        let suite = "NetworkDestinationAdvisory-\(UUID().uuidString)"
+        let suite = temporaryDefaultsSuiteName("NetworkDestinationAdvisory")
         let defaults = UserDefaults(suiteName: suite)!
         // Capture only the suite name (a Sendable String); rebuild a handle in
         // the teardown so the non-Sendable `defaults` isn't sent across actors.

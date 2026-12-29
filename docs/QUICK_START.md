@@ -119,7 +119,7 @@ Review sorts the groups into three lanes:
 
 - **Identical copies.** Every file in the group is the same file, byte for byte. **Accept Identical Copies** accepts all of these groups in one step.
 - **Nearly identical.** These groups are still labelled Safe, but the files are not the same byte for byte. **Quick Review** walks you through them one at a time. After the first group, **Accept the Rest (N)** appears, and it accepts every nearly identical group you have not reviewed yet.
-- **Look-alikes and less certain groups.** You look at these one by one; **Quick Review** opens them too.
+- **Look-alikes and less certain groups.** You look at these one by one; **Quick Review** opens them too. Every photo in them starts on **Keep**, so nothing is selected until you mark a photo **Delete** or accept the suggestion.
 
 Accepting only marks the files. Nothing moves to the Trash until you click **Move to Trash** and confirm.
 

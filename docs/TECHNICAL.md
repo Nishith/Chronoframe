@@ -51,6 +51,7 @@ Chronoframe writes shared artifacts inside the destination:
 | `.organize_logs/audit_receipt_*.json` | Transfer receipt used by revert |
 | `.organize_logs/run_outcome_*.json` | Outcome record (v1): one item per file found, with its outcome, and what discovery left out. Written by the engine after a transfer, best effort; History lists it as **Copy Summary**. Revert does not read it |
 | `.organize_logs/dedupe_audit_receipt_*.json` | Deduplicate receipt used by dedupe revert |
+| `.organize_logs/dedupe_restore_record_*.json` | Which of that receipt's files a restore has put back, and whether all of them are. History reads it to stop offering Restore; the receipt is not rewritten |
 | `.organize_logs/dedupe_audit_receipt_*.json.spool` | Versioned newline-delimited dedupe mutation journal, retained only when recovery evidence is needed |
 | `.organize_logs/reorganize_audit_receipt_*.json` | Reorganize move receipt used by revert and interruption recovery |
 | `.organize_logs/.chronoframe-operation.lock` | Cross-process destination lock plus advisory diagnostic JSON |
@@ -287,7 +288,7 @@ On an exact name, a recorded `title` that names a different file rules the pairi
 
 **Reading.** The reader opens the `.json` read-only without following links, checks on the open descriptor that it is a regular file, reads it only if it is at most 1 MiB (1,048,576 bytes), and never writes to it. A date of `0`, before 1900, or more than a day after the scan is ignored; the `.json` is still matched and copied. Two `.json` files for one photo that disagree to the second give no date, and both still copy.
 
-**Offering the date.** When Chronoframe found no usable date, the Takeout date is offered and the row stays under **Unknown date**. Otherwise, when the days differ by more than one, the row is flagged **Conflicting dates** and the Takeout date replaces any file-name alternative; within a day, nothing changes. The offer never changes the chosen date, its source, its confidence or any destination path (INV-38). Pressing **Use Google Takeout Date** saves an ordinary review override, which files the photo by the UTC day of the recorded time (the offered date is shown as that UTC day), so the offered day can differ from the day your clock showed.
+**Offering the date.** When Chronoframe found no usable date, the Takeout date is offered and the row stays under **Unknown date**. This is rare: a photo with no date inside it or in its name falls back to the file's own creation or modification date (low confidence), so it is compared like any other dated photo. Otherwise, when the days differ by more than one, the row is flagged **Conflicting dates** and the Takeout date replaces any file-name alternative; within a day, nothing changes. The offer never changes the chosen date, its source, its confidence or any destination path (INV-38). Pressing **Use Google Takeout Date** saves an ordinary review override, which files the photo by the UTC day of the recorded time (the offered date is shown as that UTC day), so the offered day can differ from the day your clock showed.
 
 **Copying the `.json`.** A matched `.json` is an ordinary companion copy job, and its bytes are copied unchanged. Its destination is the photo's final destination file name plus `.supplemental-metadata.json` (for the supplemental form, or a shortened form cut inside the suffix) or `.json` (every other form), beside the photo and following its collision name, so `2019/06/2019-06-03_001.jpg` has `2019/06/2019-06-03_001.jpg.json`. It is verified, recorded in the receipt, never overwrites a file (a taken name is listed as not copied), and undo takes it away with its photo only when its content still matches the receipt. Copied `.json` files count as sidecar files, and Find a Photo and the Copy Summary list them as companions.
 
@@ -319,9 +320,9 @@ Smart Events are opt-in from Settings. When enabled, preview suggests event grou
 - Date buckets.
 - Capture-time proximity.
 - An 8-hour default split threshold.
-- Specific source folder names when useful.
+- The name of the folder each file is in, when it says something.
 
-Generic names such as `DCIM`, `Camera`, `Photos`, `Imports`, `Downloads`, and `100APPLE` are ignored. If Chronoframe cannot find a meaningful name, it creates an unnamed group for the user to label. Suggestions are review metadata only until accepted, and accepted suggestions require a preview rebuild before transfer.
+Generic names such as `DCIM`, `Camera`, `Photos`, `Imports`, `Downloads`, `100APPLE` and Takeout's `Photos from 2019` are ignored. A file is never offered the name of a folder it is not in, or of a folder you chose as a source, and a file dated only by the file system gets no suggestion. If Chronoframe cannot find a meaningful name, it creates an unnamed group for the user to label. Suggestions are review metadata only until accepted, and accepted suggestions require a preview rebuild before transfer.
 
 ## Library Health
 

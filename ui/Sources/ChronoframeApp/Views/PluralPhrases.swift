@@ -25,6 +25,14 @@ enum PluralPhrases {
         phrase(count, one: "1 copy", other: "%@ copies", bundle: bundle)
     }
 
+    static func days(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(count, one: "1 day", other: "%@ days", bundle: bundle)
+    }
+
+    static func years(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(count, one: "1 year", other: "%@ years", bundle: bundle)
+    }
+
     static func months(_ count: Int, bundle: Bundle = .module) -> String {
         phrase(count, one: "1 month", other: "%@ months", bundle: bundle)
     }
@@ -296,6 +304,23 @@ enum PluralPhrases {
         AppLocalization.format(
             "%@ could not be checked because the drive or folder can't be reached. Nothing there was removed. Reconnect it and choose Undo again.",
             copies(count, bundle: bundle),
+            bundle: bundle
+        )
+    }
+
+    // MARK: Undo results
+
+    static func copiesRemoved(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(count, one: "Removed 1 copy.", other: "Removed %@ copies.", bundle: bundle)
+    }
+
+    /// The revert reports one number for every copy it left in place, so the
+    /// sentence names both reasons.
+    static func copiesKeptByUndo(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(
+            count,
+            one: "Kept 1 copy that changed since the copy or couldn't be removed.",
+            other: "Kept %@ copies that changed since the copy or couldn't be removed.",
             bundle: bundle
         )
     }

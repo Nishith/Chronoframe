@@ -42,10 +42,11 @@ final class CompanionPreviewTests: XCTestCase {
         )
     }
 
-    private func run(_ mode: RunMode) async throws -> [RunEvent] {
-        let stream = try makeEngine().start(
-            RunConfiguration(mode: mode, sourcePath: sourceURL.path, destinationPath: destinationURL.path)
+    private func run(_ mode: RunMode, resuming: Bool = false) async throws -> [RunEvent] {
+        let configuration = RunConfiguration(
+            mode: mode, sourcePath: sourceURL.path, destinationPath: destinationURL.path
         )
+        let stream = try resuming ? makeEngine().resume(configuration) : makeEngine().start(configuration)
         var events: [RunEvent] = []
         for try await event in stream {
             events.append(event)
@@ -112,12 +113,46 @@ final class CompanionPreviewTests: XCTestCase {
         XCTAssertTrue(warnings(in: preview).isEmpty, "\(warnings(in: preview))")
 
         let transfer = try await run(.transfer)
+        let planReady = transfer.compactMap { event -> [Int]? in
+            guard case let .copyPlanReady(count, companionCount) = event else { return nil }
+            return [count, companionCount]
+        }
+        XCTAssertEqual(planReady, [[3, 1]], "known before the copy ends")
         let result = try summary(of: transfer)
         XCTAssertEqual(result.status, .finished)
         XCTAssertEqual(result.metrics.copiedCount, 3)
         XCTAssertEqual(result.metrics.plannedCompanionCount, 1)
         XCTAssertEqual(result.metrics.copiedCompanionCount, 1)
         XCTAssertEqual(result.metrics.unresolvedCompanionCount, 0)
+    }
+
+    /// A continued copy knows its sidecars too (chronoframe-planning#140).
+    func testResumedCopyCountsItsSidecars() async throws {
+        try write("owner bytes", "IMG_20240102_101010.jpg")
+        try write("<x:xmpmeta>edits</x:xmpmeta>", "IMG_20240102_101010.xmp")
+        let database = try OrganizerDatabase(url: destinationURL.appendingPathComponent(".organize_cache.db"))
+        try database.enqueueQueuedJobs(try ["jpg", "xmp"].map { ext in
+            let source = sourceURL.appendingPathComponent("IMG_20240102_101010.\(ext)")
+            return QueuedCopyJob(
+                sourcePath: source.path,
+                destinationPath: destinationURL.appendingPathComponent("2024/01/02/2024-01-02_001.\(ext)").path,
+                hash: try FileIdentityHasher().hashIdentity(at: source).rawValue,
+                status: .pending
+            )
+        })
+        database.close()
+
+        let resumed = try await run(.transfer, resuming: true)
+        let planReady = resumed.compactMap { event -> [Int]? in
+            guard case let .copyPlanReady(count, companionCount) = event else { return nil }
+            return [count, companionCount]
+        }
+        XCTAssertEqual(planReady, [[2, 1]], "known before the copy ends")
+        let result = try summary(of: resumed)
+        XCTAssertEqual(result.status, .finished)
+        XCTAssertEqual(result.metrics.copiedCount, 2)
+        XCTAssertEqual(result.metrics.plannedCompanionCount, 1)
+        XCTAssertEqual(result.metrics.copiedCompanionCount, 1)
     }
 
     func testTakeoutSidecarOfAPhotoAlreadyCopiedIsNotAPreviewWarning() async throws {

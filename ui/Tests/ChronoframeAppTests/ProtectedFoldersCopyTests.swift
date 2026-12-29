@@ -54,9 +54,14 @@ final class ProtectedFoldersCopyTests: XCTestCase {
         ])
         let unreadableLine = ProtectedFoldersCopy.blockNote(for: [.unreadable])
 
+        // The review shows no folder rows, so the line names the folders itself.
         XCTAssertEqual(
             folderLine,
-            "Removal is paused until the folders above are back or removed. Nothing was changed."
+            "Removal is paused until these protected folders are back or removed: Albums, Trips. Nothing was changed."
+        )
+        XCTAssertEqual(
+            ProtectedFoldersCopy.blockNote(for: [.protectedFolderMissing(relativePath: "Albums/Best Of")]),
+            "Removal is paused until “Albums/Best Of” is back or removed from your protected folders. Nothing was changed."
         )
         XCTAssertEqual(
             unreadableLine,

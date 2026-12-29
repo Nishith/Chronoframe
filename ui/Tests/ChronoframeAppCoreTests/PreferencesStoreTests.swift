@@ -17,7 +17,7 @@ final class PreferencesStoreTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
-        suiteName = "PreferencesStoreTests-\(UUID().uuidString)"
+        suiteName = temporaryDefaultsSuiteName("PreferencesStoreTests")
         defaults = UserDefaults(suiteName: suiteName)
         defaults.removePersistentDomain(forName: suiteName)
     }
@@ -46,7 +46,7 @@ final class PreferencesStoreTests: XCTestCase {
         ]
 
         for (label, setup) in priorUseSetups {
-            let suite = "PreferencesStoreTests-prior-\(UUID().uuidString)"
+            let suite = temporaryDefaultsSuiteName("PreferencesStoreTests-prior")
             let scoped = UserDefaults(suiteName: suite)!
             defer { scoped.removePersistentDomain(forName: suite) }
             setup(scoped)
@@ -93,7 +93,7 @@ final class PreferencesStoreTests: XCTestCase {
         XCTAssertEqual(PreferencesStore(defaults: defaults).folderStructure, .yyyyMM)
 
         // And prior use is written as Year/Month/Day once, then stays.
-        let suite = "PreferencesStoreTests-once-\(UUID().uuidString)"
+        let suite = temporaryDefaultsSuiteName("PreferencesStoreTests-once")
         let scoped = UserDefaults(suiteName: suite)!
         defer { scoped.removePersistentDomain(forName: suite) }
         scoped.set("/Volumes/Archive", forKey: "lastManualDestinationPath")

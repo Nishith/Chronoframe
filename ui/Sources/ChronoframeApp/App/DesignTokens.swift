@@ -109,14 +109,6 @@ enum DesignTokens {
         /// Minimum height of the one-line lanes bar in the stacked layout. It
         /// grows with Dynamic Type; the review body is sized from what is left.
         static let compactLanesBarMinHeight: CGFloat = 26
-        /// Review heights below this show the commit footer's safeguards as one
-        /// line. The default 820pt window (about 768pt of review area) is below
-        /// it: with the cards the group list was left about three rows tall.
-        static let condensedTrustSummaryBelowHeight: CGFloat = 780
-        /// Same rule in the compact (stacked) layout, where the group list also
-        /// takes 32% of the height: with cards the preview stays under
-        /// `compactPreviewMinHeight` until the review area is about 780pt tall.
-        static let compactCondensedTrustSummaryBelowHeight: CGFloat = 800
         static let detailMinWidth: CGFloat = 420
     }
 

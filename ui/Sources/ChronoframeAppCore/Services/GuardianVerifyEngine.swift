@@ -132,4 +132,20 @@ public protocol GuardianVerifyEngine: Sendable {
         outcome: GuardianVerifyOutcome,
         libraryIdentity: GuardianLibraryIdentity
     ) async throws
+
+    /// What the stored records say about the last check, without checking anything or
+    /// writing anywhere. `nil` when there is nothing to show.
+    func storedCheck(
+        libraryURL: URL,
+        libraryIdentity: GuardianLibraryIdentity,
+        lastSucceededAt: Date?
+    ) async throws -> GuardianVerifyStoredCheck?
+}
+
+public extension GuardianVerifyEngine {
+    func storedCheck(
+        libraryURL: URL,
+        libraryIdentity: GuardianLibraryIdentity,
+        lastSucceededAt: Date?
+    ) async throws -> GuardianVerifyStoredCheck? { nil }
 }

@@ -224,24 +224,41 @@ struct DeduplicateView: View {
                     // user should have to make here.
                 }
 
-                HStack {
-                    Spacer()
-                    Button {
-                        startScan()
-                    } label: {
-                        Label("Start Scan", systemImage: "magnifyingglass")
-                            .padding(.horizontal, 4)
-                    }
-                    .keyboardShortcut(.return, modifiers: .command)
-                    .buttonStyle(.borderedProminent)
-                    .disabled(appState.deduplicateDestinationPath.isEmpty)
-                    .popoverTip(DeduplicateWorkspaceTip(), arrowEdge: .top)
-                }
             }
             .padding(DesignTokens.Layout.contentPadding)
             .frame(maxWidth: DesignTokens.Layout.contentMaxWidth, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .center)
         }
+        // Pinned: a few recent folders and cards put it below the fold, and the
+        // screen then showed no way to start.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            startScanBar
+        }
+    }
+
+    private var startScanBar: some View {
+        VStack(spacing: 0) {
+            Divider()
+            HStack {
+                Spacer()
+                Button {
+                    startScan()
+                } label: {
+                    Label("Start Scan", systemImage: "magnifyingglass")
+                        .padding(.horizontal, 4)
+                }
+                .keyboardShortcut(.return, modifiers: .command)
+                .buttonStyle(.borderedProminent)
+                .disabled(appState.deduplicateDestinationPath.isEmpty)
+                .popoverTip(DeduplicateWorkspaceTip(), arrowEdge: .top)
+                .layoutProbe(.deduplicateStartScan)
+            }
+            .padding(.horizontal, DesignTokens.Layout.contentPadding)
+            .padding(.vertical, DesignTokens.Spacing.sm)
+            .frame(maxWidth: DesignTokens.Layout.contentMaxWidth)
+            .frame(maxWidth: .infinity)
+        }
+        .background(DesignTokens.ColorSystem.panel)
     }
 
     @ViewBuilder
@@ -271,9 +288,7 @@ struct DeduplicateView: View {
         if sessionStore.hasPausedReview {
             let canResume = canResumePausedReview
             PausedDeduplicateReviewCard(
-                groupCount: sessionStore.clusters.count,
-                fileCount: sessionStore.pendingDeleteCount,
-                recoverableBytes: sessionStore.totalRecoverableBytes,
+                shownMetrics: Self.pausedReviewMetrics(for: sessionStore),
                 settingsChanged: !canResume,
                 resume: resumePausedReview,
                 discard: resetDeduplicate
@@ -386,12 +401,7 @@ struct DeduplicateView: View {
                 reviewBody(for: geometry.size)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 Divider()
-                commitFooter(
-                    condensedTrustSummary: DeduplicateReviewLayout.usesCondensedTrustSummary(
-                        forAvailableHeight: geometry.size.height,
-                        mode: DeduplicateReviewLayout.mode(forWidth: geometry.size.width)
-                    )
-                )
+                commitFooter
             }
             .quickLookPreview($selectedDedupeItemURL)
             .background {
@@ -489,6 +499,7 @@ struct DeduplicateView: View {
 
     private var reviewClusterList: some View {
         ClusterListPane(
+            sessionStore: sessionStore,
             clusters: sessionStore.clusters,
             decisions: sessionStore.decisions,
             approvedClusterIDs: sessionStore.approvedClusterIDs,
@@ -526,13 +537,13 @@ struct DeduplicateView: View {
         )
     }
 
-    private func commitFooter(condensedTrustSummary: Bool) -> some View {
+    private var commitFooter: some View {
         let plan = sessionStore.reviewedDeletionPlan()
         let toDelete = plan.count
         let bytes = plan.totalBytes
         let hardDelete = false
         let editedVersionsKept = plan.editedVariantsKeptCount
-        let protectedKept = plan.protectedKeptCount
+        let protectedKept = sessionStore.reviewedProtectionKeptCount(reviewedPlan: plan)
 
         let reviewedCount = sessionStore.reviewedClusters.count
         let unreviewedCount = max(0, sessionStore.clusters.count - reviewedCount)
@@ -541,11 +552,14 @@ struct DeduplicateView: View {
         let freeRemaining = dedupeAllowanceRemaining
 
         return VStack(alignment: .leading, spacing: 10) {
+            // One line at every window height: as cards the three safeguards took
+            // about 200pt from the group list and the preview.
             TrustProofSurface(items: TrustProofModel.deduplicateSafetySummary(
                 reviewedGroups: reviewedCount,
                 unreviewedGroups: unreviewedCount,
-                willDeleteCount: toDelete
-            ), isCondensed: condensedTrustSummary)
+                willDeleteCount: toDelete,
+                isRemovalPaused: sessionStore.protectionBlock != nil
+            ), isCondensed: true)
             .padding(.horizontal, DesignTokens.Spacing.md)
 
             Divider()
@@ -559,11 +573,19 @@ struct DeduplicateView: View {
             }
 
             if let block = sessionStore.protectionBlock {
-                Text(ProtectedFoldersCopy.blockNote(for: block.problems))
-                    .font(.callout)
-                    .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier(AccessibilityIdentifiers.dedupeProtectionBlockNote)
+                VStack(alignment: .leading, spacing: DesignTokens.Spacing.xs) {
+                    Text(ProtectedFoldersCopy.blockNote(for: block.problems))
+                        .font(.callout)
+                        .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier(AccessibilityIdentifiers.dedupeProtectionBlockNote)
+                    // The review is kept; the start screen's card changes the list, then Return to Scan.
+                    Button(ProtectedFoldersCopy.showProtectedFolders) {
+                        sessionStore.pauseReview()
+                    }
+                    .buttonStyle(.borderedMicroDelight)
+                    .accessibilityIdentifier(AccessibilityIdentifiers.dedupeShowProtectedFoldersButton)
+                }
             }
 
             ViewThatFits(in: .horizontal) {
@@ -572,6 +594,7 @@ struct DeduplicateView: View {
                 commitFooterCompact(toDelete: toDelete, bytes: bytes, hardDelete: hardDelete, editedVersionsKept: editedVersionsKept, protectedKept: protectedKept)
             }
         }
+        .layoutProbe(.deduplicateCommitFooter)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityIdentifiers.dedupeCommitFooter)
         .padding(DesignTokens.Spacing.md)
@@ -720,8 +743,9 @@ struct DeduplicateView: View {
             reviewedBytes: bytes,
             freeBatch: freeBatchFooterOffer(toDelete: toDelete)?.batch
         )
-        let title = Self.commitFooterTitle(fileCount: counts.files, hardDelete: hardDelete)
-        let detail = Self.commitFooterDetail(byteCount: counts.bytes, hardDelete: hardDelete)
+        let isRemovalPaused = sessionStore.protectionBlock != nil
+        let title = Self.commitFooterTitle(fileCount: counts.files, hardDelete: hardDelete, isRemovalPaused: isRemovalPaused)
+        let detail = Self.commitFooterDetail(byteCount: counts.bytes, hardDelete: hardDelete, isRemovalPaused: isRemovalPaused)
         let reviewed = reviewedCount == 1
             ? String(localized: "1 group reviewed", bundle: .module)
             : String(localized: "\(reviewedCount) groups reviewed", bundle: .module)
@@ -925,7 +949,11 @@ struct DeduplicateView: View {
     // MARK: - Completed
 
     private var completedView: some View {
-        let copy = Self.completedStatusCopy(for: sessionStore.commitSummary, deferredFileCount: sessionStore.freeBatchDeferredFileCount)
+        let copy = Self.completedStatusCopy(
+            for: sessionStore.commitSummary,
+            deferredFileCount: sessionStore.freeBatchDeferredFileCount,
+            recordIsIncomplete: sessionStore.commitRecordIsIncomplete
+        )
         return DeduplicateStatusView(
             style: .success,
             title: String(localized: "Deduplicate complete", bundle: .module),
@@ -971,9 +999,10 @@ struct DeduplicateView: View {
     /// copy must not read "Removed N · reclaimed N MB".
     private var revertedView: some View {
         let copy = Self.revertedStatusCopy(for: sessionStore.commitSummary)
+        let headline = Self.revertedHeadline(for: sessionStore.commitSummary)
         return DeduplicateStatusView(
-            style: .restored,
-            title: String(localized: "Files restored from Trash", bundle: .module),
+            style: headline.isSuccess ? .restored : .warning,
+            title: headline.title,
             message: copy.message,
             warning: copy.warning,
             primary: {
@@ -1136,22 +1165,13 @@ struct DeduplicateView: View {
     }
 
     private var sideBySideComparisonPaths: (left: String, right: String)? {
-        guard let cluster = focusedCluster, cluster.members.count >= 2 else { return nil }
-        let keeper = cluster.members.first(where: { member in
-            cluster.suggestedKeeperIDs.prefix(1).contains(member.id)
-        }) ?? cluster.members[0]
-        let other: PhotoCandidate
-        if let focusedPath = focusedMemberPath,
-           let focused = cluster.members.first(where: { $0.path == focusedPath }),
-           focused.id != keeper.id {
-            other = focused
-        } else if let firstOther = cluster.members.first(where: { $0.id != keeper.id }) {
-            other = firstOther
-        } else {
-            return nil
-        }
-        return (left: keeper.path, right: other.path)
+        guard let cluster = focusedCluster,
+              let pair = cluster.comparisonMembers(focusedPath: focusedMemberPath, isSuggestedKeeper: {
+                  sessionStore.isSuggestedKeeper($0, in: cluster)
+              }) else { return nil }
+        return (left: pair.left.path, right: pair.right.path)
     }
+
     private static func formattedDuration(_ seconds: TimeInterval) -> String {
         let formatter = DateComponentsFormatter()
         formatter.allowedUnits = [.minute, .second]
@@ -1211,13 +1231,6 @@ struct DeduplicateView: View {
         }
         return parts.joined(separator: " ")
     }
-
-    private var byteCountFormatter: ByteCountFormatter {
-        let formatter = ByteCountFormatter()
-        formatter.allowedUnits = [.useMB, .useGB]
-        formatter.countStyle = .file
-        return formatter
-    }
 }
 
 struct DeduplicateStatusCopy: Equatable {
@@ -1249,7 +1262,11 @@ extension DeduplicateView {
             : String(localized: "Moving files to Trash…", bundle: .module)
     }
 
-    static func commitFooterTitle(fileCount: Int, hardDelete: Bool) -> String {
+    static func commitFooterTitle(fileCount: Int, hardDelete: Bool, isRemovalPaused: Bool = false) -> String {
+        // A blocked plan is empty however many groups were accepted.
+        if isRemovalPaused {
+            return String(localized: "Removal is paused", bundle: .module)
+        }
         guard fileCount > 0 else {
             return String(localized: "Nothing will move to Trash yet", bundle: .module)
         }
@@ -1267,8 +1284,8 @@ extension DeduplicateView {
             : AppLocalization.format("%@ edited versions kept", count.formatted(), bundle: .module)
     }
 
-    /// Footer line for INV-35: files kept only because a protected folder holds them. `nil` when
-    /// none were; the count is the plan's `protectedKeptCount` and is never recomputed here.
+    /// Footer line for INV-35: files kept only because of protected folders. `nil` when none were;
+    /// the count is the store's `reviewedProtectionKeptCount(reviewedPlan:)` and is never computed here.
     static func protectedKeptLine(count: Int) -> String? {
         ProtectedFoldersCopy.keptNote(count: count)
     }
@@ -1283,7 +1300,7 @@ extension DeduplicateView {
     }
 
     /// The kept-file lines in the order they are drawn: edited versions (INV-31), then files kept
-    /// because of protected folders (INV-35). Both come from the plan; each is absent at zero.
+    /// because of protected folders (INV-35). Each is absent at zero.
     static func keptNotes(editedVersionsKept: Int, protectedKept: Int) -> [KeptNote] {
         var notes: [KeptNote] = []
         if let edited = editedVersionsKeptLine(count: editedVersionsKept) {
@@ -1300,17 +1317,22 @@ extension DeduplicateView {
         return notes
     }
 
-    static func commitFooterDetail(byteCount: Int64, hardDelete: Bool) -> String {
+    static func commitFooterDetail(byteCount: Int64, hardDelete: Bool, isRemovalPaused: Bool = false) -> String {
+        if isRemovalPaused {
+            return String(localized: "Your choices are kept.", bundle: .module)
+        }
         guard byteCount > 0 else {
             // ByteCountFormatter renders 0 as the words "Zero KB" — guide the
             // user toward the next step instead of printing that.
             return String(localized: "Accept a group's suggestion to select its extra copies.", bundle: .module)
         }
-        let formattedBytes = statusByteCountFormatter.string(fromByteCount: byteCount)
+        let formattedBytes = DeduplicateByteCount.string(byteCount)
         return String(localized: "≈ \(formattedBytes) recoverable", bundle: .module)
     }
 
-    static func completedStatusCopy(for summary: DeduplicateCommitSummary?, deferredFileCount: Int? = nil) -> DeduplicateStatusCopy {
+    static func completedStatusCopy(
+        for summary: DeduplicateCommitSummary?, deferredFileCount: Int? = nil, recordIsIncomplete: Bool = false
+    ) -> DeduplicateStatusCopy {
         guard let summary else {
             return DeduplicateStatusCopy(message: nil, warning: nil)
         }
@@ -1318,18 +1340,33 @@ extension DeduplicateView {
         let moved = summary.deletedCount == 1
             ? String(localized: "Moved 1 file to Trash", bundle: .module)
             : String(localized: "Moved \(summary.deletedCount) files to Trash", bundle: .module)
-        let failed = summary.failedCount == 1
-            ? String(localized: "1 item failed — see History for details.", bundle: .module)
-            : String(localized: "\(summary.failedCount) items failed — see History for details.", bundle: .module)
-        let recovered = String(localized: "\(moved) · \(statusByteCountFormatter.string(fromByteCount: summary.bytesReclaimed)) recoverable", bundle: .module)
+        let failed = recordIsIncomplete
+            ? String(localized: "The record of this cleanup could not be completed, so some files may need your attention. Open History to check.", bundle: .module)
+            : summary.failedCount == 1
+            ? String(localized: "1 item could not be moved to the Trash and was not deleted.", bundle: .module)
+            : String(localized: "\(summary.failedCount) items could not be moved to the Trash and were not deleted.", bundle: .module)
+        let recovered = String(localized: "\(moved) · \(DeduplicateByteCount.string(summary.bytesReclaimed)) recoverable", bundle: .module)
         return DeduplicateStatusCopy(
             message: (deferredFileCount ?? 0) > 0
                 ? recovered + "\n" + DeduplicateFooterCopy.waitingLine(deferredFileCount: deferredFileCount ?? 0)
                 : recovered,
-            warning: summary.failedCount > 0
+            warning: summary.failedCount > 0 || recordIsIncomplete
                 ? failed
                 : nil
         )
+    }
+
+    /// Only a restore that moved files back and lost none reads as a success.
+    static func revertedHeadline(for summary: DeduplicateCommitSummary?) -> (title: String, isSuccess: Bool) {
+        guard let summary else {
+            return (String(localized: "Files restored from Trash", bundle: .module), true)
+        }
+        switch (summary.deletedCount > 0, summary.failedCount > 0) {
+        case (true, false): return (String(localized: "Files restored from Trash", bundle: .module), true)
+        case (true, true): return (String(localized: "Some files were restored", bundle: .module), false)
+        case (false, true): return (String(localized: "Nothing was restored", bundle: .module), false)
+        case (false, false): return (String(localized: "Nothing to restore", bundle: .module), false)
+        }
     }
 
     static func revertedStatusCopy(for summary: DeduplicateCommitSummary?) -> DeduplicateStatusCopy {
@@ -1341,21 +1378,22 @@ extension DeduplicateView {
             ? String(localized: "Restored 1 file", bundle: .module)
             : String(localized: "Restored \(summary.deletedCount) files", bundle: .module)
         let failed = summary.failedCount == 1
-            ? String(localized: "1 item could not be restored — see History for details.", bundle: .module)
-            : String(localized: "\(summary.failedCount) items could not be restored — see History for details.", bundle: .module)
+            ? String(localized: "1 item could not be restored and was left as it is.", bundle: .module)
+            : String(localized: "\(summary.failedCount) items could not be restored and were left as they are.", bundle: .module)
+        let message: String?
+        if summary.deletedCount > 0 {
+            message = String(localized: "\(restored) · \(DeduplicateByteCount.string(summary.bytesReclaimed)) returned to the destination", bundle: .module)
+        } else if summary.failedCount == 0 {
+            message = String(localized: "There was nothing left to move back from the Trash.", bundle: .module)
+        } else {
+            message = nil
+        }
         return DeduplicateStatusCopy(
-            message: String(localized: "\(restored) · \(statusByteCountFormatter.string(fromByteCount: summary.bytesReclaimed)) returned to the destination", bundle: .module),
+            message: message,
             warning: summary.failedCount > 0
                 ? failed
                 : nil
         )
-    }
-
-    private static var statusByteCountFormatter: ByteCountFormatter {
-        let formatter = ByteCountFormatter()
-        formatter.allowedUnits = [.useMB, .useGB]
-        formatter.countStyle = .file
-        return formatter
     }
 }
 
@@ -1385,18 +1423,6 @@ enum DeduplicateReviewLayout {
 
     /// The one-point `Divider` between the list and the preview.
     private static let dividerHeight: CGFloat = 1
-
-    /// Whether the commit footer shows its safeguards as one line rather than
-    /// cards. The cards take about 200pt, which at the minimum window height
-    /// left the photo preview a ~70pt sliver.
-    static func usesCondensedTrustSummary(forAvailableHeight height: CGFloat, mode: Mode) -> Bool {
-        switch mode {
-        case .wide:
-            height < DesignTokens.DeduplicateLayout.condensedTrustSummaryBelowHeight
-        case .compact:
-            height < DesignTokens.DeduplicateLayout.compactCondensedTrustSummaryBelowHeight
-        }
-    }
 }
 
 enum CommitFooterButtonDensity {
@@ -1530,20 +1556,31 @@ private struct DeduplicateDestinationCardContent: View {
     }
 }
 
+struct PausedReviewMetric: Equatable {
+    let value: String
+    let label: LocalizedStringKey
+}
+
+extension DeduplicateView {
+    /// The paused card's figures. While protected folders block removal the plan
+    /// is empty, so what would be removed is not shown rather than shown as zero.
+    static func pausedReviewMetrics(for store: DeduplicateSessionStore) -> [PausedReviewMetric] {
+        let groupCount = store.clusters.count
+        let groups = PausedReviewMetric(value: "\(groupCount)", label: groupCount == 1 ? "group" : "groups")
+        guard store.protectionBlock == nil else { return [groups] }
+        return [
+            groups,
+            PausedReviewMetric(value: "\(store.pendingDeleteCount)", label: "selected"),
+            PausedReviewMetric(value: DeduplicateByteCount.string(store.totalRecoverableBytes), label: "recoverable"),
+        ]
+    }
+}
+
 private struct PausedDeduplicateReviewCard: View {
-    let groupCount: Int
-    let fileCount: Int
-    let recoverableBytes: Int64
+    let shownMetrics: [PausedReviewMetric]
     let settingsChanged: Bool
     let resume: () -> Void
     let discard: () -> Void
-
-    private static let bytesFormatter: ByteCountFormatter = {
-        let formatter = ByteCountFormatter()
-        formatter.allowedUnits = [.useMB, .useGB]
-        formatter.countStyle = .file
-        return formatter
-    }()
 
     var body: some View {
         MeridianSurfaceCard(
@@ -1598,9 +1635,9 @@ private struct PausedDeduplicateReviewCard: View {
 
     private var metrics: some View {
         HStack(spacing: 16) {
-            metric("\(groupCount)", label: groupCount == 1 ? "group" : "groups")
-            metric("\(fileCount)", label: "selected")
-            metric(Self.bytesFormatter.string(fromByteCount: recoverableBytes), label: "recoverable")
+            ForEach(Array(shownMetrics.enumerated()), id: \.offset) { _, shown in
+                metric(shown.value, label: shown.label)
+            }
         }
         .fixedSize(horizontal: true, vertical: false)
     }
@@ -1634,13 +1671,6 @@ private struct PausedDeduplicateReviewCard: View {
 private struct DeduplicateRunHistoryRow: View {
     let record: DeduplicateFolderHistoryRecord
     let useFolder: () -> Void
-
-    private static let bytesFormatter: ByteCountFormatter = {
-        let formatter = ByteCountFormatter()
-        formatter.allowedUnits = [.useMB, .useGB, .useTB]
-        formatter.countStyle = .file
-        return formatter
-    }()
 
     private static let dateFormatter: DateFormatter = {
         let formatter = DateFormatter()
@@ -1708,9 +1738,9 @@ private struct DeduplicateRunHistoryRow: View {
     private var metrics: some View {
         HStack(spacing: 16) {
             metric("\(record.lastDeletedCount)", label: record.lastDeletedCount == 1 ? "file removed" : "files removed")
-            metric(Self.bytesFormatter.string(fromByteCount: record.lastBytesReclaimed), label: "saved")
+            metric(DeduplicateByteCount.string(record.lastBytesReclaimed), label: "saved")
             if record.runCount > 1 {
-                metric("\(record.runCount)", label: "runs")
+                metric("\(record.runCount)", label: LocalizedStringKey(SidebarView.runsLabel(record.runCount)))
             }
             if record.lastFailedCount > 0 {
                 metric("\(record.lastFailedCount)", label: "failed")
@@ -1840,5 +1870,26 @@ private struct RecentFolderMosaic: View {
                 .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
             return Array(sorted.prefix(limit))
         }.value
+    }
+}
+
+extension DuplicateCluster {
+    func comparisonMembers(
+        focusedPath: String?,
+        isSuggestedKeeper: (PhotoCandidate) -> Bool
+    ) -> (left: PhotoCandidate, right: PhotoCandidate)? {
+        guard members.count >= 2 else { return nil }
+        let keeper = members.first(where: isSuggestedKeeper) ?? members[0]
+        let other: PhotoCandidate
+        if let focusedPath,
+           let focused = members.first(where: { $0.path == focusedPath }),
+           focused.id != keeper.id {
+            other = focused
+        } else if let firstOther = members.first(where: { $0.id != keeper.id }) {
+            other = firstOther
+        } else {
+            return nil
+        }
+        return (left: keeper, right: other)
     }
 }

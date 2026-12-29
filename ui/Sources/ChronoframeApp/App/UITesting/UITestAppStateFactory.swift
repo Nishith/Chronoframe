@@ -27,8 +27,20 @@ enum UITestAppStateFactory {
         }
     }
 
+    /// Unit tests build this state too, with `CFFIXED_USER_HOME` set. cfprefsd does not read it,
+    /// so only a suite named with a temporary path stays out of the real ~/Library/Preferences then.
+    /// (A path under the isolated home's `Library/Preferences` is written to the real one anyway.)
+    static func defaultsSuiteName(
+        for scenario: UITestScenario,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> String {
+        let name = "Chronoframe-UITest-\(scenario.rawValue)"
+        guard environment["CFFIXED_USER_HOME"] != nil else { return name }
+        return NSTemporaryDirectory() + name
+    }
+
     static func make(scenario: UITestScenario) -> AppState {
-        let suiteName = "Chronoframe-UITest-\(scenario.rawValue)"
+        let suiteName = defaultsSuiteName(for: scenario)
         let defaults = UserDefaults(suiteName: suiteName) ?? .standard
         defaults.removePersistentDomain(forName: suiteName)
 
@@ -63,6 +75,7 @@ enum UITestAppStateFactory {
         var watchedSourcesStore: WatchedSourcesStore? = nil
         var photosImportStore: PhotosImportStore? = nil
         var verifyStore: GuardianVerifyStore? = nil
+        var folderRulesStore: any DeduplicateFolderRulesStoring = DeduplicateFolderRulesFileStore()
 
         switch scenario {
         case .setupIncompleteRun:
@@ -209,13 +222,18 @@ enum UITestAppStateFactory {
             engine = previewReviewEngine(sourcePath: "", destinationPath: "")
             route = .organize(.setup)
 
-        case .deduplicateReviewWide, .deduplicateReviewCompact, .deduplicateReviewSmallestWindow, .deduplicateReviewLanes:
-            setupStore.destinationPath = "/Volumes/Archive/Chronoframe Library"
+        case .deduplicateReviewWide, .deduplicateReviewCompact, .deduplicateReviewSmallestWindow, .deduplicateReviewLanes, .deduplicateReviewProtected:
+            let protected = scenario == .deduplicateReviewProtected ? protectedFolderFixture() : nil
+            if let protected { folderRulesStore = protected.rulesStore }
+            setupStore.destinationPath = protected?.root.path ?? "/Volumes/Archive/Chronoframe Library"
             historyStore = HistoryStore(destinationRoot: setupStore.destinationPath)
             engine = previewReviewEngine(sourcePath: "/Volumes/Card/April Session", destinationPath: setupStore.destinationPath)
             route = .deduplicate
             let lanesFixture = scenario == .deduplicateReviewLanes ? sampleDeduplicateLanesFixture() : nil
-            let clusters = lanesFixture?.clusters ?? sampleDeduplicateClusters()
+            let clusters = lanesFixture?.clusters ?? protected.map {
+                // The group the review opens on spans a protected folder and one that can still be protected.
+                sampleDeduplicateClusters(root: $0.root.path, openingGroupFolders: [$0.folder, "Phone Imports"])
+            } ?? sampleDeduplicateClusters()
             let deduplicateEngine = MockDeduplicateEngine(
                 clusters: clusters,
                 summary: DeduplicateSummary(
@@ -271,6 +289,7 @@ enum UITestAppStateFactory {
             watchedSourcesStore: watchedSourcesStore,
             photosImportStore: photosImportStore,
             verifyStore: verifyStore,
+            deduplicateFolderRulesStore: folderRulesStore,
             folderAccessService: folderAccessService,
             finderService: finderService,
             profilesRepository: repository,
@@ -315,10 +334,13 @@ enum UITestAppStateFactory {
             }
         }
         if let deduplicateSessionStore {
-            // Empty rules until WP-06a passes the real folder rules.
+            // Only the protected-folders scenario has a list; the others resolve to no rules.
+            let destination = setupStore.destinationPath
             deduplicateSessionStore.startScan(configuration: preferencesStore.makeDeduplicateConfiguration(
-                destinationPath: setupStore.destinationPath,
-                folderRules: ResolvedDeduplicateFolderRules(protectedFolders: [], preferredFolders: [], problems: [])
+                destinationPath: destination,
+                folderRules: scenario == .deduplicateReviewProtected
+                    ? DeduplicateFolderRulesResolver.resolve(folderRulesStore.load(folderPath: destination), root: destination)
+                    : ResolvedDeduplicateFolderRules(protectedFolders: [], preferredFolders: [], problems: [])
             ))
             if !acceptedAfterScan.isEmpty {
                 // Clusters arrive on the scan stream, so the acceptance waits for the review.
@@ -431,6 +453,32 @@ enum UITestAppStateFactory {
             return (folders, stagingDirectory, destination)
         } catch {
             preconditionFailure("Could not create the multi-folder UI fixture: \(error)")
+        }
+    }
+
+    /// A scenario-owned temporary library with one protected folder. The folder has to exist:
+    /// a protected folder that cannot be found stops every removal.
+    private static func protectedFolderFixture() -> (root: URL, folder: String, rulesStore: DeduplicateFolderRulesFileStore) {
+        let folder = "Family Originals"
+        do {
+            let base = FileManager.default.temporaryDirectory
+                .appendingPathComponent("ChronoframeUITest-\(UUID().uuidString)", isDirectory: true)
+            let root = base.appendingPathComponent("Chronoframe Library", isDirectory: true)
+            try FileManager.default.createDirectory(
+                at: root.appendingPathComponent(folder, isDirectory: true),
+                withIntermediateDirectories: true
+            )
+            let rulesStore = DeduplicateFolderRulesFileStore(
+                directory: base.appendingPathComponent("Folder Rules", isDirectory: true)
+            )
+            try rulesStore.save(DeduplicateFolderRules(
+                folderPath: root.path,
+                protectedRelativePaths: [folder],
+                savedAt: Date(timeIntervalSinceReferenceDate: 763_948_800)
+            ))
+            return (root, folder, rulesStore)
+        } catch {
+            preconditionFailure("Could not create the protected-folder UI fixture: \(error)")
         }
     }
 
@@ -862,7 +910,10 @@ enum UITestAppStateFactory {
         return (clusters, identities, Array(clusters.prefix(2)))
     }
 
-    private static func sampleDeduplicateClusters() -> [DuplicateCluster] {
+    private static func sampleDeduplicateClusters(
+        root: String = "/Volumes/Archive/Chronoframe Library",
+        openingGroupFolders: [String] = []
+    ) -> [DuplicateCluster] {
         var clusters: [DuplicateCluster] = []
         for index in 0..<12 {
             let kind: ClusterKind = index.isMultiple(of: 3) ? .nearDuplicate : .burst
@@ -872,8 +923,10 @@ enum UITestAppStateFactory {
             for memberIndex in 0..<3 {
                 let sequence = index * 3 + memberIndex
                 let qualityScore = memberIndex == 0 ? 0.95 : 0.72 - Double(memberIndex) * 0.08
+                // Index 1 is the first burst, and bursts are listed first.
+                let folder = index == 1 && memberIndex < openingGroupFolders.count ? "\(openingGroupFolders[memberIndex])/" : ""
                 members.append(PhotoCandidate(
-                    path: "/Volumes/Archive/Chronoframe Library/2007-03-21_\(String(format: "%03d", sequence)).jpg",
+                    path: "\(root)/\(folder)2007-03-21_\(String(format: "%03d", sequence)).jpg",
                     size: Int64(memberIndex + 1) * 1_024_000,
                     modificationTime: 763_948_800,
                     captureDate: captureDate,
@@ -885,19 +938,25 @@ enum UITestAppStateFactory {
                 ))
             }
 
-            // Cluster 1 carries safety warnings so the review UI's warning
-            // banner has a fixture to render against: it's the cluster that
-            // becomes focused after accepting cluster 0 in
-            // testDeduplicateReviewKeepsActionsVisibleAtWideAndCompactSizes,
-            // which checks that Keep/Delete stays reachable at compact size
-            // even with the banner present (BASH-08 follow-up).
-            let annotation: ClusterAnnotation? = index == 1
-                ? ClusterAnnotation(
+            // The review opens on index 1, the first burst. It is a safe group, so Accept &
+            // Next on it selects files to remove; review-only groups start with every photo on
+            // Keep (INV-06). Index 2 follows it and carries safety warnings, so the UI test
+            // checks that Keep/Delete stays reachable with the warning banner present (BASH-08
+            // follow-up). With protected folders the opening group carries the warnings instead.
+            let opensSafe = openingGroupFolders.isEmpty
+            let annotation: ClusterAnnotation?
+            switch index {
+            case 1 where opensSafe:
+                annotation = ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: kind))
+            case opensSafe ? 2 : 1:
+                annotation = ClusterAnnotation(
                     confidence: .medium,
                     matchReason: MatchReason(kind: kind),
                     warnings: [.differentFraming(cropDelta: 0.35), .largeTimeGap(seconds: 42)]
                 )
-                : nil
+            default:
+                annotation = nil
+            }
 
             clusters.append(DuplicateCluster(
                 id: UUID(uuidString: "00000000-0000-0000-0000-\(String(format: "%012d", index + 1))") ?? UUID(),

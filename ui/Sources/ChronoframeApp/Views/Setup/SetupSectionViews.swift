@@ -111,6 +111,7 @@ struct SetupHeroSection: View {
 struct SetupContactSheetSection: View {
     let sourcePath: String
     let sourceURL: URL?
+    var listedFolderName: String? = nil
 
     var body: some View {
         MeridianSurfaceCard(style: .standard) {
@@ -122,7 +123,7 @@ struct SetupContactSheetSection: View {
                         : "The first photos Chronoframe found in your folders."
                 )
 
-                ContactSheetView(sourcePath: sourcePath, sourceURL: sourceURL)
+                ContactSheetView(sourcePath: sourcePath, sourceURL: sourceURL, listedFolderName: listedFolderName)
             }
         }
     }
@@ -236,6 +237,7 @@ struct SetupSourceStepSection: View {
     let chooseSource: () -> Void
     let addSource: ([URL]) -> Void
     let removeSource: (URL) -> Void
+    let removeUnreachableSource: (UnreachableSourceFolder) -> Void
 
     @State private var isTargeted = false
     @State private var isHovered = false
@@ -258,7 +260,7 @@ struct SetupSourceStepSection: View {
             stepState: model.sourceStepState
         ) {
             VStack(alignment: .leading, spacing: 12) {
-                if !sourceIsReady {
+                if !sourceIsReady && (model.context.unreachableSources.isEmpty || model.context.sourceItems.isEmpty) {
                     dropZone
                         .transition(.opacity.combined(with: .scale(scale: 0.97)))
                         .motion(Motion.filmic, value: sourceIsReady)
@@ -271,6 +273,14 @@ struct SetupSourceStepSection: View {
                                 rows: model.context.sourceItems,
                                 canRemove: canRemoveItems,
                                 remove: removeSource
+                            )
+                        }
+
+                        if !model.context.unreachableSources.isEmpty {
+                            SetupUnreachableSourceList(
+                                folders: model.context.unreachableSources,
+                                canRemove: canRemoveItems,
+                                remove: removeUnreachableSource
                             )
                         }
 
@@ -396,6 +406,58 @@ private struct SetupSourceItemList: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier(AccessibilityIdentifiers.setupSourceItems)
+    }
+}
+
+private struct SetupUnreachableSourceList: View {
+    let folders: [UnreachableSourceFolder]
+    let canRemove: Bool
+    let remove: (UnreachableSourceFolder) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(folders.enumerated()), id: \.element.id) { index, folder in
+                HStack(alignment: .center, spacing: 10) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .foregroundStyle(DesignTokens.ColorSystem.statusWarning)
+                        .frame(width: 18)
+                        .accessibilityHidden(true)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(folder.name)
+                            .scaledFont(.body)
+                            .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text(((folder.path as NSString).deletingLastPathComponent as NSString).abbreviatingWithTildeInPath)
+                            .scaledFont(.label)
+                            .foregroundStyle(DesignTokens.ColorSystem.captionText)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text(UnreachableSourceText.rowStatus(folder))
+                            .scaledFont(.label)
+                            .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .help(folder.path)
+                    .accessibilityElement(children: .combine)
+
+                    Spacer(minLength: 8)
+
+                    Button {
+                        remove(folder)
+                    } label: {
+                        Image(systemName: "minus.circle")
+                    }
+                    .buttonStyle(.borderless)
+                    .disabled(!canRemove)
+                    .accessibilityLabel("Remove \(folder.name) from the folders to organize")
+                    .accessibilityIdentifier(AccessibilityIdentifiers.setupUnreachableSourceRemovePrefix + String(index))
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier(AccessibilityIdentifiers.setupUnreachableSources)
     }
 }
 
@@ -617,10 +679,19 @@ struct SetupReadinessSection: View {
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent)
-        .disabled(!model.canStartRun || isRunInProgress)
+        .disabled(!model.canStartRun || isRunInProgress || model.context.isCheckingSourceFolders)
         .accessibilityIdentifier(AccessibilityIdentifiers.previewButton)
         .accessibilityLabel("Preview plan")
-        .accessibilityHint(model.canStartRun ? "Builds the plan without copying anything" : "Add a folder and choose a destination first")
+        .accessibilityHint(previewHint)
+    }
+
+    private var previewHint: String {
+        if model.canStartRun {
+            return String(localized: "Builds the plan without copying anything", bundle: .module)
+        }
+        return model.context.unreachableSources.isEmpty
+            ? String(localized: "Add a folder and choose a destination first", bundle: .module)
+            : UnreachableSourceText.previewHint(model.context.unreachableSources)
     }
 
     private var copySettingsButton: some View {
@@ -639,8 +710,10 @@ private struct SetupPreflightChecklist: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 8)], spacing: 8) {
                 preflightItem(
                     title: "Folders to organize",
-                    value: model.context.sourcePath.isEmpty ? "Needed" : "Ready",
-                    isReady: !model.context.sourcePath.isEmpty,
+                    value: !model.context.unreachableSources.isEmpty
+                        ? UnreachableSourceText.summaryValue(model.context.unreachableSources)
+                        : model.context.sourcePath.isEmpty ? "Needed" : "Ready",
+                    isReady: !model.context.sourcePath.isEmpty && model.context.unreachableSources.isEmpty,
                     systemImage: "folder"
                 )
                 preflightItem(

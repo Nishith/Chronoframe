@@ -76,6 +76,7 @@ public struct GuardianLibraryProbe: Sendable {
 
     public func probe(
         libraryRoot: URL,
+        useDropManifest: Bool = true,
         isCancelled: @Sendable () -> Bool = { false }
     ) throws -> Result {
         var observations: [GuardianFileObservation] = []
@@ -84,6 +85,7 @@ public struct GuardianLibraryProbe: Sendable {
 
         try MediaDiscovery.enumerateMediaFiles(
             at: libraryRoot,
+            useDropManifest: useDropManifest,
             isCancelled: isCancelled,
             onDirectoryIssue: { _ in partial.mark() },
             onExcluded: { excluded in

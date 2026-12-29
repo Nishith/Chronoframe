@@ -250,6 +250,29 @@ final class MutationRecoveryCoordinatorTests: XCTestCase {
         XCTAssertEqual(jobs[1].status, .pending)
     }
 
+    // AGENTS-INVARIANT: 30
+    func testTransferRecoveryDoesNotClaimAMatchingFileOutsideTheSelectedDestination() throws {
+        let destination = try makeDestination()
+        let other = try makeDestination().appendingPathComponent("elsewhere.jpg")
+        try Data("matching".utf8).write(to: other)
+        let databaseURL = destination.appendingPathComponent(".organize_cache.db")
+        let database = try OrganizerDatabase(url: databaseURL)
+        try database.enqueueQueuedJobs([
+            QueuedCopyJob(
+                sourcePath: "/source/photo.jpg", destinationPath: destination.appendingPathComponent("photo.jpg").path,
+                hash: try FileIdentityHasher().hashIdentity(at: other).rawValue, status: .pending,
+                runID: UUID(), actualDestinationPath: other.path, mutationState: .finalized)
+        ])
+        database.close()
+        let report = MutationRecoveryCoordinator().recover(destinationRoot: destination)
+        XCTAssertEqual(report.recoveredItemCount, 0)
+        XCTAssertEqual(report.pendingItemCount, 1)
+        XCTAssertEqual(report.recoveryState, .manualActionRequired)
+        let reopened = try OrganizerDatabase(url: databaseURL)
+        defer { reopened.close() }
+        XCTAssertEqual(try reopened.pendingJobCount(), 1)
+    }
+
     func testTransferRecoveryKeepsMissingAndInaccessibleDestinationsPending() throws {
         let destination = try makeDestination()
         let missing = destination.appendingPathComponent("missing-copy.jpg")

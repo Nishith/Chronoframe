@@ -37,6 +37,34 @@ enum DedupeClusterConfidenceFilter: String, CaseIterable {
     }
 }
 
+/// The All / Safe / Check / Risky filter: segments where they fit, a menu where the
+/// column is too narrow for them. Centred segments wider than the column were cut off
+/// on both sides, and German lost "Alle" altogether.
+struct DeduplicateClusterFilterControl: View {
+    @Binding var selection: DedupeClusterConfidenceFilter
+    let count: (DedupeClusterConfidenceFilter) -> Int
+    /// Injected so a layout test can measure the German titles.
+    var bundle: Bundle = AppLocalization.resourceBundle
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            picker.pickerStyle(.segmented)
+            picker.pickerStyle(.segmented).controlSize(.small)
+            picker.pickerStyle(.menu)
+        }
+    }
+
+    private var picker: some View {
+        Picker("Filter", selection: $selection) {
+            ForEach(DedupeClusterConfidenceFilter.allCases, id: \.self) { filter in
+                Text("\(AppLocalization.string(filter.label, bundle: bundle)) (\(count(filter)))")
+                    .tag(filter)
+            }
+        }
+        .labelsHidden()
+    }
+}
+
 /// Canonical review order: safest kinds first, matching the list's visual
 /// grouping, so the default focus lands on the safest group and "next"
 /// always means the next row the user actually sees.
@@ -71,6 +99,7 @@ enum DedupeAccessibilityFocusSelection {
 /// recoverable bytes. Selecting a row sets the focused cluster in the
 /// parent view.
 struct ClusterListPane: View {
+    @ObservedObject var sessionStore: DeduplicateSessionStore
     let clusters: [DuplicateCluster]
     let decisions: DedupeDecisions
     let approvedClusterIDs: Set<DuplicateCluster.ID>
@@ -131,16 +160,10 @@ struct ClusterListPane: View {
                 .padding(.top, DesignTokens.Spacing.xs)
                 .accessibilityElement(children: .combine)
             }
-            Picker("Filter", selection: $confidenceFilter) {
-                ForEach(DedupeClusterConfidenceFilter.allCases, id: \.self) { filter in
-                    Text("\(AppLocalization.string(filter.label)) (\(bucketCount(filter)))")
-                        .tag(filter)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(.horizontal, DesignTokens.Spacing.sm)
-            .padding(.vertical, DesignTokens.Spacing.xs)
+            DeduplicateClusterFilterControl(selection: $confidenceFilter, count: bucketCount)
+                .layoutProbe(.deduplicateFilter)
+                .padding(.horizontal, DesignTokens.Spacing.sm)
+                .padding(.vertical, DesignTokens.Spacing.xs)
 
             // Compute the per-cluster aggregate ONCE per body, not
             // once per visible row. See `recoverableBytesByCluster`.
@@ -151,6 +174,7 @@ struct ClusterListPane: View {
                         ForEach(list) { cluster in
                             ClusterRow(
                                 cluster: cluster,
+                                isSuggestedKeeper: { sessionStore.isSuggestedKeeper($0, in: cluster) },
                                 decisions: decisions,
                                 isApproved: approvedClusterIDs.contains(cluster.id),
                                 recoverableBytes: bytesByCluster[cluster.id] ?? 0,
@@ -193,6 +217,7 @@ struct ClusterListPane: View {
                 }
             }
         }
+        .layoutProbe(.deduplicateClusterList)
         .accessibilityIdentifier(AccessibilityIdentifiers.dedupeReviewClusterList)
         .onChange(of: focusedClusterID) { _, newID in
             guard let newID, let cluster = clusters.first(where: { $0.id == newID }) else { return }
@@ -204,6 +229,7 @@ struct ClusterListPane: View {
 
 private struct ClusterRow: View {
     let cluster: DuplicateCluster
+    let isSuggestedKeeper: (PhotoCandidate) -> Bool
     let decisions: DedupeDecisions
     let isApproved: Bool
     let recoverableBytes: Int64
@@ -214,13 +240,6 @@ private struct ClusterRow: View {
     @State private var isHovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
-
-    private static let formatter: ByteCountFormatter = {
-        let formatter = ByteCountFormatter()
-        formatter.allowedUnits = [.useMB, .useGB]
-        formatter.countStyle = .file
-        return formatter
-    }()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -271,7 +290,7 @@ private struct ClusterRow: View {
                         .fill(DesignTokens.ColorSystem.separatorText)
                         .frame(width: 3, height: 3)
                         .accessibilityHidden(true)
-                    Text(Self.formatter.string(fromByteCount: recoverableBytes))
+                    Text(DeduplicateByteCount.string(recoverableBytes))
                         .font(.caption)
                         .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
                 }
@@ -301,7 +320,9 @@ private struct ClusterRow: View {
                 Text(MatchReasonFormatter.oneLiner(annotation))
                     .font(.caption2)
                     .foregroundStyle(DesignTokens.ColorSystem.captionText)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutProbe(.deduplicateGroupCaption)
             }
         }
         .padding(.vertical, 4)
@@ -428,9 +449,4 @@ private struct ClusterRow: View {
         case .low: return "exclamationmark.triangle.fill"
         }
     }
-
-    private func isSuggestedKeeper(_ member: PhotoCandidate) -> Bool {
-        cluster.suggestedKeeperIDs.prefix(1).contains(member.id)
-    }
-
 }

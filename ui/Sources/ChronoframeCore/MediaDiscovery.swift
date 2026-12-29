@@ -117,6 +117,7 @@ public enum MediaDiscovery {
 
     public static func enumerateMediaFiles(
         at rootURL: URL,
+        useDropManifest: Bool = true,
         isCancelled: @Sendable () -> Bool = { false },
         onDirectoryIssue: (@Sendable (DirectoryIssue) -> Void)? = nil,
         onExcluded: ((RunExcludedItem) -> Void)? = nil,
@@ -124,6 +125,7 @@ public enum MediaDiscovery {
     ) throws {
         try enumerateMediaFiles(
             at: rootURL,
+            useDropManifest: useDropManifest,
             isCancelled: isCancelled,
             onDirectoryIssue: onDirectoryIssue,
             onExcluded: onExcluded,
@@ -134,6 +136,7 @@ public enum MediaDiscovery {
 
     private static func enumerateMediaFiles(
         at rootURL: URL,
+        useDropManifest: Bool = true,
         isCancelled: @Sendable () -> Bool,
         onDirectoryIssue: (@Sendable (DirectoryIssue) -> Void)?,
         onExcluded: ((RunExcludedItem) -> Void)?,
@@ -141,7 +144,7 @@ public enum MediaDiscovery {
         visitTakeoutCandidatePath: ((String) throws -> Void)? = nil,
         _ body: (String) throws -> Void
     ) throws {
-        switch readDropManifest(at: rootURL) {
+        switch useDropManifest ? readDropManifest(at: rootURL) : .absent {
         case let .present(manifest):
             try enumerateManifest(manifest, rootURL: rootURL, isCancelled: isCancelled, onDirectoryIssue: onDirectoryIssue, onExcluded: onExcluded, visitFilePath: body, visitCompanionPath: visitCompanionPath, visitTakeoutCandidatePath: visitTakeoutCandidatePath)
             return
@@ -268,7 +271,7 @@ public enum MediaDiscovery {
         do {
             children = try FileManager.default.contentsOfDirectory(
                 at: directoryURL,
-                includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey, .ubiquitousItemDownloadingStatusKey],
+                includingPropertiesForKeys: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .isPackageKey, .ubiquitousItemDownloadingStatusKey],
                 options: []
             )
         } catch {
@@ -293,7 +296,7 @@ public enum MediaDiscovery {
 
             let isDirectory: Bool
             do {
-                let resourceValues = try child.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey, .ubiquitousItemDownloadingStatusKey])
+                let resourceValues = try child.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .isPackageKey, .ubiquitousItemDownloadingStatusKey])
                 if resourceValues.isSymbolicLink == true || resourceValues.isPackage == true {
                     onExcluded?(RunExcludedItem(path: child.path, reason: .symlinkOrPackage))
                     continue
@@ -308,6 +311,10 @@ public enum MediaDiscovery {
                     continue
                 }
                 isDirectory = resourceValues.isDirectory == true
+                if !isDirectory, resourceValues.isRegularFile != true {
+                    onExcluded?(RunExcludedItem(path: child.path, reason: resourceValues.isRegularFile == nil ? .attributesUnreadable : .unsupportedType))
+                    continue
+                }
             } catch {
                 onExcluded?(RunExcludedItem(path: child.path, reason: .attributesUnreadable))
                 continue
@@ -472,6 +479,13 @@ public enum MediaDiscovery {
                 continue
             }
 
+            if !item.isDirectory {
+                let regular = try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile
+                guard regular == true else {
+                    onExcluded?(RunExcludedItem(path: url.path, reason: regular == nil ? .attributesUnreadable : .unsupportedType))
+                    continue
+                }
+            }
             if item.isDirectory {
                 try walk(
                     directoryURL: url,

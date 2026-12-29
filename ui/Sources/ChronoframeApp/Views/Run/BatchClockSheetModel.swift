@@ -60,7 +60,7 @@ final class BatchClockSheetModel: ObservableObject {
         case unavailable
     }
 
-    typealias ScopeOpener = @MainActor () -> SourceAccess
+    typealias ScopeOpener = @MainActor () async -> SourceAccess
     typealias PreviewComputer = @Sendable (
         [PreviewReviewItem], BatchClockSelection, BatchClockCorrection, [String: [String]], BatchClockContext
     ) -> BatchClockPreview
@@ -211,8 +211,9 @@ final class BatchClockSheetModel: ObservableObject {
         isComputing = true
         let items = items
         let sourceRoot = context.sourceRoot
+        let sourceFolders = context.sourceFolders
 
-        let choices = await Self.filterChoices(items: items, sourceRoot: sourceRoot)
+        let choices = await Self.filterChoices(items: items, sourceRoot: sourceRoot, sourceFolders: sourceFolders)
         folderChoices = choices.folders.map { FilterChoice(id: $0.id, title: $0.title, itemCount: $0.itemCount) }
         cameraChoices = choices.cameras.map {
             FilterChoice(
@@ -242,7 +243,7 @@ final class BatchClockSheetModel: ObservableObject {
         // Reading pair metadata needs the source folder open in the sandbox.
         // Without that access the pairs would be missed and could be split, so
         // the batch is blocked instead.
-        let access = openSourceScope()
+        let access = await openSourceScope()
         if case .unavailable = access {
             blockedMessage = BatchClockCopy.sourceUnavailable
             isPreparing = false
@@ -458,11 +459,14 @@ final class BatchClockSheetModel: ObservableObject {
 
     private nonisolated static func filterChoices(
         items: [PreviewReviewItem],
-        sourceRoot: String
+        sourceRoot: String,
+        sourceFolders: [String]
     ) async -> (folders: [BatchClockChoice], cameras: [BatchClockChoice]) {
         await Task.detached(priority: .userInitiated) {
             (
-                folders: BatchClockPlanner.choices(forFoldersIn: items, sourceRoot: sourceRoot),
+                folders: BatchClockPlanner.choices(
+                    forFoldersIn: items, sourceRoot: sourceRoot, chosenFolders: sourceFolders
+                ),
                 cameras: BatchClockPlanner.choices(forCamerasIn: items)
             )
         }.value

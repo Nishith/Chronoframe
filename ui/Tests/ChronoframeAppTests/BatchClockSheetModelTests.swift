@@ -100,6 +100,25 @@ final class BatchClockSheetModelTests: XCTestCase {
         XCTAssertEqual(model.preview?.selectedCount, 5)
     }
 
+    /// Several chosen folders are staged, so no item lies under the source root
+    /// (chronoframe-planning#113).
+    func testFolderListShowsTheChosenFoldersOfAStagedSource() async {
+        var staged = context
+        staged.sourceRoot = "/caches/drop-1"
+        staged.sourceFolders = ["/src/a", "/src/b"]
+        let model = BatchClockSheetModel(
+            items: [makeItem(1, folder: "a"), makeItem(2, folder: "a"), makeItem(3, folder: "b")],
+            context: staged,
+            applier: BatchClockSheetModel.Applier(apply: { _, _ in nil }, failureMessage: { nil }),
+            loadPartners: { _ in [:] },
+            debounce: .milliseconds(5)
+        )
+        await model.prepare()
+
+        XCTAssertEqual(model.folderChoices.map(\.title), ["a", "b"])
+        XCTAssertEqual(model.folderChoices.map(\.itemCount), [2, 1])
+    }
+
     func testUnknownCameraChoiceIsTitledByTheAppAndSelectsItemsWithoutAModel() async {
         let items = [makeItem(1, camera: "Canon EOS R5"), makeItem(2, camera: nil), makeItem(3, camera: nil)]
         let model = makeModel(items)

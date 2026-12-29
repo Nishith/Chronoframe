@@ -50,16 +50,41 @@ public final class DeduplicateSessionStore: ObservableObject {
     @Published public private(set) var currentPhase: DeduplicatePhase?
     @Published public private(set) var phaseCompleted: Int = 0
     @Published public private(set) var phaseTotal: Int = 0
-    @Published public private(set) var clusters: [DuplicateCluster] = []
-    @Published public private(set) var summary: DeduplicateSummary?
+    @Published public private(set) var clusters: [DuplicateCluster] = [] {
+        didSet { cachedReviewedPlan = nil }
+    }
+    @Published public private(set) var summary: DeduplicateSummary? {
+        didSet { cachedReviewedPlan = nil }
+    }
     @Published public private(set) var commitSummary: DeduplicateCommitSummary?
+    /// The engine could not save the record of this cleanup. Its failure count then includes the
+    /// record, so it is not a count of files that were not moved.
+    @Published public private(set) var commitRecordIsIncomplete = false
+    /// Called once a restore's stream has ended, so the folder lock is released
+    /// and History can be read again. nil by default.
+    public var onRevertFinished: (@MainActor () -> Void)?
+    /// The same for a cleanup: its stream has ended, so History can show its receipt.
+    public var onCommitFinished: (@MainActor () -> Void)?
+    /// Called when a cleanup is added to the recent folders, while the folder's
+    /// security scope is still open.
+    public var onRunRecorded: (@MainActor (_ folderPath: String, _ records: [DeduplicateFolderHistoryRecord]) -> Void)?
+
+    /// A recent folder was opened where it was moved or renamed to.
+    public func moveRunHistoryFolder(from oldPath: String, to newPath: String) {
+        runHistory = runHistoryStore.moveRecord(from: oldPath, to: newPath)
+    }
     @Published public private(set) var lastErrorMessage: String?
     @Published public private(set) var issues: [DeduplicateIssue] = []
     @Published public private(set) var preparedCommitPlan: DeduplicationPlan?
     @Published public private(set) var runHistory: [DeduplicateFolderHistoryRecord]
-    @Published public var decisions: DedupeDecisions = DedupeDecisions()
+    @Published public var decisions: DedupeDecisions = DedupeDecisions() {
+        didSet { cachedReviewedPlan = nil }
+    }
     @Published public var approvedClusterIDs: Set<DuplicateCluster.ID> = [] {
-        didSet { recomputeLaneSummaries() }
+        didSet {
+            cachedReviewedPlan = nil
+            recomputeLaneSummaries()
+        }
     }
     @Published public private(set) var laneSummaries: [DeduplicateReviewLane: DeduplicateLaneSummary] = [:]
     @Published public var wantsFreeBatchConfirmation: Bool = false
@@ -75,12 +100,20 @@ public final class DeduplicateSessionStore: ObservableObject {
     @Published public var reviewFocusClusterID: UUID?
     public weak var undoManager: UndoManager?
     /// Non-nil means a protected-folder rule could not be honored: no removal plan, no commit (C-06).
-    @Published public private(set) var protectionBlock: DeduplicateProtectionBlock?
+    @Published public private(set) var protectionBlock: DeduplicateProtectionBlock? {
+        didSet { cachedReviewedPlan = nil }
+    }
 
-    private func registerUndo(oldDecisions: DedupeDecisions, oldApproved: Set<DuplicateCluster.ID>, actionName: String) {
+    private func registerUndo(
+        oldDecisions: DedupeDecisions,
+        oldApproved: Set<DuplicateCluster.ID>,
+        oldKeptWhole: Set<DuplicateCluster.ID>,
+        actionName: String
+    ) {
         guard let undoManager = undoManager else { return }
         let currentDecisions = decisions
         let currentApproved = approvedClusterIDs
+        let currentKeptWhole = keptWholeClusterIDs
         undoManager.registerUndo(withTarget: self) { target in
             // UndoManager invokes handlers synchronously on the thread where
             // undo/redo was requested. This store and its manager are owned by
@@ -89,9 +122,15 @@ public final class DeduplicateSessionStore: ObservableObject {
             MainActor.assumeIsolated {
                 target.decisions = oldDecisions
                 target.approvedClusterIDs = oldApproved
+                target.keptWholeClusterIDs = oldKeptWhole
                 // A snapshot from before a folder was protected may still say Delete.
                 target.reconcileProtectedDecisions()
-                target.registerUndo(oldDecisions: currentDecisions, oldApproved: currentApproved, actionName: actionName)
+                target.registerUndo(
+                    oldDecisions: currentDecisions,
+                    oldApproved: currentApproved,
+                    oldKeptWhole: currentKeptWhole,
+                    actionName: actionName
+                )
                 target.scheduleSave()
             }
         }
@@ -119,11 +158,15 @@ public final class DeduplicateSessionStore: ObservableObject {
     /// (footer counts, recoverable bytes) and the actual commit always
     /// agree on which pair-as-unit toggles + similarity thresholds were
     /// in effect when the clusters were produced.
-    private var lastScanConfiguration: DeduplicateConfiguration?
+    private var lastScanConfiguration: DeduplicateConfiguration? {
+        didSet { cachedReviewedPlan = nil }
+    }
     /// The protected folders last applied by `applyFolderRules`. Kept apart from
     /// `lastScanConfiguration` so `isProtected` holds before any scan has started; the
     /// protection in force is the union of the two, never less than either (C-06).
-    private var appliedProtectedFolders: [String] = []
+    private var appliedProtectedFolders: [String] = [] {
+        didSet { cachedReviewedPlan = nil }
+    }
     /// Folder rules received while a commit runs; applied when it finishes (C-06 item 6).
     private var queuedFolderRules: (rules: ResolvedDeduplicateFolderRules, rootPath: String?)?
     /// True while the prepared commit plan is a free removal batch.
@@ -419,19 +462,103 @@ public final class DeduplicateSessionStore: ObservableObject {
         return Set(clusters.lazy.filter { !approved.contains($0.id) }.flatMap { $0.members.lazy.map(\.path) })
     }
 
+    /// The reviewed plan for display, which the review asks for on every render. Every stored
+    /// value the planner is given (`decisions`, `approvedClusterIDs`, `clusters`, `summary`, the
+    /// scan configuration, the protected folders and the protection block) clears it in `didSet`.
+    /// Not published: filling it during a render changes nothing a view observes.
+    private var cachedReviewedPlan: DeduplicationPlan?
+    /// Counts planner runs behind the reviewed plan; lets tests see the stored plan hold.
+    private(set) var reviewedPlanBuildCount = 0
+
     /// Deletion plan scoped to reviewed clusters only.
     public func reviewedDeletionPlan() -> DeduplicationPlan {
+        cachedReviewedPlan ?? buildReviewedDeletionPlan()
+    }
+
+    /// Always runs the planner. What a confirmation shows and a commit removes comes from here,
+    /// never from the stored copy.
+    private func buildReviewedDeletionPlan() -> DeduplicationPlan {
         guard protectionBlock == nil, let configuration = protectedScanConfiguration else {
             return DeduplicationPlan(items: [])
         }
-        return DeduplicationPlanner.plan(
+        reviewedPlanBuildCount += 1
+        let plan = DeduplicationPlanner.plan(
             decisions: decisions,
             clusters: reviewedClusters,
             configuration: configuration,
             snapshot: summary?.scanSnapshot ?? DeduplicateScanSnapshot(),
             fanoutProtectedPaths: unreviewedMemberPaths
         )
+        cachedReviewedPlan = plan
+        return plan
     }
+
+    /// What the footer reports as kept because of protected folders (INV-35): the files the reviewed
+    /// plan would remove with no folder protected, and keeps with these folders protected. The
+    /// planner's own `protectedKeptCount` counts only Deletes it refused, and the suggestions seeded
+    /// at scan completion already read Keep on protected files, so it reports none after Accept.
+    ///
+    /// Display only: what is committed stays `reviewedDeletionPlan()`. "No folder protected" keeps
+    /// every choice the person made and re-reads each decision that is still the suggestion as the
+    /// unprotected suggestion. The Keeps of a Keep All group are the person's choice, not protection.
+    ///
+    /// Pass `reviewedPlan` when the caller already built `reviewedDeletionPlan()`.
+    public func reviewedProtectionKeptCount(reviewedPlan: DeduplicationPlan? = nil) -> Int {
+        guard protectionBlock == nil, !protection.isEmpty, let configuration = protectedScanConfiguration else {
+            return 0
+        }
+        let snapshot = summary?.scanSnapshot ?? DeduplicateScanSnapshot()
+        let key = ProtectionKeptCountKey(
+            decisions: decisions,
+            approvedClusterIDs: approvedClusterIDs,
+            keptWholeClusterIDs: keptWholeClusterIDs,
+            snapshotID: snapshot.generationID,
+            folders: protection.folders
+        )
+        if let cached = cachedProtectionKeptCount, cached.key == key { return cached.count }
+
+        let basis = ProtectedKeepKey(
+            clusterCount: clusters.count,
+            lastClusterID: clusters.last?.id,
+            snapshotID: snapshot.generationID,
+            folders: protection.folders,
+            rawJpegAsUnit: configuration.treatRawJpegPairsAsUnit,
+            livePhotoAsUnit: configuration.treatLivePhotoPairsAsUnit
+        )
+        if protectionKeptCounter?.basis != basis {
+            protectionKeptCounter = (basis, DeduplicateProtectionKeptCounter(
+                clusters: clusters,
+                configuration: configuration,
+                snapshot: snapshot,
+                protection: protection
+            ))
+        }
+        let count = protectionKeptCounter?.counter.count(
+            reviewedPlan: reviewedPlan ?? reviewedDeletionPlan(),
+            decisions: decisions,
+            approvedClusterIDs: approvedClusterIDs,
+            keptWholeClusterIDs: keptWholeClusterIDs
+        ) ?? 0
+        cachedProtectionKeptCount = (key, count)
+        return count
+    }
+
+    private var protectionKeptCounter: (basis: ProtectedKeepKey, counter: DeduplicateProtectionKeptCounter)?
+    /// Groups the kept count has planned; lets tests see a decision does not replan the review.
+    var protectionKeptPlannedClusterCount: Int {
+        protectionKeptCounter?.counter.plannedClusterCount ?? 0
+    }
+
+    private struct ProtectionKeptCountKey: Equatable {
+        let decisions: DedupeDecisions
+        let approvedClusterIDs: Set<DuplicateCluster.ID>
+        let keptWholeClusterIDs: Set<DuplicateCluster.ID>
+        let snapshotID: UUID
+        let folders: [String]
+    }
+    private var cachedProtectionKeptCount: (key: ProtectionKeptCountKey, count: Int)?
+    /// Groups the person used Keep All on in this scan.
+    private var keptWholeClusterIDs: Set<DuplicateCluster.ID> = []
 
     /// Freezes the exact plan shown by the destructive confirmation dialog.
     /// The same value is later passed to the engine without recomputation.
@@ -446,7 +573,7 @@ public final class DeduplicateSessionStore: ObservableObject {
     }
 
     private func freezeReviewedCommitPlan() -> DeduplicationPlan {
-        let plan = reviewedDeletionPlan()
+        let plan = buildReviewedDeletionPlan()
         confirmedPlanWasInvalidated = false
         preparedCommitPlan = plan
         preparedPlanIsFreeBatch = false
@@ -528,6 +655,7 @@ public final class DeduplicateSessionStore: ObservableObject {
         cancelStream()
         self.securityScope = securityScope
         commitSummary = nil
+        commitRecordIsIncomplete = false
         lastRefusal = nil
         isHandlingRevert = false
         // Reset progress counters so the committing status view starts at a
@@ -557,11 +685,13 @@ public final class DeduplicateSessionStore: ObservableObject {
                     await MainActor.run { [weak self] in
                         guard let self, self.currentRunEpoch == epoch else { return }
                         self.finishCancelledCommitStreamIfNeeded()
+                        self.onCommitFinished?()
                     }
                 } catch {
                     await MainActor.run { [weak self] in
                         guard let self, self.currentRunEpoch == epoch else { return }
                         self.applyStreamError(error)
+                        self.onCommitFinished?()
                     }
                 }
             }
@@ -683,8 +813,14 @@ public final class DeduplicateSessionStore: ObservableObject {
         currentPhase = nil
         phaseCompleted = 0
         phaseTotal = 0
+        keptWholeClusterIDs = []
+        protectionKeptCounter = nil
+        cachedProtectionKeptCount = nil
         lastScanConfiguration = configuration
         decisions = DedupeDecisions(byPath: [:])
+        keptWholeClusterIDs = []
+        protectionKeptCounter = nil
+        cachedProtectionKeptCount = nil
         approvedClusterIDs = []
         restoredReview = nil
         reviewFocusClusterID = nil
@@ -775,16 +911,19 @@ public final class DeduplicateSessionStore: ObservableObject {
                     await MainActor.run { [weak self] in
                         guard let self, self.currentRunEpoch == epoch else { return }
                         self.finishCancelledCommitStreamIfNeeded()
+                        self.onRevertFinished?()
                     }
                 } catch {
                     await MainActor.run { [weak self] in
                         guard let self, self.currentRunEpoch == epoch else { return }
                         self.applyStreamError(error)
+                        self.onRevertFinished?()
                     }
                 }
             }
         } catch {
             applyStreamError(error)
+            onRevertFinished?()
         }
     }
 
@@ -796,21 +935,25 @@ public final class DeduplicateSessionStore: ObservableObject {
         if decision == .delete && isKeptByProtection(path: path) { return }
         let oldDecisions = decisions
         let oldApproved = approvedClusterIDs
+        let oldKeptWhole = keptWholeClusterIDs
         var byPath = decisions.byPath
         byPath[path] = decision
         decisions = DedupeDecisions(byPath: byPath, pairKeepOverrides: decisions.pairKeepOverrides)
         if let clusterID {
             if clusters.contains(where: { $0.id == clusterID }) {
                 approvedClusterIDs.insert(clusterID)
+                keptWholeClusterIDs.remove(clusterID)
             }
         } else if let cluster = clusters.first(where: { cluster in
             cluster.members.contains { $0.path == path }
         }) {
             approvedClusterIDs.insert(cluster.id)
+            keptWholeClusterIDs.remove(cluster.id)
         }
         registerUndo(
             oldDecisions: oldDecisions,
             oldApproved: oldApproved,
+            oldKeptWhole: oldKeptWhole,
             actionName: String(localized: "Triage Decision", bundle: Bundle.module)
         )
         scheduleSave()
@@ -819,10 +962,12 @@ public final class DeduplicateSessionStore: ObservableObject {
     public func approveCluster(_ clusterID: DuplicateCluster.ID) {
         let oldDecisions = decisions
         let oldApproved = approvedClusterIDs
+        let oldKeptWhole = keptWholeClusterIDs
         approvedClusterIDs.insert(clusterID)
         registerUndo(
             oldDecisions: oldDecisions,
             oldApproved: oldApproved,
+            oldKeptWhole: oldKeptWhole,
             actionName: String(localized: "Approve Group", bundle: Bundle.module)
         )
         scheduleSave()
@@ -831,6 +976,7 @@ public final class DeduplicateSessionStore: ObservableObject {
     public func acceptSuggestionsForCluster(_ cluster: DuplicateCluster) {
         let oldDecisions = decisions
         let oldApproved = approvedClusterIDs
+        let oldKeptWhole = keptWholeClusterIDs
         var byPath = decisions.byPath
         for (path, decision) in acceptDecisions(for: [cluster]) {
             byPath[path] = decision
@@ -838,9 +984,11 @@ public final class DeduplicateSessionStore: ObservableObject {
         // #301: keep the person's pair keep-overrides; only the per-path choices change.
         decisions = DedupeDecisions(byPath: byPath, pairKeepOverrides: decisions.pairKeepOverrides)
         approvedClusterIDs.insert(cluster.id)
+        keptWholeClusterIDs.remove(cluster.id)
         registerUndo(
             oldDecisions: oldDecisions,
             oldApproved: oldApproved,
+            oldKeptWhole: oldKeptWhole,
             actionName: String(localized: "Accept Suggestion", bundle: Bundle.module)
         )
         scheduleSave()
@@ -849,15 +997,18 @@ public final class DeduplicateSessionStore: ObservableObject {
     public func keepAllInCluster(_ cluster: DuplicateCluster) {
         let oldDecisions = decisions
         let oldApproved = approvedClusterIDs
+        let oldKeptWhole = keptWholeClusterIDs
         var byPath = decisions.byPath
         for member in cluster.members {
             byPath[member.path] = .keep
         }
         decisions = DedupeDecisions(byPath: byPath, pairKeepOverrides: decisions.pairKeepOverrides)
         approvedClusterIDs.insert(cluster.id)
+        keptWholeClusterIDs.insert(cluster.id)
         registerUndo(
             oldDecisions: oldDecisions,
             oldApproved: oldApproved,
+            oldKeptWhole: oldKeptWhole,
             actionName: String(localized: "Keep All in Group", bundle: Bundle.module)
         )
         scheduleSave()
@@ -866,6 +1017,7 @@ public final class DeduplicateSessionStore: ObservableObject {
     public func deleteAllInCluster(_ cluster: DuplicateCluster) {
         let oldDecisions = decisions
         let oldApproved = approvedClusterIDs
+        let oldKeptWhole = keptWholeClusterIDs
         var byPath = decisions.byPath
         for member in cluster.members {
             // INV-31: a bulk Delete never marks a protected edited variant.
@@ -875,9 +1027,11 @@ public final class DeduplicateSessionStore: ObservableObject {
         // Pair keep-overrides are deliberately not carried here pending a product decision.
         decisions = DedupeDecisions(byPath: byPath)
         approvedClusterIDs.insert(cluster.id)
+        keptWholeClusterIDs.remove(cluster.id)
         registerUndo(
             oldDecisions: oldDecisions,
             oldApproved: oldApproved,
+            oldKeptWhole: oldKeptWhole,
             actionName: String(localized: "Delete All in Group", bundle: Bundle.module)
         )
         scheduleSave()
@@ -907,16 +1061,20 @@ public final class DeduplicateSessionStore: ObservableObject {
         guard !laneClusters.isEmpty else { return }
         let oldDecisions = decisions
         let oldApproved = approvedClusterIDs
+        let oldKeptWhole = keptWholeClusterIDs
         var byPath = decisions.byPath
         for (path, decision) in acceptDecisions(for: laneClusters) {
             byPath[path] = decision
         }
         // #301: keep the person's pair keep-overrides; only the per-path choices change.
         decisions = DedupeDecisions(byPath: byPath, pairKeepOverrides: decisions.pairKeepOverrides)
-        approvedClusterIDs.formUnion(laneClusters.map(\.id))
+        let acceptedIDs = laneClusters.map(\.id)
+        approvedClusterIDs.formUnion(acceptedIDs)
+        keptWholeClusterIDs.subtract(acceptedIDs)
         registerUndo(
             oldDecisions: oldDecisions,
             oldApproved: oldApproved,
+            oldKeptWhole: oldKeptWhole,
             actionName: actionName
         )
         scheduleSave()
@@ -931,15 +1089,19 @@ public final class DeduplicateSessionStore: ObservableObject {
         guard !listed.isEmpty else { return }
         let oldDecisions = decisions
         let oldApproved = approvedClusterIDs
+        let oldKeptWhole = keptWholeClusterIDs
         var byPath = decisions.byPath
         for (path, decision) in acceptDecisions(for: listed) {
             byPath[path] = decision
         }
         decisions = DedupeDecisions(byPath: byPath, pairKeepOverrides: decisions.pairKeepOverrides)
-        approvedClusterIDs.formUnion(listed.map(\.id))
+        let acceptedIDs = listed.map(\.id)
+        approvedClusterIDs.formUnion(acceptedIDs)
+        keptWholeClusterIDs.subtract(acceptedIDs)
         registerUndo(
             oldDecisions: oldDecisions,
             oldApproved: oldApproved,
+            oldKeptWhole: oldKeptWhole,
             actionName: String(localized: "Accept Nearly Identical", bundle: Bundle.module)
         )
         scheduleSave()
@@ -960,6 +1122,9 @@ public final class DeduplicateSessionStore: ObservableObject {
         currentPhase = nil
         phaseCompleted = 0
         phaseTotal = 0
+        keptWholeClusterIDs = []
+        protectionKeptCounter = nil
+        cachedProtectionKeptCount = nil
         activeCommitConfiguration = nil
     }
 
@@ -976,6 +1141,9 @@ public final class DeduplicateSessionStore: ObservableObject {
         currentPhase = nil
         phaseCompleted = 0
         phaseTotal = 0
+        keptWholeClusterIDs = []
+        protectionKeptCounter = nil
+        cachedProtectionKeptCount = nil
         commitSummary = nil
         lastErrorMessage = nil
     }
@@ -1002,6 +1170,9 @@ public final class DeduplicateSessionStore: ObservableObject {
         currentPhase = nil
         phaseCompleted = 0
         phaseTotal = 0
+        keptWholeClusterIDs = []
+        protectionKeptCounter = nil
+        cachedProtectionKeptCount = nil
         lastScanConfiguration = nil
         queuedFolderRules = nil
         isHandlingRevert = false
@@ -1125,9 +1296,9 @@ public final class DeduplicateSessionStore: ObservableObject {
                 closeSecurityScope()
             }
             // Pre-populate decisions with suggestions so the UI starts in
-            // a plan-preview state. The user still needs to approve a group
-            // before it counts as reviewed.
-            let suggested = suggestedDecisions(for: clusters)
+            // a plan-preview state; review-only groups start on Keep (INV-06).
+            // The user still needs to approve a group before it counts as reviewed.
+            let suggested = startingDecisions(for: clusters)
             decisions = DedupeDecisions(byPath: suggested.byPath)
             approvedClusterIDs = []
             reviewHasUserChanges = false
@@ -1186,6 +1357,7 @@ public final class DeduplicateSessionStore: ObservableObject {
             // End-of-run finalize failure. Surfaces once per run with
             // no per-item path attached.
             issues.append(DeduplicateIssue(severity: .error, message: message))
+            commitRecordIsIncomplete = true
         case let .complete(summary):
             discardUndoHistory()
             commitSummary = summary
@@ -1195,6 +1367,7 @@ public final class DeduplicateSessionStore: ObservableObject {
                     summary: summary,
                     completedAt: Date()
                 )
+                onRunRecorded?(destinationPath, runHistory)
                 // A commit that moved nothing has not used up the review, so it stays for the next scan.
                 if !preparedPlanIsFreeBatch && summary.deletedCount > 0 {
                     reviewSnapshotStore.remove(folderPath: destinationPath)
@@ -1269,6 +1442,17 @@ public final class DeduplicateSessionStore: ObservableObject {
             for: clusters,
             configuration: configuration
         )
+    }
+
+    private func startingDecisions(for clusters: [DuplicateCluster]) -> DedupeDecisions {
+        guard let configuration = protectedScanConfiguration else {
+            var byPath = suggestedDecisions(for: clusters).byPath
+            for path in DeduplicationPlanner.reviewOnlyPaths(in: clusters) {
+                byPath[path] = .keep
+            }
+            return DedupeDecisions(byPath: byPath)
+        }
+        return DeduplicationPlanner.startingDecisions(for: clusters, configuration: configuration)
     }
 
     /// The decision "Accept" will store for `member`; Quick Review shows this.
@@ -1391,6 +1575,9 @@ public protocol DeduplicateRunHistoryStoring: AnyObject {
         summary: DeduplicateCommitSummary,
         completedAt: Date
     ) -> [DeduplicateFolderHistoryRecord]
+    /// The folder at `oldPath` is now at `newPath`: its row follows, and joins
+    /// a row already there.
+    func moveRecord(from oldPath: String, to newPath: String) -> [DeduplicateFolderHistoryRecord]
 }
 
 public final class UserDefaultsDeduplicateRunHistoryStore: DeduplicateRunHistoryStoring {
@@ -1442,6 +1629,27 @@ public final class UserDefaultsDeduplicateRunHistoryStore: DeduplicateRunHistory
         )
         records.insert(updated, at: 0)
         records = Array(records.prefix(limit))
+        persist(records)
+        return records
+    }
+
+    public func moveRecord(from oldPath: String, to newPath: String) -> [DeduplicateFolderHistoryRecord] {
+        var records = load()
+        guard oldPath != newPath, var moved = records.first(where: { $0.folderPath == oldPath }) else {
+            return records
+        }
+        moved.folderPath = newPath
+        if let existing = records.first(where: { $0.folderPath == newPath }) {
+            let other = moved
+            if existing.lastRunAt > moved.lastRunAt { moved = existing }
+            moved.runCount = existing.runCount + other.runCount
+            moved.totalDeletedCount = existing.totalDeletedCount + other.totalDeletedCount
+            moved.totalFailedCount = existing.totalFailedCount + other.totalFailedCount
+            moved.totalBytesReclaimed = existing.totalBytesReclaimed + other.totalBytesReclaimed
+        }
+        records.removeAll { $0.folderPath == oldPath || $0.folderPath == newPath }
+        records.append(moved)
+        records.sort { $0.lastRunAt > $1.lastRunAt }
         persist(records)
         return records
     }

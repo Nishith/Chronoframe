@@ -26,6 +26,14 @@ script/swift_local.sh test GermanLocalizationTests
 
 Also run `script/swift_local.sh build`, because only the SwiftPM build catches a malformed catalog key.
 
+The baseline comparison fails on any change to an existing entry other than German. If you meant to change an English value, name that key and check that its German still fits:
+
+```bash
+python3 script/check_german_localization.py --baseline-ref origin/main --allow-source-change 'KEY'
+```
+
+Repeat the option for more keys, or put them one per line in a file and pass `--allow-source-change-file PATH`. List only keys you changed on purpose: a listed key that did not change fails, and a removed key always fails.
+
 ## Fixing gaps
 
 Add the German value to the matching catalog. Match the existing register (informal "du", plain, reassuring), and for plurals give the case-correct phrase ("1 geplante Datei", "von 1 geplanten Datei"). Report each key you added with its English and German text so the owner can skim them.

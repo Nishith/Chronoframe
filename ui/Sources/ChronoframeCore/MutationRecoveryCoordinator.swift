@@ -146,6 +146,7 @@ public final class MutationRecoveryCoordinator: @unchecked Sendable {
         guard let jobs = try? database.loadQueuedJobs() else { return MutationRecoveryReport() }
 
         var report = MutationRecoveryReport()
+        let boundary = try? TransferDestination(rootURL: destinationRoot)
         for job in jobs where job.status == .pending && job.mutationState != nil {
             let destinationPath = job.mutationState == .finalized
                 ? (job.actualDestinationPath ?? job.intendedDestinationPath ?? job.destinationPath)
@@ -161,12 +162,14 @@ public final class MutationRecoveryCoordinator: @unchecked Sendable {
                     volumeRecoveryState(for: URL(fileURLWithPath: destinationPath))
                 )
             case .exists:
-                guard let expected = FileIdentity(rawValue: job.hash) else {
+                guard let boundary, boundary.permits(job),
+                      let parent = try? boundary.parent(of: destinationPath, create: false),
+                      let expected = FileIdentity(rawValue: job.hash) else {
                     report.pendingItemCount += 1
                     report.recoveryState = Self.moreSevere(report.recoveryState, .manualActionRequired)
                     continue
                 }
-                if (try? identityHasher.hashIdentity(at: URL(fileURLWithPath: destinationPath))) == expected {
+                if (try? parent.identity(of: destinationPath, using: identityHasher)) == expected {
                     try? database.updateJobMutation(
                         sourcePath: job.sourcePath,
                         runID: job.runID,

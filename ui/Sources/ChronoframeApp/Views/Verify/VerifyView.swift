@@ -54,7 +54,9 @@ struct VerifyView: View {
         /// A check found a folder with no record at all and files that could be recorded.
         case notTrackedYet
         case summary
-        /// A folder is chosen and nothing has been checked this session.
+        /// Nothing has been checked this session, but the records know the last check.
+        case lastCheck(GuardianVerifyStoredCheck)
+        /// A folder is chosen and there is no check to speak of.
         case empty
     }
 
@@ -69,7 +71,8 @@ struct VerifyView: View {
         hasFolder: Bool,
         phase: GuardianVerifyStore.Phase,
         outcome: GuardianVerifyOutcome?,
-        trackingResult: GuardianVerifyTrackingResult?
+        trackingResult: GuardianVerifyTrackingResult?,
+        lastCheck: GuardianVerifyStoredCheck? = nil
     ) -> StateBlock {
         guard hasFolder else { return .noFolder }
         switch phase {
@@ -86,6 +89,7 @@ struct VerifyView: View {
             return .summary
         }
         if let trackingResult { return .tracked(trackingResult) }
+        if let lastCheck { return .lastCheck(lastCheck) }
         return .empty
     }
 
@@ -104,7 +108,7 @@ struct VerifyView: View {
     static func showsScopeNote(in block: StateBlock) -> Bool {
         switch block {
         case .notTrackedYet, .summary: return true
-        case .noFolder, .checking, .working, .tracked, .empty: return false
+        case .noFolder, .checking, .working, .tracked, .lastCheck, .empty: return false
         }
     }
 
@@ -160,6 +164,10 @@ struct VerifyView: View {
         // An unconfirmed selection or dialog must not outlive the screen it belongs to:
         // while one is pending, scheduled checks wait.
         .onDisappear { store.dismissPendingInteraction() }
+        // After a relaunch, say when this folder was last checked (chronoframe-planning#136).
+        .task(id: "\(store.libraryIdentity?.libraryUUID ?? "")|\(store.libraryURL?.path ?? "")") {
+            await store.loadLastCheck()
+        }
         .confirmationDialog(
             Text(LocalizedStringKey(VerifyCopy.trackingConfirmTitle), bundle: .module),
             isPresented: $store.confirmingTracking,
@@ -227,7 +235,8 @@ struct VerifyView: View {
             hasFolder: store.libraryURL != nil,
             phase: store.phase,
             outcome: store.outcome,
-            trackingResult: store.trackingResult
+            trackingResult: store.trackingResult,
+            lastCheck: store.lastCheck
         )
     }
 
@@ -282,6 +291,24 @@ struct VerifyView: View {
             if let outcome = store.outcome {
                 summaryBlock(outcome)
             }
+        case let .lastCheck(stored):
+            lastCheckBlock(stored)
+        }
+    }
+
+    private func lastCheckBlock(_ stored: GuardianVerifyStoredCheck) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(verbatim: VerifyCopy.lastChecked(VerifyCopy.dateText(stored.checkedAt)))
+                .scaledFont(.body, weight: .semibold)
+                .foregroundStyle(DesignTokens.ColorSystem.inkPrimary)
+            ForEach(VerifyCopy.storedCheckLines(stored), id: \.self) { line in
+                Text(verbatim: line)
+                    .scaledFont(.body)
+                    .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
+            }
+            Text(verbatim: VerifyCopy.storedCheckNote(for: stored))
+                .scaledFont(.label)
+                .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
         }
     }
 
@@ -377,28 +404,35 @@ struct VerifyView: View {
 
             Table(visible, selection: selection) {
                 TableColumn(AppLocalization.string(VerifyCopy.fileColumn)) { item in
-                    Text(verbatim: item.row.relativePath)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                    fileCell(item.row.relativePath)
                 }
+                .width(min: VerifyFindingsColumn.file.width.min, ideal: VerifyFindingsColumn.file.width.ideal)
+
                 TableColumn(AppLocalization.string(VerifyCopy.statusColumn)) { item in
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(LocalizedStringKey(Self.kindTitle(item.row.kind)), bundle: .module)
-                        if let detail = VerifyCopy.detail(for: item.row.status) {
-                            Text(verbatim: detail)
-                                .scaledFont(.label)
-                                .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
-                        }
-                    }
+                    statusCell(item.row)
                 }
+                .width(min: VerifyFindingsColumn.status.width.min, ideal: VerifyFindingsColumn.status.width.ideal)
+
                 TableColumn(AppLocalization.string(VerifyCopy.lastVerifiedColumn)) { item in
-                    Text(verbatim: VerifyCopy.dateText(item.row.lastVerifiedAt))
+                    dateCell(item.row.lastVerifiedAt)
                 }
+                .width(
+                    min: VerifyFindingsColumn.lastVerified.width.min,
+                    ideal: VerifyFindingsColumn.lastVerified.width.ideal,
+                    max: VerifyFindingsColumn.lastVerified.width.max
+                )
+
                 TableColumn(AppLocalization.string(VerifyCopy.changeFoundColumn)) { item in
-                    Text(verbatim: VerifyCopy.dateText(item.row.foundAt))
+                    dateCell(item.row.foundAt)
                 }
+                .width(
+                    min: VerifyFindingsColumn.changeFound.width.min,
+                    ideal: VerifyFindingsColumn.changeFound.width.ideal,
+                    max: VerifyFindingsColumn.changeFound.width.max
+                )
             }
             .frame(minHeight: 160)
+            .accessibilityLabel(Text(LocalizedStringKey(VerifyCopy.findingsTableLabel), bundle: .module))
             .accessibilityIdentifier(AccessibilityIdentifiers.Verify.findingsTable)
 
             if outcome.summary.changed + outcome.summary.missing > 0 {
@@ -410,13 +444,66 @@ struct VerifyView: View {
         .frame(maxHeight: .infinity, alignment: .top)
     }
 
-    private static func kindTitle(_ kind: GuardianVerifyRowKind) -> String {
-        switch kind {
-        case .changed: return VerifyCopy.filterChanged
-        case .missing: return VerifyCopy.filterMissing
-        case .couldNotCheck: return VerifyCopy.filterCouldNotCheck
-        case .notTracked: return VerifyCopy.filterNotTracked
+    /// The name has its own line, so it never breaks inside the extension; the folder
+    /// sits underneath. The tooltip and VoiceOver get the full path
+    /// (chronoframe-planning#147).
+    private func fileCell(_ path: String) -> some View {
+        let lines = VerifyCopy.fileLines(path)
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: lines.name)
+                .scaledFont(.body)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            if let folder = lines.folder {
+                Text(verbatim: folder)
+                    .scaledFont(.label)
+                    .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
         }
+        .help(path)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: path))
+        // An ignored-children element has no role of its own; without one VoiceOver
+        // cannot say what the cell is.
+        .accessibilityAddTraits(.isStaticText)
+    }
+
+    /// The reason wraps instead of being cut off; the tooltip and VoiceOver get the
+    /// whole status (chronoframe-planning#123).
+    private func statusCell(_ row: GuardianVerifyRow) -> some View {
+        let full = VerifyCopy.statusText(kind: row.kind, status: row.status)
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(LocalizedStringKey(VerifyCopy.kindTitle(row.kind)), bundle: .module)
+            if let detail = VerifyCopy.reason(kind: row.kind, status: row.status) {
+                Text(verbatim: detail)
+                    .scaledFont(.label)
+                    .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .help(full)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: full))
+        .accessibilityAddTraits(.isStaticText)
+    }
+
+    /// The date above the time, so the date columns can stay narrow.
+    private func dateCell(_ date: Date?) -> some View {
+        let full = VerifyCopy.dateText(date)
+        return VStack(alignment: .leading, spacing: 2) {
+            ForEach(Array(VerifyCopy.dateLines(date).enumerated()), id: \.offset) { _, line in
+                Text(verbatim: line)
+                    .scaledFont(.body)
+                    .lineLimit(1)
+            }
+        }
+        .help(full)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: full))
+        .accessibilityAddTraits(.isStaticText)
     }
 
     // MARK: - Actions
@@ -522,6 +609,23 @@ struct VerifyView: View {
                     .scaledFont(.label)
                     .foregroundStyle(DesignTokens.ColorSystem.inkSecondary)
             }
+        }
+    }
+}
+
+/// The widths of the findings table's columns. File and Status take the room; the
+/// dates sit on two lines so their columns can stay narrow. The table doesn't shrink a
+/// column below its ideal width, so the ideals have to fit the narrowest window
+/// (chronoframe-planning#123).
+enum VerifyFindingsColumn: CaseIterable {
+    case file, status, lastVerified, changeFound
+
+    var width: (min: CGFloat, ideal: CGFloat, max: CGFloat?) {
+        switch self {
+        case .file: return (min: 100, ideal: 156, max: nil)
+        case .status: return (min: 180, ideal: 180, max: nil)
+        case .lastVerified: return (min: 96, ideal: 96, max: 220)
+        case .changeFound: return (min: 96, ideal: 96, max: 220)
         }
     }
 }

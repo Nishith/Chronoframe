@@ -45,6 +45,14 @@ enum VerifyCopy {
     static let scopeNote = "Verify checks photos and videos. Other files in the folder, including edit sidecars such as .xmp, aren't checked."
     static let advice = "Restore changed or missing files from your backup. Chronoframe doesn't change or replace files in this folder."
 
+    // MARK: Last check, after a relaunch
+
+    static let noOpenChanges = "No changed or missing files are waiting for your review."
+    static let storedCheckNote = "Check Now to compare the files again and list any changes."
+    static let storedCheckPartialNote = "Files the last check couldn't read aren't listed. Check Now to compare the files again and list any changes."
+    static let awaitingReviewTemplate = "%@ are waiting for your review"
+    static let awaitingReviewTemplateOne = "%@ is waiting for your review"
+
     // MARK: Table
 
     static let fileColumn = "File"
@@ -59,6 +67,8 @@ enum VerifyCopy {
     static let never = "Never"
     /// Spoken label for the findings filter, whose visible label is hidden.
     static let filterLabel = "Filter findings"
+    /// Spoken label for the findings table, which has no visible title.
+    static let findingsTableLabel = "Findings"
 
     // MARK: Actions
 
@@ -120,12 +130,13 @@ enum VerifyCopy {
         fileColumn, statusColumn, lastVerifiedColumn, changeFoundColumn,
         filterAll, filterChanged, filterMissing, filterCouldNotCheck, filterNotTracked, never,
         markExpectedButton, markExpectedConfirmTitle, markExpectedConfirmButton, exportButton,
-        scheduleToggle, everyWeek, everyMonth, scheduleIntervalLabel, filterLabel,
+        scheduleToggle, everyWeek, everyMonth, scheduleIntervalLabel, filterLabel, findingsTableLabel,
         receiptMatchesTemplate, receiptMatchesTemplateOne, receiptMismatchesTemplate, receiptMismatchesTemplateOne,
         trackingConfirmTemplate, trackingConfirmTemplateOne,
         trackedTemplate, lastCheckedTemplate, nextCheckTemplate,
         unchangedTemplate, changedTemplate, missingOne, missingOther, couldNotCheckTemplate, notTrackedTemplate,
         markExpectedConfirmTemplate,
+        noOpenChanges, storedCheckNote, storedCheckPartialNote, awaitingReviewTemplate, awaitingReviewTemplateOne,
         detailCorrupt, detailModified, detailMissing, detailUnreadable, detailDataless,
         detailChangedDuringScan, detailNew,
         notificationTitleKey, notificationBodyTemplate,
@@ -151,6 +162,23 @@ enum VerifyCopy {
 
     static func notTracked(_ count: Int) -> String {
         AppLocalization.format(notTrackedTemplate, PluralPhrases.files(count))
+    }
+
+    /// What is still open from the stored records. Kinds with no files are left out.
+    static func storedCheckLines(_ stored: GuardianVerifyStoredCheck) -> [String] {
+        var lines: [String] = []
+        if stored.changed > 0 { lines.append(changed(stored.changed)) }
+        if stored.missing > 0 { lines.append(missing(stored.missing)) }
+        if stored.awaitingReview > 0 {
+            let template = stored.awaitingReview == 1 ? awaitingReviewTemplateOne : awaitingReviewTemplate
+            lines.append(AppLocalization.format(template, PluralPhrases.files(stored.awaitingReview)))
+        }
+        return lines.isEmpty ? [AppLocalization.string(noOpenChanges)] : lines
+    }
+
+    /// Under the stored lines. An undated-by-success check may have left files unread.
+    static func storedCheckNote(for stored: GuardianVerifyStoredCheck) -> String {
+        AppLocalization.string(stored.isCompleteCheckDate ? storedCheckNote : storedCheckPartialNote)
     }
 
     static func receiptMatches(_ count: Int) -> String {
@@ -190,6 +218,48 @@ enum VerifyCopy {
     static func dateText(_ date: Date?) -> String {
         guard let date else { return AppLocalization.string(never) }
         return date.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    static func kindTitle(_ kind: GuardianVerifyRowKind) -> String {
+        switch kind {
+        case .changed: return filterChanged
+        case .missing: return filterMissing
+        case .couldNotCheck: return filterCouldNotCheck
+        case .notTracked: return filterNotTracked
+        }
+    }
+
+    /// The whole status of a row, for its tooltip and VoiceOver: "Changed. Content
+    /// changed, date unchanged". A reason that only repeats the status is left out.
+    static func statusText(kind: GuardianVerifyRowKind, status: GuardianIntegrityStatus) -> String {
+        let title = AppLocalization.string(kindTitle(kind))
+        guard let detail = reason(kind: kind, status: status) else { return title }
+        return "\(title). \(detail)"
+    }
+
+    /// The reason shown under the status. None where it would only say the status
+    /// again ("Missing" under "Missing", "Not tracked yet" under "Not tracked").
+    static func reason(kind: GuardianVerifyRowKind, status: GuardianIntegrityStatus) -> String? {
+        switch (kind, status) {
+        case (.missing, .missing), (.notTracked, .new): return nil
+        default: return detail(for: status)
+        }
+    }
+
+    /// A row's file name and the folder it is in, so the name can have its own line.
+    static func fileLines(_ relativePath: String) -> (name: String, folder: String?) {
+        guard let slash = relativePath.lastIndex(of: "/") else { return (relativePath, nil) }
+        return (String(relativePath[relativePath.index(after: slash)...]), String(relativePath[..<slash]))
+    }
+
+    /// The date and the time of a table date on separate lines; "Never" alone when
+    /// there is none.
+    static func dateLines(_ date: Date?, locale: Locale = .current) -> [String] {
+        guard let date else { return [AppLocalization.string(never)] }
+        return [
+            date.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(locale)),
+            date.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(locale)),
+        ]
     }
 
     /// The detail line of a finding. A verified file never becomes a row, so it has none.

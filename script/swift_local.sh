@@ -16,6 +16,10 @@ usage="usage: swift_local.sh build | test [FILTER] | suite | coverage | guards [
 case "${1:-}" in
   build)    swift build --package-path ui --build-tests --disable-sandbox ;;
   test)
+    # Foundation ignores HOME for its folder URLs (Application Support, Caches) and honors
+    # CFFIXED_USER_HOME. Set for test runs only: `cli` and `xcode` keep the real home.
+    export CFFIXED_USER_HOME="$HOME"
+    mkdir -p "$HOME/Library/Application Support"
     if [[ -n "${2:-}" ]]; then
       swift test --package-path ui --disable-sandbox --filter "$2"
     else

@@ -12,6 +12,13 @@ enum TestFailure: Error, LocalizedError {
     }
 }
 
+/// A `UserDefaults` suite name that keeps its file in the temporary directory. A suite named
+/// without a path is written to the developer's real ~/Library/Preferences, even with
+/// `CFFIXED_USER_HOME` set, because cfprefsd does not read it.
+func temporaryDefaultsSuiteName(_ prefix: String) -> String {
+    NSTemporaryDirectory() + "\(prefix)-\(UUID().uuidString)"
+}
+
 func testScanSnapshot(
     for clusters: [DuplicateCluster],
     sidecarOwners: [String: Set<String>] = [:],

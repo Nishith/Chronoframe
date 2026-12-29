@@ -14,6 +14,7 @@ final class DeduplicateReviewCopyTests: XCTestCase {
         dropped: Int = 0,
         groups: Int = 5,
         changed: Int = 0,
+        unduplicated: Int = 0,
         settingsChanged: Bool = false
     ) -> DeduplicateReviewRestoration {
         DeduplicateReviewRestoration(
@@ -22,6 +23,7 @@ final class DeduplicateReviewCopyTests: XCTestCase {
             focusClusterID: nil,
             restoredDecisionCount: decisions,
             droppedDecisionCount: dropped,
+            unduplicatedDecisionCount: unduplicated,
             restoredGroupCount: groups,
             changedGroupCount: changed,
             settingsChanged: settingsChanged,
@@ -124,6 +126,47 @@ final class DeduplicateReviewCopyTests: XCTestCase {
         XCTAssertTrue(
             body(decisions: 2, groups: 1, dropped: 2, changed: 2)
                 .contains(" 2 groups changed since then and need another look. 2 files changed, so their choices were cleared.")
+        )
+    }
+
+    /// One file of an exact pair was edited, so the pair is no longer a group (planning#103).
+    func testRestoredBodySeparatesChangedFilesFromFilesNoLongerDuplicated() throws {
+        func body(dropped: Int, unduplicated: Int, bundle: Bundle? = nil) -> String {
+            let restored = restoration(decisions: 2, dropped: dropped, groups: 1, unduplicated: unduplicated)
+            guard let bundle else {
+                return DeduplicateReviewCopy.restoredBody(restored, locale: locale, timeZone: timeZone)
+            }
+            return DeduplicateReviewCopy.restoredBody(restored, locale: locale, timeZone: timeZone, bundle: bundle)
+        }
+
+        let english = body(dropped: 2, unduplicated: 1)
+        XCTAssertTrue(
+            english.hasSuffix(
+                ". 1 file changed, so its choice was cleared."
+                    + " 1 file is no longer in a duplicate group, so its choice was cleared."
+            ),
+            english
+        )
+        XCTAssertFalse(english.contains("another look"), english)
+        XCTAssertTrue(
+            body(dropped: 3, unduplicated: 3)
+                .hasSuffix(". 3 files are no longer in a duplicate group, so their choices were cleared.")
+        )
+        XCTAssertFalse(body(dropped: 3, unduplicated: 3).contains("changed"))
+
+        let german = try germanAppBundle()
+        let one = body(dropped: 2, unduplicated: 1, bundle: german)
+        XCTAssertTrue(
+            one.hasSuffix(
+                " 1 Datei hat sich geändert. Ihre Entscheidung wurde daher verworfen."
+                    + " 1 Datei gehört zu keiner Duplikatgruppe mehr. Ihre Entscheidung wurde daher verworfen."
+            ),
+            one
+        )
+        let many = body(dropped: 3, unduplicated: 3, bundle: german)
+        XCTAssertTrue(
+            many.hasSuffix(" 3 Dateien gehören zu keiner Duplikatgruppe mehr. Ihre Entscheidungen wurden daher verworfen."),
+            many
         )
     }
 

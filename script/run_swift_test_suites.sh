@@ -12,12 +12,14 @@ elif [[ $# -gt 0 ]]; then
 fi
 
 export HOME="$ROOT_DIR/.tmp/home"
+# Foundation ignores HOME for its folder URLs and honors this, so tests stay out of the real home.
+export CFFIXED_USER_HOME="$HOME"
 export XDG_CACHE_HOME="$ROOT_DIR/.tmp/home/Library/Caches"
 export CLANG_MODULE_CACHE_PATH="$ROOT_DIR/.tmp/modulecache"
 export SWIFTPM_MODULECACHE_OVERRIDE="$ROOT_DIR/.tmp/modulecache"
 
 cd "$ROOT_DIR"
-mkdir -p "$XDG_CACHE_HOME" "$CLANG_MODULE_CACHE_PATH" .tmp
+mkdir -p "$XDG_CACHE_HOME" "$CLANG_MODULE_CACHE_PATH" .tmp "$HOME/Library/Application Support"
 
 # Build once, up front, with the flags the suites run with. `swift test list` accepts
 # `--enable-code-coverage` but builds without instrumentation, so letting it do the build
@@ -54,6 +56,44 @@ fi
 SHARD_INDEX=0
 MAX_SUITES_PER_SHARD=5
 
+# The slowest shard takes about 80 seconds on CI. `swift test` prints a shard's output only when
+# it ends, so a stuck shard says nothing until the job's own limit cancels it: print where
+# its tests are stuck and fail instead.
+SHARD_LIMIT_SECONDS="${CHRONOFRAME_TEST_SHARD_LIMIT_SECONDS:-300}"
+
+process_tree() {
+    local child
+    for child in $(pgrep -P "$1" || true); do
+        process_tree "$child"
+    done
+    echo "$1"
+}
+
+run_with_limit() {
+    local pid started_at process processes
+    "$@" &
+    pid=$!
+    started_at=$SECONDS
+    while kill -0 "$pid" 2>/dev/null; do
+        if (( SECONDS - started_at >= SHARD_LIMIT_SECONDS )); then
+            echo "Swift test shard $SHARD_INDEX is still running after $SHARD_LIMIT_SECONDS seconds. Its stacks:" >&2
+            processes="$(process_tree "$pid")"
+            for process in $processes; do
+                case "$(ps -p "$process" -o comm= || true)" in
+                    *xctest) sample "$process" 3 -mayDie 2>&1 | head -n 600 >&2 || true ;;
+                esac
+            done
+            for process in $processes; do
+                kill -9 "$process" 2>/dev/null || true
+            done
+            wait "$pid" 2>/dev/null || true
+            return 1
+        fi
+        sleep 0.2
+    done
+    wait "$pid"
+}
+
 run_shard() {
     shard_filter="$1"
     shard_suite_count="$2"
@@ -64,7 +104,7 @@ run_shard() {
     fi
 
     echo "Running Swift test shard $SHARD_INDEX ($shard_suite_count suites)"
-    swift test ${COVERAGE_FLAG:+$COVERAGE_FLAG} --package-path ui --disable-sandbox \
+    run_with_limit swift test ${COVERAGE_FLAG:+$COVERAGE_FLAG} --package-path ui --disable-sandbox \
         --skip-build --filter "^(${shard_filter})/"
 
     if [[ -n "$COVERAGE_FLAG" ]]; then
