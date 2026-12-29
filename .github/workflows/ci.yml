@@ -14,6 +14,25 @@ permissions:
   contents: read
 
 jobs:
+  # Decides whether the macOS jobs below have anything to test. They are skipped only on
+  # "false"; if this job fails or says nothing, they run.
+  changes:
+    name: Detect changes that need macOS
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      macos: ${{ steps.detect.outputs.macos }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # the merge commit and its parents, for the pull request's diff
+      - name: Test the detector
+        run: script/test_ci_needs_macos.sh
+      - id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: script/ci_needs_macos.sh >> "$GITHUB_OUTPUT"
+
   whitespace:
     name: Whitespace check
     runs-on: ubuntu-latest
@@ -139,6 +158,8 @@ jobs:
 
   swiftpm-tests:
     name: SwiftPM tests
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.macos != 'false' }}
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -185,10 +206,11 @@ jobs:
 
   meaningful-coverage:
     name: Meaningful Swift coverage
-    needs: swiftpm-tests
+    needs: [changes, swiftpm-tests]
     # A required check that is skipped counts as passed. Run even when the tests
-    # failed, so a missing coverage file turns this red instead.
-    if: ${{ !cancelled() }}
+    # failed, so a missing coverage file turns this red instead. Skip only with them,
+    # when the pull request has nothing to test.
+    if: ${{ !cancelled() && needs.changes.outputs.macos != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -215,6 +237,8 @@ jobs:
 
   xcode-build:
     name: Xcode build
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.macos != 'false' }}
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -263,6 +287,8 @@ jobs:
 
   mas-build:
     name: Mac App Store build
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.macos != 'false' }}
     runs-on: macos-15
     timeout-minutes: 45
     steps:
@@ -318,6 +344,9 @@ jobs:
   xcode-ui-tests:
     name: Xcode UI tests
     needs: xcode-build
+    # Spelled out because the default also looks at `changes`: if that job failed,
+    # "Xcode build" still runs and these must follow it.
+    if: ${{ !cancelled() && needs.xcode-build.result == 'success' }}
     runs-on: macos-15
     timeout-minutes: 25
     steps:
@@ -356,6 +385,9 @@ jobs:
   xcode-accessibility-audit:
     name: Xcode accessibility audit
     needs: xcode-build
+    # Spelled out because the default also looks at `changes`: if that job failed,
+    # "Xcode build" still runs and these must follow it.
+    if: ${{ !cancelled() && needs.xcode-build.result == 'success' }}
     runs-on: macos-15
     timeout-minutes: 25
     steps:
@@ -401,6 +433,8 @@ jobs:
 
   release-archive-smoke:
     name: Release archive smoke
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.macos != 'false' }}
     runs-on: macos-15
     timeout-minutes: 45
     steps:

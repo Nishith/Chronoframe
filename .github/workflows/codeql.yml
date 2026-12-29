@@ -18,9 +18,10 @@ on:
     # report `Analyze (Swift)` green in seconds while the real analysis was
     # still running — a green check asserting CodeQL saw code it had not.
     #
-    # So the job always runs and always reports, and only the expensive steps
-    # are conditional. The path list lives in exactly one place: the
-    # ANALYZED_PATHS regex in the "Detect analyzed changes" step below.
+    # So the workflow always runs. A short Linux job decides, and the macOS job
+    # is skipped by `if:` when there is nothing to analyze: a skipped job still
+    # reports its check, and it never waits for a macOS runner. The path list
+    # lives in exactly one place: the ANALYZED_PATHS regex in `detect` below.
     branches: ["main"]
   schedule:
     - cron: "0 0 * * 1"
@@ -30,22 +31,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  analyze-swift:
-    name: Analyze (Swift)
-    runs-on: macos-15
-    timeout-minutes: 60
+  detect:
+    name: Detect analyzed changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
-      actions: read
       contents: read
-      security-events: write
+    outputs:
+      analyze: ${{ steps.detect.outputs.analyze }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0 # full history so the version stamp's commit count is monotonic
+          fetch-depth: 2 # the merge commit and its parents, for the pull request's diff
 
-      # Single source of truth for what counts as analyzed code. Everything
-      # below is gated on this, so the check always reports while the slow
-      # macOS Swift build only runs when it can find something to analyze.
+      # Single source of truth for what counts as analyzed code.
       #
       # ui/Tests/** and ui/Xcode/** are included on purpose: together they
       # hold ~130 Swift files. Excluding them would mean shipping a green
@@ -64,7 +63,9 @@ jobs:
 
           # On pull_request, checkout gives us the merge commit: parent 1 is
           # the base tip, parent 2 is the PR head, so this is the PR's net diff.
-          if ! changed="$(git diff --name-only HEAD^1 HEAD 2>/dev/null)"; then
+          # --no-renames lists a file moved out of ui/, and quotePath=false
+          # keeps a non-ASCII path matchable.
+          if ! changed="$(git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD 2>/dev/null)"; then
             echo "::warning title=CodeQL::Could not compute the changed-file list; analyzing to fail safe."
             echo "analyze=true" >> "$GITHUB_OUTPUT"
             exit 0
@@ -77,12 +78,27 @@ jobs:
             echo "Analyzed paths changed; running the Swift CodeQL build."
             echo "analyze=true" >> "$GITHUB_OUTPUT"
           else
-            echo "No analyzed paths changed; reporting success without building."
+            echo "No analyzed paths changed, so the CodeQL build is skipped."
             echo "analyze=false" >> "$GITHUB_OUTPUT"
           fi
 
+  analyze-swift:
+    name: Analyze (Swift)
+    needs: detect
+    # Runs unless `detect` said "false", so a failed or silent `detect` analyzes.
+    if: ${{ !cancelled() && needs.detect.outputs.analyze != 'false' }}
+    runs-on: macos-15
+    timeout-minutes: 60
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # full history so the version stamp's commit count is monotonic
+
       - name: Select Swift 6 toolchain
-        if: steps.detect.outputs.analyze == 'true'
         run: |
           swift6_developer_dir=""
           for xcode in /Applications/Xcode*.app; do
@@ -100,7 +116,6 @@ jobs:
           echo "::notice title=Selected toolchain::$swift6_developer_dir — $("$swift6_developer_dir/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift" -version 2>&1 | head -1)"
           "$swift6_developer_dir/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift" -version
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
-        if: steps.detect.outputs.analyze == 'true'
         with:
           languages: swift
           build-mode: manual
@@ -109,7 +124,6 @@ jobs:
       # translated under Rosetta. pwsh and the toolchain's own swift are not
       # system binaries, so SwiftPM runs natively and is still traced.
       - name: Build Chronoframe app with SwiftPM
-        if: steps.detect.outputs.analyze == 'true'
         shell: pwsh
         env:
           HOME: ${{ runner.temp }}/swiftpm-home
@@ -120,13 +134,5 @@ jobs:
           New-Item -ItemType Directory -Force $env:HOME, $env:XDG_CACHE_HOME, $env:CLANG_MODULE_CACHE_PATH | Out-Null
           & "$env:DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift" build --package-path ui --product ChronoframeApp --arch arm64 --disable-index-store
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
-        if: steps.detect.outputs.analyze == 'true'
         with:
           category: "/language:swift"
-
-      - name: Report that no analyzed code changed
-        if: steps.detect.outputs.analyze != 'true'
-        run: |
-          echo "No analyzed Swift paths changed in this pull request."
-          echo "The CodeQL build was skipped; nothing in this diff requires it."
-          echo "See the ANALYZED_PATHS regex in the 'Detect analyzed changes' step."
