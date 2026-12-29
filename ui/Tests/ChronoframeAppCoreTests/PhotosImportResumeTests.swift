@@ -1648,3 +1648,29 @@ private final class LockedValues: @unchecked Sendable {
     func append(_ key: Int, _ value: Bool) { lock.withLock { values[key] = value } }
     func value(for key: Int) -> Bool? { lock.withLock { values[key] } }
 }
+
+extension PhotosImportResumeTests {
+    // AGENTS-INVARIANT: 22
+    @MainActor
+    func testReview21FinalCheckpointFailure() async throws {
+        let staging = makeTempParent()
+        let checkpoints = ScriptedCheckpointStore(failFromSave: 2)
+        let store = makeStore(
+            ids: ["a"], exporter: ScriptedExporter(), staging: staging,
+            checkpointStore: checkpoints, progressSaveInterval: 1
+        )
+        let context = await store.prepareImport(destination: destinationA)
+        let disk = try XCTUnwrap(fileStore.load(in: onlyImportDirectory(in: staging)))
+        XCTAssertEqual(checkpoints.saveCount, 2)
+        XCTAssertNil(context)
+        XCTAssertEqual(disk.state, .inProgress)
+        XCTAssertTrue(disk.completed.isEmpty)
+        XCTAssertEqual(store.resumable?.readyCount, 0)
+
+        let relaunch = makeStore(ids: ["a"], exporter: ScriptedExporter(), staging: staging)
+        relaunch.refreshResumableImport(destination: destinationA)
+        let resumed = await relaunch.resumeImport(destination: destinationA)
+        let directory = try XCTUnwrap(resumed?.stagingDirectoryURL)
+        XCTAssertEqual(fileStore.load(in: directory)?.state, .ready)
+    }
+}
