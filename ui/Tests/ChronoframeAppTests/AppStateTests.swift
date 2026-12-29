@@ -1952,7 +1952,8 @@ final class AppStateTests: XCTestCase {
 
     @MainActor
     private func pendingPhotosPreview(_ harness: AppStateHarness) async throws -> (AppState, URL) {
-        let destination = "/tmp/appstate-photos-dest"
+        // It has to exist: staging is kept while its destination can't be checked.
+        let destination = try makeTemporaryFolder("PhotosDestination").path
         harness.setupStore.destinationPath = destination
         let staging = try seedStoppedCheckpoint(in: harness.photosStagingParent, assetIDs: ["a"], destinationPath: destination)
         let state = harness.makeAppState(performInitialBootstrap: false, restoreBookmarksDuringBootstrap: false)
