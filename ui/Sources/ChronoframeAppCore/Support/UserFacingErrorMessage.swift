@@ -100,6 +100,14 @@ public enum UserFacingErrorMessage {
             return String(localized: "Chronoframe can't reach the source folder any more, so it stopped copying: \(folder). Reconnect the NAS or drive, then preview again to copy the rest. Copies made so far are kept, and your originals were left untouched.", bundle: Bundle.module)
         }
 
+        if let amounts = DiskSpaceMessage.pausedAmounts(in: message) {
+            return String(localized: "Paused: Insufficient disk space on destination (\(String(amounts.free)) MB free, \(String(amounts.needed)) MB needed). Free up space to resume automatically.", bundle: Bundle.module)
+        }
+
+        if message == DiskSpaceMessage.resumed {
+            return String(localized: "Disk space check passed. Resuming run.", bundle: Bundle.module)
+        }
+
         if let payload = payload(after: "Verification failed:", in: message) {
             let parts = splitSourceDestination(payload)
             return String(localized: "Chronoframe copied this file but could not verify the copy, so the destination copy was removed and the source was left untouched. Source: \(parts.source). Destination: \(parts.destination).", bundle: Bundle.module)

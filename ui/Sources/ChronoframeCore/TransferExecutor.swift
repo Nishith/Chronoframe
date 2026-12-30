@@ -1318,7 +1318,7 @@ public struct TransferExecutor: Sendable {
             ) {
                 if warnedLowSpace {
                     diskSpacePause.endWaiting {
-                        onIssue(RunIssue(severity: .warning, message: "Disk space check passed. Resuming run."))
+                        onIssue(RunIssue(severity: .warning, message: DiskSpaceMessage.resumed))
                     }
                 }
                 return sourceSize
@@ -1332,7 +1332,7 @@ public struct TransferExecutor: Sendable {
                 diskSpacePause.waiting(isNewWorker: !warnedLowSpace, megabytesNeeded: mbNeeded) {
                     onIssue(RunIssue(
                         severity: .warning,
-                        message: "Paused: Insufficient disk space on destination (\(mbFree) MB free, \(mbNeeded) MB needed). Free up space to resume automatically."
+                        message: DiskSpaceMessage.paused(megabytesFree: mbFree, megabytesNeeded: mbNeeded)
                     ))
                 }
                 warnedLowSpace = true

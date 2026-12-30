@@ -757,7 +757,8 @@ struct RunIssuesPanel: View {
         if text.contains("permission") || text.contains("access") || text.contains("bookmark") {
             fixes.append(AppLocalization.string("Choose the folders or the destination again so macOS refreshes access.", bundle: bundle))
         }
-        if text.contains("space") || text.contains("disk") || text.contains("volume") {
+        // The log is shown in the app's language, so the German word counts too (#84).
+        if text.contains("space") || text.contains("disk") || text.contains("volume") || text.contains("speicherplatz") {
             fixes.append(AppLocalization.string("Free space on the destination volume, then rebuild the preview.", bundle: bundle))
         }
         if text.contains("hash") || text.contains("verify") {

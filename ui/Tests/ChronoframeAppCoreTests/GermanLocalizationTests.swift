@@ -127,6 +127,21 @@ final class GermanLocalizationTests: XCTestCase {
             .hasPrefix("3 Dateien aus einem früheren Kopiervorgang warten noch."))
     }
 
+    /// The pause and resume lines of a copy waiting for disk space (#84).
+    func testDiskSpacePauseAndResumeMessagesResolveInGerman() throws {
+        let german = try germanBundle()
+        let free = "67"
+        let needed = "256"
+        XCTAssertEqual(
+            CoreL10n.text("Paused: Insufficient disk space on destination (\(free) MB free, \(needed) MB needed). Free up space to resume automatically.", bundle: german),
+            "Angehalten: Auf dem Ziellaufwerk ist zu wenig Speicherplatz (67 MB frei, 256 MB benötigt). Gib Speicherplatz frei, dann wird das Kopieren automatisch fortgesetzt."
+        )
+        XCTAssertEqual(
+            CoreL10n.text("Disk space check passed. Resuming run.", bundle: german),
+            "Es ist wieder genug Speicherplatz frei. Das Kopieren wird fortgesetzt."
+        )
+    }
+
     func testGermanMessagesKeepUserPathsAndSafetyGuarantees() throws {
         let path = "/Volumes/Fotos/Urlaub 2026"
         let text = CoreL10n.text(
