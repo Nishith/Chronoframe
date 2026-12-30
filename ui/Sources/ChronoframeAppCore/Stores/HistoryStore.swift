@@ -16,6 +16,11 @@ public final class HistoryStore: ObservableObject {
     /// published them, while the destination scope is still open. nil by default.
     public var onEntriesLoaded: (@MainActor ([RunHistoryEntry], String) async -> Void)?
     private var refreshGeneration = 0
+    private typealias ReadResult = (
+        entries: [RunHistoryEntry]?, errorMessage: String?, needsAccess: Bool, sources: [TransferredSourceRecord]
+    )
+    /// The read in progress for each folder. It holds that folder's lock.
+    private var readsInProgress: [String: Task<ReadResult, Never>] = [:]
     private var destinationScopeProvider: (@MainActor (String) -> SecurityScopedFolderAccess?)?
     private let indexer: any RunHistoryIndexing
     private let transferredSourcesLog: TransferredSourcesLog
@@ -82,13 +87,18 @@ public final class HistoryStore: ObservableObject {
         guard !trimmed.isEmpty else { return }
         refreshGeneration += 1
         let generation = refreshGeneration
+        // A second read of this folder would fail on the first one's lock, and the first one's
+        // list is out of date by now. Another folder's read is never waited for.
+        if let earlier = readsInProgress[trimmed] {
+            _ = await earlier.value
+            guard destinationRoot == trimmed, generation == refreshGeneration else { return }
+        }
         let scope = destinationScopeProvider?(trimmed)
         defer { scope?.close() }
 
         let indexer = self.indexer
         let log = self.transferredSourcesLog
-        let outcome = await Task.detached(priority: .userInitiated) {
-            () -> (entries: [RunHistoryEntry]?, errorMessage: String?, needsAccess: Bool, sources: [TransferredSourceRecord]) in
+        let read = Task.detached(priority: .userInitiated) { () -> ReadResult in
             var entries: [RunHistoryEntry]?
             var errorMessage: String?
             var needsAccess = false
@@ -114,7 +124,10 @@ public final class HistoryStore: ObservableObject {
             }
             let sources = log.load(destinationRoot: trimmed)
             return (entries, errorMessage, needsAccess, sources)
-        }.value
+        }
+        readsInProgress[trimmed] = read
+        let outcome = await read.value
+        if readsInProgress[trimmed] == read { readsInProgress[trimmed] = nil }
 
         guard destinationRoot == trimmed, generation == refreshGeneration else { return }
 
