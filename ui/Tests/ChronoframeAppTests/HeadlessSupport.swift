@@ -170,13 +170,16 @@ struct HeadlessAppTransaction: AppTransactionClient {
 /// test can change a store and see whether the screen follows.
 @MainActor
 final class HeadlessScreen {
+    private static var openCount = 0
     private let hosting: NSView
     private let window: NSWindow
+    private var isClosed = false
 
     init(_ view: some View, size: NSSize = NSSize(width: 1300, height: 1800)) {
         // SwiftUI builds its accessibility tree only for an assistive client.
         _ = NSApplication.shared
-        Self.setAssistiveClient(true)
+        Self.openCount += 1
+        if Self.openCount == 1 { Self.setAssistiveClient(true) }
         let hosting = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
         window = NSWindow(
             contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false
@@ -194,9 +197,12 @@ final class HeadlessScreen {
     }
 
     func close() {
+        guard !isClosed else { return }
+        isClosed = true
         window.contentView = nil
         window.close()
-        Self.setAssistiveClient(false)
+        Self.openCount = max(0, Self.openCount - 1)
+        if Self.openCount == 0 { Self.setAssistiveClient(false) }
     }
 
     /// Every label, value and title on the screen, in order, then what its tables hold: an

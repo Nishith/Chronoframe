@@ -12,8 +12,12 @@
 set -euo pipefail
 
 FLAG="CHRONOFRAME_UI_FIXTURES"
-# Long enough that the compiler stores it as text, and only the launch hook uses it.
-MARKER="chronoframe-ui-test-scenario"
+# Long enough that the compiler stores each as text, and only UI-test hooks use them.
+MARKERS=(
+    "chronoframe-ui-test-scenario"
+    "CHRONOFRAME_UI_TEST_SCENARIO"
+    "CHRONOFRAME_UI_TEST_DISABLE_NOTIFICATIONS"
+)
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 project="$repo_root/ui/Chronoframe.xcodeproj/project.pbxproj"
 status=0
@@ -55,8 +59,12 @@ if [[ $# -gt 0 ]]; then
     executable="$1/Contents/MacOS/Chronoframe"
     if [[ ! -f "$executable" ]]; then
         fail "no executable at $executable"
-    elif grep -qaF "$MARKER" "$executable"; then
-        fail "the built app contains the UI-test fixtures ($MARKER): $1"
+    else
+        for marker in "${MARKERS[@]}"; do
+            if grep -qaF "$marker" "$executable"; then
+                fail "the built app contains UI-test hook ($marker): $1"
+            fi
+        done
     fi
 fi
 

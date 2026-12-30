@@ -6,9 +6,9 @@ import Foundation
 public final class DockProgressRenderer {
     public static func update(progress: Double, isRunning: Bool) {
         // Skip during tests to prevent headless WindowServer issues
-        guard NSClassFromString("XCTestCase") == nil else { return }
+        guard NSClassFromString("XCTestCase") == nil, let app = NSApp else { return }
         
-        let dockTile = NSApp.dockTile
+        let dockTile = app.dockTile
         if isRunning {
             let size = dockTile.size
             let imageView = NSImageView(frame: NSRect(origin: .zero, size: size))

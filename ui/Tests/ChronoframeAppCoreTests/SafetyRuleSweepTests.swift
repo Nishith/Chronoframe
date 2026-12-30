@@ -269,12 +269,16 @@ class SafetyRuleSweepTests: XCTestCase {
             let planner = DryRunPlanner(dateResolver: FileDateResolver(
                 metadataReader: builder.metadataReader, scanDateProvider: { TakeoutFixtureBuilder.scanDate }
             ))
-            func rows() throws -> [String: PreviewReviewItem] {
-                let items = try planOnSelectedPath(planner, sourceRoot: builder.takeoutURL, destinationRoot: destination).previewReviewItems
+            let useLivePath = runsOnLivePath
+            func rows() async throws -> [String: PreviewReviewItem] {
+                let items = try await Self.planOnSelectedPathAsync(
+                    runsOnLivePath: useLivePath,
+                    planner, sourceRoot: builder.takeoutURL, destinationRoot: destination
+                ).previewReviewItems
                 return Dictionary(items.map { (URL(fileURLWithPath: $0.sourcePath).lastPathComponent, $0) }, uniquingKeysWith: { a, _ in a })
             }
 
-            let before = try rows()
+            let before = try await rows()
             XCTAssertEqual(before.count, placed.count)
             let lines = try before.values.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) }
             let artifact = builder.containerURL.appendingPathComponent("preview_review_sweep.jsonl")
@@ -287,7 +291,7 @@ class SafetyRuleSweepTests: XCTestCase {
             let date = try XCTUnwrap(row.alternativeDate?.date, "no Takeout date was offered for \(chosenName)")
             await store.saveOverride(for: row, captureDate: date, eventName: nil, actionName: "Use Alternative Date")
 
-            let after = try rows()
+            let after = try await rows()
             XCTAssertEqual(after[chosenName]?.resolvedDate, date, "the choice on \(chosenName) was not used")
             for name in before.keys.sorted() where name != chosenName {
                 XCTAssertEqual(
@@ -759,16 +763,16 @@ class SafetyRuleSweepTests: XCTestCase {
             let chosen = FreeMonthBatchPlanner.select(from: result, monthKey: "2024-06", limit: limit).map(\.sourcePath)
             XCTAssertLessThanOrEqual(chosen.count, limit)
             for shot in Set(names.map(stem)) {
-                let photos = names.filter { stem($0) == shot && !$0.hasSuffix(".xmp") }.count
-                let copied = chosen.filter { stem($0) == shot && !$0.hasSuffix(".xmp") }.count
-                XCTAssertTrue(copied == 0 || copied == photos, "limit \(limit) copies \(copied) of \(photos) files of \(shot)")
+                let unit = names.filter { stem($0) == shot }.count
+                let copied = chosen.filter { stem($0) == shot }.count
+                XCTAssertTrue(copied == 0 || copied == unit, "limit \(limit) copies \(copied) of \(unit) files of \(shot)")
             }
         }
         XCTAssertEqual(
             FreeMonthBatchPlanner.select(from: result, monthKey: "2024-06", limit: result.copyJobs.count).count,
             result.copyJobs.count, "an allowance that covers the month must copy all of it"
         )
-        XCTAssertGreaterThanOrEqual(result.copyJobs.count, 7, "the pairs were not planned, so this proves nothing")
+        XCTAssertEqual(result.copyJobs.count, names.count, "every pair and companion must be planned")
     }
 }
 

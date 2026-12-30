@@ -119,7 +119,7 @@ for ((waited = 0; waited < 120; waited++)); do
     sleep 1
 done
 check "reports that the destination is out of space" grep -q "Insufficient disk space on destination" "$log"
-check "no copy failed while the volume filled" test -z "$(grep -E "ERROR|No space left|Copy failed" "$log")"
+check "no copy failed while the volume filled" test -z "$(grep -E "ERROR|No space left|Copy failed" "$log" || true)"
 if kill -0 "$CLI_PID" 2>/dev/null; then
     echo "  The tool is waiting for space; interrupting it."
     kill -INT "$CLI_PID"

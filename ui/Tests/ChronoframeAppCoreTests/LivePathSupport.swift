@@ -43,6 +43,39 @@ extension XCTestCase {
         }
     }
 
+    /// Async counterpart to `planOnSelectedPath`, for async tests so they never block a
+    /// cooperative pool thread (or `@MainActor`) on a semaphore. Static so `@MainActor`
+    /// `XCTestCase` subclasses don't have to send `self` across isolation boundaries.
+    static func planOnSelectedPathAsync(
+        runsOnLivePath: Bool,
+        _ planner: DryRunPlanner,
+        sourceRoot: URL,
+        destinationRoot: URL,
+        databaseURL: URL? = nil,
+        workerCount: Int = 1,
+        namingRules: PlannerNamingRules = .chronoframeDefault,
+        folderStructure: FolderStructure = .yyyyMMDD,
+        eventSuggestionMode: EventSuggestionMode = .off,
+        sourceDateHints: [String: SourceDateHint] = [:],
+        isCancelled: @escaping @Sendable () -> Bool = { false },
+        onEvent: (@Sendable (RunEvent) -> Void)? = nil
+    ) async throws -> DryRunPlanningResult {
+        guard runsOnLivePath else {
+            return try planner.plan(
+                sourceRoot: sourceRoot, destinationRoot: destinationRoot, databaseURL: databaseURL,
+                workerCount: workerCount, namingRules: namingRules, folderStructure: folderStructure,
+                eventSuggestionMode: eventSuggestionMode, sourceDateHints: sourceDateHints,
+                isCancelled: isCancelled, onEvent: onEvent
+            )
+        }
+        return try await planner.planAsync(
+            sourceRoot: sourceRoot, destinationRoot: destinationRoot, databaseURL: databaseURL,
+            workerCount: workerCount, namingRules: namingRules, folderStructure: folderStructure,
+            eventSuggestionMode: eventSuggestionMode, sourceDateHints: sourceDateHints,
+            isCancelled: isCancelled, onEvent: onEvent
+        )
+    }
+
     func executeOnSelectedPath(
         _ executor: TransferExecutor,
         queuedJobs: [QueuedCopyJob],

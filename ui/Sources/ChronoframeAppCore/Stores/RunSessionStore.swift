@@ -1171,7 +1171,11 @@ public final class RunSessionStore: ObservableObject {
     // MARK: - Run completion notifications
 
     /// Requests permission to display macOS notifications. Call once during app startup.
-    public static func requestNotificationPermission() {
+    ///
+    /// `nonisolated` so the completion handler does not inherit `@MainActor` isolation on
+    /// Swift 6.1 (macOS 15 SDK): `UNUserNotificationCenter` invokes it on its own background
+    /// call-out queue, which otherwise traps in `swift_task_isCurrentExecutorWithFlagsImpl`.
+    nonisolated public static func requestNotificationPermission() {
         guard isRunningInAppBundle, !notificationsDisabledForUITest else { return }
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
@@ -1179,12 +1183,16 @@ public final class RunSessionStore: ObservableObject {
     /// `UNUserNotificationCenter.current()` raises an NSException when the host
     /// process isn't a proper `.app` bundle (xctest runners, CLI tools), so skip
     /// the call in those contexts.
-    private static var isRunningInAppBundle: Bool {
+    nonisolated private static var isRunningInAppBundle: Bool {
         Bundle.main.bundleURL.pathExtension == "app"
     }
 
-    private static var notificationsDisabledForUITest: Bool {
+    nonisolated private static var notificationsDisabledForUITest: Bool {
+        #if DEBUG || CHRONOFRAME_UI_FIXTURES
         ProcessInfo.processInfo.environment["CHRONOFRAME_UI_TEST_DISABLE_NOTIFICATIONS"] == "1"
+        #else
+        false
+        #endif
     }
 
     /// What the completion notification says, or nil when a run warrants none.
@@ -1298,7 +1306,7 @@ public final class RunSessionStore: ObservableObject {
             content: content,
             trigger: nil  // deliver immediately
         )
-        UNUserNotificationCenter.current().add(request) { _ in }
+        UNUserNotificationCenter.current().add(request)
     }
 
     /// Returns a stable file URL pointing at a PNG of the app icon, suitable

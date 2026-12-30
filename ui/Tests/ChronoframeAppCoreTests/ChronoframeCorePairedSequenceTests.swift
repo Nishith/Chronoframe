@@ -193,7 +193,7 @@ class ChronoframeCorePairedSequenceTests: XCTestCase {
     func testPlannerKeepsARawPairTogetherSoDeduplicateStillPairsIt() async throws {
         let (sourceRoot, destinationRoot) = try writePairSource()
 
-        let serial = try planOnSelectedPath(DryRunPlanner(), sourceRoot: sourceRoot, destinationRoot: destinationRoot)
+        let serial = try DryRunPlanner().plan(sourceRoot: sourceRoot, destinationRoot: destinationRoot)
         let async = try await DryRunPlanner().planAsync(sourceRoot: sourceRoot, destinationRoot: destinationRoot)
 
         for result in [serial, async] {
@@ -229,7 +229,7 @@ class ChronoframeCorePairedSequenceTests: XCTestCase {
             }
         }
 
-        let serial = try planOnSelectedPath(DryRunPlanner(), sourceRoot: sourceRoot, destinationRoot: destinationRoot)
+        let serial = try DryRunPlanner().plan(sourceRoot: sourceRoot, destinationRoot: destinationRoot)
         let async = try await DryRunPlanner().planAsync(sourceRoot: sourceRoot, destinationRoot: destinationRoot)
 
         for result in [serial, async] {

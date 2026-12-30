@@ -296,8 +296,10 @@ final class TransferErrnoInjectionTests: XCTestCase {
 
         func execute(_ executor: TransferExecutor, workers: Int = 1) throws -> (result: TransferExecutionResult, issues: [RunIssue]) {
             let issues = Issues()
-            let result = try executor.execute(
-                queuedJobs: jobs, database: database, destinationRoot: destination, verifyCopies: true,
+            try database.clearPendingJobs()
+            try database.enqueueQueuedJobs(jobs)
+            let result = try executor.executeQueuedJobs(
+                database: database, destinationRoot: destination, verifyCopies: true,
                 runLogger: logger, maxConcurrentCopies: workers, observer: TransferExecutionObserver(onIssue: { issues.append($0) }), runID: UUID()
             )
             return (result, issues.values)

@@ -61,6 +61,35 @@ final class SavedFolderConditionTests: XCTestCase {
         XCTAssertEqual(saved.condition(), .missing)
     }
 
+    func testAFolderReplacedByABrokenLinkIsMissing() throws {
+        let saved = try save("Pictures")
+        try FileManager.default.removeItem(at: saved.url)
+        let absentTarget = root.appendingPathComponent("Gone")
+        try FileManager.default.createSymbolicLink(at: saved.url, withDestinationURL: absentTarget)
+        XCTAssertNil(saved.resolved())
+        XCTAssertEqual(saved.condition(), .missing)
+    }
+
+    func testAFolderWithDecomposedUnicodeNameIsPresentNotALink() throws {
+        // NFD on disk, NFC in the saved path — must not look like a symlink.
+        let nfdName = "Cafe\u{0301}"
+        let nfcName = "Caf\u{00E9}"
+        let onDisk = try folder(nfdName)
+        try Data("x".utf8).write(to: onDisk.appendingPathComponent("a.jpg"))
+        let saved = try Saved(url: root.appendingPathComponent(nfcName, isDirectory: true))
+        XCTAssertEqual(saved.condition(), .present)
+    }
+
+    func testReachedThroughLinkUsesCapturedTargetWithoutHittingDisk() {
+        let observation = SavedFolderCondition.Observation(
+            savedPath: "/does/not/exist/link",
+            resolvedPath: "/does/not/exist/link",
+            savedPathHasLink: true,
+            resolvedLinkTarget: "/captured/real/target"
+        )
+        XCTAssertEqual(SavedFolderCondition(observation), .reachedThroughLink(target: "/captured/real/target"))
+    }
+
     /// A bookmark prefers the path: a new folder of the same name takes the old one's place.
     func testAFolderDeletedAndMadeAgainIsPresent() throws {
         let saved = try save("Pictures")
@@ -185,13 +214,23 @@ final class SavedFolderConditionTests: XCTestCase {
                     case .inTrash:
                         XCTAssertTrue(reachable && resolved == "/a/.Trash/b", "\(observation)")
                     case .overlapsDestination:
-                        XCTAssertTrue(reachable && flags & 8 != 0, "\(observation)")
+                        XCTAssertTrue(reachable && resolved != "/a/.Trash/b" && flags & 8 != 0, "\(observation)")
                     case .moved:
-                        XCTAssertTrue(reachable && flags & 4 != 0 && flags & 8 == 0, "\(observation)")
+                        XCTAssertTrue(reachable && resolved != "/a/.Trash/b" && flags & 4 != 0 && flags & 8 == 0, "\(observation)")
                     case .reachedThroughLink:
-                        XCTAssertTrue(reachable && flags & 2 != 0 && flags & 12 == 0, "\(observation)")
+                        XCTAssertTrue(reachable && resolved != "/a/.Trash/b" && flags & 2 != 0 && flags & 12 == 0, "\(observation)")
                     case .noSecurityScope:
-                        XCTAssertTrue(presence != .missing || reachable, "\(observation)")
+                        if reachable {
+                            XCTAssertTrue(
+                                resolved != "/a/.Trash/b" && flags & (2 | 4 | 8) == 0 && flags & 16 != 0,
+                                "\(observation)"
+                            )
+                        } else {
+                            XCTAssertTrue(
+                                flags & 1 == 0 && presence != .missing && flags & 64 == 0,
+                                "\(observation)"
+                            )
+                        }
                     }
                 }
             }
