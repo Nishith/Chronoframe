@@ -194,10 +194,20 @@ final class HeadlessAppHarness {
     /// A finished run reloads History, which holds the library's lock for a moment. A person
     /// cannot click the next thing that fast; a test can.
     func waitUntilTheLibraryIsFree(file: StaticString = #filePath, line: UInt = #line) async throws {
-        let library = self.library
+        let candidate = [
+            appState.setupStore.destinationPath,
+            appState.historyStore.destinationRoot,
+            library.path,
+        ].first { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } ?? library.path
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: candidate, isDirectory: &isDirectory),
+              isDirectory.boolValue else {
+            return
+        }
+        let activeDestination = URL(fileURLWithPath: candidate, isDirectory: true)
         try await wait("the library's lock", file: file, line: line) {
             guard let lease = try? DestinationOperationLock.acquire(
-                destinationRoot: library, surface: "test", operation: "settle"
+                destinationRoot: activeDestination, surface: "test", operation: "settle"
             ) else { return false }
             lease.release()
             return true

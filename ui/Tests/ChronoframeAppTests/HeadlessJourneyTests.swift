@@ -226,6 +226,7 @@ final class HeadlessJourneyTests: XCTestCase {
         // Where the import ends: the Run screen. (The Photos screen itself is not hosted: its
         // thumbnails ask the real Photos library.)
         let ran = app.screen(.organize)
+        defer { ran.close() }
         let finishedImport = await ran.texts(saying: "Copy complete")
         XCTAssertTrue(says(finishedImport, "Copy complete"), "\(finishedImport)")
         XCTExpectFailure("A Photos import shows its internal staging folder as From (tracker issue pending)") {

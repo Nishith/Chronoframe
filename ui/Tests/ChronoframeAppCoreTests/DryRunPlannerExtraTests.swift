@@ -222,7 +222,7 @@ class DryRunPlannerExtraTests: XCTestCase {
 
         let planner = DryRunPlanner()
         for result in [
-            try planOnSelectedPath(planner, sourceRoot: stage, destinationRoot: dest),
+            try planner.plan(sourceRoot: stage, destinationRoot: dest),
             try await planner.planAsync(sourceRoot: stage, destinationRoot: dest),
         ] {
             XCTAssertEqual(result.discoveredSourceCount, 1)
@@ -347,7 +347,7 @@ class DryRunPlannerExtraTests: XCTestCase {
 
         let planner = DryRunPlanner()
         for result in [
-            try planOnSelectedPath(planner, sourceRoot: source, destinationRoot: dest),
+            try planner.plan(sourceRoot: source, destinationRoot: dest),
             try await planner.planAsync(sourceRoot: source, destinationRoot: dest),
         ] {
             XCTAssertEqual(result.copyPlan.sequenceState.primaryByDate["2024-05-01"], 2)
@@ -384,7 +384,7 @@ class DryRunPlannerExtraTests: XCTestCase {
 
         let planner = DryRunPlanner()
         for result in [
-            try planOnSelectedPath(planner, sourceRoot: source, destinationRoot: dest),
+            try planner.plan(sourceRoot: source, destinationRoot: dest),
             try await planner.planAsync(sourceRoot: source, destinationRoot: dest),
         ] {
             let editedTransfer = try XCTUnwrap(result.transfers.first)
@@ -418,7 +418,7 @@ class DryRunPlannerExtraTests: XCTestCase {
 
         let planner = DryRunPlanner()
         for result in [
-            try planOnSelectedPath(planner, sourceRoot: source, destinationRoot: dest),
+            try planner.plan(sourceRoot: source, destinationRoot: dest),
             try await planner.planAsync(sourceRoot: source, destinationRoot: dest),
         ] {
             XCTAssertEqual(result.transfers.count, 1)

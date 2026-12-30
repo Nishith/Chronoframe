@@ -158,10 +158,8 @@ final class SyntheticScaleTests: XCTestCase {
         XCTAssertEqual(first.planned, second.planned)
     }
 
-    func testDiscoveringAndPlanningTheSameSourceTwiceGivesTheSameOrder() throws {
+    func testDiscoveringAndPlanningTheSameSourceTwiceGivesTheSameOrder() async throws {
         let source = root.appendingPathComponent("source", isDirectory: true)
-        let destination = root.appendingPathComponent("destination", isDirectory: true)
-        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
         // Many files on few days, so names and numbers depend on the order files are taken in.
         for index in 0..<300 {
             let day = 1 + index % 5
@@ -176,14 +174,24 @@ final class SyntheticScaleTests: XCTestCase {
             try MediaDiscovery.enumerateMediaFiles(at: source) { paths.append($0) }
             return paths
         }
-        func planned() throws -> [String] {
-            try DryRunPlanner().plan(sourceRoot: source, destinationRoot: destination).copyJobs
-                .map { "\($0.sourcePath) → \($0.destinationPath)" }
+        func planned(destinationName: String) async throws -> [String] {
+            let destination = root.appendingPathComponent(destinationName, isDirectory: true)
+            try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+            let prefix = destination.path + "/"
+            return try await DryRunPlanner().planAsync(
+                sourceRoot: source, destinationRoot: destination, workerCount: 4
+            ).copyJobs.map { job in
+                let relative = job.destinationPath.hasPrefix(prefix)
+                    ? String(job.destinationPath.dropFirst(prefix.count))
+                    : job.destinationPath
+                return "\(job.sourcePath) → \(relative)"
+            }
         }
 
         XCTAssertEqual(try discovered(), try discovered())
-        let first = try planned()
-        XCTAssertEqual(first, try planned())
+        let first = try await planned(destinationName: "destination-1")
+        let second = try await planned(destinationName: "destination-2")
+        XCTAssertEqual(first, second)
         XCTAssertEqual(first.count, 300)
     }
 

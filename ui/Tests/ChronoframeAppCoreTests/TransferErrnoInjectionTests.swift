@@ -166,8 +166,7 @@ final class TransferErrnoInjectionTests: XCTestCase {
 
         XCTAssertEqual(log.warningCount, 1)
         let shown = try XCTUnwrap(log.lines.first)
-        XCTExpectFailure("A skipped unreadable file is logged as raw engine and system text (tracker issue pending)") {
-            XCTAssertFalse(shown.contains("Input/output error"), shown)
+        XCTExpectFailure("A skipped unreadable file is logged as raw engine text (tracker issue pending)") {
             XCTAssertFalse(shown.contains("Source unreadable, skipping"), shown)
         }
     }
@@ -255,8 +254,10 @@ final class TransferErrnoInjectionTests: XCTestCase {
 
         func execute(_ executor: TransferExecutor) throws -> (result: TransferExecutionResult, issues: [RunIssue]) {
             let issues = Issues()
-            let result = try executor.execute(
-                queuedJobs: jobs, database: database, destinationRoot: destination, verifyCopies: true,
+            try database.clearPendingJobs()
+            try database.enqueueQueuedJobs(jobs)
+            let result = try executor.executeQueuedJobs(
+                database: database, destinationRoot: destination, verifyCopies: true,
                 runLogger: logger, observer: TransferExecutionObserver(onIssue: { issues.append($0) }), runID: UUID()
             )
             return (result, issues.values)

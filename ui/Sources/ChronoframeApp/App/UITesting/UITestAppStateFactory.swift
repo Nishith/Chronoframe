@@ -308,6 +308,7 @@ enum UITestAppStateFactory {
             entitlementStore: trialFixture?.entitlementStore,
             trialEntitlementResolver: trialEntitlementResolver,
             guidedSetupEligible: scenario == .guidedFirstRun,
+            identityDefaults: defaults,
             showSettingsWindowAction: showSettingsWindowAction
         )
         appStateBox.value = appState
