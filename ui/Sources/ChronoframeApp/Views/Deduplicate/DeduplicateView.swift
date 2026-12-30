@@ -1562,14 +1562,17 @@ struct PausedReviewMetric: Equatable {
 extension DeduplicateView {
     /// The paused card's figures. While protected folders block removal the plan
     /// is empty, so what would be removed is not shown rather than shown as zero.
+    /// Counted like the footer: reviewed groups only, since a suggestion no one
+    /// has looked at removes nothing.
     static func pausedReviewMetrics(for store: DeduplicateSessionStore) -> [PausedReviewMetric] {
         let groupCount = store.clusters.count
         let groups = PausedReviewMetric(value: "\(groupCount)", label: groupCount == 1 ? "group" : "groups")
         guard store.protectionBlock == nil else { return [groups] }
+        let plan = store.reviewedDeletionPlan()
         return [
             groups,
-            PausedReviewMetric(value: "\(store.pendingDeleteCount)", label: "selected"),
-            PausedReviewMetric(value: DeduplicateByteCount.string(store.totalRecoverableBytes), label: "recoverable"),
+            PausedReviewMetric(value: "\(plan.count)", label: "selected"),
+            PausedReviewMetric(value: DeduplicateByteCount.string(plan.totalBytes), label: "recoverable"),
         ]
     }
 }

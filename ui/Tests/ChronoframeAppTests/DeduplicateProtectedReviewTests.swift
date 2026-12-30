@@ -522,6 +522,25 @@ final class DeduplicateProtectedReviewTests: XCTestCase {
         XCTAssertEqual(store.protectionKeptPlannedClusterCount, 3, "The two groups are planned together")
     }
 
+    /// The card counts what the footer counts: a suggestion in a group no one has reviewed removes
+    /// nothing, so it is not "selected".
+    func testPausedCardCountsReviewedGroupsOnly() async throws {
+        let store = try await scannedStore([groupA, groupB])
+        XCTAssertGreaterThan(store.pendingDeleteCount, 0, "the scan suggests removals")
+        XCTAssertEqual(DeduplicateView.pausedReviewMetrics(for: store).map(\.value).prefix(2), ["2", "0"])
+
+        store.acceptSuggestionsForCluster(groupA)
+        store.pauseReview()
+
+        let plan = store.reviewedDeletionPlan()
+        XCTAssertGreaterThan(plan.count, 0)
+        XCTAssertLessThan(plan.count, store.pendingDeleteCount)
+        XCTAssertEqual(
+            DeduplicateView.pausedReviewMetrics(for: store).map(\.value),
+            ["2", "\(plan.count)", DeduplicateByteCount.string(plan.totalBytes)]
+        )
+    }
+
     /// While protection blocks removal the plan is empty, so "0 selected · Zero KB recoverable"
     /// would contradict "Your choices are kept." on the paused card.
     // AGENTS-INVARIANT: 35
