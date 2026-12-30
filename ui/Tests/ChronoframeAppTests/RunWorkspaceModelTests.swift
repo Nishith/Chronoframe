@@ -144,7 +144,7 @@ final class RunWorkspaceModelTests: XCTestCase {
         )
 
         XCTAssertFalse(model.canStartTransferFromPreview)
-        XCTAssertTrue(model.previewHeadline.sentence.contains("Rebuild the preview"))
+        XCTAssertTrue(model.previewHeadline.sentence.contains("You made changes since this preview. Rebuild it"))
         XCTAssertEqual(model.tabTitle(.review), "Review")
     }
 
