@@ -466,7 +466,10 @@ public final class PhotosImportStore: ObservableObject {
 
     /// Deletes a finished import's staging directory. Safe to call more than
     /// once; a missing directory is not an error.
-    public func cleanupStaging(for context: PhotosImportContext) {
+    ///
+    /// Returns what the destination's copy queue said about the folder.
+    @discardableResult
+    public func cleanupStaging(for context: PhotosImportContext) -> PhotosStagingReference {
         preparedStagingPaths.remove(context.stagingDirectoryURL.standardizedFileURL.path)
         // A copy that stopped, failed or hit the free limit leaves pending
         // jobs that still read from this folder; if the destination cannot be
@@ -481,6 +484,36 @@ public final class PhotosImportStore: ObservableObject {
             try? FileManager.default.removeItem(at: context.stagingDirectoryURL)
         }
         includeEditedVersions = false
+        return reference
+    }
+
+    /// Asks again after `cleanupStaging(for:)` could not tell. Right after a copy
+    /// the queue can be locked for a moment by whoever reads it next; without a
+    /// second look the used folder stayed until the next launch. A drive that is
+    /// really gone still answers `.undetermined` every time, and the folder stays.
+    public func retryCleanupStaging(
+        for context: PhotosImportContext,
+        delays: [Duration] = [.milliseconds(500), .seconds(2), .seconds(5)]
+    ) async {
+        let directory = context.stagingDirectoryURL
+        for delay in delays {
+            guard (try? await Task.sleep(for: delay)) != nil else { return }
+            // An import that uses this folder again owns it now.
+            guard !preparedStagingPaths.contains(directory.standardizedFileURL.path),
+                  activeStagingDirectory?.standardizedFileURL != directory.standardizedFileURL else { return }
+            switch stagingReferenceChecker.reference(
+                toStagingDirectory: directory,
+                destinationPath: context.destinationPath
+            ) {
+            case .undetermined:
+                continue
+            case .referenced:
+                return
+            case .unreferenced:
+                try? FileManager.default.removeItem(at: directory)
+                return
+            }
+        }
     }
 
     // MARK: - Export driver

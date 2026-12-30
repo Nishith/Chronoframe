@@ -82,6 +82,9 @@ public struct GuardianLibraryProbe: Sendable {
         var observations: [GuardianFileObservation] = []
         var firstByNodeKey: [FileNodeKey: GuardianFileObservation] = [:]
         let partial = PartialFlag()
+        // The chosen folder may be a link, which can't be listed as it is. Only the
+        // root is followed: links found inside it are still skipped (INV-15).
+        let libraryRoot = libraryRoot.resolvingSymlinksInPath()
 
         try MediaDiscovery.enumerateMediaFiles(
             at: libraryRoot,

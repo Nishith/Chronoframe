@@ -717,6 +717,18 @@ struct RunIssuesPanel: View {
         }
     }
 
+    /// A problem's words without the file and folder names in it, so a folder
+    /// called "Old Disk Backup" says nothing about the cause. A path runs to the
+    /// next label ("… Details:"), colon or arrow; quoted names go too.
+    nonisolated static func withoutPaths(_ text: String) -> String {
+        [
+            #"[“"„][^“”"„]*[”"“]"#,
+            #"(?s)(?<![^\s(])/.*?(?=\. \p{Lu}[\p{L} ]*: |: | -> | → |$)"#,
+        ].reduce(text) { rest, pattern in
+            rest.replacingOccurrences(of: pattern, with: "", options: .regularExpression)
+        }
+    }
+
     static func suggestedFixes(for entries: [RunIssueLineModel], stopReason: RunStopReason? = nil, bundle: Bundle = .module) -> [String] {
         // A source that disconnected has one fix. The keyword rules below match
         // paths too ("/Volumes/…" reads as "volume"), so they don't run (#80).
@@ -740,7 +752,7 @@ struct RunIssuesPanel: View {
                 AppLocalization.string("Your originals are not changed while you resolve these problems.", bundle: bundle),
             ]
         }
-        let text = entries.map(\.text).joined(separator: "\n").lowercased()
+        let text = entries.map { withoutPaths($0.text) }.joined(separator: "\n").lowercased()
         var fixes: [String] = []
         if text.contains("permission") || text.contains("access") || text.contains("bookmark") {
             fixes.append(AppLocalization.string("Choose the folders or the destination again so macOS refreshes access.", bundle: bundle))
@@ -855,7 +867,8 @@ extension RunAnnouncementPlanner.Snapshot {
             nothingToCopyIsNotUpToDate: model.nothingToCopyIsNotUpToDate,
             revertedCount: model.outcomeMetrics.revertedCount,
             unavailableCount: model.outcomeMetrics.unavailableCount,
-            undoProblem: model.undoProblem
+            undoProblem: model.undoProblem,
+            layoutResult: model.layoutResult
         )
     }
 }

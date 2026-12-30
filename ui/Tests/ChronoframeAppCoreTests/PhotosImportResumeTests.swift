@@ -1574,6 +1574,51 @@ final class PhotosImportResumeTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(store.resumable).stagingDirectoryURL.lastPathComponent, "other", "The card now shows what is really there")
     }
 
+    /// "database is locked" right after a copy: the queue can be read a moment later.
+    // AGENTS-INVARIANT: 22
+    @MainActor
+    func testAStagingFolderWhoseQueueWasBusyIsRemovedOnALaterLook() async throws {
+        final class ScriptedChecker: PhotosStagingReferenceChecking, @unchecked Sendable {
+            private let lock = NSLock()
+            private var answers: [PhotosStagingReference]
+            init(_ answers: [PhotosStagingReference]) { self.answers = answers }
+            var remaining: Int { lock.withLock { answers.count } }
+            func reference(toStagingDirectory: URL, destinationPath: String) -> PhotosStagingReference {
+                lock.withLock { answers.isEmpty ? .undetermined : answers.removeFirst() }
+            }
+        }
+        let cases: [(answers: [PhotosStagingReference], removed: Bool)] = [
+            ([.undetermined, .undetermined, .unreferenced], true),
+            ([.undetermined, .referenced, .unreferenced], false),
+            ([.undetermined, .undetermined, .undetermined, .undetermined], false),
+        ]
+        for (answers, removed) in cases {
+            let staging = makeTempParent()
+            let dir = staging.appendingPathComponent("staged-run", isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try Data("photo".utf8).write(to: dir.appendingPathComponent("IMG_0001.JPG"))
+            let context = PhotosImportContext(
+                importID: UUID(), stagingDirectoryURL: dir, destinationPath: "/Library",
+                destinationBookmarkKeys: ["manual.destination"], assetIDs: ["a"]
+            )
+            let store = PhotosImportStore(
+                access: ResumeStubAccess(status: .authorized),
+                catalog: FakePhotosCatalog(albums: [], assetsByAlbum: [:]),
+                exporter: ScriptedExporter(),
+                stagingParentURL: staging,
+                stagingReferenceChecker: ScriptedChecker(answers)
+            )
+
+            XCTAssertEqual(store.cleanupStaging(for: context), .undetermined)
+            XCTAssertTrue(exists(dir.path))
+            store.includeEditedVersions = true
+            await store.retryCleanupStaging(for: context, delays: Array(repeating: .milliseconds(1), count: 3))
+
+            XCTAssertEqual(exists(dir.path), !removed, "\(answers)")
+            XCTAssertTrue(store.includeEditedVersions, "a later look leaves the next import's choice alone")
+        }
+    }
+
     // CF-33: cleanupStaging(for:) must retain staged originals when the destination's
     // CopyJobs reference check is .undetermined (e.g. drive disconnected or scope closed),
     // and only delete when confirmed .unreferenced.

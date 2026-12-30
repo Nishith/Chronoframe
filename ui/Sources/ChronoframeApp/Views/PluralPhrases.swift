@@ -314,6 +314,24 @@ enum PluralPhrases {
         phrase(count, one: "Removed 1 copy.", other: "Removed %@ copies.", bundle: bundle)
     }
 
+    static func filesMovedBack(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(
+            count,
+            one: "1 file was moved back to where it was before the layout change.",
+            other: "%@ files were moved back to where they were before the layout change.",
+            bundle: bundle
+        )
+    }
+
+    static func filesNotMovedBack(_ count: Int, bundle: Bundle = .module) -> String {
+        phrase(
+            count,
+            one: "1 file could not be moved back and was left where it is.",
+            other: "%@ files could not be moved back and were left where they are.",
+            bundle: bundle
+        )
+    }
+
     /// The revert reports one number for every copy it left in place, so the
     /// sentence names both reasons.
     static func copiesKeptByUndo(_ count: Int, bundle: Bundle = .module) -> String {

@@ -152,8 +152,7 @@ final class TransferErrnoInjectionTests: XCTestCase {
         }
     }
 
-    /// An unreadable source file is skipped with the engine's own words and the system's, which the
-    /// log shows as they are: no translation, no reassurance.
+    /// An unreadable source file is named in a plain sentence, without the system's words.
     @MainActor
     func testAFileLeftOutAfterAReadErrorIsReportedInPlainWords() throws {
         let run = try makeRun(files: 1, name: "skip-words")
@@ -166,9 +165,10 @@ final class TransferErrnoInjectionTests: XCTestCase {
 
         XCTAssertEqual(log.warningCount, 1)
         let shown = try XCTUnwrap(log.lines.first)
-        XCTExpectFailure("A skipped unreadable file is logged as raw engine text (tracker issue pending)") {
-            XCTAssertFalse(shown.contains("Source unreadable, skipping"), shown)
-        }
+        XCTAssertFalse(shown.contains("Input/output error"), shown)
+        XCTAssertFalse(shown.contains("Source unreadable, skipping"), shown)
+        XCTAssertTrue(shown.contains("could not read this file, so it was not copied"), shown)
+        XCTAssertTrue(shown.contains(run.jobs[0].sourcePath), shown)
     }
 
     // MARK: - Failure thresholds
@@ -216,6 +216,48 @@ final class TransferErrnoInjectionTests: XCTestCase {
         try assertNothingPartial(run, copied: Array(succeeding.prefix(6)))
     }
 
+    // AGENTS-INVARIANT: 11
+    func testFiveUnreadableSourceFilesInARowStopTheRun() throws {
+        for workers in [1, 4] {
+            let run = try makeRun(files: 9, name: "unreadable-row-\(workers)")
+            let readable = run.jobs[0].sourcePath
+            var hasher = FileIdentityHasher()
+            hasher.injectedReadError = { $0.path == readable ? nil : EIO }
+
+            let outcome = try run.execute(
+                TransferExecutor(fileHasher: hasher, retryPolicy: Self.noWaiting), workers: workers
+            )
+
+            XCTAssertEqual(outcome.result.copiedCount, 1)
+            XCTAssertEqual(outcome.result.skippedCount, 5)
+            XCTAssertEqual(outcome.result.failedCount, 0)
+            XCTAssertEqual(outcome.result.status, "ABORTED")
+            XCTAssertTrue(outcome.result.abortReason?.contains("5 consecutive failures") == true)
+            try assertNothingPartial(run, copied: [0])
+            XCTAssertEqual(
+                try run.database.loadQueuedJobs(orderByInsertion: true).map(\.status),
+                [.copied] + Array(repeating: .skipped, count: 5) + Array(repeating: .pending, count: 3)
+            )
+        }
+    }
+
+    // AGENTS-INVARIANT: 11
+    func testUnreadableSourceFilesHereAndThereNeverStopTheRun() throws {
+        let run = try makeRun(files: 50, name: "unreadable-scattered")
+        // Every other file: 25 in all, more than the limit on failures.
+        let unreadable = Set(run.jobs.enumerated().filter { $0.offset % 2 == 1 }.map(\.element.sourcePath))
+        var hasher = FileIdentityHasher()
+        hasher.injectedReadError = { unreadable.contains($0.path) ? EIO : nil }
+
+        let outcome = try run.execute(TransferExecutor(fileHasher: hasher, retryPolicy: Self.noWaiting))
+
+        XCTAssertEqual(outcome.result.copiedCount, 25)
+        XCTAssertEqual(outcome.result.skippedCount, 25)
+        XCTAssertEqual(outcome.result.status, "COMPLETED")
+        XCTAssertEqual(outcome.issues.count, 25, "each one is still reported")
+        try assertNothingPartial(run, copied: (0..<50).filter { $0 % 2 == 0 })
+    }
+
     // MARK: - Harness
 
     private static let noWaiting = RetryPolicy(
@@ -252,13 +294,13 @@ final class TransferErrnoInjectionTests: XCTestCase {
         let logger: PersistentRunLogger
         let originals: [String: Data]
 
-        func execute(_ executor: TransferExecutor) throws -> (result: TransferExecutionResult, issues: [RunIssue]) {
+        func execute(_ executor: TransferExecutor, workers: Int = 1) throws -> (result: TransferExecutionResult, issues: [RunIssue]) {
             let issues = Issues()
             try database.clearPendingJobs()
             try database.enqueueQueuedJobs(jobs)
             let result = try executor.executeQueuedJobs(
                 database: database, destinationRoot: destination, verifyCopies: true,
-                runLogger: logger, observer: TransferExecutionObserver(onIssue: { issues.append($0) }), runID: UUID()
+                runLogger: logger, maxConcurrentCopies: workers, observer: TransferExecutionObserver(onIssue: { issues.append($0) }), runID: UUID()
             )
             return (result, issues.values)
         }

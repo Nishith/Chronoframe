@@ -915,6 +915,12 @@ public struct TransferExecutor: Sendable {
         return outcomes
     }
 
+    /// What a run reports for a source file it can't read. The system's reason
+    /// goes to the log file only.
+    public static func unreadableSourceMessage(path: String) -> String {
+        "Source unreadable, skipping: \(path)"
+    }
+
     func abortReason(
         consecutiveFailures: Int,
         totalFailures: Int,
@@ -968,14 +974,20 @@ public struct TransferExecutor: Sendable {
             let identity = try fileHasher.hashIdentity(at: URL(fileURLWithPath: job.sourcePath))
             if isTrustedPlannedIdentity(job.hash), identity.rawValue != job.hash {
                 let message = "Source modified since planning, skipping: \(job.sourcePath)"
-                return .skipped(message: message, logMessage: message)
+                return .skipped(message: message, logMessage: message, isReadError: false)
             }
         } catch {
-            if let stop = sourceUnreachableOutcome(sourcePath: job.sourcePath, error: error, readErrorCode: SourceReachability.posixCode(of: error)) {
+            let code = SourceReachability.posixCode(of: error)
+            if let stop = sourceUnreachableOutcome(sourcePath: job.sourcePath, error: error, readErrorCode: code) {
                 return stop
             }
-            let message = "Source unreadable, skipping: \(job.sourcePath): \(error.localizedDescription)"
-            return .skipped(message: message, logMessage: message)
+            let message = Self.unreadableSourceMessage(path: job.sourcePath)
+            return .skipped(
+                message: message,
+                logMessage: "\(message): \(error.localizedDescription)",
+                // A file deleted since the preview says nothing about the drive.
+                isReadError: code != ENOENT
+            )
         }
 
         do {
@@ -1558,7 +1570,9 @@ fileprivate enum TransferJobOutcome: Sendable {
     case prepared(StagedTransfer, verifiedHash: String?)
     case copied(destinationPath: String, size: Int64, modificationTime: TimeInterval, verifiedHash: String?)
     case failed(message: String, logMessage: String)
-    case skipped(message: String, logMessage: String)
+    /// `isReadError`: the source file is there but could not be read. Counts
+    /// toward the limit on failures in a row, never toward the total (INV-11).
+    case skipped(message: String, logMessage: String, isReadError: Bool)
     case runFatal(NASRemoteCopyError)
     /// The source could no longer be reached. Ends the run; the job stays
     /// pending so a later copy picks it up.
@@ -2060,7 +2074,7 @@ private final class TransferExecutionContext {
                 return false
             }
 
-        case let .skipped(message, logMessage):
+        case let .skipped(message, logMessage, isReadError):
             try? database.updateJobMutation(
                 sourcePath: job.sourcePath,
                 runID: runID,
@@ -2075,6 +2089,20 @@ private final class TransferExecutionContext {
             skippedCount += 1
             observer.onPhaseProgress(attemptedJobs, totalJobs, copiedCount, bytesCopied, bytesTotal, job.sourcePath)
             emittedProgress = true
+
+            if isReadError {
+                consecutiveFailures += 1
+                // Total 0: unreadable files here and there never stop a run.
+                if let reason = executor.abortReason(
+                    consecutiveFailures: consecutiveFailures,
+                    totalFailures: 0,
+                    attemptedJobs: attemptedJobs
+                ) {
+                    abortReason = reason
+                    runLogger.error(reason)
+                    return false
+                }
+            }
 
         case let .runFatal(error):
             try? database.updateJobMutation(

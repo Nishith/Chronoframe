@@ -76,6 +76,16 @@ enum RunUndoProblem: Equatable {
     case alreadyGone
 }
 
+/// What a finished layout change, or the undo of one, did.
+enum RunLayoutResult: Equatable {
+    case updated
+    case undone
+    /// The undo put some files back; others are still where the change left them.
+    case undoUnfinished
+    /// Not one file was moved, so nothing may read as done.
+    case nothingMoved
+}
+
 struct RunHeroState: Equatable {
     let title: String
     let message: String
@@ -164,6 +174,8 @@ struct RunWorkspaceContext {
     /// reduces to nothing finishes as `.nothingToCopy` with only a warning, so
     /// this is the one signal that says the library is not "up to date".
     var usedFreeTestBatch: Bool
+    /// The run puts back an earlier layout change instead of making one.
+    var undoesLayoutChange: Bool
 
     init(
         status: RunStatus,
@@ -194,7 +206,8 @@ struct RunWorkspaceContext {
         sourceFolders: [String] = [],
         blockedSourceMessage: String? = nil,
         setupSourceRoot: String = "",
-        setupSourceFolders: [String] = []
+        setupSourceFolders: [String] = [],
+        undoesLayoutChange: Bool = false
     ) {
         self.status = status
         self.currentMode = currentMode
@@ -224,6 +237,7 @@ struct RunWorkspaceContext {
         self.photosEditedVersionCounts = photosEditedVersionCounts
         self.organizeAllowanceRemaining = organizeAllowanceRemaining
         self.usedFreeTestBatch = usedFreeTestBatch
+        self.undoesLayoutChange = undoesLayoutChange
         self.requestedDestinationRoot = requestedDestinationRoot
     }
 }
@@ -291,7 +305,8 @@ struct RunWorkspaceModel {
                 sourceFolders: runSessionStore.requestedSourceFolders,
                 blockedSourceMessage: blockedSourceMessage,
                 setupSourceRoot: setupSourceRoot,
-                setupSourceFolders: setupSourceFolders
+                setupSourceFolders: setupSourceFolders,
+                undoesLayoutChange: runSessionStore.runUndoesLayoutChange
             )
         )
     }
@@ -336,6 +351,29 @@ struct RunWorkspaceModel {
         guard context.status == .reverted, metrics.unavailableCount == 0, metrics.revertedCount == 0 else { return nil }
         if metrics.skippedCount > 0 { return .nothingRemoved }
         return metrics.missingCount > 0 ? .alreadyGone : nil
+    }
+
+    /// Nil unless a layout change or its undo has finished.
+    var layoutResult: RunLayoutResult? {
+        guard context.status == .reorganized else { return nil }
+        let metrics = outcomeMetrics
+        let left = metrics.skippedCount + metrics.failedCount
+        if metrics.movedCount == 0, left > 0 || context.undoesLayoutChange { return .nothingMoved }
+        guard context.undoesLayoutChange else { return .updated }
+        return left > 0 ? .undoUnfinished : .undone
+    }
+
+    private var layoutUndoMessage: String {
+        let metrics = outcomeMetrics
+        let movedBack = PluralPhrases.filesMovedBack(metrics.movedCount)
+        let left = metrics.skippedCount + metrics.failedCount
+        return left > 0 ? movedBack + " " + PluralPhrases.filesNotMovedBack(left) : movedBack
+    }
+
+    private var layoutNothingMovedMessage: String {
+        context.undoesLayoutChange
+            ? String(localized: "No files were moved back. They were changed or moved after the layout change, or it was already undone.", bundle: .module)
+            : String(localized: "No files were moved into the new layout. See Problems for why.", bundle: .module)
     }
 
     private var nothingRemovedMessage: String {
@@ -723,6 +761,39 @@ struct RunWorkspaceModel {
                 primaryAction: .openDestination
             )
 
+        case .reorganized where layoutResult == .nothingMoved:
+            return RunHeroState(
+                title: String(localized: "Nothing was moved", bundle: .module),
+                message: layoutNothingMovedMessage,
+                badgeTitle: String(localized: "Needs attention", bundle: .module),
+                badgeSymbol: "exclamationmark.triangle.fill",
+                heroSymbol: "exclamationmark.triangle.fill",
+                tone: .warning,
+                primaryAction: problemCount > 0 ? .showIssues : .openDestination
+            )
+
+        case .reorganized where layoutResult == .undoUnfinished:
+            return RunHeroState(
+                title: String(localized: "Undo not finished", bundle: .module),
+                message: layoutUndoMessage,
+                badgeTitle: String(localized: "Needs attention", bundle: .module),
+                badgeSymbol: "exclamationmark.triangle.fill",
+                heroSymbol: "exclamationmark.triangle.fill",
+                tone: .warning,
+                primaryAction: .showIssues
+            )
+
+        case .reorganized where layoutResult == .undone:
+            return RunHeroState(
+                title: String(localized: "Layout change undone", bundle: .module),
+                message: layoutUndoMessage,
+                badgeTitle: String(localized: "Undone", bundle: .module),
+                badgeSymbol: "arrow.uturn.backward.circle.fill",
+                heroSymbol: "arrow.uturn.backward.circle.fill",
+                tone: .success,
+                primaryAction: .openDestination
+            )
+
         case .reorganized:
             return RunHeroState(
                 title: String(localized: "Layout updated", bundle: .module),
@@ -847,7 +918,9 @@ struct RunWorkspaceModel {
     /// Value of the hero's "Now" line. An empty or idle task reads as "Not started".
     var nowSummaryValue: String {
         // The engine's "Undo complete" would contradict the hero (D-FAA-197).
-        if undoProblem != nil || (context.status == .reverted && outcomeMetrics.unavailableCount > 0) {
+        // So would "Reorganize undone" when nothing, or not everything, was moved.
+        if undoProblem != nil || (context.status == .reverted && outcomeMetrics.unavailableCount > 0)
+            || layoutNeedsAttention {
             return heroState.title
         }
         let task = context.currentTaskTitle.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -855,6 +928,10 @@ struct RunWorkspaceModel {
             return String(localized: "Not started", bundle: .module)
         }
         return task
+    }
+
+    private var layoutNeedsAttention: Bool {
+        layoutResult == .nothingMoved || layoutResult == .undoUnfinished
     }
 
     var issueTone: RunWorkspaceTone {
@@ -915,6 +992,8 @@ struct RunWorkspaceModel {
             switch context.status {
             case .reverted where outcomeMetrics.unavailableCount > 0 || undoProblem == .nothingRemoved:
                 return String(localized: "Needs attention", bundle: .module)
+            case .reorganized where layoutNeedsAttention:
+                return String(localized: "Needs attention", bundle: .module)
             case .finished where hasOutcomeIssues:
                 return String(localized: "Needs attention", bundle: .module)
             case .nothingToCopy where hasOutcomeIssues || context.usedFreeTestBatch:
@@ -953,8 +1032,10 @@ struct RunWorkspaceModel {
     /// removed nothing.
     private var endedSuccessfully: Bool {
         switch context.status {
-        case .dryRunFinished, .finished, .nothingToCopy, .revertEmpty, .reorganized, .nothingToReorganize:
+        case .dryRunFinished, .finished, .nothingToCopy, .revertEmpty, .nothingToReorganize:
             return true
+        case .reorganized:
+            return !layoutNeedsAttention
         case .reverted:
             return outcomeMetrics.unavailableCount == 0 && undoProblem != .nothingRemoved
         case .idle, .preflighting, .running, .cancelled, .failed:
@@ -1017,9 +1098,9 @@ struct RunWorkspaceModel {
 
     var showsSourceLine: Bool { !worksOnlyInLibrary }
 
-    /// An undo copies nothing, so the copy counts would all read zero
-    /// (chronoframe-planning#121).
-    var showsCopyTiles: Bool { context.currentMode != .revert }
+    /// An undo or a layout change copies nothing, so the copy counts would all
+    /// read zero (chronoframe-planning#121, #170).
+    var showsCopyTiles: Bool { !worksOnlyInLibrary }
 
     var showsPreviewReview: Bool {
         context.status == .dryRunFinished
@@ -1087,6 +1168,10 @@ struct RunWorkspaceModel {
             return copiesAlreadyGoneMessage
         case .reverted:
             return undoResultMessage
+        case .reorganized where layoutResult == .nothingMoved:
+            return layoutNothingMovedMessage
+        case .reorganized where layoutResult != .updated:
+            return layoutUndoMessage
         case .reorganized:
             return String(localized: "Files were moved into the chosen layout and a receipt was saved.", bundle: .module)
         case .nothingToReorganize:

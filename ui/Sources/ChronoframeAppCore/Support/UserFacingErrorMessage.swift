@@ -113,6 +113,14 @@ public enum UserFacingErrorMessage {
             )
         }
 
+        if let path = payload(after: "Source unreadable, skipping:", in: message) {
+            return String(localized: "Chronoframe could not read this file, so it was not copied. Your original was left untouched. File: \(path).", bundle: Bundle.module)
+        }
+
+        if let path = payload(after: "Source modified since planning, skipping:", in: message) {
+            return String(localized: "This file changed after the preview, so it was not copied. Your original was left untouched. Preview again to copy it. File: \(path).", bundle: Bundle.module)
+        }
+
         if let payload = payload(after: "Unexpected hash error for", in: message) {
             let parsed = splitPathDetails(payload)
             return withDetails(
