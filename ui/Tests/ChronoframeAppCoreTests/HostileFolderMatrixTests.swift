@@ -158,6 +158,34 @@ final class HostileFolderMatrixTests: XCTestCase {
                 XCTAssertEqual(undo.missingCount, world.copies.count, "[\(label)] not every file was reported as already gone")
             }
         ),
+        // chronoframe-planning#167: what can't be looked at is neither gone nor somewhere else.
+        State(
+            name: "year folder can't be read, destination reached through a link",
+            apply: { world in
+                try FileManager.default.createDirectory(at: world.year, withIntermediateDirectories: true)
+                try world.moveDestinationBehindLink()
+                try world.setPermissions(0o000, on: world.year)
+            },
+            check: { world, _, label in
+                guard let undo = world.lastUndo else { return }
+                XCTAssertEqual(undo.unavailableCount, world.copies.count, "[\(label)] not every file was reported as unchecked")
+                XCTAssertEqual(undo.skippedCount, 0, "[\(label)] files that could not be looked at were called something else")
+                XCTAssertEqual(undo.missingCount, 0, "[\(label)] files that could not be looked at were called gone")
+            }
+        ),
+        State(
+            name: "year folder is a link to another folder that can't be read",
+            apply: { world in
+                let target = world.outside.appendingPathComponent("linked-year", isDirectory: true)
+                try world.replaceYearFolder(withLinkTo: target)
+                try world.setPermissions(0o000, on: target)
+            },
+            check: { world, _, label in
+                guard let undo = world.lastUndo else { return }
+                XCTAssertEqual(undo.skippedCount, world.copies.count, "[\(label)] not every file was refused as outside the folder")
+                XCTAssertEqual(undo.unavailableCount, 0, "[\(label)] files outside the folder were treated as inside it")
+            }
+        ),
         State(name: "a socket named like a photo", harmless: true) { world in
             try world.addSocket(at: world.destination.appendingPathComponent("Album/socket.jpg"))
         },
@@ -345,10 +373,10 @@ final class HostileFolderMatrixTests: XCTestCase {
             _ = try await world.verify()
             try await world.startTracking()
         }) { world in
-            let whole = FolderSnapshot(of: world.destination, includingRecords: true)
+            let whole = try world.snapshot(of: world.destination, includingRecords: true)
             let outcome = try await world.verify()
             XCTAssertEqual(
-                whole.difference(to: FolderSnapshot(of: world.destination, includingRecords: true)), [],
+                whole.difference(to: try world.snapshot(of: world.destination, includingRecords: true)), [],
                 "[\(world.label)] Verify wrote to the folder it checks"
             )
             let wronglyMissing = outcome.rows.filter { $0.kind == .missing }.map(\.relativePath)
@@ -382,9 +410,9 @@ final class HostileFolderMatrixTests: XCTestCase {
             try await setup(world)
             try await state.apply(world)
 
-            let destination = FolderSnapshot(of: world.destination)
-            let source = FolderSnapshot(of: world.source, includingRecords: true)
-            let outside = FolderSnapshot(of: world.outside, includingRecords: true)
+            let destination = try world.snapshot(of: world.destination)
+            let source = try world.snapshot(of: world.source, includingRecords: true)
+            let outside = try world.snapshot(of: world.outside, includingRecords: true)
             let neighbours = world.neighbours()
             world.trashedBeforeRun = FolderSnapshot(of: world.trash).contents
 
@@ -502,7 +530,7 @@ final class FolderWorld {
     var label = ""
     /// Set by the state that adds a pipe, so a run that blocks on it can be freed and reported.
     var pipe: URL?
-    private var restricted: [URL] = []
+    private var restricted: [(url: URL, mode: Int)] = []
     /// The text of every file Organize put in the destination.
     private(set) var copiedContents: Set<String> = []
     /// The text of the Takeout export's photos and sidecars, when the source holds one.
@@ -548,11 +576,26 @@ final class FolderWorld {
 
     func setPermissions(_ mode: Int, on url: URL) throws {
         try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: url.path)
-        restricted.append(url)
+        restricted.append((url, mode))
+    }
+
+    /// What `folder` holds, including what the state made unreadable: the rules must see the files an
+    /// operation could not. The permissions are put back before returning.
+    func snapshot(of folder: URL, includingRecords: Bool = false) throws -> FolderSnapshot {
+        for item in restricted {
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: item.url.path)
+        }
+        let snapshot = FolderSnapshot(of: folder, includingRecords: includingRecords)
+        for item in restricted {
+            try FileManager.default.setAttributes([.posixPermissions: item.mode], ofItemAtPath: item.url.path)
+        }
+        return snapshot
     }
 
     func restorePermissions() {
-        for url in restricted { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path) }
+        for item in restricted {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: item.url.path)
+        }
         restricted = []
     }
 
