@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import ChronoframeCore
 
-final class CompanionResolverTests: XCTestCase {
+class CompanionResolverTests: XCTestCase {
     private var temporaryDirectoryURL: URL!
 
     override func setUpWithError() throws {
@@ -61,7 +61,7 @@ final class CompanionResolverTests: XCTestCase {
         try Data("jpeg bytes".utf8).write(to: sourceRoot.appendingPathComponent("photo.jpg"))
         try Data("xmp bytes".utf8).write(to: sourceRoot.appendingPathComponent("photo.xmp"))
 
-        let result = try DryRunPlanner().plan(sourceRoot: sourceRoot, destinationRoot: destinationRoot)
+        let result = try planOnSelectedPath(DryRunPlanner(), sourceRoot: sourceRoot, destinationRoot: destinationRoot)
 
         XCTAssertEqual(result.discoveredSourceCount, 2)
         XCTAssertEqual(result.transfers.count, 2)
@@ -576,3 +576,6 @@ final class CompanionResolverTests: XCTestCase {
         XCTAssertEqual(unreadable.companionOwners, [:])
     }
 }
+
+/// The same tests through the entry points the app uses (LivePathSupport.swift).
+final class CompanionResolverLivePathTests: CompanionResolverTests {}

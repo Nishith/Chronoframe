@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import ChronoframeCore
 
-final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
+class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
     private var temporaryDirectoryURL: URL!
 
     override func setUpWithError() throws {
@@ -47,7 +47,7 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
             try writeMediaFile(at: fileURL, contents: "source-\(index)")
         }
 
-        let result = try DryRunPlanner().plan(sourceRoot: sourceRoot, destinationRoot: destinationRoot)
+        let result = try planOnSelectedPath(DryRunPlanner(), sourceRoot: sourceRoot, destinationRoot: destinationRoot)
         let destinations = result.copyJobs.map(\.destinationPath)
 
         XCTAssertEqual(destinations.first, destinationRoot.appendingPathComponent("2026/04/19/2026-04-19_0001.jpg").path)
@@ -78,7 +78,7 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
             contents: "new"
         )
 
-        let result = try DryRunPlanner().plan(sourceRoot: sourceRoot, destinationRoot: destinationRoot)
+        let result = try planOnSelectedPath(DryRunPlanner(), sourceRoot: sourceRoot, destinationRoot: destinationRoot)
 
         XCTAssertEqual(
             result.copyJobs.map(\.destinationPath),
@@ -101,7 +101,7 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
             try writeMediaFile(at: fileURL, contents: "same")
         }
 
-        let result = try DryRunPlanner().plan(sourceRoot: sourceRoot, destinationRoot: destinationRoot)
+        let result = try planOnSelectedPath(DryRunPlanner(), sourceRoot: sourceRoot, destinationRoot: destinationRoot)
         let duplicateDestinations = result.transfers
             .filter(\.isDuplicate)
             .map(\.destinationPath)
@@ -125,9 +125,11 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
         try writeMediaFile(at: sourceRoot.appendingPathComponent("a/IMG_20260131_010101.jpg"), contents: "jan")
         try writeMediaFile(at: sourceRoot.appendingPathComponent("unknown/orphan.jpg"), contents: "unknown")
 
-        let result = try DryRunPlanner(
-            dateResolver: FileDateResolver(metadataReader: NoDateMetadataReader())
-        ).plan(sourceRoot: sourceRoot, destinationRoot: destinationRoot)
+        let result = try planOnSelectedPath(
+            DryRunPlanner(dateResolver: FileDateResolver(metadataReader: NoDateMetadataReader())),
+            sourceRoot: sourceRoot,
+            destinationRoot: destinationRoot
+        )
 
         XCTAssertEqual(result.dateHistogram.map(\.key), ["2026-01", "2026-02", "Unknown"])
         XCTAssertEqual(result.dateHistogram.map(\.plannedCount), [1, 1, 1])
@@ -163,9 +165,8 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
         XCTAssertEqual(try database.loadReviewOverrides().map(\.identity), [identity])
         database.close()
 
-        let result = try DryRunPlanner(
-            dateResolver: FileDateResolver(metadataReader: NoDateMetadataReader())
-        ).plan(
+        let result = try planOnSelectedPath(
+            DryRunPlanner(dateResolver: FileDateResolver(metadataReader: NoDateMetadataReader())),
             sourceRoot: sourceRoot,
             destinationRoot: destinationRoot,
             folderStructure: .yyyyMonEvent,
@@ -195,9 +196,12 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
     ) throws -> [String: String] {
         let destinationRoot = temporaryDirectoryURL.appendingPathComponent("\(name)-dest", isDirectory: true)
         try FileManager.default.createDirectory(at: destinationRoot, withIntermediateDirectories: true)
-        let result = try DryRunPlanner(
-            dateResolver: FileDateResolver(metadataReader: NoDateMetadataReader())
-        ).plan(sourceRoot: sourceRoot, destinationRoot: destinationRoot, folderStructure: .yyyyMonEvent)
+        let result = try planOnSelectedPath(
+            DryRunPlanner(dateResolver: FileDateResolver(metadataReader: NoDateMetadataReader())),
+            sourceRoot: sourceRoot,
+            destinationRoot: destinationRoot,
+            folderStructure: .yyyyMonEvent
+        )
         return Dictionary(uniqueKeysWithValues: result.copyJobs.map {
             (
                 URL(fileURLWithPath: $0.sourcePath).lastPathComponent,
@@ -271,12 +275,16 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
         let metadataDate = makeDate("2001-07-14")
         let scanDate = makeDate("2024-01-01")
 
-        let result = try DryRunPlanner(
-            dateResolver: FileDateResolver(
-                metadataReader: PlannerConflictMetadataReader(date: metadataDate),
-                scanDateProvider: { scanDate }
-            )
-        ).plan(sourceRoot: sourceRoot, destinationRoot: destinationRoot)
+        let result = try planOnSelectedPath(
+            DryRunPlanner(
+                dateResolver: FileDateResolver(
+                    metadataReader: PlannerConflictMetadataReader(date: metadataDate),
+                    scanDateProvider: { scanDate }
+                )
+            ),
+            sourceRoot: sourceRoot,
+            destinationRoot: destinationRoot
+        )
 
         let item = try XCTUnwrap(result.previewReviewItems.first)
         XCTAssertEqual(item.resolvedDate, metadataDate)
@@ -304,7 +312,7 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
             )
         )
         let flagged = try XCTUnwrap(
-            planner.plan(sourceRoot: sourceRoot, destinationRoot: destinationRoot).previewReviewItems.first
+            planOnSelectedPath(planner, sourceRoot: sourceRoot, destinationRoot: destinationRoot).previewReviewItems.first
         )
         XCTAssertTrue(flagged.issues.contains(.conflictingDates))
 
@@ -318,7 +326,7 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
         )
         database.close()
 
-        let result = try planner.plan(sourceRoot: sourceRoot, destinationRoot: destinationRoot)
+        let result = try planOnSelectedPath(planner, sourceRoot: sourceRoot, destinationRoot: destinationRoot)
 
         let item = try XCTUnwrap(result.previewReviewItems.first)
         XCTAssertEqual(item.issues, [])
@@ -340,12 +348,16 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
         let metadataDate = makeDate("2001-07-14")
         let scanDate = makeDate("2024-01-01")
 
-        let result = try DryRunPlanner(
-            dateResolver: FileDateResolver(
-                metadataReader: PlannerOffsetMetadataReader(date: metadataDate, offsetSeconds: 5 * 3600),
-                scanDateProvider: { scanDate }
-            )
-        ).plan(sourceRoot: sourceRoot, destinationRoot: destinationRoot)
+        let result = try planOnSelectedPath(
+            DryRunPlanner(
+                dateResolver: FileDateResolver(
+                    metadataReader: PlannerOffsetMetadataReader(date: metadataDate, offsetSeconds: 5 * 3600),
+                    scanDateProvider: { scanDate }
+                )
+            ),
+            sourceRoot: sourceRoot,
+            destinationRoot: destinationRoot
+        )
 
         XCTAssertEqual(result.previewReviewItems.first?.bucketTimeZoneOffsetSeconds, 5 * 3600)
     }
@@ -359,8 +371,7 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
         try writeMediaFile(at: sourceRoot.appendingPathComponent("Beach Day/IMG_20240501_090000.jpg"), contents: "a")
         try writeMediaFile(at: sourceRoot.appendingPathComponent("Beach Day/IMG_20240501_100000.jpg"), contents: "b")
 
-        let result = try DryRunPlanner().plan(
-            sourceRoot: sourceRoot,
+        let result = try planOnSelectedPath(DryRunPlanner(), sourceRoot: sourceRoot,
             destinationRoot: destinationRoot,
             folderStructure: .yyyyMonEvent,
             eventSuggestionMode: .suggest
@@ -382,13 +393,11 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
             dateResolver: FileDateResolver(metadataReader: NoDateMetadataReader())
         )
 
-        let serial = try planner.plan(
-            sourceRoot: serialRoots.source,
+        let serial = try planOnSelectedPath(planner, sourceRoot: serialRoots.source,
             destinationRoot: serialRoots.destination,
             workerCount: 1
         )
-        let parallel = try planner.plan(
-            sourceRoot: parallelRoots.source,
+        let parallel = try planOnSelectedPath(planner, sourceRoot: parallelRoots.source,
             destinationRoot: parallelRoots.destination,
             workerCount: 4
         )
@@ -434,9 +443,8 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
 
         let databaseURL = destinationRoot.appendingPathComponent(EngineArtifactLayout.chronoframeDefault.queueDatabaseFilename)
         let probe = SourceHashCheckpointProbe(databaseURL: databaseURL, triggerCompletedCount: 600)
-        let result = try DryRunPlanner(
-            dateResolver: FileDateResolver(metadataReader: NoDateMetadataReader())
-        ).plan(
+        let result = try planOnSelectedPath(
+            DryRunPlanner(dateResolver: FileDateResolver(metadataReader: NoDateMetadataReader())),
             sourceRoot: sourceRoot,
             destinationRoot: destinationRoot,
             workerCount: 1,
@@ -478,9 +486,8 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
         }
 
         let totals = HashProgressTotalsProbe()
-        _ = try DryRunPlanner(
-            dateResolver: FileDateResolver(metadataReader: NoDateMetadataReader())
-        ).plan(
+        _ = try planOnSelectedPath(
+            DryRunPlanner(dateResolver: FileDateResolver(metadataReader: NoDateMetadataReader())),
             sourceRoot: sourceRoot,
             destinationRoot: destinationRoot,
             workerCount: 1,
@@ -508,9 +515,8 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
 
         let cancellation = CancellationProbe()
         XCTAssertThrowsError(
-            try DryRunPlanner(
-                dateResolver: FileDateResolver(metadataReader: NoDateMetadataReader())
-            ).plan(
+            try planOnSelectedPath(
+                DryRunPlanner(dateResolver: FileDateResolver(metadataReader: NoDateMetadataReader())),
                 sourceRoot: sourceRoot,
                 destinationRoot: destinationRoot,
                 workerCount: 1,
@@ -580,8 +586,7 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
         }
 
         let folderStructure = manifest.folderStructure.flatMap(FolderStructure.init(rawValue:)) ?? .yyyyMMDD
-        let result = try DryRunPlanner().plan(
-            sourceRoot: sourceRoot,
+        let result = try planOnSelectedPath(DryRunPlanner(), sourceRoot: sourceRoot,
             destinationRoot: destinationRoot,
             folderStructure: folderStructure
         )
@@ -817,8 +822,7 @@ final class ChronoframeCoreDryRunPlannerParityTests: XCTestCase {
             date = date.addingTimeInterval(24 * 3600)
         }
 
-        let result = try DryRunPlanner().plan(
-            sourceRoot: sourceRoot,
+        let result = try planOnSelectedPath(DryRunPlanner(), sourceRoot: sourceRoot,
             destinationRoot: destinationRoot,
             folderStructure: .yyyyMMDD
         )
@@ -1056,3 +1060,6 @@ private struct PlannerOffsetMetadataReader: MediaMetadataDateReading {
     func fileSystemCreationDate(at url: URL) -> Date? { nil }
     func fileSystemModificationDate(at url: URL) -> Date? { nil }
 }
+
+/// The same tests through the entry points the app uses (LivePathSupport.swift).
+final class ChronoframeCoreDryRunPlannerParityLivePathTests: ChronoframeCoreDryRunPlannerParityTests {}

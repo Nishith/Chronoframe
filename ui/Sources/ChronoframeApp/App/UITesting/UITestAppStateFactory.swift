@@ -1,5 +1,5 @@
 import AppKit
-#if DEBUG
+#if CHRONOFRAME_UI_FIXTURES
 import Foundation
 #if canImport(ChronoframeAppCore)
 import ChronoframeAppCore
@@ -67,7 +67,7 @@ enum UITestAppStateFactory {
         }
 
         let historyStore: HistoryStore
-        let engine: MockOrganizerEngine
+        let engine: any OrganizerEngine
         let route: AppRoute
         var deduplicateSessionStore: DeduplicateSessionStore? = nil
         /// Groups the scenario accepts once its scan has finished (the lanes fixture only).
@@ -222,6 +222,15 @@ enum UITestAppStateFactory {
             engine = previewReviewEngine(sourcePath: "", destinationPath: "")
             route = .organize(.setup)
 
+        case .cameraClockSheet, .seeEveryFile, .findAPhoto:
+            // Real folders, the real engine: see `runJourney`.
+            let fixture = journeyFixture()
+            setupStore.sourcePath = fixture.source.path
+            setupStore.destinationPath = fixture.destination.path
+            historyStore = HistoryStore(destinationRoot: setupStore.destinationPath)
+            engine = SwiftOrganizerEngine(authorizer: UnrestrictedTrialAuthorizer(), profilesRepository: repository)
+            route = .organize(.run)
+
         case .deduplicateReviewWide, .deduplicateReviewCompact, .deduplicateReviewSmallestWindow, .deduplicateReviewLanes, .deduplicateReviewProtected:
             let protected = scenario == .deduplicateReviewProtected ? protectedFolderFixture() : nil
             if let protected { folderRulesStore = protected.rulesStore }
@@ -299,6 +308,7 @@ enum UITestAppStateFactory {
             entitlementStore: trialFixture?.entitlementStore,
             trialEntitlementResolver: trialEntitlementResolver,
             guidedSetupEligible: scenario == .guidedFirstRun,
+            identityDefaults: defaults,
             showSettingsWindowAction: showSettingsWindowAction
         )
         appStateBox.value = appState
@@ -325,6 +335,11 @@ enum UITestAppStateFactory {
         if scenario == .runPreviewReview || scenario == .runPreviewOverAllowance || scenario == .runCopyComplete || scenario == .previewDateConflict {
             Task { @MainActor in
                 await appState.startPreview()
+            }
+        }
+        if scenario == .cameraClockSheet || scenario == .seeEveryFile || scenario == .findAPhoto {
+            Task { @MainActor in
+                await runJourney(scenario, appState)
             }
         }
         if let verifyStore {
@@ -480,6 +495,78 @@ enum UITestAppStateFactory {
         } catch {
             preconditionFailure("Could not create the protected-folder UI fixture: \(error)")
         }
+    }
+
+    /// Scenario-owned temporary folders with a few small photos: two new, one exact copy of
+    /// one of them, and one the library already holds, so a copy of them records every kind.
+    private static func journeyFixture() -> (source: URL, destination: URL) {
+        do {
+            let base = FileManager.default.temporaryDirectory
+                .appendingPathComponent("ChronoframeUITest-\(UUID().uuidString)", isDirectory: true)
+            let source = base.appendingPathComponent("April Session", isDirectory: true)
+            let destination = base.appendingPathComponent("Chronoframe Library", isDirectory: true)
+            let held = destination.appendingPathComponent("2026/04/2026-04-03_001.jpg")
+            for folder in [source, held.deletingLastPathComponent()] {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            }
+            let photos: [(name: String, shade: CGFloat)] = [
+                ("IMG_20260401_101010.jpg", 0.2), ("IMG_20260402_111111.jpg", 0.4),
+                ("IMG_20260402_120000.jpg", 0.4), ("IMG_20260403_090000.jpg", 0.6),
+            ]
+            for photo in photos {
+                try journeyPhoto(shade: photo.shade).write(to: source.appendingPathComponent(photo.name))
+            }
+            try journeyPhoto(shade: 0.6).write(to: held)
+            return (source, destination)
+        } catch {
+            preconditionFailure("Could not create the journey UI fixture: \(error)")
+        }
+    }
+
+    private static func journeyPhoto(shade: CGFloat) throws -> Data {
+        guard let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: 32, pixelsHigh: 32, bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        ), let context = NSGraphicsContext(bitmapImageRep: bitmap) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = context
+        NSColor(deviceHue: shade, saturation: 0.7, brightness: 0.8, alpha: 1).setFill()
+        NSRect(x: 0, y: 0, width: 32, height: 32).fill()
+        NSGraphicsContext.restoreGraphicsState()
+        guard let data = bitmap.representation(using: .jpeg, properties: [:]) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        return data
+    }
+
+    /// Previews, and for the surfaces that read a finished run copies, through the calls the
+    /// views make. The end state is the app's own.
+    private static func runJourney(_ scenario: UITestScenario, _ appState: AppState) async {
+        let run = appState.runSessionStore
+        func wait(until condition: () -> Bool) async {
+            var attempts = 0
+            while !condition(), attempts < 400 {
+                try? await Task.sleep(nanoseconds: 25_000_000)
+                attempts += 1
+            }
+        }
+        await appState.startPreview(fromSetup: true)
+        await wait { run.status == .dryRunFinished }
+        await appState.loadPreviewReviewForCurrentRun()
+        guard scenario != .cameraClockSheet else { return }
+
+        await appState.startTransfer()
+        await wait { run.prompt != nil }
+        appState.confirmRunPrompt()
+        await wait { run.status == .finished }
+        guard scenario == .findAPhoto else { return }
+
+        appState.navigate(to: .organize(.history))
+        appState.mediaLookupStore.query.nameContains = "IMG_2026"
+        // Find a Photo searches when it appears; this is the same search, for before then.
+        await appState.mediaLookupStore.search()
     }
 
     /// Where the finished copy's receipt lives, named as the engine names it.

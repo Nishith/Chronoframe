@@ -3,11 +3,20 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COVERAGE_FLAG=""
+# Extra flags every swift build and swift test invocation must share, or SwiftPM rebuilds.
+BUILD_FLAGS=()
+SUITE_PATTERN='^[[:alnum:]_]+\.[[:alnum:]_]+/'
 
 if [[ "${1:-}" == "--coverage" ]]; then
     COVERAGE_FLAG="--enable-code-coverage"
+elif [[ "${1:-}" == "--release-app" ]]; then
+    # The App tests against optimized code, as the app ships. Release does not define
+    # the fixtures condition (ui/Package.swift), so this passes it by hand.
+    BUILD_FLAGS=(-c release -Xswiftc -enable-testing -Xswiftc -DCHRONOFRAME_UI_FIXTURES)
+    export CHRONOFRAME_APP_TESTS_ONLY=1
+    SUITE_PATTERN='^ChronoframeAppTests\.[[:alnum:]_]+/'
 elif [[ $# -gt 0 ]]; then
-    echo "Usage: $(basename "$0") [--coverage]" >&2
+    echo "Usage: $(basename "$0") [--coverage | --release-app]" >&2
     exit 2
 fi
 
@@ -24,11 +33,11 @@ mkdir -p "$XDG_CACHE_HOME" "$CLANG_MODULE_CACHE_PATH" .tmp "$HOME/Library/Applic
 # Build once, up front, with the flags the suites run with. `swift test list` accepts
 # `--enable-code-coverage` but builds without instrumentation, so letting it do the build
 # made every coverage run compile the whole package a second time for the first shard.
-swift build --build-tests ${COVERAGE_FLAG:+$COVERAGE_FLAG} --package-path ui --disable-sandbox
+swift build --build-tests ${COVERAGE_FLAG:+$COVERAGE_FLAG} ${BUILD_FLAGS[@]+"${BUILD_FLAGS[@]}"} --package-path ui --disable-sandbox
 
 test_list=".tmp/swift-test-suites.txt"
-swift test list --skip-build --package-path ui --disable-sandbox \
-    | grep -E '^[[:alnum:]_]+\.[[:alnum:]_]+/' \
+swift test list --skip-build ${BUILD_FLAGS[@]+"${BUILD_FLAGS[@]}"} --package-path ui --disable-sandbox \
+    | grep -E "$SUITE_PATTERN" \
     | cut -d/ -f1 \
     | sort -u > "$test_list"
 
@@ -38,7 +47,7 @@ if [[ ! -s "$test_list" ]]; then
 fi
 
 # The build above produced the bundles the suites load.
-script/compile_test_string_catalogs.sh "$(swift build --package-path ui --disable-sandbox --show-bin-path)"
+script/compile_test_string_catalogs.sh "$(swift build ${BUILD_FLAGS[@]+"${BUILD_FLAGS[@]}"} --package-path ui --disable-sandbox --show-bin-path)"
 
 if [[ -n "$COVERAGE_FLAG" ]]; then
     coverage_profile_store=".tmp/swift-suite-profraw"
@@ -104,7 +113,7 @@ run_shard() {
     fi
 
     echo "Running Swift test shard $SHARD_INDEX ($shard_suite_count suites)"
-    run_with_limit swift test ${COVERAGE_FLAG:+$COVERAGE_FLAG} --package-path ui --disable-sandbox \
+    run_with_limit swift test ${COVERAGE_FLAG:+$COVERAGE_FLAG} ${BUILD_FLAGS[@]+"${BUILD_FLAGS[@]}"} --package-path ui --disable-sandbox \
         --skip-build --filter "^(${shard_filter})/"
 
     if [[ -n "$COVERAGE_FLAG" ]]; then

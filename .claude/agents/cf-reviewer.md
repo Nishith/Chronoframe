@@ -16,5 +16,7 @@ Check, and report each as PASS or FAIL with file:line evidence:
 4. Safety: no invariant weakened; in safety-critical files every changed line traces to a contract item; no new writes to a source folder, a Photos library, or a destination beyond the contract; Trash-only deletes; receipts before mutation.
 5. Hygiene: `#if canImport` guards in AppCore/App files, no `withAnimation`, no `print`, no force unwraps in production code, user-facing text is plain and never shows raw errno/POSIX/SQLite text.
 6. Tests: run the WP's Done-when test commands with `docs/plan/next-half/bin/cf_swift.sh test <Class>` and report exit codes.
+7. Bug-fix tests: each enters where the user did (the screen, store or command that failed), not a layer below it.
+8. Safety invariants: each one touched has a check at the end of the feature, with the app's own defaults, not only a tagged unit test.
 
 For each FAIL, argue against it once (could the contract or a decision allow this?). Drop findings that don't survive. Return a ranked list: blocking issues first, then non-blocking. End with a one-line verdict: "approve" or "changes required".

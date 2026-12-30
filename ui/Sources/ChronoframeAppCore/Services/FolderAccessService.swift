@@ -168,9 +168,43 @@ public extension FolderAccessServicing {
     }
 }
 
+/// Everything one folder panel is opened with.
+struct FolderPanelRequest: Equatable {
+    var canCreateDirectories = false
+    var allowsMultipleSelection = false
+    var message = ""
+    var prompt: String
+    var directoryURL: URL
+}
+
 @MainActor
 public final class FolderAccessService: FolderAccessServicing {
-    public init() {}
+    /// Shows the panel and returns what was chosen; empty when cancelled. Tests stand in for it to
+    /// see what each choice asks for without showing one.
+    private let present: @MainActor (FolderPanelRequest) -> [URL]
+
+    public init() {
+        present = Self.runOpenPanel
+    }
+
+    init(present: @escaping @MainActor (FolderPanelRequest) -> [URL]) {
+        self.present = present
+    }
+
+    private static func runOpenPanel(_ request: FolderPanelRequest) -> [URL] {
+        let panel = NSOpenPanel()
+        panel.message = request.message
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = request.canCreateDirectories
+        panel.allowsMultipleSelection = request.allowsMultipleSelection
+        panel.prompt = request.prompt
+        panel.directoryURL = request.directoryURL
+
+        guard panel.runModal() == .OK else { return [] }
+        if request.allowsMultipleSelection { return panel.urls }
+        return panel.url.map { [$0] } ?? []
+    }
 
     public func chooseFolder(startingAt path: String? = nil, prompt: String = "Choose Folder") -> URL? {
         chooseFolder(startingAt: path, prompt: prompt, allowNetworkStart: false)
@@ -190,15 +224,11 @@ public final class FolderAccessService: FolderAccessServicing {
         allowNetworkStart: Bool,
         canCreateDirectories: Bool
     ) -> URL? {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.canCreateDirectories = canCreateDirectories
-        panel.allowsMultipleSelection = false
-        panel.prompt = CoreL10n.text(String.LocalizationValue(prompt))
-        panel.directoryURL = Self.initialPanelDirectoryURL(startingAt: path, allowNetworkStart: allowNetworkStart)
-
-        return panel.runModal() == .OK ? panel.url : nil
+        present(FolderPanelRequest(
+            canCreateDirectories: canCreateDirectories,
+            prompt: CoreL10n.text(String.LocalizationValue(prompt)),
+            directoryURL: Self.initialPanelDirectoryURL(startingAt: path, allowNetworkStart: allowNetworkStart)
+        )).first
     }
 
     public func chooseFolder(openingAt directory: URL, prompt: String) -> URL? {
@@ -206,15 +236,11 @@ public final class FolderAccessService: FolderAccessServicing {
     }
 
     public func chooseFolder(openingAt directory: URL, prompt: String, message: String) -> URL? {
-        let panel = NSOpenPanel()
-        panel.message = message
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.prompt = CoreL10n.text(String.LocalizationValue(prompt))
-        panel.directoryURL = Self.panelDirectoryURL(openingAt: directory)
-
-        return panel.runModal() == .OK ? panel.url : nil
+        present(FolderPanelRequest(
+            message: message,
+            prompt: CoreL10n.text(String.LocalizationValue(prompt)),
+            directoryURL: Self.panelDirectoryURL(openingAt: directory)
+        )).first
     }
 
     /// `directory` itself when it is an existing folder on a local volume, otherwise the place
@@ -243,14 +269,11 @@ public final class FolderAccessService: FolderAccessServicing {
     }
 
     public func chooseFolders(startingAt path: String?, prompt: String) -> [URL] {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = true
-        panel.prompt = CoreL10n.text(String.LocalizationValue(prompt))
-        panel.directoryURL = Self.initialPanelDirectoryURL(startingAt: path, allowNetworkStart: false)
-
-        return panel.runModal() == .OK ? panel.urls : []
+        present(FolderPanelRequest(
+            allowsMultipleSelection: true,
+            prompt: CoreL10n.text(String.LocalizationValue(prompt)),
+            directoryURL: Self.initialPanelDirectoryURL(startingAt: path, allowNetworkStart: false)
+        ))
     }
 
     /// Options used when resolving persisted security-scoped bookmarks.

@@ -33,6 +33,10 @@ public struct FileIdentityHasher: Sendable {
     /// can assert how many times a given source is read (e.g. that the serial
     /// transfer path hashes each source exactly once). No-op in release.
     public var onPathHash: @Sendable (URL) -> Void = { _ in }
+    /// Test-only seam: an errno returned here makes reading that file's
+    /// contents by path fail with it, as a failing drive or a dropped share
+    /// would. Returns nil by default; not compiled into release.
+    public var injectedReadError: @Sendable (URL) -> Int32? = { _ in nil }
     #endif
 
     public func hashIdentity(at url: URL, knownSize: Int64? = nil) throws -> FileIdentity {
@@ -104,6 +108,11 @@ public struct FileIdentityHasher: Sendable {
         defer {
             _ = Darwin.close(descriptor)
         }
+        #if DEBUG
+        if let code = injectedReadError(url) {
+            throw Self.posixReadError(code: code, path: path, operation: "read")
+        }
+        #endif
 
         return try Self.hashDigest(descriptor: descriptor, size: size, path: path)
     }

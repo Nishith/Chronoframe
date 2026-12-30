@@ -190,8 +190,10 @@ final class NASLibraryViewTests: XCTestCase {
     /// banner pinned with `fixedSize`), which the split view honoured by pushing the sidebar and
     /// detail outside the window, so the whole window looked blank.
     func testEmptyWorkspaceMinimumHeightFitsTheMainWindow() {
+        #if DEBUG
         NASCapability.isEnabledOverride = true
         defer { NASCapability.isEnabledOverride = nil }
+        #endif
         let appState = AppStateHarness().makeAppState(performInitialBootstrap: false)
         XCTAssertEqual(appState.nasWorkspaceStore.state, .noLibrary)
         let minimum = NSHostingController(rootView: NASLibraryView(appState: appState)).sizeThatFits(in: .zero)

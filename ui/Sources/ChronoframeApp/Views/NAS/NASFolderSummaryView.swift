@@ -43,7 +43,7 @@ struct NASFolderSummaryView: View {
         let counts = snapshot.summary.counts
         return VStack(alignment: .leading, spacing: 2) {
             Text(verbatim: PluralPhrases.foldersChecked(counts.directoriesAssessed))
-            Text(verbatim: PluralPhrases.photosAndVideos(count: counts.mediaFiles, size: ByteCountFormatter.string(fromByteCount: counts.mediaBytes, countStyle: .file)))
+            Text(verbatim: PluralPhrases.photosAndVideos(count: counts.mediaFiles, size: ByteSizeText.string(counts.mediaBytes)))
             Text(verbatim: PluralPhrases.groupsOfIdenticalFiles(snapshot.summary.exactGroupCount))
         }
         .scaledFont(.body)

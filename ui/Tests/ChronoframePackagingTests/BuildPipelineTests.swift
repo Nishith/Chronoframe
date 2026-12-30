@@ -45,12 +45,28 @@ final class BuildPipelineTests: XCTestCase {
     }
 
     func testBuildScriptFailurePointsToXcodebuildLog() throws {
-        let packageRoot = try Self.packageRoot()
-        let logURL = packageRoot.appendingPathComponent("build/xcodebuild.log")
         let fakeBinURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("BuildPipelineTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: fakeBinURL, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: fakeBinURL) }
+
+        // A copy of the script with stand-ins for what it checks for. The script deletes
+        // the previous build beside itself, so running it in place would remove a real one.
+        let scriptRoot = fakeBinURL.appendingPathComponent("ui", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: scriptRoot.appendingPathComponent("Chronoframe.xcodeproj", isDirectory: true),
+            withIntermediateDirectories: true
+        )
+        try FileManager.default.createDirectory(
+            at: scriptRoot.appendingPathComponent("Packaging", isDirectory: true),
+            withIntermediateDirectories: true
+        )
+        try Data().write(to: scriptRoot.appendingPathComponent("Packaging/Chronoframe.entitlements"))
+        try FileManager.default.copyItem(
+            at: try Self.packageRoot().appendingPathComponent("build.sh"),
+            to: scriptRoot.appendingPathComponent("build.sh")
+        )
+        let logURL = scriptRoot.appendingPathComponent("build/xcodebuild.log")
 
         let fakeXcodebuildURL = fakeBinURL.appendingPathComponent("xcodebuild")
         try """
@@ -73,7 +89,7 @@ final class BuildPipelineTests: XCTestCase {
         let result = run(
             "/bin/bash",
             arguments: ["build.sh"],
-            currentDirectory: packageRoot,
+            currentDirectory: scriptRoot,
             environment: ["PATH": fakeBinURL.path + ":" + (ProcessInfo.processInfo.environment["PATH"] ?? "")]
         )
 

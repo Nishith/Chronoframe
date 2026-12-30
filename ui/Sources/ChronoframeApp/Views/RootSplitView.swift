@@ -49,7 +49,7 @@ struct RootSplitView: View {
                     } label: {
                         Label("Stop", systemImage: "stop.fill")
                     }
-                    .disabled(runSessionStore.isCancelling)
+                    .disabled(!appState.canStopRun)
                 }
             }
         }
@@ -132,7 +132,7 @@ struct RootSplitView: View {
             }
         }
         .onAppear {
-            #if DEBUG
+            #if CHRONOFRAME_UI_FIXTURES
             UITestScenario.configureCurrentWindow(for: UITestScenario.current())
             #endif
         }

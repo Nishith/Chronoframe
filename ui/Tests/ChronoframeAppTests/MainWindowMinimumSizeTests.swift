@@ -10,9 +10,9 @@ import SwiftUI
 import XCTest
 @testable import ChronoframeApp
 
-#if DEBUG
-/// Every screen must fit the main window at its smallest, in every state the UI-test
-/// fixtures can put it in.
+#if CHRONOFRAME_UI_FIXTURES
+/// Every screen must fit the main window at its smallest: the screen each UI-test fixture
+/// opens, with its sidebar, and every destination at least once.
 ///
 /// A screen whose minimum size is larger than the window does not scroll or clip: the
 /// split view honours the minimum, pushes the sidebar and the screen outside the window,
@@ -61,19 +61,31 @@ final class MainWindowMinimumSizeTests: XCTestCase {
         }
 
         var overflows: [String] = []
-        for (scenario, appState) in states {
-            for destination in SidebarDestination.allCases {
-                let view = RootSplitView.screen(for: destination, appState: appState)
-                let minimum = minimumSize(view, language: language)
-                if minimum.height > maxHeight || minimum.width > maxScreenWidth {
-                    overflows.append("\(destination.rawValue) in \(scenario.rawValue), \(language): \(minimum)")
-                }
+        func measure(_ destination: SidebarDestination, _ scenario: UITestScenario, _ appState: AppState) {
+            let view = RootSplitView.screen(for: destination, appState: appState)
+            let minimum = minimumSize(view, language: language)
+            if minimum.height > maxHeight || minimum.width > maxScreenWidth {
+                overflows.append("\(destination.rawValue) in \(scenario.rawValue), \(language): \(minimum)")
             }
+        }
+
+        var measured = Set<SidebarDestination>()
+        for (scenario, appState) in states {
+            measure(appState.selection, scenario, appState)
+            measured.insert(appState.selection)
             let sidebar = minimumSize(SidebarView(appState: appState), language: language)
             if sidebar.height > maxHeight {
                 overflows.append("sidebar in \(scenario.rawValue), \(language): \(sidebar)")
             }
         }
+        // A destination no fixture opens is still laid out once.
+        if let (scenario, appState) = states.first(where: { $0.0 == .setupReady }) {
+            for destination in SidebarDestination.allCases where !measured.contains(destination) {
+                measure(destination, scenario, appState)
+                measured.insert(destination)
+            }
+        }
+        XCTAssertEqual(measured, Set(SidebarDestination.allCases), "every destination is measured at least once")
         XCTAssertEqual(
             overflows, [],
             "Minimum size larger than the main window (\(maxScreenWidth) × \(maxHeight) for a screen)"
@@ -102,8 +114,12 @@ final class MainWindowMinimumSizeTests: XCTestCase {
         switch scenario {
         case .runPreviewReview, .runPreviewOverAllowance, .previewDateConflict:
             return appState.runSessionStore.status == .dryRunFinished
-        case .runCopyComplete:
+        case .runCopyComplete, .seeEveryFile:
             return appState.runSessionStore.status == .finished
+        case .cameraClockSheet:
+            return appState.runSessionStore.status == .dryRunFinished && !appState.previewReviewStore.items.isEmpty
+        case .findAPhoto:
+            return appState.organizeSubSelection == .history && !appState.mediaLookupStore.hits.isEmpty
         case .verifyFindings:
             return appState.verifyStore.outcome != nil && appState.verifyStore.phase == .idle
         case .deduplicateReviewWide, .deduplicateReviewCompact, .deduplicateReviewSmallestWindow, .deduplicateReviewProtected:

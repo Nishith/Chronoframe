@@ -222,7 +222,8 @@ struct RapidTriageView: View {
         .accessibilityLabel(DeduplicateAccessibilityText.rapidTriageLabel(
             cluster: cluster,
             currentIndex: currentIndex,
-            totalCount: clustersToReview.count
+            totalCount: clustersToReview.count,
+            isSuggestedKeeper: { sessionStore.isSuggestedKeeper($0, in: cluster) }
         ))
         .accessibilityValue(DeduplicateAccessibilityText.rapidTriageValue(
             cluster: cluster,

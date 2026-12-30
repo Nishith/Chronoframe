@@ -70,16 +70,6 @@
     "detailedDescription": "Contrast failed for Folders from completed copies into this destination."
   },
   {
-    "scenario": "historyPopulated",
-    "auditType": "contrast",
-    "role": "staticText",
-    "identifier": "recoveryCenterSection",
-    "label": "",
-    "value": "Recent copies that have a recovery receipt.",
-    "compactDescription": "Contrast failed",
-    "detailedDescription": "Contrast failed for Recent copies that have a recovery receipt."
-  },
-  {
     "scenario": "profilesPopulated",
     "auditType": "contrast",
     "role": "staticText",
@@ -110,27 +100,7 @@
     "detailedDescription": "Contrast failed for /Volumes/Archive/Studio"
   },
   {
-    "scenario": "historyPopulated",
-    "auditType": "contrast",
-    "role": "staticText",
-    "identifier": "",
-    "label": "",
-    "value": "copies",
-    "compactDescription": "Contrast failed",
-    "detailedDescription": "Contrast failed for copies"
-  },
-  {
     "scenario": "deduplicateReviewWide",
-    "auditType": "contrast",
-    "role": "staticText",
-    "identifier": "",
-    "label": "",
-    "value": "0 groups reviewed · 12 still suggested",
-    "compactDescription": "Contrast failed",
-    "detailedDescription": "Contrast failed for 0 groups reviewed · 12 still suggested"
-  },
-  {
-    "scenario": "deduplicateReviewCompact",
     "auditType": "contrast",
     "role": "staticText",
     "identifier": "",
