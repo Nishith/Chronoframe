@@ -281,17 +281,7 @@ struct RunOutcomeDetailSheet: View {
                         setupSourcePath: appState.setupStore.sourcePath,
                         setupDestinationPath: appState.setupStore.destinationPath
                     ) {
-                        Button {
-                            dismiss()
-                            Task { await appState.startPreview(fromSetup: true) }
-                        } label: {
-                            Label("Rebuild Preview", systemImage: "arrow.triangle.2.circlepath")
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .disabled(!appState.canStartSetupRun)
-                        .accessibilityLabel("Rebuild Preview")
-                        .accessibilityIdentifier(AccessibilityIdentifiers.runOutcomeDetailRebuildPreview)
+                        RebuildPreviewFromSetupButton(appState: appState) { dismiss() }
                     }
                 }
             }
@@ -357,6 +347,36 @@ struct RunOutcomeDetailSheet: View {
             appState.runLogStore.append("Copy summary read failed at \(recordPath): \(error)")
             didFailToLoad = true
         }
+    }
+}
+
+/// The sheet observes no store, so the button does: it goes off while a run is going and comes
+/// back when the run ends.
+private struct RebuildPreviewFromSetupButton: View {
+    let appState: AppState
+    let dismiss: () -> Void
+    @ObservedObject private var runSessionStore: RunSessionStore
+    @ObservedObject private var setupStore: SetupStore
+
+    init(appState: AppState, dismiss: @escaping () -> Void) {
+        self.appState = appState
+        self.dismiss = dismiss
+        self._runSessionStore = ObservedObject(wrappedValue: appState.runSessionStore)
+        self._setupStore = ObservedObject(wrappedValue: appState.setupStore)
+    }
+
+    var body: some View {
+        Button {
+            dismiss()
+            Task { await appState.startPreview(fromSetup: true) }
+        } label: {
+            Label("Rebuild Preview", systemImage: "arrow.triangle.2.circlepath")
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .disabled(!appState.canPreviewFromSetup)
+        .accessibilityLabel("Rebuild Preview")
+        .accessibilityIdentifier(AccessibilityIdentifiers.runOutcomeDetailRebuildPreview)
     }
 }
 

@@ -5,7 +5,7 @@ import XCTest
 
 /// WP-03 of the batch-clock plan: what the preview promises is what the real
 /// `DryRunPlanner` then does, and no source file is ever touched.
-final class ChronoframeCoreBatchClockParityTests: XCTestCase {
+class ChronoframeCoreBatchClockParityTests: XCTestCase {
     private var temporaryDirectoryURL: URL!
 
     override func setUpWithError() throws {
@@ -430,13 +430,15 @@ final class ChronoframeCoreBatchClockParityTests: XCTestCase {
         let destination: URL
         let planner: DryRunPlanner
         let sourceFiles: [URL]
+        /// The test running the scenario, which picks the planner's entry point.
+        unowned let testCase: XCTestCase
 
         var databaseURL: URL {
             destination.appendingPathComponent(EngineArtifactLayout.chronoframeDefault.queueDatabaseFilename)
         }
 
         func plan(_ structure: FolderStructure) throws -> DryRunPlanningResult {
-            try planner.plan(sourceRoot: source, destinationRoot: destination, folderStructure: structure)
+            try testCase.planOnSelectedPath(planner, sourceRoot: source, destinationRoot: destination, folderStructure: structure)
         }
 
         func context(_ structure: FolderStructure) -> BatchClockContext {
@@ -582,7 +584,8 @@ final class ChronoframeCoreBatchClockParityTests: XCTestCase {
             source: source,
             destination: destination,
             planner: DryRunPlanner(dateResolver: FileDateResolver(metadataReader: reader)),
-            sourceFiles: files
+            sourceFiles: files,
+            testCase: self
         )
     }
 
@@ -649,3 +652,6 @@ private struct DateMapReader: MediaMetadataDateReading {
     func fileSystemCreationDate(at url: URL) -> Date? { nil }
     func fileSystemModificationDate(at url: URL) -> Date? { nil }
 }
+
+/// The same tests through the entry points the app uses (LivePathSupport.swift).
+final class ChronoframeCoreBatchClockParityLivePathTests: ChronoframeCoreBatchClockParityTests {}

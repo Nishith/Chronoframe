@@ -11,7 +11,7 @@ public final class SpotlightIndexer {
         
         Task.detached(priority: .background) {
             let items = entries.compactMap { entry -> CSSearchableItem? in
-                guard entry.kind == .auditReceipt || entry.kind == .dedupeAuditReceipt || entry.kind == .reorganizeAuditReceipt else {
+                guard entry.kind.isRunReceipt else {
                     return nil
                 }
                 

@@ -1,6 +1,7 @@
 import AppKit
 import Foundation
 
+#if CHRONOFRAME_UI_FIXTURES
 enum UITestScenario: String, CaseIterable {
     case setupIncompleteRun
     case setupReady
@@ -27,6 +28,12 @@ enum UITestScenario: String, CaseIterable {
     case deduplicateReviewProtected
     case guidedFirstRun
     case verifyFindings
+    /// A real preview, so the camera-clock sheet can be opened from its Review tab.
+    case cameraClockSheet
+    /// A real finished copy, so "See Every File…" opens the record it wrote.
+    case seeEveryFile
+    /// A real finished copy, listed in History's Find a Photo.
+    case findAPhoto
 
     static func current(
         environment: [String: String] = ProcessInfo.processInfo.environment,
@@ -81,7 +88,8 @@ enum UITestScenario: String, CaseIterable {
             return NSSize(width: 1360, height: 920)
         case .settingsSections, .settingsLayout, .settingsPerformance, .settingsDeduplicate, .settingsLicense, .settingsDiagnostics:
             return NSSize(width: 1360, height: 920)
-        case .deduplicateReviewWide, .deduplicateReviewLanes, .deduplicateReviewProtected, .guidedFirstRun, .verifyFindings:
+        case .deduplicateReviewWide, .deduplicateReviewLanes, .deduplicateReviewProtected, .guidedFirstRun, .verifyFindings,
+             .cameraClockSheet, .seeEveryFile, .findAPhoto:
             return NSSize(width: 1180, height: 820)
         case .deduplicateReviewCompact:
             return NSSize(width: Self.mainWindowMinWidth, height: 700)
@@ -208,3 +216,4 @@ enum UITestScenario: String, CaseIterable {
         }
     }
 }
+#endif

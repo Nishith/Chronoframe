@@ -59,7 +59,7 @@ enum NASAccessibilityText {
     static func groupRow(group: NASExactGroup, keeper: String?, isChoiceStale: Bool) -> String {
         let count = group.memberRelativePaths.count
         let name = group.memberRelativePaths.sorted().first.map { fileName($0) } ?? String(localized: "file", bundle: .module)
-        let size = ByteCountFormatter.string(fromByteCount: group.size, countStyle: .file)
+        let size = ByteSizeText.string(group.size)
         var parts = [String(localized: "\(String(count)) identical copies of \(String(name)), \(String(size)) each", bundle: .module)]
         if isChoiceStale {
             parts.append(String(localized: "Your earlier choice no longer matches these files", bundle: .module))

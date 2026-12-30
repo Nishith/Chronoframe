@@ -8,7 +8,7 @@ import Foundation
 import XCTest
 
 /// Which event name the preview offers each file, planned from real folders.
-final class EventSuggestionPlanningTests: XCTestCase {
+class EventSuggestionPlanningTests: XCTestCase {
     private var root: URL!
 
     override func setUpWithError() throws {
@@ -85,8 +85,7 @@ final class EventSuggestionPlanningTests: XCTestCase {
     private func suggestedNames(source: URL) throws -> [String: String] {
         let destination = root.appendingPathComponent("dest", isDirectory: true)
         try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
-        let result = try DryRunPlanner().plan(
-            sourceRoot: source,
+        let result = try planOnSelectedPath(DryRunPlanner(), sourceRoot: source,
             destinationRoot: destination,
             eventSuggestionMode: .suggest
         )
@@ -103,3 +102,6 @@ final class EventSuggestionPlanningTests: XCTestCase {
         try Data(relativePath.utf8).write(to: url)
     }
 }
+
+/// The same tests through the entry points the app uses (LivePathSupport.swift).
+final class EventSuggestionPlanningLivePathTests: EventSuggestionPlanningTests {}

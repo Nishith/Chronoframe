@@ -26,7 +26,7 @@ struct RunPreviewHeadline: Equatable {
         localizationBundle: Bundle = .module
     ) {
         func number(_ value: Int) -> String {
-            value.formatted(.number.locale(locale))
+            CountText.string(value, locale: locale)
         }
 
         if isStale {

@@ -143,7 +143,7 @@ struct GuidedSetupModel: Equatable {
                 "Chronoframe could not measure this folder. Space is checked again before copying."
             )
         }
-        let size = Self.sizeText(estimate.totalBytes)
+        let size = ByteSizeText.string(estimate.totalBytes)
         if estimate.isComplete {
             return Self.format(
                 "Your folder holds about %@ in %@.",
@@ -160,7 +160,7 @@ struct GuidedSetupModel: Equatable {
         guard let free = destinationFreeBytes else {
             return AppLocalization.string("Free space on this drive is unknown.")
         }
-        let freeText = Self.sizeText(free)
+        let freeText = ByteSizeText.string(free)
         guard let estimate = settledEstimate else {
             return AppLocalization.format("%@ free here.", freeText)
         }
@@ -171,7 +171,7 @@ struct GuidedSetupModel: Equatable {
                     ? "%@ free here, and your folder holds about %@. It may not all fit. Pick a bigger drive, or continue: the copy pauses safely if space runs out."
                     : "%@ free here, and your folder holds at least %@. It may not all fit. Pick a bigger drive, or continue: the copy pauses safely if space runs out.",
                 freeText,
-                Self.sizeText(estimate.totalBytes)
+                ByteSizeText.string(estimate.totalBytes)
             )
         }
         // An incomplete estimate is only a lower bound, so it cannot promise the folder fits.
@@ -181,7 +181,7 @@ struct GuidedSetupModel: Equatable {
         return Self.format(
             "%@ free here. That is enough for about %@ (estimate, checked again when the copy starts).",
             freeText,
-            Self.sizeText(estimate.totalBytes)
+            ByteSizeText.string(estimate.totalBytes)
         )
     }
 
@@ -229,10 +229,6 @@ struct GuidedSetupModel: Equatable {
     private var settledEstimate: FolderSizeEstimate? {
         guard sourceKind == .folder, !isMeasuring else { return nil }
         return estimate
-    }
-
-    private static func sizeText(_ bytes: Int64) -> String {
-        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
     /// Looks the template up first and fills both values in afterwards.
