@@ -9,6 +9,9 @@
 #      made, a second run finishes and no temporary file remains.
 #   2. A case-sensitive APFS source with names that differ only by case: nothing is
 #      overwritten (INV-04) and the RAW keeps one partner's name (INV-37).
+#   3. A source volume ejected during the copy: the run stops instead of skipping every
+#      file left, although the folder it was mounted on is still there. With the volume
+#      back, a second run copies the rest.
 #
 # Everything it creates is inside one temporary folder, images are detached on exit, and
 # the tool runs with a home folder inside that folder. No sudo.
@@ -204,6 +207,50 @@ check_case_destination "occupied destination" "$WORK/occupied-library" 1
 after="$(shasum -a 256 "$WORK/occupied-library/2024/06/15/2024-06-15_001.jpg" | cut -d' ' -f1)"
 check "occupied destination: the existing file is unchanged" test "$before" = "$after"
 check "leaves the source untouched" diff <(manifest "$WORK/casesensitive/source") "$WORK/case-source.before"
+
+echo
+echo "3. Source volume ejected during the copy"
+attach ejected 1g APFS
+mkdir -p "$WORK/ejected/source/trip" "$WORK/ejected-library"
+total=60
+for index in $(seq -w 1 "$total"); do
+    folder="$WORK/ejected/source"
+    [[ $((10#$index % 2)) == 0 ]] && folder="$WORK/ejected/source/trip"
+    head -c 10485760 /dev/urandom > "$folder/IMG_20240615_1000$index.jpg"
+done
+manifest "$WORK/ejected/source" > "$WORK/ejected-source.before"
+log="$WORK/ejected.log"
+env HOME="$WORK/home" CFFIXED_USER_HOME="$WORK/home" NSUnbufferedIO=YES \
+    "$CLI" --source "$WORK/ejected/source" --dest "$WORK/ejected-library" --yes >"$log" 2>&1 &
+CLI_PID=$!
+for ((waited = 0; waited < 2400; waited++)); do
+    [[ "$(organized_files "$WORK/ejected-library" | wc -l)" -ge 3 ]] && break
+    kill -0 "$CLI_PID" 2>/dev/null || break
+    sleep 0.05
+done
+hdiutil detach "$WORK/ejected" -force -quiet
+status=0
+wait "$CLI_PID" || status=$?
+CLI_PID=""
+installed="$(organized_files "$WORK/ejected-library" | wc -l | tr -d ' ')"
+echo "  Installed before the volume went: $installed of $total."
+check "the volume went during the copy" test "$installed" -lt "$total"
+check "ends unsuccessfully (exit $status)" test "$status" -ne 0
+check "says the source can't be reached" grep -q "can't reach the source folder" "$log"
+check "skips nothing" test -z "$(grep "skipping:" "$log" || true)"
+partial="$(comm -23 <(hashes "$WORK/ejected-library") <(cut -d' ' -f1 "$WORK/ejected-source.before" | sort))"
+check "leaves no partial file: every installed file matches a source file" test -z "$partial"
+
+hdiutil attach -quiet -nobrowse -mountpoint "$WORK/ejected" "$WORK/ejected.sparseimage"
+status=0
+run_cli --source "$WORK/ejected/source" --dest "$WORK/ejected-library" --yes >"$log" 2>&1 || status=$?
+check "with the volume back, a second run finishes (exit $status)" test "$status" -eq 0
+if [[ "$status" != 0 ]]; then
+    sed 's/^/    | /' "$log"
+fi
+check "every source file arrived intact" \
+    test -z "$(comm -13 <(hashes "$WORK/ejected-library") <(cut -d' ' -f1 "$WORK/ejected-source.before" | sort))"
+check "leaves the source untouched" diff <(manifest "$WORK/ejected/source") "$WORK/ejected-source.before"
 
 echo
 if [[ "$FAILURES" != 0 ]]; then

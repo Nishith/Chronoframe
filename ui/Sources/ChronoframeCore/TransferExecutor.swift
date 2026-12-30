@@ -290,6 +290,9 @@ public struct TransferExecutor: Sendable {
     /// Stands in for checking the folder of a source file after a failed read,
     /// so tests can reproduce a network folder that times out (#80).
     public var sourceFolderCheckProvider: @Sendable (String) -> SourceReachability.FolderCheck = { SourceReachability.checkFolder(ofFileAtPath: $0) }
+    /// Stands in for reading which volume a source file is on, so tests can
+    /// reproduce a drive that is ejected while its folder is still there (#80).
+    public var sourceDeviceProvider: @Sendable (String) -> dev_t? = { SourceReachability.deviceHolding(fileAtPath: $0) }
     #endif
 
     public init(
@@ -566,8 +569,10 @@ public struct TransferExecutor: Sendable {
         }
 
         let totalJobs = queuedJobs.count
+        var sourceVolumes = SourceVolumes()
         let bytesTotal = queuedJobs.reduce(into: Int64(0)) { partialResult, job in
             partialResult += safeFileSize(atPath: job.sourcePath) ?? 0
+            sourceVolumes.note(fileAtPath: job.sourcePath, device: sourceDevice)
         }
         let context = try TransferExecutionContext(
             executor: self,
@@ -579,6 +584,7 @@ public struct TransferExecutor: Sendable {
             isCancelled: isCancelled,
             totalJobs: totalJobs,
             bytesTotal: bytesTotal,
+            sourceVolumes: sourceVolumes,
             runID: runID
         )
         context.start()
@@ -638,12 +644,14 @@ public struct TransferExecutor: Sendable {
 
         if maxConcurrentCopies > 1 {
             let totalJobs = try database.queuedJobCount(status: status, runID: filterRunID)
+            var sourceVolumes = SourceVolumes()
             let bytesTotal = try totalBytesForQueuedJobs(
                 database: database,
                 status: status,
                 runID: filterRunID,
                 orderByInsertion: orderByInsertion,
-                batchSize: batchSize
+                batchSize: batchSize,
+                noting: &sourceVolumes
             )
             let context = try TransferExecutionContext(
                 executor: self,
@@ -655,6 +663,7 @@ public struct TransferExecutor: Sendable {
                 isCancelled: isCancelled,
                 totalJobs: totalJobs,
                 bytesTotal: bytesTotal,
+                sourceVolumes: sourceVolumes,
                 runID: runID,
                 policy: policy
             )
@@ -734,12 +743,14 @@ public struct TransferExecutor: Sendable {
         }
 
         let totalJobs = try database.queuedJobCount(status: status, runID: filterRunID)
+        var sourceVolumes = SourceVolumes()
         let bytesTotal = try totalBytesForQueuedJobs(
             database: database,
             status: status,
             runID: filterRunID,
             orderByInsertion: orderByInsertion,
-            batchSize: batchSize
+            batchSize: batchSize,
+            noting: &sourceVolumes
         )
         let context = try TransferExecutionContext(
             executor: self,
@@ -751,6 +762,7 @@ public struct TransferExecutor: Sendable {
             isCancelled: isCancelled,
             totalJobs: totalJobs,
             bytesTotal: bytesTotal,
+            sourceVolumes: sourceVolumes,
             runID: runID,
             policy: policy
         )
@@ -887,6 +899,7 @@ public struct TransferExecutor: Sendable {
         let policy = context.policy
         let destinationRoot = context.destinationRoot
         let boundary = context.boundary
+        let sourceVolumes = context.sourceVolumes
 
         let semaphore = DispatchSemaphore(value: concurrency)
         let group = DispatchGroup()
@@ -901,6 +914,7 @@ public struct TransferExecutor: Sendable {
                         policy: policy,
                         destinationRoot: destinationRoot,
                         boundary: boundary,
+                        sourceVolumes: sourceVolumes,
                         runLogger: runLogger,
                         isCancelled: isCancelledRef,
                         onIssue: { issue in observerRef.onIssue(issue) }
@@ -960,6 +974,7 @@ public struct TransferExecutor: Sendable {
         policy: NASRemoteCopyPolicy,
         destinationRoot: URL,
         boundary: TransferDestination,
+        sourceVolumes: SourceVolumes,
         runLogger: PersistentRunLogger,
         isCancelled: @escaping @Sendable () -> Bool = { false },
         onIssue: @escaping @Sendable (RunIssue) -> Void = { _ in }
@@ -978,7 +993,7 @@ public struct TransferExecutor: Sendable {
             }
         } catch {
             let code = SourceReachability.posixCode(of: error)
-            if let stop = sourceUnreachableOutcome(sourcePath: job.sourcePath, error: error, readErrorCode: code) {
+            if let stop = sourceUnreachableOutcome(sourcePath: job.sourcePath, error: error, readErrorCode: code, sourceVolumes: sourceVolumes) {
                 return stop
             }
             let message = Self.unreadableSourceMessage(path: job.sourcePath)
@@ -1041,7 +1056,7 @@ public struct TransferExecutor: Sendable {
         } catch {
             // A copy error can come from either side, so only the source
             // folder's own state decides here, not the error's code.
-            if let stop = sourceUnreachableOutcome(sourcePath: job.sourcePath, error: error, readErrorCode: nil) {
+            if let stop = sourceUnreachableOutcome(sourcePath: job.sourcePath, error: error, readErrorCode: nil, sourceVolumes: sourceVolumes) {
                 return stop
             }
             return .failed(
@@ -1053,19 +1068,34 @@ public struct TransferExecutor: Sendable {
 
     /// `.sourceUnreachable` when a failed read means the source itself has gone
     /// away (#80), otherwise nil and the caller skips or fails the one file.
-    private func sourceUnreachableOutcome(sourcePath: String, error: Error, readErrorCode: Int32?) -> TransferJobOutcome? {
+    private func sourceUnreachableOutcome(
+        sourcePath: String,
+        error: Error,
+        readErrorCode: Int32?,
+        sourceVolumes: SourceVolumes
+    ) -> TransferJobOutcome? {
+        // Before the folder check: once the drive's folder goes too, that check sees it.
+        let volumeChanged = sourceVolumes.hasChanged(fileAtPath: sourcePath, device: sourceDevice(sourcePath))
         #if DEBUG
         let folder = sourceFolderCheckProvider(sourcePath)
         #else
         let folder = SourceReachability.checkFolder(ofFileAtPath: sourcePath)
         #endif
-        guard SourceReachability.sourceIsUnreachable(readErrorCode: readErrorCode, folder: folder) else {
+        guard SourceReachability.sourceIsUnreachable(readErrorCode: readErrorCode, folder: folder, volumeChanged: volumeChanged) else {
             return nil
         }
         return .sourceUnreachable(
             folderPath: (sourcePath as NSString).deletingLastPathComponent,
             detail: error.localizedDescription
         )
+    }
+
+    private func sourceDevice(_ path: String) -> dev_t? {
+        #if DEBUG
+        sourceDeviceProvider(path)
+        #else
+        SourceReachability.deviceHolding(fileAtPath: path)
+        #endif
     }
 
     private func prepareAtomicCopy(
@@ -1465,7 +1495,8 @@ public struct TransferExecutor: Sendable {
         status: CopyJobStatus,
         runID: UUID? = nil,
         orderByInsertion: Bool,
-        batchSize: Int
+        batchSize: Int,
+        noting sourceVolumes: inout SourceVolumes
     ) throws -> Int64 {
         var bytesTotal: Int64 = 0
         try database.enumerateQueuedJobBatches(
@@ -1476,6 +1507,7 @@ public struct TransferExecutor: Sendable {
         ) { batch in
             for job in batch {
                 bytesTotal += safeFileSize(atPath: job.sourcePath) ?? 0
+                sourceVolumes.note(fileAtPath: job.sourcePath, device: sourceDevice)
             }
         }
         return bytesTotal
@@ -1846,6 +1878,7 @@ private final class TransferExecutionContext {
     fileprivate let policy: NASRemoteCopyPolicy
     fileprivate let destinationRoot: URL
     fileprivate let boundary: TransferDestination
+    fileprivate let sourceVolumes: SourceVolumes
     private var appleDoubleCount = 0
 
     init(
@@ -1858,6 +1891,7 @@ private final class TransferExecutionContext {
         isCancelled: @escaping @Sendable () -> Bool,
         totalJobs: Int,
         bytesTotal: Int64,
+        sourceVolumes: SourceVolumes,
         runID: UUID,
         policy: NASRemoteCopyPolicy = .local
     ) throws {
@@ -1872,6 +1906,7 @@ private final class TransferExecutionContext {
         self.isCancelled = isCancelled
         self.totalJobs = totalJobs
         self.bytesTotal = bytesTotal
+        self.sourceVolumes = sourceVolumes
         self.runID = runID
         self.artifacts = executor.artifactPaths(destinationRoot: destinationRoot)
         self.receiptWriter = try StreamingAuditReceiptWriter(destinationRoot: destinationRoot, runID: runID)
@@ -1931,6 +1966,7 @@ private final class TransferExecutionContext {
             policy: policy,
             destinationRoot: destinationRoot,
             boundary: boundary,
+            sourceVolumes: sourceVolumes,
             runLogger: runLogger,
             isCancelled: isCancelled,
             onIssue: { issue in observerRef.onIssue(issue) }
