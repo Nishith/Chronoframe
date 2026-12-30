@@ -36,6 +36,24 @@ final class UserFacingErrorMessageTests: XCTestCase {
         XCTAssertTrue(message.contains("backend launch failed"))
     }
 
+    /// The pause and resume lines are recognized, so the app can show them translated, and their
+    /// English wording is unchanged (chronoframe-planning#84).
+    func testDiskSpacePauseAndResumeAreRecognizedAndKeepTheirWording() throws {
+        let paused = DiskSpaceMessage.paused(megabytesFree: 67, megabytesNeeded: 256)
+        XCTAssertEqual(
+            paused,
+            "Paused: Insufficient disk space on destination (67 MB free, 256 MB needed). Free up space to resume automatically."
+        )
+        let amounts = try XCTUnwrap(DiskSpaceMessage.pausedAmounts(in: paused))
+        XCTAssertEqual(amounts.free, 67)
+        XCTAssertEqual(amounts.needed, 256)
+        XCTAssertNil(DiskSpaceMessage.pausedAmounts(in: DiskSpaceMessage.resumed))
+        XCTAssertNil(DiskSpaceMessage.pausedAmounts(in: "Paused: Insufficient disk space on destination (some MB free, 256 MB needed). Free up space to resume automatically."))
+
+        XCTAssertEqual(UserFacingErrorMessage.runIssueMessage(paused, severity: .warning), paused)
+        XCTAssertEqual(UserFacingErrorMessage.runIssueMessage(DiskSpaceMessage.resumed, severity: .warning), DiskSpaceMessage.resumed)
+    }
+
     func testUnsafeDestinationLockUsesItsOwnPlainMessage() {
         let message = UserFacingErrorMessage.message(
             for: DestinationLockUnsafeError(itemName: ".organize_logs"),

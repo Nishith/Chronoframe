@@ -46,7 +46,12 @@ public enum SourceReachability {
     /// - Parameters:
     ///   - readErrorCode: the POSIX code of the failed read, when there is one.
     ///   - folder: what checking the file's folder found.
-    static func sourceIsUnreachable(readErrorCode: Int32?, folder: FolderCheck) -> Bool {
+    ///   - volumeChanged: the folder is no longer on the volume it was on when
+    ///     the run started (`SourceVolumes`).
+    static func sourceIsUnreachable(readErrorCode: Int32?, folder: FolderCheck, volumeChanged: Bool = false) -> Bool {
+        if volumeChanged {
+            return true
+        }
         if let readErrorCode, disconnectErrorCodes.contains(readErrorCode) {
             return true
         }
@@ -74,6 +79,21 @@ public enum SourceReachability {
         default:
             return .failed(code)
         }
+    }
+
+    /// The volume holding the folder of `path`, or the nearest folder above it
+    /// that still exists. Nil when that can't be read.
+    public static func deviceHolding(fileAtPath path: String) -> dev_t? {
+        var current = (path as NSString).deletingLastPathComponent
+        while !current.isEmpty {
+            var status = stat()
+            if current.withCString({ stat($0, &status) }) == 0 {
+                return status.st_dev
+            }
+            guard errno == ENOENT || errno == ENOTDIR, current != "/" else { return nil }
+            current = (current as NSString).deletingLastPathComponent
+        }
+        return nil
     }
 
     static func nearestExistingAncestorIsAVolumeContainer(of folder: String) -> Bool {
@@ -129,5 +149,30 @@ public enum SourceReachability {
             .dropLast(stopMessageSuffix.count)
             .trimmingCharacters(in: .whitespaces)
         return folder.isEmpty ? nil : folder
+    }
+}
+
+/// The volume each source folder was on when the run started. An ejected
+/// drive's files vanish about 30 ms before macOS removes its `/Volumes` folder,
+/// and a share mounted on a folder of the person's own leaves that folder
+/// behind, so "the folder is still there" doesn't mean the drive is
+/// (Nishith/chronoframe-planning#80).
+struct SourceVolumes: Sendable {
+    private var devices: [String: dev_t] = [:]
+
+    /// Reads the device once per folder.
+    mutating func note(fileAtPath path: String, device: (String) -> dev_t?) {
+        let folder = (path as NSString).deletingLastPathComponent
+        guard devices[folder] == nil else { return }
+        devices[folder] = device(path)
+    }
+
+    /// False when either reading is unknown, which leaves the decision to
+    /// `SourceReachability.checkFolder`.
+    func hasChanged(fileAtPath path: String, device: dev_t?) -> Bool {
+        guard let device, let atStart = devices[(path as NSString).deletingLastPathComponent] else {
+            return false
+        }
+        return device != atStart
     }
 }

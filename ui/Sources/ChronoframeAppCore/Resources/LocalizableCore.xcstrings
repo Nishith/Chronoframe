@@ -7761,6 +7761,40 @@
           }
         }
       }
+    },
+    "Paused: Insufficient disk space on destination (%@ MB free, %@ MB needed). Free up space to resume automatically.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paused: Insufficient disk space on destination (%@ MB free, %@ MB needed). Free up space to resume automatically."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Angehalten: Auf dem Ziellaufwerk ist zu wenig Speicherplatz (%1$@ MB frei, %2$@ MB benötigt). Gib Speicherplatz frei, dann wird das Kopieren automatisch fortgesetzt."
+          }
+        }
+      }
+    },
+    "Disk space check passed. Resuming run.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disk space check passed. Resuming run."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es ist wieder genug Speicherplatz frei. Das Kopieren wird fortgesetzt."
+          }
+        }
+      }
     }
   }
 }

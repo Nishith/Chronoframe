@@ -91,6 +91,17 @@ class ChronoframeCoreSourceDisconnectTests: XCTestCase {
         XCTAssertEqual(SourceReachability.checkFolder(ofFileAtPath: locked.appendingPathComponent("inner/a.jpg").path), .accessDenied)
     }
 
+    func testTheVolumeOfAMissingFileIsReadFromTheNearestFolderStillThere() throws {
+        let here = SourceReachability.deviceHolding(fileAtPath: temporaryDirectoryURL.appendingPathComponent("a.jpg").path)
+        XCTAssertNotNil(here)
+        XCTAssertEqual(
+            SourceReachability.deviceHolding(fileAtPath: temporaryDirectoryURL.appendingPathComponent("gone/deeper/a.jpg").path),
+            here,
+            "A deleted subfolder on a mounted drive is still on that drive."
+        )
+        XCTAssertNotEqual(SourceReachability.deviceHolding(fileAtPath: "/dev/a.jpg"), here)
+    }
+
     // MARK: - Executor
 
     #if DEBUG
@@ -196,6 +207,84 @@ class ChronoframeCoreSourceDisconnectTests: XCTestCase {
         XCTAssertEqual(result.stopReason, .sourceUnreachable)
         XCTAssertEqual(try env.database.loadQueuedJobs(orderByInsertion: true).map(\.status), [.copied, .pending, .pending])
     }
+
+    /// A drive's files vanish about 30 ms before macOS removes its `/Volumes`
+    /// folder, and a share mounted on a folder of the person's own leaves that
+    /// folder behind. In both cases the folder is still there but is no longer
+    /// on the drive, so the run stops instead of skipping every file left.
+    func testFilesGoneFromAFolderNoLongerOnItsVolumeStopTheRun() throws {
+        for workers in [1, 3] {
+            let env = try makeEnvironment(jobCount: 8)
+            let ejected = LockedFlag()
+            var executor = TransferExecutor()
+            executor.sourceDeviceProvider = { _ in ejected.isSet ? 2 : 1 }
+            let sources = env.jobs.map(\.sourcePath)
+
+            let result = try executor.executeQueuedJobs(
+                database: env.database,
+                destinationRoot: env.destinationRoot,
+                verifyCopies: true,
+                runLogger: env.logger,
+                maxConcurrentCopies: workers,
+                observer: TransferExecutionObserver(onPhaseProgress: { _, _, copied, _, _, _ in
+                    guard copied == workers, !ejected.isSet else { return }
+                    ejected.set()
+                    for path in sources { try? FileManager.default.removeItem(atPath: path) }
+                }),
+                runID: UUID()
+            )
+
+            XCTAssertTrue(FileManager.default.fileExists(atPath: env.sourceRoot.path))
+            XCTAssertEqual(result.copiedCount, workers)
+            XCTAssertEqual(result.skippedCount, 0, "\(workers) worker(s)")
+            XCTAssertEqual(result.failedCount, 0)
+            XCTAssertEqual(result.status, "ABORTED")
+            XCTAssertEqual(result.stopReason, .sourceUnreachable)
+            XCTAssertEqual(
+                try env.database.loadQueuedJobs(orderByInsertion: true).map(\.status),
+                Array(repeating: .copied, count: workers) + Array(repeating: .pending, count: 8 - workers)
+            )
+            XCTAssertTrue(try temporaryFiles(in: env.destinationRoot).isEmpty)
+        }
+    }
+
+    /// The same for photos in a subfolder: the subfolder goes with the drive
+    /// while the drive's own folder is still there, which used to read as a
+    /// subfolder the person had deleted.
+    func testASubfolderGoneWithItsVolumeStopsTheRun() throws {
+        let env = try makeEnvironment(jobCount: 3)
+        let ejected = LockedFlag()
+        var executor = TransferExecutor()
+        executor.sourceDeviceProvider = { _ in ejected.isSet ? 2 : 1 }
+        let sourceRoot = env.sourceRoot
+        let trip = sourceRoot.appendingPathComponent("Trip", isDirectory: true)
+        try FileManager.default.createDirectory(at: trip, withIntermediateDirectories: true)
+        let jobs = try env.jobs.map { job -> QueuedCopyJob in
+            let moved = trip.appendingPathComponent((job.sourcePath as NSString).lastPathComponent)
+            try FileManager.default.moveItem(atPath: job.sourcePath, toPath: moved.path)
+            return QueuedCopyJob(sourcePath: moved.path, destinationPath: job.destinationPath, hash: job.hash, status: .pending)
+        }
+
+        let result = try executeOnSelectedPath(
+            executor, queuedJobs: jobs,
+            database: env.database,
+            destinationRoot: env.destinationRoot,
+            verifyCopies: true,
+            runLogger: env.logger,
+            observer: TransferExecutionObserver(onPhaseProgress: { _, _, copied, _, _, _ in
+                guard copied == 1 else { return }
+                ejected.set()
+                try? FileManager.default.removeItem(at: trip)
+            }),
+            runID: UUID()
+        )
+
+        XCTAssertEqual(result.copiedCount, 1)
+        XCTAssertEqual(result.skippedCount, 0)
+        XCTAssertEqual(result.status, "ABORTED")
+        XCTAssertEqual(result.stopReason, .sourceUnreachable)
+    }
+
     /// Reports a missing folder under `sourceRoot` the way an unmounted share
     /// looks (nearest existing folder `/Volumes`), since a test can't unmount
     /// a real volume.
@@ -296,6 +385,13 @@ class ChronoframeCoreSourceDisconnectTests: XCTestCase {
         let database: OrganizerDatabase
         let logger: PersistentRunLogger
         let jobs: [QueuedCopyJob]
+    }
+
+    private final class LockedFlag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+        var isSet: Bool { lock.withLock { value } }
+        func set() { lock.withLock { value = true } }
     }
 
     private final class IssueRecorder: @unchecked Sendable {
