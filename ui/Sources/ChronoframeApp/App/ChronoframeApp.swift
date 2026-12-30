@@ -140,6 +140,13 @@ final class ChronoframeAppDelegate: NSObject, NSApplicationDelegate, UNUserNotif
 
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        VerifyFindingsNotification.presentationWhileInFront(identifier: notification.request.identifier)
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
         didReceive response: UNNotificationResponse
     ) async {
         await activateFromNotification()
