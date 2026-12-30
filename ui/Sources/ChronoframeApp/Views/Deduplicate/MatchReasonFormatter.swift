@@ -229,9 +229,7 @@ enum MatchReasonFormatter {
         case .isRaw:
             return String(localized: "RAW format", bundle: .module)
         case .largerFile(let delta):
-            let formatter = ByteCountFormatter()
-            formatter.countStyle = .file
-            return String(localized: "larger file (+\(String(formatter.string(fromByteCount: delta))))", bundle: .module)
+            return String(localized: "larger file (+\(String(ByteSizeText.string(delta))))", bundle: .module)
         case .betterSharpness(let delta):
             return decimal(String(localized: "sharper (+%.2f)", bundle: .module), delta, locale: locale)
         case .eyesOpen:

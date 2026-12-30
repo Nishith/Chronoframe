@@ -83,7 +83,7 @@ enum NASLibraryCopy {
 
     /// "<size> in identical extra copies (logical size, not space freed)".
     static func redundantBytesLabel(bytes: Int64) -> String {
-        let size = ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+        let size = ByteSizeText.string(bytes)
         let format = String(localized: String.LocalizationValue(redundantFormat), bundle: Bundle.module)
         return String(format: format, size)
     }

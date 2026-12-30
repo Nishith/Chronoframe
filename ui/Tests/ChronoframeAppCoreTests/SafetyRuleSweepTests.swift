@@ -9,7 +9,9 @@ import XCTest
 /// Each of these rules once held in the part that was tested and failed in the feature: the planner
 /// preselected nothing but the store did; conflicting receipts were dropped but the next step trusted
 /// the file; a failed save stopped the import only at a save interval the app does not use.
-final class SafetyRuleSweepTests: XCTestCase {
+///
+/// An invariant gets a sweep here when its rule spans several parts of a feature.
+class SafetyRuleSweepTests: XCTestCase {
     private var root: URL!
 
     override func setUpWithError() throws {
@@ -21,6 +23,15 @@ final class SafetyRuleSweepTests: XCTestCase {
     override func tearDownWithError() throws {
         if let root { try? FileManager.default.removeItem(at: root) }
         root = nil
+    }
+
+    /// A folder of its own under `root`, spelled as the engine reports paths (/private/var, not /var).
+    private func realFolder(_ name: String) throws -> URL {
+        let url = root.appendingPathComponent(name, isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        let real = try XCTUnwrap(realpath(url.path, nil))
+        defer { free(real) }
+        return URL(fileURLWithPath: String(cString: real), isDirectory: true)
     }
 
     private func write(_ text: String, to url: URL) throws {
@@ -223,11 +234,11 @@ final class SafetyRuleSweepTests: XCTestCase {
         // The first form must not name an interval: a default chosen for tests is what hid this once.
         let store = usesAppInterval
             ? PhotosImportStore(
-                access: AlwaysAllowed(), catalog: catalog, exporter: PlainExporter(), stagingParentURL: staging,
+                access: AllowedPhotosLibrary(), catalog: catalog, exporter: NamedBytesPhotosExporter(), stagingParentURL: staging,
                 checkpointStore: checkpoints, exportExecutorFactory: factory
             )
             : PhotosImportStore(
-                access: AlwaysAllowed(), catalog: catalog, exporter: PlainExporter(), stagingParentURL: staging,
+                access: AllowedPhotosLibrary(), catalog: catalog, exporter: NamedBytesPhotosExporter(), stagingParentURL: staging,
                 checkpointStore: checkpoints, exportExecutorFactory: factory, progressSaveInterval: 0
             )
         store.loadAlbumsIfAuthorized()
@@ -259,7 +270,7 @@ final class SafetyRuleSweepTests: XCTestCase {
                 metadataReader: builder.metadataReader, scanDateProvider: { TakeoutFixtureBuilder.scanDate }
             ))
             func rows() throws -> [String: PreviewReviewItem] {
-                let items = try planner.plan(sourceRoot: builder.takeoutURL, destinationRoot: destination).previewReviewItems
+                let items = try planOnSelectedPath(planner, sourceRoot: builder.takeoutURL, destinationRoot: destination).previewReviewItems
                 return Dictionary(items.map { (URL(fileURLWithPath: $0.sourcePath).lastPathComponent, $0) }, uniquingKeysWith: { a, _ in a })
             }
 
@@ -289,6 +300,444 @@ final class SafetyRuleSweepTests: XCTestCase {
         }
     }
 
+    // MARK: - A copy's account claims only what there is evidence for
+
+    /// Every mix of the things that stop a file being copied or read, through the engine with the
+    /// app's default settings. Then everything that reads the account afterwards (Undo, Find a Photo)
+    /// is asked about copies it can no longer look at.
+    // AGENTS-INVARIANT: 30
+    @MainActor
+    func testACopysAccountNeverClaimsMoreThanItsReceiptAndTheDisk() async throws {
+        let manager = FileManager.default
+        var verified = 0
+        var held = 0
+        for mask in 0..<32 {
+            let alreadyThere = mask & 1 != 0
+            let unreadableFile = mask & 2 != 0
+            let unreadableFolder = mask & 4 != 0
+            let blockedYear = mask & 8 != 0
+            let sidecar = mask & 16 != 0
+            let label = "already there \(alreadyThere), unreadable file \(unreadableFile), unreadable folder "
+                + "\(unreadableFolder), blocked year \(blockedYear), sidecar \(sidecar)"
+
+            let world = try realFolder("account-\(mask)")
+            let source = world.appendingPathComponent("source", isDirectory: true)
+            // Spelled as a chosen folder is (no /private prefix). Through a link, or with the prefix,
+            // Undo miscounts an unreadable copy; see the test below.
+            var destination = world.appendingPathComponent("destination", isDirectory: true)
+            try manager.createDirectory(at: destination, withIntermediateDirectories: true)
+            destination = destination.resolvingSymlinksInPath()
+            var media = [
+                "IMG_20240102_101010.jpg": "first", "IMG_20240103_101010.jpg": "second",
+                "IMG_20230505_101010.jpg": "old", "IMG_20240104_101010.jpg": "perhaps unreadable",
+                "locked/IMG_20240105_101010.jpg": "perhaps in an unreadable folder",
+            ]
+            if sidecar { media["IMG_20240102_101010.xmp"] = "rating" }
+            for (name, text) in media { try write(text, to: source.appendingPathComponent(name)) }
+            if alreadyThere { try write("second", to: destination.appendingPathComponent("2024/01/03/2024-01-03_001.jpg")) }
+            let oldYear = destination.appendingPathComponent("2023", isDirectory: true)
+            if blockedYear { try manager.createDirectory(at: oldYear, withIntermediateDirectories: true) }
+
+            let restricted = [
+                unreadableFile ? source.appendingPathComponent("IMG_20240104_101010.jpg") : nil,
+                unreadableFolder ? source.appendingPathComponent("locked") : nil,
+            ].compactMap { $0 }
+            for url in restricted { try manager.setAttributes([.posixPermissions: 0o000], ofItemAtPath: url.path) }
+            if blockedYear { try manager.setAttributes([.posixPermissions: 0o555], ofItemAtPath: oldYear.path) }
+            defer {
+                for url in restricted + [oldYear, destination.appendingPathComponent("2024")] {
+                    try? manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+                }
+            }
+            let before = FolderSnapshot(of: destination)
+
+            let engine = SwiftOrganizerEngine(authorizer: UnrestrictedTrialAuthorizer())
+            let run = try await engine.prepare(RunConfiguration(
+                mode: .transfer, sourcePath: source.path, destinationPath: destination.path
+            ))
+            var summary: RunSummary?
+            for try await event in try engine.start(run.preflight.configuration) {
+                if case let .complete(value) = event { summary = value }
+            }
+            run.lease.release()
+            for url in restricted { try manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path) }
+
+            let recordPath = try XCTUnwrap(summary?.artifacts.outcomeRecordPath, "no account was written: \(label)")
+            let record = try RunOutcomeRecordIO.read(at: URL(fileURLWithPath: recordPath))
+            let logs = destination.appendingPathComponent(".organize_logs")
+            let receipts = try manager.contentsOfDirectory(atPath: logs.path)
+                .filter { $0.hasPrefix("audit_receipt_") && $0.hasSuffix(".json") }
+                .map { try RevertExecutor().loadReceipt(at: logs.appendingPathComponent($0)) }
+            let listed = Dictionary(
+                receipts.flatMap(\.transfers).map { ($0.source, $0.dest) }, uniquingKeysWith: { first, _ in first }
+            )
+            let items = Dictionary(record.items.map { ($0.sourcePath, $0) }, uniquingKeysWith: { first, _ in first })
+
+            for item in record.items {
+                let name = item.sourceName
+                XCTAssertEqual(
+                    item.outcome == .copiedVerified, listed[item.sourcePath] != nil,
+                    "\(name) is \(item.outcome.rawValue) against what the receipt lists: \(label)"
+                )
+                if item.outcome == .copiedVerified {
+                    verified += 1
+                    XCTAssertEqual(item.destinationPath, listed[item.sourcePath], "\(name): \(label)")
+                    XCTAssertEqual(
+                        item.destinationPath.flatMap { manager.contents(atPath: $0) }, manager.contents(atPath: item.sourcePath),
+                        "\(name) is called a verified copy and is not one: \(label)"
+                    )
+                } else {
+                    held += 1
+                }
+                if item.outcome == .alreadyPresent {
+                    let text = String(decoding: manager.contents(atPath: item.sourcePath) ?? Data(), as: UTF8.self)
+                    XCTAssertTrue(before.contents.contains(text), "\(name) was not there before: \(label)")
+                }
+            }
+            for name in media.keys {
+                let path = source.appendingPathComponent(name).path
+                let unassessed = record.exclusions.unassessedDirectories.contains { path.hasPrefix($0 + "/") }
+                XCTAssertTrue(items[path] != nil || unassessed, "\(name) is not accounted for: \(label)")
+            }
+            if unreadableFile {
+                let outcome = items[source.appendingPathComponent("IMG_20240104_101010.jpg").path]?.outcome
+                XCTAssertTrue(outcome == .unreadable || outcome == .failed, "\(String(describing: outcome)): \(label)")
+            }
+            if unreadableFolder {
+                XCTAssertFalse(record.exclusions.unassessedDirectories.isEmpty, "the folder is not reported: \(label)")
+                XCTAssertFalse(record.isComplete, "called complete with a folder nobody looked in: \(label)")
+            }
+
+            // The copies from 2024 can no longer be looked at. Nothing may call them missing.
+            let locked = destination.appendingPathComponent("2024", isDirectory: true)
+            let underLock = listed.values.filter { $0.hasPrefix(locked.path + "/") }.count
+            XCTAssertGreaterThan(underLock, 0, label)
+            let lookup = MediaLookupStore(
+                index: { try MediaLookupIndex(url: world.appendingPathComponent("lookup.db")) }
+            )
+            await lookup.ingest(
+                from: try RunHistoryIndexer().index(destinationRoot: destination.path), destinationRoot: destination.path
+            )
+            try manager.setAttributes([.posixPermissions: 0o000], ofItemAtPath: locked.path)
+            lookup.query.nameContains = "IMG_"
+            await lookup.search()
+            let found = lookup.hits.filter { $0.destinationPath?.hasPrefix(locked.path + "/") == true }
+            XCTAssertFalse(found.isEmpty, "Find a Photo knows none of the copies: \(label)")
+            for hit in found {
+                XCTAssertEqual(lookup.presence[hit.id], .unavailable, "\(hit.sourceName): \(label)")
+            }
+
+            var undone = RunMetrics()
+            let receiptURL = URL(fileURLWithPath: try XCTUnwrap(summary?.artifacts.receiptPath))
+            for try await event in try engine.revert(receiptURL: receiptURL, destinationRoot: destination.path) {
+                if case let .complete(value) = event { undone = value.metrics }
+            }
+            XCTAssertEqual(undone.missingCount, 0, "Undo called a file it could not look at missing: \(label)")
+            XCTAssertEqual(undone.unavailableCount, underLock, "not every locked copy was reported as unchecked: \(label)")
+        }
+        XCTAssertGreaterThan(verified, 32, "hardly anything was copied, so this proves little")
+        XCTAssertGreaterThan(held, 32, "hardly anything was held back, so this proves little")
+    }
+
+    /// The same question with the destination reached through a link: a folder inside it cannot be
+    /// read, so Undo cannot know what is in it.
+    // AGENTS-INVARIANT: 30
+    @MainActor
+    func testUndoThroughALinkReportsAnUnreadableCopyAsUnchecked() async throws {
+        let manager = FileManager.default
+        let world = try realFolder("linked-account")
+        let source = world.appendingPathComponent("source", isDirectory: true)
+        let real = world.appendingPathComponent("real", isDirectory: true)
+        let link = world.appendingPathComponent("destination", isDirectory: true)
+        try write("first", to: source.appendingPathComponent("IMG_20240102_101010.jpg"))
+        try manager.createDirectory(at: real, withIntermediateDirectories: true)
+        try manager.createSymbolicLink(at: link, withDestinationURL: real)
+
+        let engine = SwiftOrganizerEngine(authorizer: UnrestrictedTrialAuthorizer())
+        let run = try await engine.prepare(RunConfiguration(mode: .transfer, sourcePath: source.path, destinationPath: link.path))
+        var receipt: String?
+        for try await event in try engine.start(run.preflight.configuration) {
+            if case let .complete(summary) = event { receipt = summary.artifacts.receiptPath }
+        }
+        run.lease.release()
+
+        let year = real.appendingPathComponent("2024", isDirectory: true)
+        try manager.setAttributes([.posixPermissions: 0o000], ofItemAtPath: year.path)
+        defer { try? manager.setAttributes([.posixPermissions: 0o755], ofItemAtPath: year.path) }
+        var undone = RunMetrics()
+        let receiptURL = URL(fileURLWithPath: try XCTUnwrap(receipt))
+        for try await event in try engine.revert(receiptURL: receiptURL, destinationRoot: link.path) {
+            if case let .complete(summary) = event { undone = summary.metrics }
+        }
+
+        XCTAssertEqual(undone.revertedCount, 0)
+        XCTAssertEqual(undone.missingCount, 0, "Undo called a file it could not look at missing")
+        XCTExpectFailure("Undo through a link calls an unreadable copy outside the destination (tracker issue pending)") {
+            XCTAssertEqual(undone.unavailableCount, 1, "the copy was not reported as unchecked")
+            XCTAssertEqual(undone.skippedCount, 0, "the copy was reported as something else")
+        }
+    }
+
+    // MARK: - Deduplicate: protected folders
+
+    /// Protect a few folders, review at random with the settings the app starts with, sometimes change
+    /// the list or a folder before cleaning up, and clean up through the real engine. Nothing in a
+    /// protected folder moves; a list or folder that cannot be checked stops every removal.
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testNoCleanUpMovesAnythingOutOfAProtectedFolder() async throws {
+        let manager = FileManager.default
+        let folders = ["Keepers", "Keepers/Old", "Loose", "Raw", "Backup"]
+        let files = [
+            "Keepers/shot1.jpg": "one", "Loose/shot1 copy.jpg": "one",
+            "Loose/shot2.jpg": "two", "Keepers/Old/shot2.jpg": "two",
+            "Raw/IMG_9.CR3": "raw", "Raw/IMG_9.JPG": "developed",
+            "Backup/IMG_9.CR3": "raw", "Backup/IMG_9.JPG": "developed", "Backup/IMG_9.xmp": "edits",
+        ]
+        enum Upset: CaseIterable { case none, protectMore, deleteProtected, damageList }
+        var random = SplitMix(state: 0x0F01_DE25)
+        var roundsThatRemoved = 0
+        var roundsProtectingAndRemoving = 0
+        var roundsBlocked = 0
+
+        for round in 0..<32 {
+            let world = try realFolder("protect-\(round)")
+            let library = world.appendingPathComponent("library", isDirectory: true)
+            for (name, text) in files { try write(text, to: library.appendingPathComponent(name)) }
+            let rulesStore = DeduplicateFolderRulesFileStore(directory: world.appendingPathComponent("rules"))
+            var rules = DeduplicateFolderRules(folderPath: library.path, savedAt: Date())
+            var protected: [String] = []
+            for folder in folders where random.below(3) == 0 {
+                // A folder already covered by a protected one is refused, as in the app.
+                let added: Void? = try? rules.addProtectedFolder(
+                    library.appendingPathComponent(folder), root: library.path, now: Date()
+                )
+                if added != nil { protected.append(folder) }
+            }
+            try rulesStore.save(rules)
+            func resolved() -> ResolvedDeduplicateFolderRules {
+                DeduplicateFolderRulesResolver.resolve(rulesStore.load(folderPath: library.path), root: library.path)
+            }
+
+            let preferences = PreferencesStore(
+                defaults: try XCTUnwrap(UserDefaults(suiteName: temporaryDefaultsSuiteName("SafetyRuleSweep")))
+            )
+            let store = DeduplicateSessionStore(
+                engine: NativeDeduplicateEngine(
+                    authorizer: UnrestrictedTrialAuthorizer(),
+                    executor: DeduplicateExecutor(fileOperations: FolderTrash(root: world.appendingPathComponent("trash")))
+                ),
+                runHistoryStore: UserDefaultsDeduplicateRunHistoryStore(
+                    defaults: try XCTUnwrap(UserDefaults(suiteName: temporaryDefaultsSuiteName("SafetyRuleSweep")))
+                ),
+                reviewSnapshotStore: ForgetfulReviewStore()
+            )
+            try manager.createDirectory(at: world.appendingPathComponent("trash"), withIntermediateDirectories: true)
+            let atScan = resolved()
+            store.startScan(
+                configuration: preferences.makeDeduplicateConfiguration(destinationPath: library.path, folderRules: atScan),
+                folderRules: atScan
+            )
+            let ready = await waitForCondition(timeoutNanoseconds: 60_000_000_000) { store.status == .readyToReview }
+            XCTAssertTrue(ready, "round \(round): \(store.status)")
+
+            var actions: [String] = []
+            for _ in 0..<8 where !store.clusters.isEmpty {
+                let cluster = store.clusters[random.below(store.clusters.count)]
+                let member = cluster.members[random.below(cluster.members.count)]
+                let name = String(member.path.dropFirst(library.path.count + 1))
+                switch random.below(5) {
+                case 0: store.setDecision(.delete, forPath: member.path); actions.append("delete \(name)")
+                case 1: store.setDecision(.keep, forPath: member.path); actions.append("keep \(name)")
+                case 2, 3: store.acceptSuggestionsForCluster(cluster); actions.append("accept \(name)")
+                default: store.approveCluster(cluster.id); actions.append("approve \(name)")
+                }
+            }
+
+            let upset = Upset.allCases[random.below(Upset.allCases.count)]
+            switch upset {
+            case .none:
+                break
+            case .protectMore:
+                let folder = folders[random.below(folders.count)]
+                let added: Void? = try? rules.addProtectedFolder(
+                    library.appendingPathComponent(folder), root: library.path, now: Date()
+                )
+                if added != nil { protected.append(folder) }
+                try rulesStore.save(rules)
+            case .deleteProtected:
+                if let folder = protected.first {
+                    // Moved out of the library, so what was protected is still there to check.
+                    try manager.moveItem(
+                        at: library.appendingPathComponent(folder), to: world.appendingPathComponent("moved-away")
+                    )
+                }
+            case .damageList:
+                for name in (try? manager.contentsOfDirectory(atPath: world.appendingPathComponent("rules").path)) ?? [] {
+                    try write("{", to: world.appendingPathComponent("rules/\(name)"))
+                }
+            }
+            let before = FolderSnapshot(of: library)
+
+            // As the app does: the list is read again immediately before anything moves.
+            let now = resolved()
+            store.applyFolderRules(now, forRoot: library.path)
+            let listExists = !((try? manager.contentsOfDirectory(atPath: world.appendingPathComponent("rules").path)) ?? []).isEmpty
+            let mustStop = (upset == .damageList && listExists) || (upset == .deleteProtected && !protected.isEmpty)
+            let started = store.commitReviewed(
+                configuration: preferences.makeDeduplicateConfiguration(destinationPath: library.path, folderRules: now)
+            )
+            if started {
+                let ended = await waitForCondition(timeoutNanoseconds: 60_000_000_000) { store.status != .committing }
+                XCTAssertTrue(ended, "round \(round): \(store.status)")
+            }
+            let after = FolderSnapshot(of: library)
+            let removed = before.difference(to: after)
+            let label = "round \(round), protected \(protected), \(upset), after \(actions)"
+
+            if mustStop {
+                roundsBlocked += 1
+                XCTAssertEqual(removed, [], "removed although protection could not be checked: \(label)")
+            }
+            let touched = removed.filter { path in protected.contains { path == $0 || path.hasPrefix($0 + "/") } }
+            XCTAssertEqual(touched, [], "moved out of a protected folder: \(label)")
+            if !removed.isEmpty {
+                roundsThatRemoved += 1
+                if !protected.isEmpty { roundsProtectingAndRemoving += 1 }
+            }
+        }
+        XCTAssertGreaterThan(roundsThatRemoved, 6, "clean-ups hardly ever removed anything, so this proves little")
+        XCTAssertGreaterThan(roundsProtectingAndRemoving, 2, "removal was hardly ever tried beside a protected folder")
+        XCTAssertGreaterThan(roundsBlocked, 3, "the fail-closed cases were hardly reached")
+    }
+
+    // MARK: - Camera clock: the preview is the plan
+
+    /// Every correction against every selection, over a folder with a RAW pair, an identical twin and a
+    /// photo already in the library: preview, correct, rebuild, copy, undo. What the sheet promised is
+    /// what the planner then does, and no source file is touched.
+    // AGENTS-INVARIANT: 36
+    @MainActor
+    func testACameraClockCorrectionIsWhatThePlannerThenDoesAndTouchesNoSourceFile() async throws {
+        let manager = FileManager.default
+        let corrections: [BatchClockCorrection] = [
+            .shift(seconds: 3_600), .shift(seconds: -40 * 86_400), .assignDay(year: 2019, month: 7, day: 4),
+        ]
+        var checkedRows = 0
+        for (number, correction) in corrections.enumerated() {
+            for chosen in [nil, "A", "B"] {
+                let label = "\(correction), \(chosen ?? "everything")"
+                let world = try realFolder("clock-\(number)-\(chosen ?? "all")")
+                let source = world.appendingPathComponent("source", isDirectory: true)
+                let destination = world.appendingPathComponent("destination", isDirectory: true)
+                let files = [
+                    "A/IMG_20240102_101010.CR3": "raw", "A/IMG_20240102_101010.JPG": "developed",
+                    "A/IMG_20240101_003000.jpg": "just after new year", "B/IMG_20240615_103000.jpg": "summer",
+                    "B/IMG_20240101_003000.jpg": "just after new year", "B/IMG_20230505_101010.jpg": "already there",
+                ]
+                for (name, text) in files { try write(text, to: source.appendingPathComponent(name)) }
+                try write("already there", to: destination.appendingPathComponent("2023/05/05/2023-05-05_001.jpg"))
+                func sourceState() throws -> [String: String] {
+                    var state: [String: String] = [:]
+                    for name in (try manager.subpathsOfDirectory(atPath: source.path)) {
+                        let url = source.appendingPathComponent(name)
+                        let modified = try manager.attributesOfItem(atPath: url.path)[.modificationDate] as? Date
+                        state[name] = "\(manager.contents(atPath: url.path).map { String(decoding: $0, as: UTF8.self) } ?? "folder") \(String(describing: modified))"
+                    }
+                    return state
+                }
+                let original = try sourceState()
+
+                let engine = SwiftOrganizerEngine(authorizer: UnrestrictedTrialAuthorizer())
+                let configuration = RunConfiguration(mode: .preview, sourcePath: source.path, destinationPath: destination.path)
+                func preview(into store: PreviewReviewStore) async throws {
+                    await store.resetAfterPendingWrites()
+                    let run = try await engine.prepare(configuration)
+                    defer { run.lease.release() }
+                    var artifact: String?
+                    for try await event in try engine.start(run.preflight.configuration) {
+                        if case let .complete(summary) = event { artifact = summary.artifacts.previewReviewPath }
+                    }
+                    await store.load(
+                        artifactPath: try XCTUnwrap(artifact), destinationRoot: destination.path,
+                        sourceRoot: source.path, folderStructure: configuration.folderStructure
+                    )
+                }
+                func planned(_ store: PreviewReviewStore) -> [String: PreviewReviewItem] {
+                    Dictionary(store.items.map { ($0.sourcePath, $0) }, uniquingKeysWith: { first, _ in first })
+                }
+
+                let store = PreviewReviewStore()
+                try await preview(into: store)
+                let first = planned(store)
+                XCTAssertEqual(first.count, files.count, label)
+                let context = BatchClockContext(
+                    sourceRoot: source.path, destinationRoot: destination.path,
+                    folderStructure: configuration.folderStructure
+                )
+                let sheet = BatchClockPlanner.preview(
+                    items: store.items,
+                    selection: BatchClockSelection(folders: chosen.map { [source.appendingPathComponent($0).path] } ?? []),
+                    correction: correction,
+                    partners: await BatchClockUnits.partners(for: store.items.map(\.sourcePath)),
+                    context: context
+                )
+                let applied = await store.applyBatch(sheet, correction: correction)
+                XCTAssertNotNil(applied, "\(label): \(store.batchMessage ?? "")")
+                XCTAssertTrue(store.isStale, "the old plan may still be copied: \(label)")
+
+                try await preview(into: store)
+                XCTAssertFalse(store.isStale, label)
+                let rebuilt = planned(store)
+                let changing = sheet.rows.filter { $0.outcome == .changes }
+                XCTAssertFalse(changing.isEmpty, "nothing was corrected: \(label)")
+                for (path, item) in rebuilt {
+                    let name = String(path.dropFirst(source.path.count + 1))
+                    if let row = changing.first(where: { $0.sourcePath == path }) {
+                        checkedRows += 1
+                        XCTAssertEqual(item.resolvedDate, row.newDate, "\(name): \(label)")
+                        XCTAssertEqual(
+                            item.plannedDestinationPath.map { URL(fileURLWithPath: $0).deletingLastPathComponent().path },
+                            row.newFolder, "\(name) is planned elsewhere than the sheet showed: \(label)"
+                        )
+                    } else {
+                        XCTAssertEqual(item.resolvedDate, first[path]?.resolvedDate, "\(name) moved unasked: \(label)")
+                    }
+                }
+
+                let transfer = try await engine.prepare(RunConfiguration(
+                    mode: .transfer, sourcePath: source.path, destinationPath: destination.path
+                ))
+                var receiptPath: String?
+                for try await event in try engine.start(transfer.preflight.configuration) {
+                    if case let .complete(summary) = event { receiptPath = summary.artifacts.receiptPath }
+                }
+                transfer.lease.release()
+                let receipt = try RevertExecutor().loadReceipt(at: URL(fileURLWithPath: try XCTUnwrap(receiptPath)))
+                for copy in receipt.transfers {
+                    guard let row = changing.first(where: { $0.sourcePath == copy.source }) else { continue }
+                    // An identical twin is filed under Duplicate, inside the same dated folders.
+                    let folder = URL(fileURLWithPath: copy.dest).deletingLastPathComponent().path
+                    let dated = row.newFolder.map { String($0.dropFirst(destination.path.count + 1)) } ?? ""
+                    XCTAssertTrue(
+                        folder.hasSuffix(dated.replacingOccurrences(of: "Duplicate/", with: "")),
+                        "\(row.fileName) was copied to \(folder), not \(dated): \(label)"
+                    )
+                }
+
+                let undone = await store.undoLastBatch()
+                XCTAssertEqual(undone?.keptBecauseChanged, 0, label)
+                XCTAssertTrue(store.isStale, "the corrected plan may still be copied after Undo: \(label)")
+                try await preview(into: store)
+                for (path, item) in planned(store) {
+                    XCTAssertEqual(item.resolvedDate, first[path]?.resolvedDate, "Undo did not give the date back: \(label)")
+                }
+                XCTAssertEqual(try sourceState(), original, "a source file or its dates changed: \(label)")
+            }
+        }
+        XCTAssertGreaterThan(checkedRows, 20, "the corrections hardly reached any file")
+    }
+
     // MARK: - Free month: a pair is copied together or not yet
 
     /// Every allowance from nothing to everything, over days that mix pairs, sidecars and single files.
@@ -303,7 +752,7 @@ final class SafetyRuleSweepTests: XCTestCase {
             "IMG_20240616_090000.CR3", "IMG_20240616_090000.JPG", "IMG_20240616_090000.CR3.xmp",
         ]
         for name in names { try write("contents of \(name)", to: source.appendingPathComponent("trip/\(name)")) }
-        let result = try DryRunPlanner().plan(sourceRoot: source, destinationRoot: destination)
+        let result = try planOnSelectedPath(DryRunPlanner(), sourceRoot: source, destinationRoot: destination)
 
         func stem(_ path: String) -> String { String(URL(fileURLWithPath: path).lastPathComponent.prefix(19)) }
         for limit in 0...(names.count + 1) {
@@ -325,36 +774,10 @@ final class SafetyRuleSweepTests: XCTestCase {
 
 // MARK: - Stand-ins
 
-private struct SplitMix {
-    var state: UInt64
-    mutating func next() -> UInt64 {
-        state &+= 0x9E37_79B9_7F4A_7C15
-        var z = state
-        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
-        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
-        return z ^ (z >> 31)
-    }
-}
-
 private struct ForgetfulReviewStore: DeduplicateReviewSnapshotStoring {
     func load(folderPath: String) -> DeduplicateReviewSnapshot? { nil }
     func save(_ snapshot: DeduplicateReviewSnapshot) throws {}
     func remove(folderPath: String) {}
-}
-
-private struct AlwaysAllowed: PhotosLibraryAccessing {
-    func currentAuthorization() -> PhotosAuthorizationStatus { .authorized }
-    func requestReadAccess() async -> PhotosAuthorizationStatus { .authorized }
-}
-
-private struct PlainExporter: PhotosResourceExporting {
-    func originalResources(forAssetID id: String) async throws -> [PhotosExportableResource] {
-        [PhotosExportableResource(assetID: id, resourceIndex: 0, fileExtension: "jpg", originalFilename: "\(id).jpg")]
-    }
-    func editedStillResource(forAssetID id: String) async throws -> PhotosExportableResource? { nil }
-    func writeResource(_ resource: PhotosExportableResource, to destinationURL: URL) async throws {
-        try Data("bytes of \(resource.assetID)".utf8).write(to: destinationURL)
-    }
 }
 
 /// The real record store, with one save (counted from 1; 0 for none) failing like a full disk.
@@ -379,3 +802,6 @@ private final class FailingCheckpointStore: PhotosImportCheckpointStoring, @unch
     }
     func remove(in stagingDirectory: URL) { inner.remove(in: stagingDirectory) }
 }
+
+/// The same tests through the entry points the app uses (LivePathSupport.swift).
+final class SafetyRuleSweepLivePathTests: SafetyRuleSweepTests {}

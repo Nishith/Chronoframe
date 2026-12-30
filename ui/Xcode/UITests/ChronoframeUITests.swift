@@ -30,6 +30,9 @@ final class ChronoframeUITests: XCTestCase {
         case guidedFirstRun
         case verifyFindings
         case fixCameraClock
+        case cameraClockSheet
+        case seeEveryFile
+        case findAPhoto
 
         /// The app's name for the state to launch. The camera-clock sheet has none of its
         /// own: it is opened by hand from a preview that has rows to correct.
@@ -152,7 +155,8 @@ final class ChronoframeUITests: XCTestCase {
     ///
     /// Hard-fails by default; see `accessibilityAuditAllowlist` for verified
     /// platform false positives and `CHRONOFRAME_A11Y_AUDIT_WARN_ONLY` for local
-    /// exploratory runs.
+    /// exploratory runs. A complete run also fails on a baseline entry that no
+    /// finding matched, so `A11yBaseline.json` can only shrink.
     @available(macOS 14.0, *)
     func testAccessibilityAuditAcrossScenarios() async {
         // Report every finding in one run: stopping at the first hides the rest until
@@ -180,6 +184,9 @@ final class ChronoframeUITests: XCTestCase {
                 .sufficientElementDescription,
             ]
 
+            var matchedBaselineEntries: Set<Int> = []
+            var auditedScenarios: Set<Scenario> = []
+
             for scenario in Self.requestedAuditScenarios {
                 let app = Self.launchApp(scenario)
                 guard Self.waitForScenarioReady(scenario, in: app) else {
@@ -198,6 +205,13 @@ final class ChronoframeUITests: XCTestCase {
                     try app.performAccessibilityAudit(for: auditTypes) { issue in
                         let logLine = Self.auditLogLine(for: issue, scenario: scenario)
                         NSLog("%@", logLine)
+                        // Recorded before any skip below: a finding that is also
+                        // clipped or re-measured still shows its entry is in use.
+                        matchedBaselineEntries.formUnion(Self.baselineEntryIndices(
+                            matching: Self.auditFingerprint(for: issue),
+                            scenario: scenario,
+                            in: baselineEntries
+                        ))
                         // Pixels outside the window are never drawn, so the contrast
                         // audit has nothing to sample and reports a failure for
                         // text that has scrolled below the fold of a short window.
@@ -266,6 +280,9 @@ final class ChronoframeUITests: XCTestCase {
                         NSLog("%@ (suppressed in warn mode)", message)
                     }
                 }
+                if !auditThrew {
+                    auditedScenarios.insert(scenario)
+                }
                 if !auditThrew, !unmatchedIssues.isEmpty {
                     let message = """
                     Accessibility audit found \(unmatchedIssues.count) unmatched issue(s) for \(scenario.rawValue):
@@ -279,7 +296,49 @@ final class ChronoframeUITests: XCTestCase {
                 }
                 app.terminate()
             }
+
+            let staleEntries = Self.staleBaselineEntries(
+                baselineEntries,
+                matched: matchedBaselineEntries,
+                auditedScenarios: auditedScenarios,
+                environment: ProcessInfo.processInfo.environment
+            )
+            if !staleEntries.isEmpty {
+                XCTFail(Self.staleBaselineMessage(staleEntries))
+            }
         }
+    }
+
+    /// The baseline entries no finding matched, once every scenario has been
+    /// audited as CI audits it. A partial run proves nothing about an entry, so
+    /// it reports none: fewer scenarios, warn-only mode, or a changed
+    /// appearance or visible size.
+    private static func staleBaselineEntries(
+        _ entries: [A11yBaselineEntry],
+        matched: Set<Int>,
+        auditedScenarios: Set<Scenario>,
+        environment: [String: String]
+    ) -> [A11yBaselineEntry] {
+        guard auditedScenarios == Set(Scenario.allCases),
+              auditFailsBuild(environment: environment),
+              environment["CHRONOFRAME_UI_TEST_APPEARANCE"] == nil,
+              environment["CHRONOFRAME_UI_TEST_VISIBLE_SIZE"] == nil else {
+            return []
+        }
+        return entries.indices.filter { !matched.contains($0) }.map { entries[$0] }
+    }
+
+    private static func staleBaselineMessage(_ entries: [A11yBaselineEntry]) -> String {
+        let lines = entries.map { entry in
+            let target = [entry.identifier, entry.label, entry.value]
+                .filter { !$0.isEmpty }
+                .joined(separator: " / ")
+            return "- [\(entry.scenario)] \(entry.auditType) \(entry.role) \"\(target)\": \(entry.detailedDescription)"
+        }
+        return """
+        \(entries.count) A11yBaseline.json entry(ies) matched no finding in this complete run. Remove them:
+        \(lines.joined(separator: "\n"))
+        """
     }
 
     /// WCAG AA for normal-size text.
@@ -440,8 +499,16 @@ final class ChronoframeUITests: XCTestCase {
     /// sheet can't be read, so that nothing is skipped.
     @MainActor
     private static func sheetElementFrames(for scenario: Scenario, in app: XCUIApplication) -> [CGRect]? {
-        guard scenario == .fixCameraClock,
-              let sheet = try? element(identifier: "batchClockSheet", in: app).snapshot() else { return nil }
+        let sheetElement: XCUIElement
+        switch scenario {
+        case .fixCameraClock, .cameraClockSheet:
+            sheetElement = element(identifier: "batchClockSheet", in: app)
+        case .seeEveryFile:
+            sheetElement = app.sheets.firstMatch
+        default:
+            return nil
+        }
+        guard let sheet = try? sheetElement.snapshot() else { return nil }
         func frames(in element: XCUIElementSnapshot) -> [CGRect] {
             [element.frame] + element.children.flatMap(frames)
         }
@@ -539,6 +606,54 @@ final class ChronoframeUITests: XCTestCase {
         let empty = temporaryDirectory.appendingPathComponent("Empty.json")
         try Data("[]".utf8).write(to: empty)
         XCTAssertEqual(try Self.loadA11yBaselineEntries(from: empty).count, 0)
+    }
+
+    func testAccessibilityAuditBaselineRatchetNamesOnlyEntriesNoFindingMatched() {
+        let used = A11yBaselineEntry(
+            scenario: Scenario.setupReady.rawValue,
+            auditType: "contrast",
+            role: "staticText",
+            identifier: "",
+            label: "",
+            value: "Next",
+            compactDescription: "Contrast failed",
+            detailedDescription: "Contrast failed for Next"
+        )
+        let fixed = A11yBaselineEntry(
+            scenario: Scenario.healthDashboard.rawValue,
+            auditType: "contrast",
+            role: "staticText",
+            identifier: "",
+            label: "",
+            value: "Fixed long ago",
+            compactDescription: "Contrast failed",
+            detailedDescription: "Contrast failed for Fixed long ago"
+        )
+        let entries = [used, fixed]
+        let finding = A11yAuditFingerprint(
+            auditType: "contrast",
+            role: "staticText",
+            identifier: "",
+            label: "",
+            value: "Next",
+            compactDescription: "Contrast failed",
+            detailedDescription: "Contrast failed for Next"
+        )
+
+        XCTAssertEqual(Self.baselineEntryIndices(matching: finding, scenario: .setupReady, in: entries), [0])
+        XCTAssertEqual(Self.baselineEntryIndices(matching: finding, scenario: .historyPopulated, in: entries), [])
+
+        let everyScenario = Set(Scenario.allCases)
+        func stale(audited: Set<Scenario>, environment: [String: String]) -> [String] {
+            Self.staleBaselineEntries(entries, matched: [0], auditedScenarios: audited, environment: environment)
+                .map(\.value)
+        }
+        XCTAssertEqual(stale(audited: everyScenario, environment: [:]), ["Fixed long ago"])
+        XCTAssertEqual(stale(audited: [.setupReady], environment: [:]), [])
+        XCTAssertEqual(stale(audited: everyScenario.subtracting([.healthDashboard]), environment: [:]), [])
+        XCTAssertEqual(stale(audited: everyScenario, environment: ["CHRONOFRAME_A11Y_AUDIT_WARN_ONLY": "1"]), [])
+        XCTAssertEqual(stale(audited: everyScenario, environment: ["CHRONOFRAME_UI_TEST_APPEARANCE": "dark"]), [])
+        XCTAssertEqual(stale(audited: everyScenario, environment: ["CHRONOFRAME_UI_TEST_VISIBLE_SIZE": "1024x720"]), [])
     }
 
     func testAccessibilityAuditBaselineRequiresExactScenarioAndSpecificFingerprint() {
@@ -1744,6 +1859,29 @@ final class ChronoframeUITests: XCTestCase {
             fixClock.click()
             return element(identifier: "batchClockSheet", in: app).waitForExistence(timeout: 5)
                 && button(identifier: "batchClockApply", in: app).waitForExistence(timeout: 5)
+        case .cameraClockSheet:
+            let reviewTab = app.radioButtons.matching(NSPredicate(format: "label BEGINSWITH %@", "Review")).firstMatch
+            guard reviewTab.waitForExistence(timeout: 15) else { return false }
+            reviewTab.click()
+            let fixClock = button(identifier: "previewReviewFixClock", in: app)
+            guard fixClock.waitForExistence(timeout: 10) else { return false }
+            if !fixClock.isHittable { app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: -300) }
+            fixClock.click()
+            return element(identifier: "batchClockSheet", in: app).waitForExistence(timeout: 5)
+                && button(identifier: "batchClockApply", in: app).waitForExistence(timeout: 5)
+        case .seeEveryFile:
+            let seeEveryFile = button(identifier: "run.outcome.seeEveryFile", in: app)
+            guard seeEveryFile.waitForExistence(timeout: 15) else { return false }
+            // The button is the last thing in the scroll view and can sit on the window's
+            // bottom edge, where a click lands on the resize border instead.
+            app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: -300)
+            seeEveryFile.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).click()
+            return element(identifier: "run.outcome.detail.list", in: app).waitForExistence(timeout: 10)
+        case .findAPhoto:
+            let findTab = app.radioButtons["Find a Photo"]
+            guard findTab.waitForExistence(timeout: 15) else { return false }
+            findTab.click()
+            return element(identifier: "history.find.row", in: app).waitForExistence(timeout: 10)
         }
     }
 
@@ -1846,24 +1984,38 @@ final class ChronoframeUITests: XCTestCase {
             return true
         }
 
-        return baselineEntries.contains { entry in
-            guard entry.scenario == scenario.rawValue,
-                  entry.auditType == issue.auditType,
-                  roleMatches(entry.role, issue.role) else {
+        return !baselineEntryIndices(matching: issue, scenario: scenario, in: baselineEntries).isEmpty
+    }
+
+    private static func baselineEntryIndices(
+        matching issue: A11yAuditFingerprint,
+        scenario: Scenario,
+        in entries: [A11yBaselineEntry]
+    ) -> [Int] {
+        entries.indices.filter { baselineEntry(entries[$0], matches: issue, scenario: scenario) }
+    }
+
+    private static func baselineEntry(
+        _ entry: A11yBaselineEntry,
+        matches issue: A11yAuditFingerprint,
+        scenario: Scenario
+    ) -> Bool {
+        guard entry.scenario == scenario.rawValue,
+              entry.auditType == issue.auditType,
+              roleMatches(entry.role, issue.role) else {
+            return false
+        }
+
+        if !entry.identifier.isEmpty || !issue.identifier.isEmpty {
+            guard entry.identifier == issue.identifier else {
                 return false
             }
-
-            if !entry.identifier.isEmpty || !issue.identifier.isEmpty {
-                guard entry.identifier == issue.identifier else {
-                    return false
-                }
-                return hasStableTextualFingerprint(entry: entry, issue: issue)
-            }
-
-            return labelMatches(entry.label, issue.label) &&
-                   valueMatches(entry.value, issue.value) &&
-                   descriptionMatches(entry: entry, issue: issue)
+            return hasStableTextualFingerprint(entry: entry, issue: issue)
         }
+
+        return labelMatches(entry.label, issue.label) &&
+               valueMatches(entry.value, issue.value) &&
+               descriptionMatches(entry: entry, issue: issue)
     }
 
     private static func isSystemOwnedAccessibilityAuditIssue(
@@ -2230,8 +2382,8 @@ final class ChronoframeUITests: XCTestCase {
         // content below the fold, a positive delta reveals content above it.
         // Scroll and layout updates land asynchronously, so a single
         // unchanged frame does not mean the scroll view is at its limit;
-        // give up only after several consecutive passes that move nothing.
-        var previousFrame = element.frame
+        // wait for each scroll to land, and give up only after several
+        // consecutive passes that move nothing.
         var stalledPasses = 0
         for _ in 0..<40 {
             if isFullyVisible() { return true }
@@ -2244,13 +2396,26 @@ final class ChronoframeUITests: XCTestCase {
             }
             // Otherwise the element is outside the window horizontally (still
             // animating in); scrolling cannot help, so just let it settle.
-            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
-            let currentFrame = element.frame
-            stalledPasses = currentFrame == previousFrame ? stalledPasses + 1 : 0
+            stalledPasses = waitForFrameChange(element, from: frame) ? 0 : stalledPasses + 1
             if stalledPasses >= 3 { break }
-            previousFrame = currentFrame
         }
         return isFullyVisible()
+    }
+
+    /// Whether the element moved from `frame` within `timeout`. A frame read
+    /// straight after a scroll can still be the old one (chronoframe-planning#64).
+    @MainActor
+    private static func waitForFrameChange(
+        _ element: XCUIElement,
+        from frame: CGRect,
+        timeout: TimeInterval = 1
+    ) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if element.frame != frame { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        return element.frame != frame
     }
 
     /// The scroll view with the most area, which on every workspace is the
@@ -2273,7 +2438,8 @@ final class ChronoframeUITests: XCTestCase {
             if element.exists { return true }
             scrollView.scroll(byDeltaX: 0, deltaY: -120)
         }
-        return element.exists
+        // The row the last scroll brought in may not be published yet.
+        return element.waitForExistence(timeout: 1)
     }
 
     /// Scrolls the scroll view holding a review-detail control until the
@@ -2292,9 +2458,13 @@ final class ChronoframeUITests: XCTestCase {
         let scrollView = app.scrollViews.containing(.any, identifier: "dedupeDecisionControl").firstMatch
         guard scrollView.exists else { return }
         for deltaY: CGFloat in [-60, 60] {
+            var stalledPasses = 0
             for _ in 0..<10 {
                 if isVisible() { return }
+                let frame = control.frame
                 scrollView.scroll(byDeltaX: 0, deltaY: deltaY)
+                stalledPasses = waitForFrameChange(control, from: frame) ? 0 : stalledPasses + 1
+                if stalledPasses >= 3 { break }
             }
         }
     }
@@ -2415,7 +2585,10 @@ final class ChronoframeUITests: XCTestCase {
              .settingsLicense,
              .settingsDiagnostics,
              .deduplicateReviewWide,
-             .deduplicateReviewCompact:
+             .deduplicateReviewCompact,
+             .cameraClockSheet,
+             .seeEveryFile,
+             .findAPhoto:
             return nil
         }
     }
@@ -2425,8 +2598,10 @@ final class ChronoframeUITests: XCTestCase {
         case .setupReady, .setupMultiFolder, .guidedFirstRun:
             return "organizeTab.setup"
         case .setupIncompleteRun, .runPreviewReview, .runCopyComplete, .previewDateConflict,
-             .runPreviewOverAllowance, .fixCameraClock:
+             .runPreviewOverAllowance, .fixCameraClock, .cameraClockSheet, .seeEveryFile:
             return "organizeTab.run"
+        case .findAPhoto:
+            return "organizeTab.history"
         case .healthDashboard:
             return "organizeTab.health"
         case .watchedSources:

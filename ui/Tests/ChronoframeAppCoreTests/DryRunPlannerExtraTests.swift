@@ -2,7 +2,7 @@ import SQLite3
 import XCTest
 @testable import ChronoframeCore
 
-final class DryRunPlannerExtraTests: XCTestCase {
+class DryRunPlannerExtraTests: XCTestCase {
     func testDryRunPlanningResultProperties() {
         let result = DryRunPlanningResult(
             discoveredSourceCount: 1,
@@ -47,7 +47,7 @@ final class DryRunPlannerExtraTests: XCTestCase {
         defer { _ = path.withCString { Darwin.chmod($0, 0o644) } }
         
         let planner = DryRunPlanner()
-        let result = try planner.plan(sourceRoot: sourceDir, destinationRoot: destDir)
+        let result = try planOnSelectedPath(planner, sourceRoot: sourceDir, destinationRoot: destDir)
         
         XCTAssertEqual(result.counts.hashErrorCount, 1)
         XCTAssertEqual(result.previewReviewItems.first?.status, .hashError)
@@ -70,15 +70,15 @@ final class DryRunPlannerExtraTests: XCTestCase {
         let planner = DryRunPlanner()
         
         // Test YYYY
-        let resultYYYY = try planner.plan(sourceRoot: sourceDir, destinationRoot: destDir, folderStructure: .yyyy)
+        let resultYYYY = try planOnSelectedPath(planner, sourceRoot: sourceDir, destinationRoot: destDir, folderStructure: .yyyy)
         XCTAssertTrue(resultYYYY.transfers.first?.destinationPath.contains("/2023/") ?? false)
         
         // Test YYYY/MM
-        let resultMM = try planner.plan(sourceRoot: sourceDir, destinationRoot: destDir, folderStructure: .yyyyMM)
+        let resultMM = try planOnSelectedPath(planner, sourceRoot: sourceDir, destinationRoot: destDir, folderStructure: .yyyyMM)
         XCTAssertTrue(resultMM.transfers.first?.destinationPath.contains("/2023/01/") ?? false)
         
         // Test Flat
-        let resultFlat = try planner.plan(sourceRoot: sourceDir, destinationRoot: destDir, folderStructure: .flat)
+        let resultFlat = try planOnSelectedPath(planner, sourceRoot: sourceDir, destinationRoot: destDir, folderStructure: .flat)
         XCTAssertFalse(resultFlat.transfers.first?.destinationPath.contains("/2023/") ?? true)
     }
 
@@ -98,8 +98,7 @@ final class DryRunPlannerExtraTests: XCTestCase {
 
         let planner = DryRunPlanner()
         let events = LockedEvents()
-        let result = try planner.plan(
-            sourceRoot: sourceDir,
+        let result = try planOnSelectedPath(planner, sourceRoot: sourceDir,
             destinationRoot: destDir,
             workerCount: 2,
             onEvent: { event in
@@ -132,7 +131,7 @@ final class DryRunPlannerExtraTests: XCTestCase {
         try Data("image".utf8).write(to: fileURL)
         
         let planner = DryRunPlanner()
-        let result = try planner.plan(sourceRoot: sourceDir.deletingLastPathComponent(), 
+        let result = try planOnSelectedPath(planner, sourceRoot: sourceDir.deletingLastPathComponent(),
                                       destinationRoot: destDir, 
                                       eventSuggestionMode: .suggest)
         
@@ -175,7 +174,7 @@ final class DryRunPlannerExtraTests: XCTestCase {
         database.close()
 
         let planner = DryRunPlanner()
-        let result = try planner.plan(sourceRoot: sourceDir, destinationRoot: destDir)
+        let result = try planOnSelectedPath(planner, sourceRoot: sourceDir, destinationRoot: destDir)
 
         // The source file must appear in the copy plan — the stale record
         // must not suppress it as already-in-destination.
@@ -190,7 +189,7 @@ final class DryRunPlannerExtraTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: temporaryDirectory) }
         
         let planner = DryRunPlanner()
-        let result = try planner.plan(sourceRoot: temporaryDirectory, destinationRoot: temporaryDirectory)
+        let result = try planOnSelectedPath(planner, sourceRoot: temporaryDirectory, destinationRoot: temporaryDirectory)
         XCTAssertEqual(result.transfers.count, 0)
     }
 
@@ -223,7 +222,7 @@ final class DryRunPlannerExtraTests: XCTestCase {
 
         let planner = DryRunPlanner()
         for result in [
-            try planner.plan(sourceRoot: stage, destinationRoot: dest),
+            try planOnSelectedPath(planner, sourceRoot: stage, destinationRoot: dest),
             try await planner.planAsync(sourceRoot: stage, destinationRoot: dest),
         ] {
             XCTAssertEqual(result.discoveredSourceCount, 1)
@@ -348,7 +347,7 @@ final class DryRunPlannerExtraTests: XCTestCase {
 
         let planner = DryRunPlanner()
         for result in [
-            try planner.plan(sourceRoot: source, destinationRoot: dest),
+            try planOnSelectedPath(planner, sourceRoot: source, destinationRoot: dest),
             try await planner.planAsync(sourceRoot: source, destinationRoot: dest),
         ] {
             XCTAssertEqual(result.copyPlan.sequenceState.primaryByDate["2024-05-01"], 2)
@@ -385,7 +384,7 @@ final class DryRunPlannerExtraTests: XCTestCase {
 
         let planner = DryRunPlanner()
         for result in [
-            try planner.plan(sourceRoot: source, destinationRoot: dest),
+            try planOnSelectedPath(planner, sourceRoot: source, destinationRoot: dest),
             try await planner.planAsync(sourceRoot: source, destinationRoot: dest),
         ] {
             let editedTransfer = try XCTUnwrap(result.transfers.first)
@@ -419,7 +418,7 @@ final class DryRunPlannerExtraTests: XCTestCase {
 
         let planner = DryRunPlanner()
         for result in [
-            try planner.plan(sourceRoot: source, destinationRoot: dest),
+            try planOnSelectedPath(planner, sourceRoot: source, destinationRoot: dest),
             try await planner.planAsync(sourceRoot: source, destinationRoot: dest),
         ] {
             XCTAssertEqual(result.transfers.count, 1)
@@ -447,3 +446,6 @@ private final class LockedEvents: @unchecked Sendable {
         lock.unlock()
     }
 }
+
+/// The same tests through the entry points the app uses (LivePathSupport.swift).
+final class DryRunPlannerExtraLivePathTests: DryRunPlannerExtraTests {}

@@ -4,7 +4,7 @@ import XCTest
 
 /// Runs the real plan, enqueue, TransferExecutor and RevertExecutor path with
 /// companion files, to show a companion is an ordinary copy job.
-final class CompanionTransferTests: CompanionFixtureTestCase {
+class CompanionTransferTests: CompanionFixtureTestCase {
     private struct Fixture {
         var owner: URL
         var companion: URL
@@ -23,7 +23,7 @@ final class CompanionTransferTests: CompanionFixtureTestCase {
     private func makeFixture() throws -> Fixture {
         let owner = try write("owner photo bytes", to: sourceRoot, "IMG_20260419_120000.jpg")
         let companion = try write("<x:xmpmeta>edits</x:xmpmeta>", to: sourceRoot, "IMG_20260419_120000.xmp")
-        let plan = try DryRunPlanner().plan(sourceRoot: sourceRoot, destinationRoot: destinationRoot)
+        let plan = try planOnSelectedPath(DryRunPlanner(), sourceRoot: sourceRoot, destinationRoot: destinationRoot)
         let ownerJob = try XCTUnwrap(plan.transfers.first { $0.sourcePath == owner.path })
         let companionJob = try XCTUnwrap(plan.transfers.first { $0.sourcePath == companion.path })
         XCTAssertEqual(plan.transfers.count, 2)
@@ -201,3 +201,6 @@ final class CompanionTransferTests: CompanionFixtureTestCase {
         )
     }
 }
+
+/// The same tests through the entry points the app uses (LivePathSupport.swift).
+final class CompanionTransferLivePathTests: CompanionTransferTests {}

@@ -230,19 +230,20 @@ final class VerifyAppStateTests: XCTestCase {
         XCTAssertNil(UserDefaults.standard.string(forKey: AppState.verifyLibraryUUIDKey))
     }
 
+    // Verify ships on, so only the DEBUG override can turn it off.
+    #if DEBUG
     func testScheduledTickDoesNothingWhenCapabilityOverriddenOff() async {
         let harness = AppStateHarness()
         harness.preferencesStore.verifyAutoCheckEnabled = true
         let appState = harness.makeAppState(performInitialBootstrap: false)
 
-        #if DEBUG
         GuardianVerifyCapability.isEnabledOverride = false
-        #endif
         XCTAssertFalse(appState.verifyScheduledChecksAllowed)
         let ran = await appState.runScheduledVerifyTick()
         XCTAssertFalse(ran)
         XCTAssertEqual(appState.verifyStore.phase, .noFolder)
     }
+    #endif
 
     func testScheduledTickDoesNothingWhenPreferenceOff() async {
         let harness = AppStateHarness()

@@ -40,13 +40,13 @@ struct AppCommands: Commands {
                 Task { await appState.chooseSourceFolder() }
             }
             .keyboardShortcut("o", modifiers: [.command])
-            .disabled(runSessionStore.isRunning || runSessionStore.isCancelling)
+            .disabled(!appState.canChangeSetup)
 
             Button("Choose Destination…") {
                 Task { await appState.chooseDestinationFolder() }
             }
             .keyboardShortcut("o", modifiers: [.command, .shift])
-            .disabled(runSessionStore.isRunning || runSessionStore.isCancelling)
+            .disabled(!appState.canChangeSetup)
 
             Divider()
 
@@ -54,7 +54,7 @@ struct AppCommands: Commands {
                 appState.refreshProfiles()
             }
             .keyboardShortcut("p", modifiers: [.command, .shift])
-            .disabled(runSessionStore.isRunning || runSessionStore.isCancelling)
+            .disabled(!appState.canChangeSetup)
         }
 
         CommandMenu("Organize") {
@@ -68,8 +68,8 @@ struct AppCommands: Commands {
                 Task { await appState.startPreview(fromSetup: fromSetup) }
             }
             .keyboardShortcut("r", modifiers: [.command])
-            .disabled(!isOrganizeSelected || runSessionStore.isRunning
-                || !(appState.organizeSubSelection == .setup ? appState.canStartSetupRun : appState.canStartRun))
+            .disabled(!isOrganizeSelected
+                || !(appState.organizeSubSelection == .setup ? appState.canPreviewFromSetup : appState.canPreview))
 
             Button(LocalizedStringKey(Self.startCopyingCommandTitle)) {
                 Task { await appState.startTransfer() }
@@ -82,7 +82,7 @@ struct AppCommands: Commands {
             Button("Stop") {
                 Self.stopOrganizeRun(for: appState)
             }
-            .disabled(!runSessionStore.isRunning || runSessionStore.isCancelling)
+            .disabled(!appState.canStopRun)
         }
 
         CommandGroup(replacing: .help) {

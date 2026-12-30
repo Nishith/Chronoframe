@@ -378,11 +378,8 @@ extension SidebarView {
     }
 
     /// A run is one copy, cleanup or layout change, so only its receipt counts.
-    /// Reports, logs and the database are not runs.
     static func runCount(in entries: [RunHistoryEntry]) -> Int {
-        entries.filter {
-            $0.kind == .auditReceipt || $0.kind == .dedupeAuditReceipt || $0.kind == .reorganizeAuditReceipt
-        }.count
+        entries.filter(\.kind.isRunReceipt).count
     }
 
     /// The catalog key under a run count.

@@ -348,6 +348,59 @@ final class SampleLibraryToolTests: XCTestCase {
         XCTAssertNil(album?["photoTakenTime"])
     }
 
+    // MARK: - Cameras and languages
+
+    /// Each brand writes its make and model its own way; the camera list shows one tidy name.
+    func testEveryCameraBrandIsReadUnderTheNameTheCameraListShows() throws {
+        try generate()
+        let reader = NativeMediaMetadataDateReader()
+        var names: Set<String> = []
+        for entry in SampleLibrarySpec.entries {
+            guard case let .picture(picture) = entry.content, picture.make != nil, picture.format == .jpeg else { continue }
+            names.insert(try XCTUnwrap(reader.photoMetadataResolvedDate(at: url(entry.path))?.cameraModel, entry.path))
+        }
+        XCTAssertEqual(names, [
+            "Apple iPhone 15", "Apple iPhone 12", "Canon EOS R6", "FUJIFILM X-T5", "Google Pixel 3", "LEICA Q2",
+            "NIKON Z 6", "SONY ILCE-7M4", "samsung SM-S918B",
+        ])
+    }
+
+    /// Takeout names its year folders in the account's language. None is offered as an event name,
+    /// and each sidecar still goes with its photo.
+    func testGermanAndEnglishTakeoutYearFoldersAreNeverEventNames() throws {
+        try generate()
+        let destination = container.appendingPathComponent("Organized", isDirectory: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        let result = try DryRunPlanner().plan(sourceRoot: root, destinationRoot: destination, eventSuggestionMode: .suggest)
+
+        let suggested = Set(result.previewReviewItems.compactMap { $0.eventSuggestion?.suggestedName })
+        XCTAssertTrue(suggested.contains("iPhone"), "no folder was offered at all: \(suggested)")
+        XCTAssertEqual(suggested.filter { $0.hasSuffix(" 2019") }, [])
+        for takeout in ["Takeout/Google Photos/Photos from 2019", "Takeout/Google Fotos/Fotos von 2019"] {
+            let sidecars = paths(with: .takeoutPair).filter { $0.hasPrefix(takeout) && $0.hasSuffix(".json") }
+            XCTAssertEqual(sidecars.count, 2, takeout)
+            for sidecar in sidecars {
+                XCTAssertTrue(
+                    result.companionOwners.keys.contains { relativePath($0) == sidecar }, "\(sidecar) goes with no photo"
+                )
+            }
+        }
+    }
+
+    /// The counts the walkthrough states (docs/REVIEWER_SAMPLE_LIBRARY.md, step 1).
+    func testPreviewCountsMatchTheWalkthrough() throws {
+        try generate()
+        let destination = container.appendingPathComponent("Organized", isDirectory: true)
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        let result = try DryRunPlanner().plan(sourceRoot: root, destinationRoot: destination)
+
+        XCTAssertEqual(SampleLibrarySpec.entries.count, 41)
+        XCTAssertEqual(result.previewReviewItems.count, 34, "photos")
+        XCTAssertEqual(result.companionOwners.count, 6, "sidecars")
+        XCTAssertEqual(result.copyJobs.count, 40, "files ready")
+        XCTAssertEqual(result.counts.duplicateCount, 3)
+    }
+
     // MARK: - Damage (step two)
 
     func testDamageChangesOneByteKeepsDatesAndRecordsItOutsideThePhotoSet() throws {

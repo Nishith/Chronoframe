@@ -1216,18 +1216,16 @@ struct DeduplicateView: View {
     }
 
     static func trashCommitMessage(byteCount: Int64, availableCapacity: Int64?) -> String {
-        let formatter = ByteCountFormatter()
-        formatter.countStyle = .file
         var parts = [
             String(localized: "Files will move to the macOS Trash.", bundle: .module),
             String(localized: "Storage is not reclaimed until Trash is emptied, and History cannot restore files after that.", bundle: .module)
         ]
         let largeSelectionThreshold: Int64 = 10 * 1_000_000_000
         if byteCount >= largeSelectionThreshold {
-            parts.append(String(localized: "This selection uses \(formatter.string(fromByteCount: byteCount)).", bundle: .module))
+            parts.append(String(localized: "This selection uses \(ByteSizeText.string(byteCount)).", bundle: .module))
         }
         if let availableCapacity, availableCapacity < 5 * 1_000_000_000 {
-            parts.append(String(localized: "This volume has only \(formatter.string(fromByteCount: availableCapacity)) available; moving files to Trash will not increase it.", bundle: .module))
+            parts.append(String(localized: "This volume has only \(ByteSizeText.string(availableCapacity)) available; moving files to Trash will not increase it.", bundle: .module))
         }
         return parts.joined(separator: " ")
     }
