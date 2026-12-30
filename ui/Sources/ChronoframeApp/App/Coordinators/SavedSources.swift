@@ -27,6 +27,8 @@ struct SavedSource: Equatable, Identifiable {
     var state: State
     /// Its folder was not on disk the last time its bookmark did not resolve.
     var wasMissing = false
+    /// Where it was saved before a look found it moved; nil once that is saved.
+    var followedFrom: String?
 
     var path: String { bookmark.path }
 

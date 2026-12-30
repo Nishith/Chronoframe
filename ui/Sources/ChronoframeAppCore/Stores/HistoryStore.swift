@@ -16,15 +16,22 @@ public final class HistoryStore: ObservableObject {
     /// published them, while the destination scope is still open. nil by default.
     public var onEntriesLoaded: (@MainActor ([RunHistoryEntry], String) async -> Void)?
     private var refreshGeneration = 0
-    private typealias ReadResult = (
-        entries: [RunHistoryEntry]?, errorMessage: String?, needsAccess: Bool, sources: [TransferredSourceRecord]
-    )
-    /// The read in progress for each folder. It holds that folder's lock.
-    private var readsInProgress: [String: Task<ReadResult, Never>] = [:]
+    /// The newest disk scan of each folder. The next one of the same folder waits
+    /// for it: both take the destination lock, so an overlapping one would be
+    /// refused while this one's result is already superseded, and neither would be
+    /// shown. A scan of another folder never waits for a slow drive.
+    private var lastScans: [String: Task<LoadOutcome, Never>] = [:]
     private var destinationScopeProvider: (@MainActor (String) -> SecurityScopedFolderAccess?)?
     private let indexer: any RunHistoryIndexing
     private let transferredSourcesLog: TransferredSourcesLog
     private let trashItem: (URL) throws -> Void
+
+    private struct LoadOutcome: Sendable {
+        var entries: [RunHistoryEntry]?
+        var errorMessage: String?
+        var needsAccess = false
+        var sources: [TransferredSourceRecord] = []
+    }
 
     public init(
         entries: [RunHistoryEntry] = [],
@@ -87,18 +94,16 @@ public final class HistoryStore: ObservableObject {
         guard !trimmed.isEmpty else { return }
         refreshGeneration += 1
         let generation = refreshGeneration
-        // A second read of this folder would fail on the first one's lock, and the first one's
-        // list is out of date by now. Another folder's read is never waited for.
-        if let earlier = readsInProgress[trimmed] {
-            _ = await earlier.value
-            guard destinationRoot == trimmed, generation == refreshGeneration else { return }
-        }
         let scope = destinationScopeProvider?(trimmed)
         defer { scope?.close() }
 
         let indexer = self.indexer
         let log = self.transferredSourcesLog
-        let read = Task.detached(priority: .userInitiated) { () -> ReadResult in
+        let previousScan = lastScans[trimmed]
+        let scan = Task.detached(priority: .userInitiated) { [weak self] () -> LoadOutcome in
+            _ = await previousScan?.value
+            // Superseded while it waited: a newer load reads the folder instead.
+            guard await self?.refreshGeneration == generation else { return LoadOutcome() }
             var entries: [RunHistoryEntry]?
             var errorMessage: String?
             var needsAccess = false
@@ -123,11 +128,11 @@ public final class HistoryStore: ObservableObject {
                 needsAccess = Self.isFolderAccessError(error)
             }
             let sources = log.load(destinationRoot: trimmed)
-            return (entries, errorMessage, needsAccess, sources)
+            return LoadOutcome(entries: entries, errorMessage: errorMessage, needsAccess: needsAccess, sources: sources)
         }
-        readsInProgress[trimmed] = read
-        let outcome = await read.value
-        if readsInProgress[trimmed] == read { readsInProgress[trimmed] = nil }
+        lastScans[trimmed] = scan
+        let outcome = await scan.value
+        if lastScans[trimmed] == scan { lastScans[trimmed] = nil }
 
         guard destinationRoot == trimmed, generation == refreshGeneration else { return }
 

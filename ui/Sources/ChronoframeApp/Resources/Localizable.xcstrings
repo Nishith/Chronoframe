@@ -35611,6 +35611,219 @@
           }
         }
       }
+    },
+    "Nothing was moved" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing was moved"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wurde nichts verschoben"
+          }
+        }
+      }
+    },
+    "Nothing was moved." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing was moved."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wurde nichts verschoben."
+          }
+        }
+      }
+    },
+    "Layout change undone" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Layout change undone"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Strukturänderung rückgängig gemacht"
+          }
+        }
+      }
+    },
+    "Layout change undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Layout change undone."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Strukturänderung rückgängig gemacht."
+          }
+        }
+      }
+    },
+    "Undo not finished. Some files were left where they are." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Undo not finished. Some files were left where they are."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rückgängigmachen nicht abgeschlossen. Einige Dateien wurden dort gelassen, wo sie sind."
+          }
+        }
+      }
+    },
+    "No files were moved back. They were changed or moved after the layout change, or it was already undone." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No files were moved back. They were changed or moved after the layout change, or it was already undone."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wurden keine Dateien zurückverschoben. Sie wurden nach der Strukturänderung geändert oder verschoben, oder die Änderung wurde bereits rückgängig gemacht."
+          }
+        }
+      }
+    },
+    "No files were moved into the new layout. See Problems for why." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No files were moved into the new layout. See Problems for why."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Es wurden keine Dateien in die neue Struktur verschoben. Den Grund findest du unter „Probleme“."
+          }
+        }
+      }
+    },
+    "1 file was moved back to where it was before the layout change." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 file was moved back to where it was before the layout change."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Datei wurde an den Ort zurückverschoben, an dem sie vor der Strukturänderung war."
+          }
+        }
+      }
+    },
+    "%@ files were moved back to where they were before the layout change." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ files were moved back to where they were before the layout change."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Dateien wurden an den Ort zurückverschoben, an dem sie vor der Strukturänderung waren."
+          }
+        }
+      }
+    },
+    "1 file could not be moved back and was left where it is." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 file could not be moved back and was left where it is."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 Datei konnte nicht zurückverschoben werden und wurde dort gelassen, wo sie ist."
+          }
+        }
+      }
+    },
+    "%@ files could not be moved back and were left where they are." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ files could not be moved back and were left where they are."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ Dateien konnten nicht zurückverschoben werden und wurden dort gelassen, wo sie sind."
+          }
+        }
+      }
+    },
+    "Apple Photos" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Photos"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Fotos"
+          }
+        }
+      }
+    },
+    "You made changes since this preview. Rebuild it so the copy matches them." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You made changes since this preview. Rebuild it so the copy matches them."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du hast seit dieser Vorschau etwas geändert. Erstelle sie neu, damit der Kopiervorgang deinen Änderungen entspricht."
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

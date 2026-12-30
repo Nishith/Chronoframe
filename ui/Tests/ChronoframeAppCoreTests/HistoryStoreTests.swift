@@ -60,6 +60,59 @@ final class HistoryStoreTests: XCTestCase {
         XCTAssertEqual(tracker.closeCount, 1)
     }
 
+    /// Both loads take the destination lock. The second used to be refused by the first, whose own
+    /// result was already superseded, so neither was shown.
+    func testAnOverlappingLoadStillShowsTheEntries() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let entry = RunHistoryEntry(kind: .runLog, title: "Run Log", path: root.appendingPathComponent("a.log").path, createdAt: .now)
+        let indexer = HeldHistoryIndexer(entries: [entry])
+        let store = HistoryStore(indexer: indexer)
+        store.setDestinationRoot(root.path)
+
+        let first = Task { await store.loadEntries() }
+        while !indexer.hasStarted { try await Task.sleep(for: .milliseconds(5)) }
+        // The first load holds the lock now. A second one starts, then a third.
+        let second = Task { await store.loadEntries() }
+        let third = Task { await store.loadEntries() }
+        try await Task.sleep(for: .milliseconds(100))
+        indexer.release()
+        await first.value
+        await second.value
+        await third.value
+
+        XCTAssertEqual(store.entries, [entry])
+        XCTAssertNil(store.lastRefreshError)
+        XCTAssertEqual(indexer.scanCount, 2, "the second load was superseded before it read anything")
+    }
+
+    /// A drive that doesn't answer must not hold up the folder chosen after it.
+    func testALoadOfAnotherFolderDoesNotWaitForASlowOne() async throws {
+        let parent = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let slow = parent.appendingPathComponent("slow"), other = parent.appendingPathComponent("other")
+        for folder in [slow, other] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let entry = RunHistoryEntry(kind: .runLog, title: "Run Log", path: other.appendingPathComponent("a.log").path, createdAt: .now)
+        let indexer = HeldHistoryIndexer(entries: [entry])
+        let store = HistoryStore(indexer: indexer)
+        store.setDestinationRoot(slow.path)
+        let first = Task { await store.loadEntries() }
+        while !indexer.hasStarted { try await Task.sleep(for: .milliseconds(5)) }
+
+        store.setDestinationRoot(other.path)
+        let second = Task { await store.loadEntries() }
+        for _ in 0..<400 where store.entries.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(store.entries, [entry], "shown while the first folder is still being read")
+
+        indexer.release()
+        await first.value
+        await second.value
+        XCTAssertEqual(store.entries, [entry])
+    }
+
     func testEntriesLoadedHookIsNotCalledWhenIndexingFails() async {
         let store = HistoryStore(indexer: MockRunHistoryIndexer(result: .failure(MockRunHistoryIndexer.Error.sample)))
         var callCount = 0
@@ -577,5 +630,25 @@ private struct MockRunHistoryIndexer: RunHistoryIndexing, @unchecked Sendable {
 
     func index(destinationRoot: String) throws -> [RunHistoryEntry] {
         try result.get()
+    }
+}
+
+/// Holds its first scan until `release()`, the way a slow drive would.
+private final class HeldHistoryIndexer: RunHistoryIndexing, @unchecked Sendable {
+    private let entries: [RunHistoryEntry]
+    private let gate = DispatchSemaphore(value: 0)
+    private let lock = NSLock()
+    private var scans = 0
+
+    init(entries: [RunHistoryEntry]) { self.entries = entries }
+
+    var scanCount: Int { lock.withLock { scans } }
+    var hasStarted: Bool { scanCount > 0 }
+    func release() { gate.signal() }
+
+    func index(destinationRoot: String) throws -> [RunHistoryEntry] {
+        let isFirst = lock.withLock { scans += 1; return scans == 1 }
+        if isFirst { gate.wait() }
+        return entries
     }
 }

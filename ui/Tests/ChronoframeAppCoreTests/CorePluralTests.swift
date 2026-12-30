@@ -102,6 +102,17 @@ final class CorePluralTests: XCTestCase {
         XCTAssertTrue(CorePlurals.importProgressNotSaved(completed: 0, total: 1, bundle: de).contains("0 von 1 Objekt ist bereit und wurde aufbewahrt."))
     }
 
+    func testFilesLeftOutOfACopyBecauseTheyCouldNotBeRead() {
+        XCTAssertEqual(
+            CorePlurals.unreadableFilesNotCopied(1),
+            "Chronoframe could not read 1 source file, so it was not copied. Originals were left untouched; check file access and try again."
+        )
+        XCTAssertEqual(
+            CorePlurals.unreadableFilesNotCopied(3),
+            "Chronoframe could not read 3 source files, so they were not copied. Originals were left untouched; check file access and try again."
+        )
+    }
+
     func testTransferFailureVerbFollowsTheSkippedCount() {
         XCTAssertEqual(
             CorePlurals.transferDidNotFinish(failed: 2, skipped: 1),

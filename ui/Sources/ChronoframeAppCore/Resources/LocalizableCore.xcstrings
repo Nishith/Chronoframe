@@ -7693,6 +7693,74 @@
           }
         }
       }
+    },
+    "Chronoframe could not read 1 source file, so it was not copied. Originals were left untouched; check file access and try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe could not read 1 source file, so it was not copied. Originals were left untouched; check file access and try again."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe konnte 1 Quelldatei nicht lesen. Deshalb wurde sie nicht kopiert. Die Originale blieben unangetastet. Prüfe den Dateizugriff und versuche es erneut."
+          }
+        }
+      }
+    },
+    "Chronoframe could not read %lld source files, so they were not copied. Originals were left untouched; check file access and try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe could not read %lld source files, so they were not copied. Originals were left untouched; check file access and try again."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe konnte %lld Quelldateien nicht lesen. Deshalb wurden sie nicht kopiert. Die Originale blieben unangetastet. Prüfe den Dateizugriff und versuche es erneut."
+          }
+        }
+      }
+    },
+    "Chronoframe could not read this file, so it was not copied. Your original was left untouched. File: %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe could not read this file, so it was not copied. Your original was left untouched. File: %@."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chronoframe konnte diese Datei nicht lesen. Deshalb wurde sie nicht kopiert. Dein Original blieb unangetastet. Datei: %@."
+          }
+        }
+      }
+    },
+    "This file changed after the preview, so it was not copied. Your original was left untouched. Preview again to copy it. File: %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This file changed after the preview, so it was not copied. Your original was left untouched. Preview again to copy it. File: %@."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Datei wurde nach der Vorschau geändert. Deshalb wurde sie nicht kopiert. Dein Original blieb unangetastet. Erstelle die Vorschau erneut, um sie zu kopieren. Datei: %@."
+          }
+        }
+      }
     }
   }
 }

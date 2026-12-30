@@ -162,12 +162,12 @@ final class RunPreviewHeadlineTests: XCTestCase {
         let value = headline(planned: 42, keys: ["2009-03"], stale: true)
         XCTAssertEqual(
             value.sentence,
-            "You changed some dates. Rebuild the preview so the copy matches your changes."
+            "You made changes since this preview. Rebuild it so the copy matches them."
         )
         // Stale wins over the nothing-to-copy sentence too.
         XCTAssertEqual(
             headline(planned: 0, stale: true).sentence,
-            "You changed some dates. Rebuild the preview so the copy matches your changes."
+            "You made changes since this preview. Rebuild it so the copy matches them."
         )
     }
 

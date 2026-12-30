@@ -885,6 +885,40 @@ class SwiftGuardianVerifyEngineTests: XCTestCase {
         XCTAssertEqual(try loadManifest()["a.jpg"]?.trustState, .changedPendingReview)
     }
 
+    /// The chosen folder can be a link, or lie below one. The link chosen is followed; a link
+    /// inside the folder is not.
+    // AGENTS-INVARIANT: 15
+    // AGENTS-INVARIANT: 33
+    func testAFolderReachedThroughALinkIsChecked() async throws {
+        try standardLibrary()
+        let elsewhere = rootURL.appendingPathComponent("elsewhere", isDirectory: true)
+        try writeFile("outside.jpg", "outside-bytes", in: elsewhere)
+        try FileManager.default.createSymbolicLink(
+            at: libraryURL.appendingPathComponent("linked"), withDestinationURL: elsewhere
+        )
+        let link = rootURL.appendingPathComponent("library-link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: libraryURL)
+        let parentLink = rootURL.appendingPathComponent("root-link")
+        try FileManager.default.createSymbolicLink(at: parentLink, withDestinationURL: rootURL)
+        let untouched = try FileManager.default.subpathsOfDirectory(atPath: libraryURL.path).sorted()
+
+        for chosen in [link, parentLink.appendingPathComponent("library", isDirectory: true)] {
+            let outcome = try await engine.verify(libraryURL: chosen, libraryIdentity: identity, isCancelled: { false })
+            XCTAssertFalse(outcome.report.partialScan, chosen.path)
+            XCTAssertEqual(
+                Set(outcome.report.findings.map(\.relativePath)), ["a.jpg", "b.jpg", "sub/c.jpg"], chosen.path
+            )
+        }
+
+        // Tracked through the link, it is the same folder without it.
+        let viaLink = try await engine.verify(libraryURL: link, libraryIdentity: identity, isCancelled: { false })
+        _ = try await engine.startTracking(libraryURL: link, outcome: viaLink, libraryIdentity: identity)
+        let direct = try await verify()
+        XCTAssertEqual(direct.baseline.startTrackingPaths, [])
+        XCTAssertEqual(direct.rows.map(\.relativePath), [])
+        XCTAssertEqual(try FileManager.default.subpathsOfDirectory(atPath: libraryURL.path).sorted(), untouched)
+    }
+
     func testCancelledVerifyWritesNothing() async throws {
         try standardLibrary()
         do {

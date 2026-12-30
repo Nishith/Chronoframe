@@ -103,6 +103,10 @@ public final class RunSessionStore: ObservableObject {
     /// confirmed free test batch. The Run screen needs it to tell a batch that
     /// reduced to nothing apart from a library that is genuinely up to date.
     public var runUsedFreeTestBatch: Bool { currentRunUsedFreeTestBatch }
+
+    /// The run puts back an earlier layout change. It shares its mode and final
+    /// status with the change itself, so only this tells the two apart.
+    public private(set) var runUndoesLayoutChange = false
     /// Scope of the run currently streaming, carried into its completion
     /// record so consumers acknowledge only what the run could have handled.
     ///
@@ -336,6 +340,8 @@ public final class RunSessionStore: ObservableObject {
         }
         resetSessionState(mode: .revert)
         self.securityScope = securityScope
+        // Kept for a refusal: the Run screen still says which folder it was.
+        requestedConfiguration = RunConfiguration(mode: .revert, sourcePath: "", destinationPath: destinationRoot)
         do {
             try UndoDestinationUnreachableError.check(destinationRoot: destinationRoot, operation: .removeCopies)
             let root = URL(fileURLWithPath: destinationRoot, isDirectory: true)
@@ -455,6 +461,7 @@ public final class RunSessionStore: ObservableObject {
         resetSessionState(mode: .reorganize)
         self.securityScope = securityScope
         requestedConfiguration = RunConfiguration(mode: .reorganize, sourcePath: "", destinationPath: destinationRoot)
+        runUndoesLayoutChange = true
         do {
             try UndoDestinationUnreachableError.check(destinationRoot: destinationRoot, operation: .undoLayoutChange)
             let root = URL(fileURLWithPath: destinationRoot, isDirectory: true)
@@ -686,6 +693,7 @@ public final class RunSessionStore: ObservableObject {
         currentMode = mode
         previewBeforeCopyRequest = nil
         currentRunUsedFreeTestBatch = false
+        runUndoesLayoutChange = false
         currentRunBatchSourcePaths = nil
         currentRunResumedPendingJobs = false
         currentPhase = nil

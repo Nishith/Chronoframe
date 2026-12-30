@@ -57,6 +57,11 @@ final class SourceDisconnectMessagingTests: XCTestCase {
             SwiftOrganizerEngine.copyFailureMessage(for: counted, resumed: true),
             CorePlurals.transferDidNotFinish(failed: 2, skipped: 1, resumed: true)
         )
+        XCTAssertEqual(
+            SwiftOrganizerEngine.copyFailureMessage(for: counted, unreadable: 3, resumed: false),
+            CorePlurals.transferDidNotFinish(failed: 2, skipped: 4),
+            "files that could not be read at planning time were skipped too"
+        )
     }
 
     func testSummaryStopReasonSurvivesCodingAndOlderSummariesStillDecode() throws {

@@ -3,6 +3,21 @@ import Foundation
 import ChronoframeAppCore
 #endif
 
+/// A saved folder that was moved or renamed in Finder. Its bookmark follows it,
+/// and the person is told once, when the new place is saved.
+struct FollowedFolder: Equatable {
+    let from: String
+    let to: String
+
+    var message: String {
+        AppLocalization.format(
+            "“%@” was moved or renamed and is now at %@. Chronoframe is using it there.",
+            URL(fileURLWithPath: from).lastPathComponent,
+            to
+        )
+    }
+}
+
 @MainActor
 final class BookmarkPathResolver {
     private let preferencesStore: PreferencesStore
@@ -35,6 +50,48 @@ final class BookmarkPathResolver {
         let paths = trashedFolderPaths
         trashedFolderPaths = []
         return paths
+    }
+
+    /// Followed folders not yet announced (chronoframe-planning#170).
+    private var followedFolders: [FollowedFolder] = []
+    /// Called when one is added.
+    var onFollowedFolder: (() -> Void)?
+
+    func takeFollowedFolders() -> [FollowedFolder] {
+        let folders = followedFolders
+        followedFolders = []
+        return folders
+    }
+
+    /// Records a saved folder now found at another place. The caller saves the new
+    /// place, or it would be announced again. False when it is where it was.
+    @discardableResult
+    func noteIfFollowed(from path: String, to newPath: String) -> Bool {
+        guard !path.isEmpty, !DeduplicateRecentFolderBookmarks.isSameLocation(path, newPath) else { return false }
+        let folder = FollowedFolder(from: path, to: newPath)
+        // One folder can be saved in several places.
+        if !followedFolders.contains(folder) {
+            followedFolders.append(folder)
+            onFollowedFolder?()
+        }
+        return true
+    }
+
+    /// `noteIfFollowed(from:to:)` for a bookmark, returning the one to save. `shownPath` is
+    /// where the person last saw the folder: opening it during a session can already have
+    /// refreshed the bookmark's own path.
+    func followed(
+        _ resolved: ResolvedFolderBookmark, savedAt bookmark: FolderBookmark, shownPath: String = ""
+    ) -> FolderBookmark? {
+        let path = resolved.url.path
+        if noteIfFollowed(from: bookmark.path, to: path) {
+            return FolderBookmark(key: bookmark.key, path: path, data: resolved.refreshedBookmark?.data ?? bookmark.data)
+        }
+        // Still there: another folder than this bookmark's, so not a move.
+        if !FileManager.default.fileExists(atPath: shownPath) {
+            noteIfFollowed(from: shownPath, to: path)
+        }
+        return resolved.refreshedBookmark
     }
 
     private enum BookmarkResolution {
@@ -264,8 +321,9 @@ final class BookmarkPathResolver {
             return .movedToTrash
         }
 
-        if let refreshedBookmark = resolvedBookmark.refreshedBookmark {
-            preferencesStore.storeBookmark(refreshedBookmark)
+        let shownPath = role == .destination && profileName == nil ? preferencesStore.lastManualDestinationPath : ""
+        if let current = followed(resolvedBookmark, savedAt: bookmark, shownPath: shownPath) {
+            preferencesStore.storeBookmark(current)
         }
 
         return .resolved(resolvedBookmark.url)

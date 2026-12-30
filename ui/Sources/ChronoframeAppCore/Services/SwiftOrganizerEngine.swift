@@ -1184,7 +1184,9 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
                     ),
                     artifacts: summaryArtifacts,
                     failureMessage: completedStatus == .failed
-                        ? Self.copyFailureMessage(for: executionResult, resumed: false)
+                        ? Self.copyFailureMessage(
+                            for: executionResult, unreadable: result.counts.hashErrorCount, resumed: false
+                        )
                         : nil,
                     // Only report retained batch paths on an actual finish:
                     // `retainedBatchSourcePaths` is the set the re-plan
@@ -1565,6 +1567,11 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
         for warning in result.warningMessages {
             continuation.yield(.issue(RunIssue(severity: .warning, message: warning)))
         }
+        // Listed by name: the count alone leaves Problems with nothing to show.
+        for item in result.previewReviewItems where item.status == .hashError {
+            let message = TransferExecutor.unreadableSourceMessage(path: item.sourcePath)
+            continuation.yield(.issue(RunIssue(severity: .error, message: message)))
+        }
         for companion in result.copyPlan.warnedCompanions {
             continuation.yield(.issue(RunIssue(severity: .warning, message: unresolvedCompanionMessage(companion))))
         }
@@ -1573,20 +1580,27 @@ public final class SwiftOrganizerEngine: OrganizerEngine {
 
     /// The summary's one-line reason when a copy didn't finish. A source that
     /// disconnected gets its own message (#80): the failure and skip counts
-    /// say nothing useful there ("0 failed and 0 were skipped").
+    /// say nothing useful there ("0 failed and 0 were skipped"). `unreadable`
+    /// counts the files left out of the plan because they couldn't be read.
     nonisolated static func copyFailureMessage(
         for executionResult: TransferExecutionResult,
         failed: Int? = nil,
         skipped: Int? = nil,
+        unreadable: Int = 0,
         resumed: Bool,
         bundle: Bundle = .module
     ) -> String {
         if executionResult.stopReason == .sourceUnreachable {
             return CoreL10n.text("Chronoframe stopped copying because it can't reach the source folder. Reconnect the NAS or drive, then preview again to copy the rest. Copies made so far are kept, and your originals were left untouched.", bundle: bundle)
         }
+        let failed = failed ?? executionResult.failedCount
+        let skipped = skipped ?? executionResult.skippedCount
+        if failed == 0, skipped == 0, unreadable > 0 {
+            return CorePlurals.unreadableFilesNotCopied(unreadable, bundle: bundle)
+        }
         return CorePlurals.transferDidNotFinish(
-            failed: failed ?? executionResult.failedCount,
-            skipped: skipped ?? executionResult.skippedCount,
+            failed: failed,
+            skipped: skipped + unreadable,
             resumed: resumed,
             bundle: bundle
         )
