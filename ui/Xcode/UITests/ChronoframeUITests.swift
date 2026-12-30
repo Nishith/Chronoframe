@@ -1860,7 +1860,9 @@ final class ChronoframeUITests: XCTestCase {
             return element(identifier: "batchClockSheet", in: app).waitForExistence(timeout: 5)
                 && button(identifier: "batchClockApply", in: app).waitForExistence(timeout: 5)
         case .cameraClockSheet:
-            let reviewTab = app.radioButtons.matching(NSPredicate(format: "label BEGINSWITH %@", "Review (")).firstMatch
+            // All four photos in this journey fixture have valid dates, so the tab reads "Review"
+            // (no attention count) once the preview finishes.
+            let reviewTab = app.radioButtons.matching(NSPredicate(format: "label BEGINSWITH %@", "Review")).firstMatch
             guard reviewTab.waitForExistence(timeout: 15) else { return false }
             reviewTab.click()
             let fixClock = button(identifier: "previewReviewFixClock", in: app)
