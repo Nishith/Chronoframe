@@ -115,7 +115,7 @@ If the app or Mac stopped unexpectedly, reconnect the destination drive before r
 **Solution:**
 - Reconnect the share in Finder (**Go** → **Connect to Server**), or plug the drive back in
 - Preview again, then copy. Files that were already copied show as already there and aren't copied twice
-- If a file is unreadable but the folder is still there, Chronoframe skips just that file, lists it under **Problems** and keeps going. Five unreadable files in a row stop the copy, because that usually means the drive is failing. This message only appears when the folder itself can't be reached
+- If a file is unreadable but the folder is still there, Chronoframe skips just that file, lists it under **Problems** and keeps going. Files the preview couldn't read are left out from the start and never stop the copy. If five files in a row become unreadable after the preview, the copy stops, because that usually means the drive is failing. This message only appears when the folder itself can't be reached
 
 ### "Another Chronoframe operation is already using this destination"
 
