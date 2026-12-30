@@ -115,7 +115,7 @@ If the app or Mac stopped unexpectedly, reconnect the destination drive before r
 **Solution:**
 - Reconnect the share in Finder (**Go** → **Connect to Server**), or plug the drive back in
 - Preview again, then copy. Files that were already copied show as already there and aren't copied twice
-- If one file is unreadable but the folder is still there, Chronoframe skips just that file and keeps going. This message only appears when the folder itself can't be reached
+- If a file is unreadable but the folder is still there, Chronoframe skips just that file, lists it under **Problems** and keeps going. Five unreadable files in a row stop the copy, because that usually means the drive is failing. This message only appears when the folder itself can't be reached
 
 ### "Another Chronoframe operation is already using this destination"
 
@@ -516,6 +516,16 @@ The NAS Library workspace isn't available in release builds yet. The copy rules,
 - Choose a destination folder that is not inside any folder you are organizing, and that does not contain one
 - Or remove the overlapping folder from the **Folders to organize** list
 - Your original folders were not changed
+
+### "…was moved or renamed and is now at…"
+
+**Message:** "“*name*” was moved or renamed and is now at *folder*. Chronoframe is using it there."
+
+**Problem:** A folder you chose earlier was renamed or moved on the same drive. Chronoframe followed it and says so once. This covers the folders you are organizing, the destination, the Deduplicate folder, the folder Verify checks and watched folders.
+
+**Solution:**
+- Nothing is needed if that is the folder you want
+- Otherwise choose another folder where you set it
 
 ### External drive isn't showing up
 

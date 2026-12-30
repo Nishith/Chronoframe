@@ -233,7 +233,7 @@ A: No. Chronoframe keeps every item that finished preparing, and **Resume Import
 
 **Q: Chronoframe is asking for permission to access a folder. Why?**
 
-A: Chronoframe runs in the macOS App Sandbox, so it can open only the folders you choose in the folder picker, plus your Photos library if you allow it. It remembers that access. If a folder was moved or its drive was reconnected, macOS may need you to choose it again.
+A: Chronoframe runs in the macOS App Sandbox, so it can open only the folders you choose in the folder picker, plus your Photos library if you allow it. It remembers that access. If you rename or move a folder on the same drive, Chronoframe follows it and tells you once where it is now. A folder you copied to another drive is a different folder, so choose it again. macOS can also ask you to choose a folder again after its drive was reconnected.
 
 **Q: The app says "Permission Denied" for some files.**
 
