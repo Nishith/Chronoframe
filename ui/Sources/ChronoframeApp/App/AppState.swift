@@ -2202,7 +2202,9 @@ final class AppState: ObservableObject {
     /// filesystem work. UI-test scenarios seed the store directly and
     /// must not have it replaced by the real (empty) registry.
     func startWatchingSources() async {
+        #if CHRONOFRAME_UI_FIXTURES
         guard ProcessInfo.processInfo.environment["CHRONOFRAME_UI_TEST_SCENARIO"] == nil else { return }
+        #endif
         await sourceWatchCoordinator.start()
     }
 
@@ -2516,7 +2518,11 @@ final class MenuBarStatusManager: NSObject {
 
     func setup() {
         // Skip setup when running unit tests or UI tests to avoid WindowServer/MenuBar hangs in CI
-        if NSClassFromString("XCTestCase") != nil || ProcessInfo.processInfo.environment["CHRONOFRAME_UI_TEST_SCENARIO"] != nil {
+        var skip = NSClassFromString("XCTestCase") != nil
+        #if CHRONOFRAME_UI_FIXTURES
+        skip = skip || ProcessInfo.processInfo.environment["CHRONOFRAME_UI_TEST_SCENARIO"] != nil
+        #endif
+        if skip {
             return
         }
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)

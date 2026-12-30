@@ -1971,6 +1971,15 @@ final class RunSessionStoreTests: XCTestCase {
         XCTAssertNil(store.prompt)
         XCTAssertTrue(scopeClosed, "Security scope must close on failure")
     }
+
+    /// `requestNotificationPermission` must be `nonisolated` so its completion handler does not
+    /// inherit `@MainActor` isolation on Swift 6.1 (macOS 15 SDK), where `UNUserNotificationCenter`
+    /// invokes it on a background queue and would otherwise trap with `EXC_BREAKPOINT`.
+    func testRequestNotificationPermissionIsCallableOffMainActor() async {
+        await Task.detached {
+            RunSessionStore.requestNotificationPermission()
+        }.value
+    }
 }
 
 /// Reference holder so a `@MainActor` preflight hook can record an observation

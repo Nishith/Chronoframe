@@ -229,7 +229,9 @@ extension AppState {
     /// was closed), one each time the app becomes active, and one every hour while it
     /// runs. Called from the post-launch async hook, never from init.
     func startVerifySchedule() async {
+        #if CHRONOFRAME_UI_FIXTURES
         guard ProcessInfo.processInfo.environment["CHRONOFRAME_UI_TEST_SCENARIO"] == nil else { return }
+        #endif
         guard verifyTickTask == nil else { return }
         verifyActiveObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didBecomeActiveNotification,

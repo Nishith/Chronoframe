@@ -38,6 +38,8 @@ public enum SavedFolderCondition: Equatable, Sendable {
         public var volumeIsMounted: Bool
         /// Whether the saved path goes through a symbolic link.
         public var savedPathHasLink: Bool
+        /// Where the link leads when `savedPathHasLink` is true; nil falls back to `resolvedPath ?? savedPath`.
+        public var resolvedLinkTarget: String?
         /// Whether the saved path and the resolved one name the same place, links followed.
         public var isSamePlace: Bool
         public var overlapsDestination: Bool
@@ -51,6 +53,7 @@ public enum SavedFolderCondition: Equatable, Sendable {
             isFolder: Bool = true,
             volumeIsMounted: Bool = true,
             savedPathHasLink: Bool = false,
+            resolvedLinkTarget: String? = nil,
             isSamePlace: Bool = true,
             overlapsDestination: Bool = false,
             scopeStarted: Bool? = nil
@@ -61,6 +64,7 @@ public enum SavedFolderCondition: Equatable, Sendable {
             self.isFolder = isFolder
             self.volumeIsMounted = volumeIsMounted
             self.savedPathHasLink = savedPathHasLink
+            self.resolvedLinkTarget = resolvedLinkTarget
             self.isSamePlace = isSamePlace
             self.overlapsDestination = overlapsDestination
             self.scopeStarted = scopeStarted
@@ -76,13 +80,17 @@ public enum SavedFolderCondition: Equatable, Sendable {
         ) -> Observation {
             let path = resolvedPath ?? savedPath
             let destination = destinationPath?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let rawPresence = presenceChecker.presence(at: path)
+            let (presence, isFolder) = targetState(at: path, rawPresence: rawPresence)
+            let link = hasLink(savedPath)
             return Observation(
                 savedPath: savedPath,
                 resolvedPath: resolvedPath,
-                presence: presenceChecker.presence(at: path),
-                isFolder: !isSomethingElse(path),
+                presence: presence,
+                isFolder: isFolder,
                 volumeIsMounted: volumeRoot(of: path).map { presenceChecker.presence(at: $0) != .missing } ?? true,
-                savedPathHasLink: hasLink(savedPath),
+                savedPathHasLink: link,
+                resolvedLinkTarget: link ? URL(fileURLWithPath: path).resolvingSymlinksInPath().path : nil,
                 isSamePlace: canonical(savedPath) == canonical(path),
                 overlapsDestination: !destination.isEmpty
                     && SourceDestinationDisjointness.conflict(sourcePath: path, destinationPath: destination) != nil,
@@ -97,10 +105,25 @@ public enum SavedFolderCondition: Equatable, Sendable {
             return "/Volumes/" + parts[2]
         }
 
-        /// Whether something that isn't a folder, links followed, is at `path`.
-        private static func isSomethingElse(_ path: String) -> Bool {
-            var isDirectory: ObjCBool = false
-            return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && !isDirectory.boolValue
+        /// Resolves the target at `path` (following symlinks) when `lstat` saw an entry, so a
+        /// dangling symlink is `.missing` and an inaccessible symlink target stays `.inaccessible`.
+        private static func targetState(
+            at path: String,
+            rawPresence: FilesystemPresence
+        ) -> (presence: FilesystemPresence, isFolder: Bool) {
+            guard rawPresence == .exists else {
+                return (rawPresence, true)
+            }
+            var st = stat()
+            if stat(path, &st) == 0 {
+                return (.exists, (st.st_mode & S_IFMT) == S_IFDIR)
+            }
+            switch errno {
+            case ENOENT, ENOTDIR:
+                return (.missing, false)
+            default:
+                return (.inaccessible, true)
+            }
         }
 
         private static func canonical(_ path: String) -> String {
@@ -110,7 +133,8 @@ public enum SavedFolderCondition: Equatable, Sendable {
 
         private static func hasLink(_ path: String) -> Bool {
             let url = URL(fileURLWithPath: path).standardizedFileURL
-            return url.resolvingSymlinksInPath().path != url.path
+            return url.resolvingSymlinksInPath().standardizedFileURL.path.precomposedStringWithCanonicalMapping
+                != url.path.precomposedStringWithCanonicalMapping
         }
     }
 
@@ -133,7 +157,7 @@ public enum SavedFolderCondition: Equatable, Sendable {
         } else if !observation.isSamePlace {
             self = .moved(to: path)
         } else if observation.savedPathHasLink {
-            self = .reachedThroughLink(target: URL(fileURLWithPath: path).resolvingSymlinksInPath().path)
+            self = .reachedThroughLink(target: observation.resolvedLinkTarget ?? path)
         } else if observation.scopeStarted == false {
             self = .noSecurityScope
         } else {
