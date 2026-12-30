@@ -35,6 +35,7 @@ final class SourceWatchCoordinator {
     private let startImportPreview: @MainActor (WatchedImportContext) async -> Void
     private let invalidateImportContext: @MainActor () -> Void
     private let reportTransientError: @MainActor (String) -> Void
+    private let noteFollowedFolder: @MainActor (_ from: String, _ to: String) -> Void
     private let workspaceNotificationCenter: NotificationCenter
 
     /// Per-source runtime state. `revision` invalidates in-flight work
@@ -85,6 +86,7 @@ final class SourceWatchCoordinator {
         startImportPreview: @escaping @MainActor (WatchedImportContext) async -> Void = { _ in },
         invalidateImportContext: @escaping @MainActor () -> Void = {},
         reportTransientError: @escaping @MainActor (String) -> Void = { _ in },
+        noteFollowedFolder: @escaping @MainActor (_ from: String, _ to: String) -> Void = { _, _ in },
         workspaceNotificationCenter: NotificationCenter = NSWorkspace.shared.notificationCenter
     ) {
         self.store = store
@@ -102,6 +104,7 @@ final class SourceWatchCoordinator {
         self.startImportPreview = startImportPreview
         self.invalidateImportContext = invalidateImportContext
         self.reportTransientError = reportTransientError
+        self.noteFollowedFolder = noteFollowedFolder
         self.workspaceNotificationCenter = workspaceNotificationCenter
     }
 
@@ -341,6 +344,7 @@ final class SourceWatchCoordinator {
             var updatedSource = state.source
             updatedSource.path = rootPath
             store.updateSource(updatedSource)
+            noteFollowedFolder(state.source.path, rootPath)
         }
 
         let monitor = makeMonitor(rootPath)

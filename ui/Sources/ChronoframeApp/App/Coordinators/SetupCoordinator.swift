@@ -458,7 +458,7 @@ final class SetupCoordinator {
         for gone in sources where !settled.contains(where: { $0.path == gone.path }) {
             bookmarkPathResolver.forgetTrashed(path: gone.path)
         }
-        sources = records.save(settled)
+        sources = records.save(announcingFollowed(settled))
         retainSourceAccess()
         return true
     }
@@ -483,7 +483,7 @@ final class SetupCoordinator {
         if Self.savedContent(settled) == before {
             sources = settled
         } else {
-            sources = records.save(settled)
+            sources = records.save(announcingFollowed(settled))
         }
         retainSourceAccess()
     }
@@ -563,8 +563,22 @@ final class SetupCoordinator {
             path: url.resolvingSymlinksInPath().standardizedFileURL.path,
             data: resolved.refreshedBookmark?.data ?? source.bookmark.data
         )
+        next.followedFrom = source.path
         next.state = .listed(url, isFile: false)
         return next
+    }
+
+    /// Says which listed folders are being saved at a new place. One that can't be
+    /// used there has its own message.
+    private func announcingFollowed(_ next: [SavedSource]) -> [SavedSource] {
+        next.map { source in
+            var source = source
+            if let from = source.followedFrom, source.listedURL != nil {
+                bookmarkPathResolver.noteIfFollowed(from: from, to: source.path)
+            }
+            source.followedFrom = nil
+            return source
+        }
     }
 
     /// Decides which of the folders that are there may run together, by the

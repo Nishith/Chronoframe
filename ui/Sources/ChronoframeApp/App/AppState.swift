@@ -109,7 +109,7 @@ final class AppState: ObservableObject {
     var verifyActiveObserver: NSObjectProtocol?
     var verifyTickTask: Task<Void, Never>?
     private var lastObservedEntitlement: EntitlementState?
-    private lazy var bookmarkPathResolver = BookmarkPathResolver(
+    private(set) lazy var bookmarkPathResolver = BookmarkPathResolver(
         preferencesStore: preferencesStore,
         folderAccessService: folderAccessService
     )
@@ -165,8 +165,15 @@ final class AppState: ObservableObject {
         cleanupPhotosStaging: { [weak self] context in
             guard let self else { return }
             let scope = self.photosImportSecurityScope(for: context)
-            defer { scope?.close() }
-            self.photosImportStore.cleanupStaging(for: context)
+            guard self.photosImportStore.cleanupStaging(for: context) == .undetermined else {
+                scope?.close()
+                return
+            }
+            // The folder access stays open for the later looks.
+            Task { @MainActor [photosImportStore] in
+                await photosImportStore.retryCleanupStaging(for: context)
+                scope?.close()
+            }
         },
         reportTransientError: { [weak self] message in
             self?.transientErrorMessage = message
@@ -200,6 +207,9 @@ final class AppState: ObservableObject {
         let reportTransientError: @MainActor (String) -> Void = { [weak self] message in
             self?.transientErrorMessage = message
         }
+        let noteFollowedFolder: @MainActor (String, String) -> Void = { [weak self] from, to in
+            self?.bookmarkPathResolver.noteIfFollowed(from: from, to: to)
+        }
 
         return SourceWatchCoordinator(
             store: watchedSourcesStore,
@@ -212,7 +222,8 @@ final class AppState: ObservableObject {
             activeDestinationBookmarkKeys: activeDestinationBookmarkKeys,
             startImportPreview: startImportPreview,
             invalidateImportContext: invalidateImportContext,
-            reportTransientError: reportTransientError
+            reportTransientError: reportTransientError,
+            noteFollowedFolder: noteFollowedFolder
         )
     }
     private lazy var historyCoordinator = HistoryCoordinator(
@@ -495,8 +506,14 @@ final class AppState: ObservableObject {
             restoreDeduplicateDestinationBookmark()
             restoreVerifyFolder(mounting: .never)
             reportTrashedFolders()
+            reportFollowedFolders()
             recoverInterruptedMutationsAfterBootstrap()
             self.photosImportStore.refreshResumableImport(destination: currentDestinationCapture())
+        }
+        // After launch, one move can be found in the middle of a change that sets its own
+        // message, so it is reported once that is done.
+        bookmarkPathResolver.onFollowedFolder = { [weak self] in
+            Task { @MainActor in self?.reportFollowedFolders() }
         }
         self.menuBarManager = MenuBarStatusManager(appState: self)
     }
@@ -512,10 +529,18 @@ final class AppState: ObservableObject {
         let messages = bookmarkPathResolver.takeTrashedFolderPaths().map { path in
             UnreachableSourceText.trashedMessage(path: path, isListed: listed.contains(path))
         }
-        if !messages.isEmpty {
-            // Keeps what launch already said, such as an overlapping folder.
-            transientErrorMessage = ([transientErrorMessage].compactMap { $0 } + messages).joined(separator: "\n")
-        }
+        addTransientMessages(messages)
+    }
+
+    /// Says where each moved or renamed folder is now (chronoframe-planning#170).
+    private func reportFollowedFolders() {
+        addTransientMessages(bookmarkPathResolver.takeFollowedFolders().map(\.message))
+    }
+
+    /// Keeps what was already said, such as an overlapping folder.
+    private func addTransientMessages(_ messages: [String]) {
+        guard !messages.isEmpty else { return }
+        transientErrorMessage = ([transientErrorMessage].compactMap { $0 } + messages).joined(separator: "\n")
     }
 
     private func recoverInterruptedMutationsAfterBootstrap() {
@@ -1459,11 +1484,7 @@ final class AppState: ObservableObject {
             resetDeduplicate()
             refreshDeduplicateFolderRules()
             if wasMoved {
-                transientErrorMessage = AppLocalization.format(
-                    "“%@” was moved or renamed and is now at %@. Chronoframe is using it there.",
-                    URL(fileURLWithPath: path).lastPathComponent,
-                    url.path
-                )
+                transientErrorMessage = FollowedFolder(from: path, to: url.path).message
             }
         } catch {
             transientErrorMessage = UserFacingErrorMessage.message(for: error, context: .setup)
@@ -1811,8 +1832,10 @@ final class AppState: ObservableObject {
             return
         }
 
-        if let refreshedBookmark = resolvedBookmark.refreshedBookmark {
-            preferencesStore.storeBookmark(refreshedBookmark)
+        if let current = bookmarkPathResolver.followed(
+            resolvedBookmark, savedAt: bookmark, shownPath: preferencesStore.lastDeduplicateDestinationPath
+        ) {
+            preferencesStore.storeBookmark(current)
         }
         preferencesStore.lastDeduplicateDestinationPath = resolvedBookmark.url.path
     }
@@ -2041,7 +2064,7 @@ final class AppState: ObservableObject {
         }
         #endif
         return RuntimePaths.applicationSupportDirectory()
-            .appendingPathComponent("photos_import_staging", isDirectory: true)
+            .appendingPathComponent(SourceFolderText.photosStagingFolderName, isDirectory: true)
     }
 
     private static func makePhotosImportStore() -> PhotosImportStore {

@@ -93,23 +93,36 @@ final class SavedFolderEntryPointTests: XCTestCase {
         XCTAssertEqual(savedPaths(app).filter(SavedFolderCondition.isInTrash), [], "saved", file: file, line: line)
     }
 
-    /// Saving a folder where it has moved to is fine, as long as the app says so.
-    /// A folder that was only renamed or moved is followed: its new path is saved, and here
-    /// nothing is said. Following is by design. Whether these entry points should say so, as
-    /// Deduplicate's recent folders do, is an open question (chronoframe-planning#170); a test
-    /// that goes red here because a message was added should assert that message instead.
-    private func assertAMoveIsFollowedQuietly(
-        _ app: HeadlessAppHarness, to moved: URL, file: StaticString = #filePath, line: UInt = #line
-    ) {
+    /// A folder that was only renamed or moved is followed: its new path is saved, and the app
+    /// says so once (chronoframe-planning#170). The launch after that has nothing to say.
+    private func assertAMoveIsFollowedAndSaidOnce(
+        _ app: HeadlessAppHarness, to moved: URL, watching: Bool = false,
+        file: StaticString = #filePath, line: UInt = #line
+    ) async throws {
         XCTAssertTrue(
             savedPaths(app).contains(where: { SavedFolderEntryPointTests.same($0, moved.path) }),
             "the new path is saved: \(savedPaths(app))",
             file: file, line: line
         )
+        // A move found after launch is said on the next turn of the main actor.
+        for _ in 0..<200 where app.appState.transientErrorMessage == nil {
+            try await Task.sleep(for: .milliseconds(5))
+        }
         let message = app.appState.transientErrorMessage ?? ""
-        XCTAssertFalse(message.contains(moved.lastPathComponent), "said: \(message)", file: file, line: line)
+        XCTAssertEqual(
+            message.components(separatedBy: moved.lastPathComponent).count - 1, 1, "said: \(message)",
+            file: file, line: line
+        )
+
+        if watching { app.appState.stopWatchingSources() }
+        let next = try relaunch()
+        if watching { await next.appState.startWatchingSources() }
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertNil(next.appState.transientErrorMessage, "said again", file: file, line: line)
+        if watching { next.appState.stopWatchingSources() }
     }
 
+    /// Saving a folder where it has moved to is fine, as long as the app says so.
     private func assertAMoveIsNotSavedSilently(
         _ app: HeadlessAppHarness, to moved: URL, file: StaticString = #filePath, line: UInt = #line
     ) {
@@ -148,7 +161,7 @@ final class SavedFolderEntryPointTests: XCTestCase {
             case .renamed:
                 XCTAssertTrue(Self.same(setup.sourcePath, now!.path), "followed: \(setup.sourcePath)")
                 XCTAssertTrue(setup.unreachableSources.isEmpty)
-                assertAMoveIsFollowedQuietly(app, to: now!)
+                try await assertAMoveIsFollowedAndSaidOnce(app, to: now!)
             case .deleted, .trashed:
                 XCTAssertEqual(setup.unreachableSources.map { Self.same($0.path, source.path) }, [true], "\(fate)")
                 XCTAssertEqual(setup.unreachableSources.first?.isInTrash, fate == .trashed)
@@ -158,6 +171,27 @@ final class SavedFolderEntryPointTests: XCTestCase {
                 XCTAssertEqual(app.runStore.status, .idle, "no preview without the chosen folder: \(fate)")
             }
         }
+    }
+
+    /// The folder is found again without a relaunch when the app comes back from Finder.
+    func testOrganizeSourceMovedWhileTheAppIsOpen() async throws {
+        let (source, _) = try await organizeSetUp()
+        let now = try XCTUnwrap(try apply(.renamed, to: source))
+        await first.appState.recheckSourceReachability()
+        XCTAssertTrue(Self.same(first.appState.setupStore.sourcePath, now.path))
+        try await assertAMoveIsFollowedAndSaidOnce(first, to: now)
+    }
+
+    /// Opening the destination during a session can refresh its bookmark first.
+    func testOrganizeDestinationWhoseBookmarkWasAlreadyRefreshed() async throws {
+        let (_, library) = try await organizeSetUp()
+        let now = try XCTUnwrap(try apply(.renamed, to: library))
+        let preferences = first.appState.preferencesStore
+        let saved = try XCTUnwrap(preferences.bookmark(for: "manual.destination"))
+        preferences.storeBookmark(FolderBookmark(key: saved.key, path: now.path, data: saved.data))
+        let app = try relaunch()
+        XCTAssertTrue(Self.same(app.appState.setupStore.destinationPath, now.path))
+        try await assertAMoveIsFollowedAndSaidOnce(app, to: now)
     }
 
     func testOrganizeSourceMovedIntoTheDestinationIsListedWithTheReason() async throws {
@@ -197,31 +231,26 @@ final class SavedFolderEntryPointTests: XCTestCase {
             let now = try apply(fate, to: library)
             let app = try relaunch()
             let destination = app.appState.setupStore.destinationPath
-            if fate != .trashed { assertNoTrashPathIsSaved(app) }
+            assertNoTrashPathIsSaved(app)
             switch fate {
             case .renamed:
                 XCTAssertTrue(Self.same(destination, now!.path), "followed: \(destination)")
-                assertAMoveIsFollowedQuietly(app, to: now!)
+                try await assertAMoveIsFollowedAndSaidOnce(app, to: now!)
             case .trashed:
-                XCTExpectFailure("A destination moved to the Trash is followed there at launch and saved (tracker issue pending)") {
-                    assertNoTrashPathIsSaved(app)
-                    XCTAssertEqual(destination, "", "a thrown-away destination is not chosen")
-                    XCTAssertTrue(
-                        app.appState.transientErrorMessage?.contains(library.lastPathComponent) == true,
-                        "\(app.appState.transientErrorMessage ?? "no message")"
-                    )
-                }
+                XCTAssertEqual(destination, "", "a thrown-away destination is not chosen")
+                XCTAssertTrue(
+                    app.appState.transientErrorMessage?.contains(library.lastPathComponent) == true,
+                    "\(app.appState.transientErrorMessage ?? "no message")"
+                )
             case .deleted:
                 // Still shown, so the person sees what is gone; nothing may quietly make a new,
                 // empty library in its place. History reads the destination at launch.
                 XCTAssertTrue(Self.same(destination, library.path), destination)
                 await app.appState.historyStore.loadEntries()
-                XCTExpectFailure("Reading History after the destination was deleted makes the folder again, empty (tracker issue pending)") {
-                    XCTAssertFalse(
-                        FileManager.default.fileExists(atPath: library.path),
-                        "made again; message \(app.appState.transientErrorMessage ?? "none")"
-                    )
-                }
+                XCTAssertFalse(
+                    FileManager.default.fileExists(atPath: library.path),
+                    "made again; message \(app.appState.transientErrorMessage ?? "none")"
+                )
             }
         }
     }
@@ -255,7 +284,7 @@ final class SavedFolderEntryPointTests: XCTestCase {
             switch fate {
             case .renamed:
                 XCTAssertTrue(Self.same(shown, now!.path), "followed: \(shown)")
-                assertAMoveIsFollowedQuietly(app, to: now!)
+                try await assertAMoveIsFollowedAndSaidOnce(app, to: now!)
             case .trashed:
                 XCTAssertFalse(app.appState.hasDedicatedDeduplicateDestinationPath)
                 XCTAssertTrue(
@@ -352,13 +381,11 @@ final class SavedFolderEntryPointTests: XCTestCase {
         let block = first.dedupe.protectionBlock
         try await first.acceptSuggestionsAndCleanUpIfAllowed()
 
-        XCTExpectFailure("A protected folder replaced by a link stops protecting what it held (tracker issue pending)") {
-            XCTAssertNotNil(block, "the person is told")
-            XCTAssertTrue(
-                FileManager.default.fileExists(atPath: moved.appendingPathComponent("a again.jpg").path),
-                "the protected photo was removed"
-            )
-        }
+        XCTAssertNotNil(block, "the person is told")
+        XCTAssertTrue(
+            FileManager.default.fileExists(atPath: moved.appendingPathComponent("a again.jpg").path),
+            "the protected photo was removed"
+        )
     }
 
     // MARK: - Verify
@@ -382,7 +409,7 @@ final class SavedFolderEntryPointTests: XCTestCase {
             case .renamed:
                 XCTAssertTrue(Self.same(app.appState.verifyLibraryPath, folder.path) || Self.same(app.appState.verifyLibraryPath, now!.path))
                 XCTAssertEqual(app.appState.verifyStore.outcome?.summary.unchanged, 1, "its record follows it")
-                assertAMoveIsFollowedQuietly(app, to: now!)
+                try await assertAMoveIsFollowedAndSaidOnce(app, to: now!)
             case .deleted, .trashed:
                 XCTAssertTrue(Self.same(app.appState.verifyLibraryPath, folder.path), app.appState.verifyLibraryPath)
                 XCTAssertNil(app.appState.verifyStore.outcome, "nothing was checked, so nothing is reported missing")
@@ -417,7 +444,7 @@ final class SavedFolderEntryPointTests: XCTestCase {
             case .renamed:
                 XCTAssertEqual(state.availability, .available)
                 XCTAssertTrue(Self.same(state.source.path, now!.path), "followed: \(state.source.path)")
-                assertAMoveIsFollowedQuietly(app, to: now!)
+                try await assertAMoveIsFollowedAndSaidOnce(app, to: now!, watching: true)
             case .deleted:
                 XCTAssertNotEqual(state.availability, .available)
                 XCTAssertTrue(Self.same(state.source.path, folder.path), state.source.path)
