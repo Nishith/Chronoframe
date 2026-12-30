@@ -197,31 +197,26 @@ final class SavedFolderEntryPointTests: XCTestCase {
             let now = try apply(fate, to: library)
             let app = try relaunch()
             let destination = app.appState.setupStore.destinationPath
-            if fate != .trashed { assertNoTrashPathIsSaved(app) }
+            assertNoTrashPathIsSaved(app)
             switch fate {
             case .renamed:
                 XCTAssertTrue(Self.same(destination, now!.path), "followed: \(destination)")
                 assertAMoveIsFollowedQuietly(app, to: now!)
             case .trashed:
-                XCTExpectFailure("A destination moved to the Trash is followed there at launch and saved (tracker issue pending)") {
-                    assertNoTrashPathIsSaved(app)
-                    XCTAssertEqual(destination, "", "a thrown-away destination is not chosen")
-                    XCTAssertTrue(
-                        app.appState.transientErrorMessage?.contains(library.lastPathComponent) == true,
-                        "\(app.appState.transientErrorMessage ?? "no message")"
-                    )
-                }
+                XCTAssertEqual(destination, "", "a thrown-away destination is not chosen")
+                XCTAssertTrue(
+                    app.appState.transientErrorMessage?.contains(library.lastPathComponent) == true,
+                    "\(app.appState.transientErrorMessage ?? "no message")"
+                )
             case .deleted:
                 // Still shown, so the person sees what is gone; nothing may quietly make a new,
                 // empty library in its place. History reads the destination at launch.
                 XCTAssertTrue(Self.same(destination, library.path), destination)
                 await app.appState.historyStore.loadEntries()
-                XCTExpectFailure("Reading History after the destination was deleted makes the folder again, empty (tracker issue pending)") {
-                    XCTAssertFalse(
-                        FileManager.default.fileExists(atPath: library.path),
-                        "made again; message \(app.appState.transientErrorMessage ?? "none")"
-                    )
-                }
+                XCTAssertFalse(
+                    FileManager.default.fileExists(atPath: library.path),
+                    "made again; message \(app.appState.transientErrorMessage ?? "none")"
+                )
             }
         }
     }
@@ -352,13 +347,11 @@ final class SavedFolderEntryPointTests: XCTestCase {
         let block = first.dedupe.protectionBlock
         try await first.acceptSuggestionsAndCleanUpIfAllowed()
 
-        XCTExpectFailure("A protected folder replaced by a link stops protecting what it held (tracker issue pending)") {
-            XCTAssertNotNil(block, "the person is told")
-            XCTAssertTrue(
-                FileManager.default.fileExists(atPath: moved.appendingPathComponent("a again.jpg").path),
-                "the protected photo was removed"
-            )
-        }
+        XCTAssertNotNil(block, "the person is told")
+        XCTAssertTrue(
+            FileManager.default.fileExists(atPath: moved.appendingPathComponent("a again.jpg").path),
+            "the protected photo was removed"
+        )
     }
 
     // MARK: - Verify
