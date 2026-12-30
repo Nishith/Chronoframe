@@ -11,6 +11,7 @@ if [[ $# -lt 1 || $# -gt 2 ]]; then
     echo "Usage: $(basename "$0") APP [SECONDS]" >&2
     exit 2
 fi
+script_dir="$(cd "$(dirname "$0")" && pwd)"
 executable="$1/Contents/MacOS/Chronoframe"
 seconds="${2:-15}"
 if [[ ! -x "$executable" ]]; then
@@ -30,6 +31,8 @@ for ((elapsed = 0; elapsed < seconds; elapsed++)); do
         wait "$pid" || status=$?
         echo "smoke_launch_app: the app exited after about ${elapsed}s with status $status" >&2
         tail -n 40 "$log" >&2
+        # A trap says nothing on stderr; the reason is only in the crash report.
+        python3 "$script_dir/print_crash_report.py" "$pid" >&2 || true
         rm -r -f "$home"
         exit 1
     fi
