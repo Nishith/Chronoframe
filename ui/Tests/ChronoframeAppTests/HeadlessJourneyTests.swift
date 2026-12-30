@@ -76,9 +76,11 @@ final class HeadlessJourneyTests: XCTestCase {
         try await app.wait("the refused undo") { self.app.runStore.status == .failed }
         other.release()
         assertNoSuccessClaim(app.runModel.heroState)
-        XCTExpectFailure("An undo refused at the lock loses the destination: To shows the placeholder (tracker issue pending)") {
-            XCTAssertEqual(app.runModel.destinationSummaryValue, app.library.path, "To")
-        }
+        // A receipt spells its folder by its real location (/private/var).
+        XCTAssertEqual(
+            URL(fileURLWithPath: app.runModel.destinationSummaryValue).resolvingSymlinksInPath().path,
+            app.library.resolvingSymlinksInPath().path, "To"
+        )
 
         try await app.undoFromHistory(receipt)
 
@@ -228,9 +230,7 @@ final class HeadlessJourneyTests: XCTestCase {
         let ran = app.screen(.organize)
         let finishedImport = await ran.texts(saying: "Copy complete")
         XCTAssertTrue(says(finishedImport, "Copy complete"), "\(finishedImport)")
-        XCTExpectFailure("A Photos import shows its internal staging folder as From (tracker issue pending)") {
-            XCTAssertFalse(says(finishedImport, "photos_import_staging"), "\(finishedImport)")
-        }
+        XCTAssertFalse(says(finishedImport, "photos_import_staging"), "\(finishedImport)")
         app.appState.runLogStore.append(issue: RunIssue(severity: .warning, message: "Headless probe"))
         let warned = await ran.texts { $0.contains("1 warning") }
         XCTAssertTrue(warned.contains("1 warning"), "the screen did not follow the run log: \(warned)")
@@ -302,12 +302,7 @@ final class HeadlessJourneyTests: XCTestCase {
         _ model: RunWorkspaceModel, file: StaticString = #filePath, line: UInt = #line
     ) {
         XCTAssertEqual(model.destinationSummaryValue, app.library.path, "To", file: file, line: line)
-        XCTExpectFailure("A Photos import shows its internal staging folder as From (tracker issue pending)") {
-            XCTAssertFalse(
-                model.sourceSummaryValue.contains("photos_import_staging"), model.sourceSummaryValue,
-                file: file, line: line
-            )
-        }
+        XCTAssertEqual(model.sourceSummaryValue, "Apple Photos", "From", file: file, line: line)
     }
 
     func testDeduplicateThenRestore() async throws {
@@ -453,11 +448,7 @@ final class HeadlessJourneyTests: XCTestCase {
         assertFinishedRun(app.runModel)
         XCTAssertEqual(app.runModel.destinationSummaryValue, app.library.path, "To")
         XCTAssertFalse(app.runModel.showsSourceLine, "a layout change has no From")
-        XCTExpectFailure("A layout change shows the copy tiles: Found 0, To Copy 3 (tracker issue pending)") {
-            if app.runModel.showsCopyTiles {
-                assertTilesAddUp(app.runModel)
-            }
-        }
+        XCTAssertFalse(app.runModel.showsCopyTiles, "a layout change copies nothing")
         let moved = HeadlessFolderSnapshot(of: app.library)
         XCTAssertNotEqual(moved.files, asCopied.files)
         XCTAssertEqual(moved.contents, asCopied.contents, "moving files changes no file")
@@ -480,19 +471,15 @@ final class HeadlessJourneyTests: XCTestCase {
         let undone = HeadlessFolderSnapshot(of: app.library)
         XCTAssertEqual(undone.files, asCopied.files, "undoing a layout change puts every file back")
         XCTAssertEqual(undone.contents, asCopied.contents)
-        XCTExpectFailure("Undoing a layout change leaves the empty day folders it made (tracker issue pending)") {
-            XCTAssertEqual(undone.difference(to: asCopied), [])
-        }
-        XCTExpectFailure("An undone layout change reads as a new layout change: \"Layout updated\" (tracker issue pending)") {
-            XCTAssertNotEqual(app.runModel.heroState.title, "Layout updated", app.runModel.heroState.message)
-        }
+        XCTAssertEqual(undone.difference(to: asCopied), [], "the empty day folders go too")
+        XCTAssertEqual(app.runModel.heroState.title, "Layout change undone")
+        XCTAssertFalse(app.runModel.showsCopyTiles)
 
         // Undoing it again moves nothing, and must not say it did.
         try await app.undoFromHistory(receipt)
         XCTAssertEqual(app.runModel.outcomeMetrics.movedCount, 0)
-        XCTExpectFailure("Undoing a layout change twice moves nothing and still reports success (tracker issue pending)") {
-            assertNoSuccessClaim(app.runModel.heroState)
-        }
+        assertNoSuccessClaim(app.runModel.heroState)
+        XCTAssertEqual(app.runModel.heroState.title, "Nothing was moved")
         let again = await screen.settledTexts()
         XCTAssertFalse(again.contains("Undo complete"), "\(again)")
     }
@@ -521,15 +508,13 @@ final class HeadlessJourneyTests: XCTestCase {
         assertNoSuccessClaim(app.runModel.heroState)
         assertTilesAddUp(app.runModel)
         let shown = await screen.texts(saying: app.runModel.heroState.title)
-        XCTExpectFailure("A copy that leaves out an unreadable file says 0 failed and 0 were skipped (tracker issue pending)") {
-            XCTAssertFalse(says(shown, "0 failed and 0 were skipped"), "\(shown)")
-        }
-        XCTExpectFailure("An unreadable file is counted as a problem but Problems lists nothing (tracker issue pending)") {
-            XCTAssertTrue(
-                app.runModel.issueEntries.contains { $0.text.contains(locked.lastPathComponent) },
-                "\(app.runModel.issueEntries)"
-            )
-        }
+        XCTAssertFalse(says(shown, "0 failed and 0 were skipped"), "\(shown)")
+        XCTAssertTrue(says(shown, "could not read 1 source file, so it was not copied"), "\(shown)")
+        XCTAssertEqual(app.runModel.problemCount, 1, "one file, counted once")
+        XCTAssertTrue(
+            app.runModel.issueEntries.contains { $0.text.contains(locked.lastPathComponent) },
+            "\(app.runModel.issueEntries)"
+        )
     }
 
     /// The cause here is permissions; "Disk" is only the folder's name.
@@ -550,10 +535,9 @@ final class HeadlessJourneyTests: XCTestCase {
         assertNoSuccessClaim(app.runModel.heroState)
         let listed = app.runModel.issueEntries
         XCTAssertTrue(listed.contains { $0.text.contains("Old Disk Backup") }, "\(listed)")
-        XCTExpectFailure("A problem's suggested fix is chosen by words in the file's path (tracker issue pending)") {
-            let fixes = RunIssuesPanel.suggestedFixes(for: listed, stopReason: app.runModel.stopReason)
-            XCTAssertFalse(fixes.contains { $0.hasPrefix("Free space") }, "\(fixes) for \(listed.map(\.text))")
-        }
+        let fixes = RunIssuesPanel.suggestedFixes(for: listed, stopReason: app.runModel.stopReason)
+        XCTAssertFalse(fixes.contains { $0.hasPrefix("Free space") }, "\(fixes) for \(listed.map(\.text))")
+        XCTAssertTrue(fixes.contains { $0.hasPrefix("Choose the folders") }, "the cause is still read: \(fixes)")
     }
 
     // MARK: - Rules

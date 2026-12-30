@@ -679,6 +679,13 @@ public struct ReorganizeExecutor: Sendable {
                 switch try moveWithoutReplacing(from: current, to: item.sourcePath, in: library, policy: policy) {
                 case .moved:
                     movedCount += 1
+                    // The folders the layout change made: each goes only while empty, never
+                    // through a link, and `parent(of:)` refuses the root itself.
+                    var folder = currentURL.deletingLastPathComponent()
+                    while let parent = try? library.parent(of: folder.path, create: false),
+                          unlinkat(parent.fd, folder.lastPathComponent, AT_REMOVEDIR) == 0 {
+                        folder.deleteLastPathComponent()
+                    }
                 case .destinationExists:
                     skippedCount += 1
                     observer.onIssue(RunIssue(severity: .warning, message: "Original path already exists, skipping: \(item.sourcePath)"))

@@ -34,6 +34,8 @@ enum RunAnnouncementPlanner {
         var unavailableCount: Int
         /// Set when an undo removed nothing, so it is never announced as complete.
         var undoProblem: RunUndoProblem?
+        /// What a finished layout change or its undo did; nil for other runs.
+        var layoutResult: RunLayoutResult?
 
         init(
             status: RunStatus,
@@ -45,7 +47,8 @@ enum RunAnnouncementPlanner {
             nothingToCopyIsNotUpToDate: Bool = false,
             revertedCount: Int = 0,
             unavailableCount: Int = 0,
-            undoProblem: RunUndoProblem? = nil
+            undoProblem: RunUndoProblem? = nil,
+            layoutResult: RunLayoutResult? = nil
         ) {
             self.status = status
             self.phase = phase
@@ -57,6 +60,7 @@ enum RunAnnouncementPlanner {
             self.revertedCount = revertedCount
             self.unavailableCount = unavailableCount
             self.undoProblem = undoProblem
+            self.layoutResult = layoutResult
         }
     }
 
@@ -126,6 +130,19 @@ enum RunAnnouncementPlanner {
                     String(localized: "Nothing to undo.", bundle: .module)
                 }
                 return Announcement(message: text, priority: .high)
+            }
+            switch new.layoutResult {
+            case .undone:
+                return Announcement(message: String(localized: "Layout change undone.", bundle: .module), priority: .high)
+            case .undoUnfinished:
+                return Announcement(
+                    message: String(localized: "Undo not finished. Some files were left where they are.", bundle: .module),
+                    priority: .high
+                )
+            case .nothingMoved:
+                return Announcement(message: String(localized: "Nothing was moved.", bundle: .module), priority: .high)
+            case .updated, nil:
+                break
             }
             return Announcement(message: message, priority: .high)
         }

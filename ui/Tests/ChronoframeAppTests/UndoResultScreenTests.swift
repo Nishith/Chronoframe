@@ -16,7 +16,8 @@ final class UndoResultScreenTests: XCTestCase {
         stopReason: RunStopReason? = nil,
         error: String? = nil,
         task: String = "Undo complete",
-        mode: RunMode = .revert
+        mode: RunMode = .revert,
+        undoesLayoutChange: Bool = false
     ) -> RunWorkspaceModel {
         RunWorkspaceModel(
             context: RunWorkspaceContext(
@@ -28,7 +29,8 @@ final class UndoResultScreenTests: XCTestCase {
                     failureMessage: error, stopReason: stopReason
                 ),
                 lastErrorMessage: error, warningCount: 0, errorCount: 0, issueCount: 0, logEntries: [],
-                historyDestinationRoot: "", currentSourceRoot: "", canStartRun: true
+                historyDestinationRoot: "", currentSourceRoot: "", canStartRun: true,
+                undoesLayoutChange: undoesLayoutChange
             )
         )
     }
@@ -145,12 +147,68 @@ final class UndoResultScreenTests: XCTestCase {
         XCTAssertFalse(model(metrics: RunMetrics(revertedCount: 4)).showsCopyTiles)
         XCTAssertFalse(model(status: .running).showsCopyTiles)
         XCTAssertFalse(model(status: .failed).showsCopyTiles)
+        XCTAssertFalse(model(status: .reorganized, mode: .reorganize).showsCopyTiles, "nor does a layout change")
         XCTAssertTrue(model(status: .finished, mode: .transfer).showsCopyTiles)
         XCTAssertTrue(model(status: .dryRunFinished, mode: .preview).showsCopyTiles)
     }
 
+    // MARK: - Layout changes (chronoframe-planning#170)
+
+    private func layout(moved: Int, skipped: Int = 0, failed: Int = 0, undo: Bool) -> RunWorkspaceModel {
+        model(
+            status: .reorganized,
+            metrics: RunMetrics(failedCount: failed, skippedCount: skipped, movedCount: moved),
+            task: undo ? "Reorganize undone" : "Reorganize complete", mode: .reorganize, undoesLayoutChange: undo
+        )
+    }
+
+    func testAnUndoneLayoutChangeSaysSo() {
+        let result = layout(moved: 3, undo: true)
+        XCTAssertEqual(result.heroState.title, "Layout change undone")
+        XCTAssertEqual(result.heroState.message, "3 files were moved back to where they were before the layout change.")
+        XCTAssertEqual(result.outcomeSummaryMessage, result.heroState.message)
+        XCTAssertEqual(result.heroState.tone, .success)
+        XCTAssertEqual(spoken(result), "Layout change undone.")
+        XCTAssertEqual(layout(moved: 1, undo: true).heroState.message, "1 file was moved back to where it was before the layout change.")
+    }
+
+    func testALayoutUndoThatLeftFilesBehindSaysHowMany() {
+        let result = layout(moved: 3, skipped: 1, failed: 1, undo: true)
+        XCTAssertEqual(result.heroState.title, "Undo not finished")
+        XCTAssertTrue(result.heroState.message.hasSuffix("2 files could not be moved back and were left where they are."), result.heroState.message)
+        XCTAssertNotEqual(result.heroState.tone, .success)
+        XCTAssertEqual(result.nowSummaryValue, "Undo not finished")
+        XCTAssertEqual(result.throughputSummaryValue, "Needs attention")
+        XCTAssertEqual(spoken(result), "Undo not finished. Some files were left where they are.")
+    }
+
+    func testALayoutRunThatMovedNothingNeverReadsAsDone() {
+        for undo in [true, false] {
+            let result = layout(moved: 0, skipped: 3, undo: undo)
+            XCTAssertEqual(result.heroState.title, "Nothing was moved")
+            XCTAssertNotEqual(result.heroState.tone, .success)
+            XCTAssertEqual(result.nowSummaryValue, "Nothing was moved")
+            XCTAssertEqual(result.throughputSummaryValue, "Needs attention")
+            XCTAssertFalse(result.phaseEntries.contains { $0.state == .complete })
+            XCTAssertEqual(spoken(result), "Nothing was moved.")
+        }
+        XCTAssertTrue(layout(moved: 0, skipped: 3, undo: true).outcomeSummaryMessage.hasPrefix("No files were moved back."))
+        XCTAssertTrue(layout(moved: 0, skipped: 3, undo: false).outcomeSummaryMessage.hasPrefix("No files were moved into the new layout."))
+    }
+
+    func testANewLayoutKeepsItsWording() {
+        let result = layout(moved: 3, undo: false)
+        XCTAssertEqual(result.heroState.title, "Layout updated")
+        XCTAssertEqual(spoken(result), "Layout updated.")
+        XCTAssertEqual(result.throughputSummaryValue, "Done")
+    }
+
     func testRemovedAndKeptPhrasesAreGermanInGerman() throws {
         let german = try germanAppBundle()
+        XCTAssertTrue(PluralPhrases.filesMovedBack(1, bundle: german).hasPrefix("1 Datei wurde"))
+        XCTAssertTrue(PluralPhrases.filesMovedBack(3, bundle: german).hasPrefix("3 Dateien wurden"))
+        XCTAssertTrue(PluralPhrases.filesNotMovedBack(1, bundle: german).hasPrefix("1 Datei konnte"))
+        XCTAssertTrue(PluralPhrases.filesNotMovedBack(3, bundle: german).hasPrefix("3 Dateien konnten"))
         XCTAssertEqual(PluralPhrases.copiesRemoved(1, bundle: german), "1 Kopie wurde entfernt.")
         XCTAssertEqual(PluralPhrases.copiesRemoved(4, bundle: german), "4 Kopien wurden entfernt.")
         XCTAssertEqual(

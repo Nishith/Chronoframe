@@ -158,24 +158,15 @@ final class SourceOriginParityTests: XCTestCase {
         )
         XCTAssertEqual(model.destinationSummaryValue, app.library.path, "To")
 
-        let fromAndScreen = {
-            XCTAssertFalse(self.isStaging(model.sourceSummaryValue), "From: \(model.sourceSummaryValue)")
-            XCTAssertEqual(shown.filter { self.isStaging($0) }, [], "on screen")
-        }
-        if origin == .photosImport {
-            XCTExpectFailure("A Photos import shows its internal staging folder as From (tracker issue pending)") {
-                fromAndScreen()
-            }
-        } else {
-            fromAndScreen()
-            switch origin {
-            case .oneFolder, .watchedImport:
-                XCTAssertEqual(model.sourceSummaryValue, chosen[0].path, "From")
-            case .severalFolders:
-                XCTAssertEqual(model.sourceSummaryValue, "Summer Trip, Winter Trip", "From")
-            case .photosImport:
-                break
-            }
+        XCTAssertFalse(isStaging(model.sourceSummaryValue), "From: \(model.sourceSummaryValue)")
+        XCTAssertEqual(shown.filter { isStaging($0) }, [], "on screen")
+        switch origin {
+        case .oneFolder, .watchedImport:
+            XCTAssertEqual(model.sourceSummaryValue, chosen[0].path, "From")
+        case .severalFolders:
+            XCTAssertEqual(model.sourceSummaryValue, "Summer Trip, Winter Trip", "From")
+        case .photosImport:
+            XCTAssertEqual(model.sourceSummaryValue, "Apple Photos", "From")
         }
 
     }

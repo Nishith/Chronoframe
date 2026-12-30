@@ -98,7 +98,7 @@ struct NowCopyingCard: View {
         case .nothingToCopy, .nothingToReorganize: return "checkmark.seal"
         case .reverted: return "arrow.uturn.backward.circle.fill"
         case .revertEmpty: return "tray"
-        case .reorganized: return "rectangle.3.offgrid.fill"
+        case .reorganized: return model.heroState.heroSymbol
         case .idle: return "circle.dashed"
         }
     }

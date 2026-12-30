@@ -813,6 +813,24 @@ final class ChronoframeCoreReorganizeExecutorTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: movedURL.path))
     }
 
+    /// The day folders a layout change made go with their last file, up to the first folder that
+    /// still holds something, and never the library itself.
+    func testRevertRemovesTheFoldersItEmptied() throws {
+        try writeFile(at: ["2024-04-08_001.HEIC"])
+        try writeFile(at: ["2024-05-09_001.HEIC"])
+        let plan = try ReorganizeExecutor().plan(destinationRoot: temporaryDirectoryURL, targetStructure: .yyyyMMDD)
+        let receiptURL = URL(fileURLWithPath: try XCTUnwrap(ReorganizeExecutor().execute(plan: plan).receiptPath))
+        let note = try writeFile(at: ["2024", "05", "note.txt"])
+
+        let result = try ReorganizeExecutor().revert(receiptURL: receiptURL)
+
+        XCTAssertEqual(result.movedCount, 2)
+        let path = { (relative: String) in self.temporaryDirectoryURL.appendingPathComponent(relative).path }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: path("2024/04")))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: path("2024/05/09")))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: note.path), "a folder that holds anything stays")
+    }
+
     func testRevertSkipsChangedMovedFile() throws {
         let originalURL = try writeFile(at: ["2024-04-08_001.HEIC"])
         let plan = try ReorganizeExecutor().plan(

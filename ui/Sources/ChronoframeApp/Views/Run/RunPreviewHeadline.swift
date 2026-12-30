@@ -30,7 +30,8 @@ struct RunPreviewHeadline: Equatable {
         }
 
         if isStale {
-            sentence = String(localized: "You changed some dates. Rebuild the preview so the copy matches your changes.", bundle: localizationBundle)
+            // Dates, event names and the layout all make a preview stale.
+            sentence = String(localized: "You made changes since this preview. Rebuild it so the copy matches them.", bundle: localizationBundle)
         } else if metrics.plannedCount == 0 {
             // "Already in your library" is only true when files were found there
             // and every file could be read: an empty source or unreadable files
