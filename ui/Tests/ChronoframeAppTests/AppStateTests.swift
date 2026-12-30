@@ -419,6 +419,38 @@ final class AppStateTests: XCTestCase {
         XCTAssertTrue(appState.transientErrorMessage?.contains("“Old Card” is in the Trash. Put it back") == true)
     }
 
+    /// As above, with what the system hands back for a folder that moved: a refreshed bookmark that
+    /// names the Trash path. Nothing read on the way to the Trash check may save it, or the check
+    /// sees a folder that was in the Trash when it was chosen (chronoframe-planning#168).
+    @MainActor
+    func testBootstrapNeverSavesTheTrashPathOfATrashedDestination() {
+        let harness = AppStateHarness()
+        let saved = "/Users/someone/Desktop/Old Library"
+        let trashed = "/Users/someone/.Trash/Old Library"
+        let historyKey = PreferencesStore.historyDestinationBookmarkKey(for: saved)
+        // Storing a destination also stores the History copy of its bookmark.
+        harness.preferencesStore.storeBookmark(FolderBookmark(key: "manual.destination", path: saved, data: Data([0x07])))
+        harness.preferencesStore.lastManualDestinationPath = saved
+        for key in ["manual.destination", historyKey] {
+            harness.folderAccessService.resolvedBookmarks[key] = ResolvedFolderBookmark(
+                url: URL(fileURLWithPath: trashed),
+                refreshedBookmark: FolderBookmark(key: key, path: trashed, data: Data([0x77]))
+            )
+        }
+
+        let appState = harness.makeAppState()
+
+        XCTAssertEqual(appState.setupStore.destinationPath, "", "A copy must never go to the Trash")
+        XCTAssertEqual(harness.preferencesStore.lastManualDestinationPath, "")
+        let paths = harness.preferencesStore.bookmarkKeys(withPrefix: "")
+            .compactMap { harness.preferencesStore.bookmark(for: $0)?.path }
+        XCTAssertFalse(paths.contains { $0.contains(".Trash") }, "saved: \(paths)")
+        XCTAssertEqual(
+            appState.transientErrorMessage,
+            "“Old Library” is in the Trash, so Chronoframe stopped using it. Put it back, then choose it again."
+        )
+    }
+
     /// A folder the person chose inside the Trash on purpose is left alone.
     @MainActor
     func testBootstrapKeepsAFolderThatWasAlreadyInTheTrashWhenChosen() {
@@ -2023,6 +2055,9 @@ final class AppStateTests: XCTestCase {
         await state.reviewAndImportWatchedSource(id: source.id)
         let ready = await waitForCondition { harness.runSessionStore.status == .dryRunFinished }
         XCTAssertTrue(ready && state.hasActiveWatchedImport)
+        // The preview gives up its folder access once History has loaded, just after it finishes.
+        let released = await waitForCondition { harness.folderAccessService.openScopedAccessKeys.isEmpty }
+        XCTAssertTrue(released, "A finished preview holds no folder access")
         return state
     }
 
@@ -3583,6 +3618,44 @@ final class AppStateTests: XCTestCase {
             plan.pathsToDelete.contains(rig.absolutePath("Albums/Best Of/copy.jpg")),
             "A file in a protected folder never reaches the commit"
         )
+    }
+
+    /// Entered where the person enters it: protect a folder, move it and leave a link in its place,
+    /// then scan and clean up. The scan lists the moved photo outside every protected folder, so
+    /// only the folder check can stop it (chronoframe-planning#166).
+    // AGENTS-INVARIANT: 35
+    @MainActor
+    func testAProtectedFolderReplacedByALinkStopsEveryRemoval() async throws {
+        let rig = try protectedFoldersRig()
+        let files = FileManager.default
+        let kept = rig.root.appendingPathComponent("Albums/Best Of", isDirectory: true)
+        try files.createDirectory(at: kept, withIntermediateDirectories: true)
+        rig.appState.addProtectedFolder(kept)
+        XCTAssertNil(rig.appState.transientErrorMessage)
+        let moved = rig.root.appendingPathComponent("Moved", isDirectory: true)
+        try files.moveItem(at: kept, to: moved)
+        try files.createSymbolicLink(at: kept, withDestinationURL: moved)
+
+        let keeper = PhotoCandidate(path: rig.absolutePath("Other/keep.jpg"), size: 100, modificationTime: 0)
+        let copy = PhotoCandidate(path: rig.absolutePath("Moved/copy.jpg"), size: 100, modificationTime: 0)
+        let group = DuplicateCluster(
+            kind: .exactDuplicate,
+            members: [keeper, copy],
+            suggestedKeeperIDs: [keeper.id],
+            bytesIfPruned: 100,
+            annotation: ClusterAnnotation(confidence: .high, matchReason: MatchReason(kind: .exactDuplicate))
+        )
+        rig.harness.deduplicateEngine.clustersToEmit = [group]
+        rig.appState.startDeduplicateScan()
+        let store = rig.harness.deduplicateSessionStore
+        let ready = await waitForCondition { store.status == .readyToReview }
+        XCTAssertTrue(ready)
+        XCTAssertEqual(store.protectionBlock?.problems, [.protectedFolderMissing(relativePath: "Albums/Best Of")])
+
+        store.acceptSuggestionsForCluster(group)
+        rig.appState.commitDeduplicateDecisions()
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(rig.harness.deduplicateEngine.commitCallCount, 0, "Nothing is removed until the folder is found")
     }
 
     /// The person confirmed a plan; the list changed before Clean Up reached the engine (for example

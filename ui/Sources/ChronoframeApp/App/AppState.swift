@@ -2116,6 +2116,9 @@ final class AppState: ObservableObject {
         let bookmarks = matchingKeys.compactMap { key -> FolderBookmark? in
             guard let bookmark = preferencesStore.bookmark(for: key),
                   let resolved = folderAccessService.resolveBookmark(bookmark, mounting: mounting) else { return nil }
+            // A bookmark follows a folder that was thrown away. Saving its Trash path here would
+            // hide the move from `BookmarkPathResolver`, which decides what to do about it.
+            guard !BookmarkPathResolver.wasMovedToTrash(resolved.url, savedAt: bookmark) else { return nil }
             let current = resolved.refreshedBookmark ?? bookmark
             preferencesStore.storeBookmark(current)
             preferencesStore.storeHistoryDestinationBookmark(current, destinationRoot: destinationRoot)

@@ -94,13 +94,19 @@ public final class HistoryStore: ObservableObject {
             var needsAccess = false
             do {
                 let rootURL = URL(fileURLWithPath: trimmed, isDirectory: true)
-                let lease = try DestinationOperationLock.acquire(
+                // Taking the lock makes the log directory, and a deleted folder with it. A drive
+                // that isn't connected still goes through the lock, which reports it.
+                let logs = rootURL.appendingPathComponent(".organize_logs").path
+                let wasDeleted = SourceReachability.checkFolder(ofFileAtPath: logs) == .missing(volumeGone: false)
+                let lease = wasDeleted ? nil : try DestinationOperationLock.acquire(
                     destinationRoot: rootURL,
                     surface: "run history",
                     operation: "recovery"
                 )
-                defer { lease.release() }
-                _ = DestinationRecovery.recoverAndReconcile(destinationRoot: rootURL)
+                defer { lease?.release() }
+                if lease != nil {
+                    _ = DestinationRecovery.recoverAndReconcile(destinationRoot: rootURL)
+                }
                 entries = try indexer.index(destinationRoot: trimmed)
             } catch {
                 errorMessage = UserFacingErrorMessage.message(for: error, context: .history)
