@@ -14,13 +14,14 @@ public enum SafePathContainment {
         if fileManager.fileExists(atPath: standardized.path) {
             return standardized.resolvingSymlinksInPath().standardizedFileURL.path
         }
-        // Undo may already have removed several empty folders. Resolve the
-        // deepest surviving ancestor, including any links below the root,
-        // before putting back the missing components in their original order.
+        // Undo may already have removed several empty folders, or a folder on
+        // the way can't be read. Resolve the deepest ancestor that can be
+        // looked at, including any links below the root, before putting back
+        // the other components in their original order.
         var ancestor = standardized
         var missing: [String] = []
         var info = stat()
-        while ancestor.path != "/", lstat(ancestor.path, &info) != 0, errno == ENOENT {
+        while ancestor.path != "/", lstat(ancestor.path, &info) != 0 {
             missing.append(ancestor.lastPathComponent)
             ancestor.deleteLastPathComponent()
         }
