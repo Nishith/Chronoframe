@@ -72,6 +72,11 @@ run_case "view and store, UI test only"         1 change "$VIEW" "$STORE" "$UI_T
 run_case "view and store, App test"             0 change "$VIEW" "$STORE" "$APP_TEST"
 run_case "view and store, one test for each"    0 change "$VIEW" "$STORE" "$UI_TEST" "$APPCORE_TEST"
 run_case "skip token"                           0 "copy only [skip-app-test-check]" "$VIEW"
+# More text after the token than a pipe holds (64 KB), and under Linux's 128 KB
+# limit on one argument: the guard must not stop at the match and lose it.
+long_tail="$(printf 'a long history of commit messages after it\n%.0s' {1..2300})"
+run_case "skip token before a long history"     0 "copy only [skip-app-test-check]"$'\n\n'"$long_tail" "$VIEW"
+run_case "long history without the token"       1 "copy only"$'\n\n'"$long_tail" "$VIEW"
 
 status=0
 "$REPO/script/check_app_layer_changes_have_tests.sh" no-such-ref >/dev/null 2>&1 || status=$?
