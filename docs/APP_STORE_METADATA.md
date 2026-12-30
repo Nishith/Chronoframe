@@ -76,15 +76,12 @@ The owner confirmed there are no existing users (2026-10-16), so the earlier pai
 
 Version 2.0's text is kept in `marketing/release-2.0/metadata/whats_new.txt`.
 
-The NAS Library line ships only if the NAS flag is turned on after the hardware checks (H1 to H8, H-NASP-3); otherwise delete it in both languages.
-
 > Chronoframe 2.1 checks your archive, files photos under the right date when a camera's clock was wrong, and keeps the folders you care about safe.
 >
 > • Verify: check a folder of photos and videos for files that changed or went missing since you last looked. Nothing in the folder is changed. Free for everyone.
 > • Fix Camera Clock: if a camera's clock was wrong, shift the date Chronoframe files its photos under, all by the same amount or to one day, before anything is copied. The photo files themselves are never changed.
 > • Google Takeout: the capture date from a Takeout's .json file is offered when it is more than a day from the photo's own date, or when the photo has no date, and the .json is copied beside its photo.
 > • Protected Folders in Deduplicate: files in a folder you protect are never moved to the Trash.
-> • NAS Library: find identical copies among the photos on your NAS. It only reads, and changes nothing on the NAS.
 > • Find a Photo in History shows where any file went, and See Every File… lists every file a copy found and what happened to it.
 > • Chronoframe now speaks German and follows your Mac's language setting.
 > • A short guided setup on first launch, and a preview that shows the free limit and how your library will be arranged before anything is copied.
@@ -103,7 +100,6 @@ The NAS Library line ships only if the NAS flag is turned on after the hardware 
 > • Kamerauhr korrigieren: Lief die Uhr einer Kamera falsch, verschiebe das Datum, unter dem Chronoframe ihre Fotos einordnet, für alle um dieselbe Zeitspanne oder lege einen gemeinsamen Tag fest, bevor etwas kopiert wird. Die Fotodateien selbst werden nie verändert.
 > • Google Takeout: Das Aufnahmedatum aus der .json-Datei eines Google-Takeout-Exports wird vorgeschlagen, wenn es mehr als einen Tag vom Datum des Fotos abweicht oder das Foto kein Datum hat, und die .json-Datei wird neben das zugehörige Foto kopiert.
 > • Geschützte Ordner unter „Duplikate entfernen“: Dateien in einem geschützten Ordner werden nie in den Papierkorb gelegt.
-> • NAS-Mediathek: Finde identische Kopien unter den Fotos auf deinem NAS. Es wird nur gelesen, auf dem NAS wird nichts verändert.
 > • „Foto finden“ im Verlauf zeigt, wohin eine Datei kopiert wurde, und „Alle Dateien ansehen…“ führt jede gefundene Datei auf und zeigt, was mit ihr geschehen ist.
 > • Chronoframe gibt es jetzt auf Deutsch und folgt der Sprache deines Macs.
 > • Eine kurze geführte Einrichtung beim ersten Start und eine Vorschau, die das kostenlose Kontingent und die Struktur deiner Mediathek zeigt, bevor etwas kopiert wird.

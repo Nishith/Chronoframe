@@ -1860,10 +1860,13 @@ final class ChronoframeUITests: XCTestCase {
             return element(identifier: "batchClockSheet", in: app).waitForExistence(timeout: 5)
                 && button(identifier: "batchClockApply", in: app).waitForExistence(timeout: 5)
         case .cameraClockSheet:
-            let reviewTab = app.radioButtons.matching(NSPredicate(format: "label BEGINSWITH %@", "Review (")).firstMatch
+            // Nothing in this preview needs attention, so the tab carries no count.
+            let reviewTab = app.radioButtons.matching(NSPredicate(format: "label BEGINSWITH %@", "Review")).firstMatch
             guard reviewTab.waitForExistence(timeout: 15) else { return false }
             reviewTab.click()
             let fixClock = button(identifier: "previewReviewFixClock", in: app)
+            // The rows may still be loading.
+            _ = fixClock.waitForExistence(timeout: 10)
             guard scrollIntoView(fixClock, in: app), waitUntilEnabled(fixClock) else { return false }
             fixClock.click()
             return element(identifier: "batchClockSheet", in: app).waitForExistence(timeout: 5)

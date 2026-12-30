@@ -121,7 +121,7 @@ public enum DeduplicateFolderRulesResolver {
             for relativePath in rules.protectedRelativePaths {
                 let absolutePath = absolutePath(of: relativePath, under: rootURL)
                 protectedFolders.append(absolutePath)
-                switch presence.presence(at: absolutePath) {
+                switch protectedFolderPresence(of: relativePath, under: rootURL, presence: presence) {
                 case .exists:
                     break
                 case .missing:
@@ -143,6 +143,28 @@ public enum DeduplicateFolderRulesResolver {
                 problems: problems
             )
         }
+    }
+
+    /// A protected folder is there only when every step down from the root is a real folder. The
+    /// scan does not follow links (INV-15), so photos behind a link are listed under another path
+    /// and nothing at this one would protect them (INV-35).
+    private static func protectedFolderPresence(
+        of relativePath: String,
+        under rootURL: URL,
+        presence: FilesystemPresenceChecking
+    ) -> FilesystemPresence {
+        let found = presence.presence(at: absolutePath(of: relativePath, under: rootURL))
+        guard found == .exists else { return found }
+        var step = rootURL
+        for component in relativePath.split(separator: "/") {
+            step.appendPathComponent(String(component))
+            var status = stat()
+            guard lstat(step.path, &status) == 0 else {
+                return errno == ENOENT || errno == ENOTDIR ? .missing : .inaccessible
+            }
+            guard (status.st_mode & S_IFMT) == S_IFDIR else { return .missing }
+        }
+        return .exists
     }
 
     private static func absolutePath(of relativePath: String, under rootURL: URL) -> String {

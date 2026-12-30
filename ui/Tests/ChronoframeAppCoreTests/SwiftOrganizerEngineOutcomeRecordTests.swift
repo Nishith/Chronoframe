@@ -220,6 +220,47 @@ final class SwiftOrganizerEngineOutcomeRecordTests: XCTestCase {
         XCTAssertEqual(record.receiptRelativePaths, [".organize_logs/" + URL(fileURLWithPath: receiptPath).lastPathComponent])
     }
 
+    /// Files that failed or were skipped before the copy stopped are not tried again by a resume.
+    /// It used to finish as "Done" with "0 failed" while they were still missing (planning#170).
+    // AGENTS-INVARIANT: 30
+    func testResumedTransferCountsFilesTheEarlierPartLeftBehind() async throws {
+        let (source, destination) = try makeFolders()
+        let runID = UUID()
+        _ = try seedPendingJob(source: source, destination: destination, runID: runID)
+        let database = try OrganizerDatabase(url: destination.appendingPathComponent(".organize_cache.db"))
+        func leftBehind(_ name: String, _ status: CopyJobStatus, _ run: UUID) -> QueuedCopyJob {
+            QueuedCopyJob(
+                sourcePath: source.appendingPathComponent(name).path,
+                destinationPath: destination.appendingPathComponent("2023/05/01/\(name)").path,
+                hash: FileIdentity(size: 4, digest: name).rawValue, status: status, runID: run
+            )
+        }
+        try database.enqueueQueuedJobs([
+            leftBehind("a.jpg", .failed, runID), leftBehind("b.jpg", .failed, runID),
+            leftBehind("c.jpg", .skipped, runID), leftBehind("other-run.jpg", .failed, UUID()),
+        ])
+        database.close()
+
+        let events = try await collect(try makeEngine().resume(transferConfiguration(source, destination)))
+        let summary = try completeSummary(events)
+
+        XCTAssertEqual(summary.status, .failed)
+        XCTAssertEqual(summary.title, "Transfer incomplete")
+        XCTAssertEqual(summary.metrics.copiedCount, 1)
+        XCTAssertEqual(summary.metrics.failedCount, 2)
+        XCTAssertEqual(summary.metrics.skippedCount, 1)
+        XCTAssertEqual(summary.metrics.plannedCount, 4)
+        XCTAssertEqual(
+            summary.failureMessage,
+            "The resumed transfer did not finish: 2 failed and 1 was skipped. Originals were left untouched."
+        )
+        let copied = events.compactMap { event -> RunPhaseResult? in
+            if case let .phaseCompleted(phase: .copy, result: result) = event { return result }
+            return nil
+        }
+        XCTAssertEqual(copied.map(\.failedCount), [2], "the CLI and the run log print this count")
+    }
+
     func testPhotosRunRecordCarriesAssetIdentifiersAndSourceKind() async throws {
         let (source, destination) = try makeFolders()
         let photo = source.appendingPathComponent("IMG_20240102_101010.jpg")

@@ -338,6 +338,43 @@ final class DeduplicateFolderRulesStoreTests: XCTestCase {
         XCTAssertEqual(resolved.problems, [.protectedFolderMissing(relativePath: "Gone")])
     }
 
+    /// The scan does not follow links (INV-15), so a link where a protected folder was, or anywhere
+    /// on the way to it, leads to photos the scan lists under another path. The protected folder
+    /// is not there, whatever the link points at (chronoframe-planning#166).
+    // AGENTS-INVARIANT: 35
+    func testAProtectedFolderReplacedByALinkIsReportedMissing() throws {
+        let files = FileManager.default
+        try makeFolder("Family moved")
+        try files.createSymbolicLink(at: root.appendingPathComponent("Family"), withDestinationURL: root.appendingPathComponent("Family moved"))
+        try makeFolder("Albums moved/Best Of")
+        try files.createSymbolicLink(at: root.appendingPathComponent("Albums"), withDestinationURL: root.appendingPathComponent("Albums moved"))
+
+        let resolved = DeduplicateFolderRulesResolver.resolve(
+            .loaded(makeRules(protected: ["Family", "Albums/Best Of"])), root: root.path
+        )
+
+        XCTAssertEqual(resolved.problems, [
+            .protectedFolderMissing(relativePath: "Family"),
+            .protectedFolderMissing(relativePath: "Albums/Best Of"),
+        ])
+    }
+
+    // AGENTS-INVARIANT: 35
+    func testAFileWhereAProtectedFolderWasIsReportedMissing() throws {
+        try Data("not a folder".utf8).write(to: root.appendingPathComponent("Family"))
+        let resolved = DeduplicateFolderRulesResolver.resolve(.loaded(makeRules(protected: ["Family"])), root: root.path)
+        XCTAssertEqual(resolved.problems, [.protectedFolderMissing(relativePath: "Family")])
+    }
+
+    /// The chosen folder itself may be reached through a link: only the way down from it counts.
+    func testAProtectedFolderUnderALinkedRootIsFound() throws {
+        try makeFolder("Family")
+        let link = base.appendingPathComponent("Library link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: root)
+        let resolved = DeduplicateFolderRulesResolver.resolve(.loaded(makeRules(protected: ["Family"])), root: link.path)
+        XCTAssertEqual(resolved.problems, [])
+    }
+
     // AGENTS-INVARIANT: 35
     func testInaccessibleProtectedFolderReportsUnavailableNotMissing() {
         let rules = makeRules(protected: ["Family"], preferred: ["Originals"])
