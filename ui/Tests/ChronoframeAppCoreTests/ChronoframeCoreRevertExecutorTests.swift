@@ -629,6 +629,59 @@ final class ChronoframeCoreRevertExecutorTests: XCTestCase {
         XCTAssertEqual(escaped.missingCount, 0)
     }
 
+    /// A folder that can't be read hides whether the copy is there. Through a
+    /// linked destination that is still "couldn't be checked", not "outside".
+    // AGENTS-INVARIANT: 8
+    // AGENTS-INVARIANT: 30
+    func testRevertThroughALinkedDestinationReportsAnUnreadableFolderAsUnchecked() throws {
+        try XCTSkipIf(geteuid() == 0, "root reads every folder")
+        let library = try makeLibrary()
+        let link = temporaryDirectoryURL.appendingPathComponent("linked-library")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: library)
+        let transfers = [try copied("2024/03/05/a.jpg", under: link)]
+        let year = library.appendingPathComponent("2024")
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: year.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: year.path) }
+
+        let result = revert(transfers, boundary: link)
+
+        XCTAssertEqual(result.unavailableCount, 1)
+        XCTAssertEqual(result.skippedCount, 0)
+        XCTAssertEqual(result.missingCount, 0)
+        XCTAssertEqual(result.revertedCount, 0)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: year.path)
+        XCTAssertTrue(exists("2024/03/05/a.jpg", under: library))
+    }
+
+    /// An unreadable folder reached by a link out of the library stays outside.
+    // AGENTS-INVARIANT: 8
+    func testRevertStillRefusesAnUnreadableFolderBehindALinkOutOfTheDestination() throws {
+        try XCTSkipIf(geteuid() == 0, "root reads every folder")
+        let library = try makeLibrary()
+        let link = temporaryDirectoryURL.appendingPathComponent("linked-library")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: library)
+        let outside = temporaryDirectoryURL.appendingPathComponent("elsewhere")
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: library.appendingPathComponent("2024"), withDestinationURL: outside)
+        let transfers = [try copied("2024/03/05/a.jpg", under: link)]
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: outside.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: outside.path) }
+
+        for boundary in [link, library] {
+            let spelled = transfers.map {
+                RevertReceiptTransfer(
+                    source: $0.source,
+                    dest: boundary.appendingPathComponent("2024/03/05/a.jpg").path,
+                    hash: $0.hash
+                )
+            }
+            let result = revert(spelled, boundary: boundary)
+            XCTAssertEqual(result.skippedCount, 1, boundary.lastPathComponent)
+            XCTAssertEqual(result.unavailableCount, 0, boundary.lastPathComponent)
+            XCTAssertEqual(result.revertedCount, 0, boundary.lastPathComponent)
+        }
+    }
+
     /// Clearing folders must not change how a later entry is counted: through a
     /// linked destination, a missing file stays inside the boundary even
     /// when its parent is gone.
