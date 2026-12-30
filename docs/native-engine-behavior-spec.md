@@ -175,6 +175,8 @@ this frozen contract but must not weaken it.
 - Total-failure abort threshold: 20
 - Verification failures count toward the same abort thresholds as copy
   failures.
+- A source file that can't be read counts toward the consecutive threshold only,
+  never the total. It is reported and counted as skipped, not failed.
 - When either threshold is reached, the current run stops early and remaining
   queued jobs stay `PENDING` for later resume or inspection.
 - These limits are behavioral safeguards and must not change without an explicit

@@ -31,6 +31,14 @@ enum CorePlurals {
             : CoreL10n.text("Chronoframe could not read \(count) source files, so nothing was copied. Originals were left untouched; check file access and try again.", bundle: bundle)
     }
 
+    /// The copy went through, except for files that could not be read when it
+    /// was planned.
+    static func unreadableFilesNotCopied(_ count: Int, bundle: Bundle = .module) -> String {
+        count == 1
+            ? CoreL10n.text("Chronoframe could not read 1 source file, so it was not copied. Originals were left untouched; check file access and try again.", bundle: bundle)
+            : CoreL10n.text("Chronoframe could not read \(count) source files, so they were not copied. Originals were left untouched; check file access and try again.", bundle: bundle)
+    }
+
     static func photosItemsUnreadable(_ count: Int, bundle: Bundle = .module) -> String {
         count == 1
             ? CoreL10n.text("1 item couldn't be read and was skipped. Your Photos library was not changed.", bundle: bundle)

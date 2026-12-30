@@ -550,7 +550,7 @@ class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
         let database = try OrganizerDatabase(url: destinationRoot.appendingPathComponent(".organize_cache.db"))
         defer { database.close() }
 
-        // 5 jobs with non-existent sources → every copy will fail with ENOENT.
+        // 5 jobs with non-existent sources → every read fails with ENOENT.
         let jobs: [QueuedCopyJob] = (0..<5).map { index in
             QueuedCopyJob(
                 sourcePath: temporaryDirectoryURL.appendingPathComponent("missing_\(index).jpg").path,
@@ -579,11 +579,10 @@ class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
 
         XCTAssertEqual(result.copiedCount, 0)
         XCTAssertEqual(result.failedCount, 0)
-        XCTAssertEqual(result.skippedCount, 5, "unreadable sources should not count toward failure thresholds")
+        XCTAssertEqual(result.skippedCount, 2, "unreadable sources count toward the limit in a row")
 
         let queueAfterAbort = try database.loadQueuedJobs(orderByInsertion: true)
-        XCTAssertEqual(queueAfterAbort.filter { $0.status == .failed }.count, 0)
-        XCTAssertEqual(queueAfterAbort.filter { $0.status == .skipped }.count, 5)
+        XCTAssertEqual(queueAfterAbort.map(\.status), [.skipped, .skipped, .pending, .pending, .pending])
     }
 
     /// Queues one real copy per entry: `true` copies, `false` fails because a file sits where its
@@ -634,7 +633,8 @@ class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
         XCTAssertEqual(statuses.filter { $0 == .pending }.count, 6)
     }
 
-    func testRunAbortsAfterTotalFailureThresholdEvenWhenSuccessesResetConsecutiveFailures() throws {
+    // AGENTS-INVARIANT: 11
+    func testUnreadableSourcesNeverCountTowardTheTotalFailureThreshold() throws {
         let env = try makeEnvironment(jobCount: 0)
         var jobs: [QueuedCopyJob] = []
 
@@ -964,15 +964,15 @@ class ChronoframeCoreTransferExecutorBehaviorTests: XCTestCase {
             runID: UUID()
         )
 
-        XCTAssertEqual(result.copiedCount, 2)
+        XCTAssertEqual(result.copiedCount, 0)
         XCTAssertEqual(result.failedCount, 0)
         XCTAssertEqual(result.skippedCount, 2)
 
+        // The two good files were prepared in the same window; stopping removes them.
         let queueRows = try database.loadQueuedJobs(orderByInsertion: true)
-        XCTAssertEqual(queueRows.filter { $0.status == .skipped }.count, 2)
-        XCTAssertEqual(queueRows.filter { $0.status == .copied }.count, 2)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: jobs[2].destinationPath))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: jobs[3].destinationPath))
+        XCTAssertEqual(queueRows.map(\.status), [.skipped, .skipped, .pending, .pending])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: jobs[2].destinationPath))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: jobs[3].destinationPath))
         XCTAssertEqual(temporaryFilesUnder(destinationRoot), [])
     }
 
