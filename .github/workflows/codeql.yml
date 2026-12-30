@@ -74,7 +74,9 @@ jobs:
           echo "Changed files:"
           printf '%s\n' "$changed" | sed 's/^/    /'
 
-          if printf '%s\n' "$changed" | grep -qE "$ANALYZED_PATHS"; then
+          # Not `printf | grep -q`: grep exits at the first match, and under pipefail
+          # the writer's SIGPIPE then reads as no match and skips the analysis.
+          if grep -qE -- "$ANALYZED_PATHS" <<<"$changed"; then
             echo "Analyzed paths changed; running the Swift CodeQL build."
             echo "analyze=true" >> "$GITHUB_OUTPUT"
           else

@@ -102,7 +102,9 @@ fi
 
 # App-layer source changed with no matching test change. Honor the escape hatch.
 commit_messages="$(git log --format='%B' "$DIFF_RANGE")"
-if printf '%s' "$commit_messages" | grep -qF "$SKIP_TOKEN"; then
+# Not `printf | grep -q`: grep exits at the first match, and under pipefail the
+# writer's SIGPIPE then reads as a missing token.
+if grep -qF -- "$SKIP_TOKEN" <<<"$commit_messages"; then
     echo "⚠ App-layer source changed with no test change, but ${SKIP_TOKEN} is present — skipping."
     exit 0
 fi

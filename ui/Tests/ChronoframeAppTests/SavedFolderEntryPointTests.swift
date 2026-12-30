@@ -581,9 +581,10 @@ final class SavedFolderEntryPointTests: XCTestCase {
 
     private func dedupeReceipt(in folder: URL) async throws -> RunHistoryEntry {
         await first.appState.openDeduplicateRunHistory()
-        // The cleanup's own reload can still hold the folder, and then the reload here lists
-        // nothing and is not tried again.
-        return try await first.historyEntry(.dedupeAuditReceipt)
+        try await first.wait("the cleanup's receipt") {
+            self.first.appState.historyStore.entries.contains { $0.kind == .dedupeAuditReceipt }
+        }
+        return try XCTUnwrap(first.appState.historyStore.entries.first { $0.kind == .dedupeAuditReceipt })
     }
 }
 

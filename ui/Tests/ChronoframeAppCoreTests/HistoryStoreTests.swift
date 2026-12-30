@@ -140,6 +140,67 @@ final class HistoryStoreTests: XCTestCase {
         XCTAssertNil(store.lastRefreshError)
     }
 
+    /// A cleanup's own refresh and Run History opening can overlap. The second used to fail on the
+    /// first one's lock while the first one's list was dropped (chronoframe-planning#183).
+    func testARefreshWaitsForAnEarlierOneOfTheSameFolder() async throws {
+        let folder = try makeFolderWithLogs()
+        let indexer = GatedHistoryIndexer()
+        let store = HistoryStore(destinationRoot: folder.path, indexer: indexer)
+
+        let first = Task { await store.loadEntries() }
+        await waitUntil { indexer.started == [folder.path] }
+        let second = Task { await store.loadEntries() }
+        // Long enough for a refresh that does not wait to meet the lock.
+        await waitUntil(timeout: 0.5) { store.lastRefreshError != nil }
+        XCTAssertNil(store.lastRefreshError)
+        indexer.open()
+        await first.value
+        await second.value
+
+        XCTAssertEqual(store.entries.map(\.path), [folder.path])
+        XCTAssertNil(store.lastRefreshError)
+        XCTAssertEqual(indexer.started, [folder.path, folder.path], "the later refresh reads again")
+    }
+
+    func testAnotherFolderDoesNotWaitAndComingBackDoes() async throws {
+        let slow = try makeFolderWithLogs()
+        let other = try makeFolderWithLogs()
+        let indexer = GatedHistoryIndexer(holding: slow.path)
+        let store = HistoryStore(destinationRoot: slow.path, indexer: indexer)
+        let stuck = Task { await store.loadEntries() }
+        await waitUntil { indexer.started == [slow.path] }
+
+        let moved = Task { await store.refresh(destinationRoot: other.path) }
+        await waitUntil { !store.entries.isEmpty }
+        XCTAssertEqual(store.entries.map(\.path), [other.path], "listed while the slow folder is still being read")
+        await moved.value
+
+        let back = Task { await store.refresh(destinationRoot: slow.path) }
+        await waitUntil(timeout: 0.5) { store.lastRefreshError != nil }
+        indexer.open()
+        await stuck.value
+        await back.value
+        XCTAssertEqual(store.entries.map(\.path), [slow.path])
+        XCTAssertNil(store.lastRefreshError)
+    }
+
+    private func makeFolderWithLogs() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("HistoryOverlap-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: folder.appendingPathComponent(".organize_logs"), withIntermediateDirectories: true
+        )
+        addTeardownBlock { try? FileManager.default.removeItem(at: folder) }
+        return folder
+    }
+
+    private func waitUntil(timeout: TimeInterval = 10, _ condition: () -> Bool) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition(), Date() < deadline {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+    }
+
     func testChangingArchiveClearsPreviousSnapshot() {
         let entry = RunHistoryEntry(kind: .runLog, title: "Old", path: "/old/log", createdAt: .now)
         let store = HistoryStore(entries: [entry], destinationRoot: "/old")
@@ -520,6 +581,39 @@ private final class RetryingHistoryIndexer: RunHistoryIndexing, @unchecked Senda
         attempts += 1
         if attempts == 1 { throw NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES)) }
         return entries
+    }
+}
+
+/// Holds a read of one folder (or of any) until it is opened, and lists the folder itself.
+private final class GatedHistoryIndexer: RunHistoryIndexing, @unchecked Sendable {
+    private let condition = NSCondition()
+    private let heldRoot: String?
+    private var isOpen = false
+    private var roots: [String] = []
+
+    init(holding heldRoot: String? = nil) { self.heldRoot = heldRoot }
+
+    var started: [String] {
+        condition.lock()
+        defer { condition.unlock() }
+        return roots
+    }
+
+    func open() {
+        condition.lock()
+        isOpen = true
+        condition.broadcast()
+        condition.unlock()
+    }
+
+    func index(destinationRoot: String) throws -> [RunHistoryEntry] {
+        condition.lock()
+        defer { condition.unlock() }
+        roots.append(destinationRoot)
+        // Bounded, so a failed test cannot hang the run.
+        let deadline = Date().addingTimeInterval(20)
+        while !isOpen, heldRoot == nil || heldRoot == destinationRoot, condition.wait(until: deadline) {}
+        return [RunHistoryEntry(kind: .runLog, title: "Run Log", path: destinationRoot, createdAt: .now)]
     }
 }
 
