@@ -9,7 +9,7 @@ Decisions behind the fixes for the findings of the 2.1 journey and scale tests (
 
 ## Judgement calls (made while implementing)
 
-- **D-JF-101 A source file that is gone counts as unreadable.** The engine could not read it either way, and five in a row point at the same cause.
+- **D-JF-101 A source file that is gone does not count.** The owner's decision is about files that can't be read, which point at a failing drive. A file deleted since the preview doesn't, so it stays a plain skip, as the `execution_missing_source_abort` golden output has recorded since May 2026.
 - **D-JF-102 A saved profile's folder is announced too.** It goes through the same code as the Organize folders.
 - **D-JF-103 A folder that moved somewhere it can't be used keeps its own message.** A source now inside the destination says that it overlaps, not that it is in use there.
 - **D-JF-104 A layout change or undo that moved nothing says so.** It reads "Nothing was moved", never as a finished change, and layout runs show no copy tiles.

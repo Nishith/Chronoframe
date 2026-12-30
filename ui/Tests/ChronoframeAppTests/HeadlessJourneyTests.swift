@@ -169,7 +169,8 @@ final class HeadlessJourneyTests: XCTestCase {
     }
 
     private func asksForARebuild(_ texts: [String]) -> Bool {
-        texts.contains { $0.contains("Rebuild the preview") }
+        // Only an event was named here, so the sentence must not talk about dates.
+        texts.contains { $0.contains("You made changes since this preview. Rebuild it") }
     }
 
     /// The folders between the month and the file, for every planned row.

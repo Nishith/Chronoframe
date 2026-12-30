@@ -977,11 +977,17 @@ public struct TransferExecutor: Sendable {
                 return .skipped(message: message, logMessage: message, isReadError: false)
             }
         } catch {
-            if let stop = sourceUnreachableOutcome(sourcePath: job.sourcePath, error: error, readErrorCode: SourceReachability.posixCode(of: error)) {
+            let code = SourceReachability.posixCode(of: error)
+            if let stop = sourceUnreachableOutcome(sourcePath: job.sourcePath, error: error, readErrorCode: code) {
                 return stop
             }
             let message = Self.unreadableSourceMessage(path: job.sourcePath)
-            return .skipped(message: message, logMessage: "\(message): \(error.localizedDescription)", isReadError: true)
+            return .skipped(
+                message: message,
+                logMessage: "\(message): \(error.localizedDescription)",
+                // A file deleted since the preview says nothing about the drive.
+                isReadError: code != ENOENT
+            )
         }
 
         do {
