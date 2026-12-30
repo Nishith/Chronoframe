@@ -52,7 +52,9 @@ missing=0
 for entry in "${tokens[@]}"; do
     token="${entry%%|*}"
     reason="${entry#*|}"
-    if ! printf '%s\n' "$code_only" | grep -qF "$token"; then
+    # Not `printf | grep -q`: grep exits at the first match, and under pipefail the
+    # writer's SIGPIPE then reads as a missing token.
+    if ! grep -qF -- "$token" <<<"$code_only"; then
         if [[ $missing -eq 0 ]]; then
             echo "✗ Guardian restore is missing its commit-time verification seam:" >&2
         fi
