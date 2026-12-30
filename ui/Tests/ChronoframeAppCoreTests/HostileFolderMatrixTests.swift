@@ -292,7 +292,9 @@ final class HostileFolderMatrixTests: XCTestCase {
                 for path in kept { try FileManager.default.removeItem(atPath: path) }
             }),
             ("the kept copy is edited", { _, _, kept in
-                for path in kept { try Data("edited since the scan".utf8).write(to: URL(fileURLWithPath: path)) }
+                for path in kept {
+                    try Data("edited kept since the scan: \(path)".utf8).write(to: URL(fileURLWithPath: path))
+                }
             }),
             ("the kept copy is moved out of the folder", { world, _, kept in
                 for path in kept {
@@ -315,7 +317,7 @@ final class HostileFolderMatrixTests: XCTestCase {
             }),
             ("the copy being removed is edited", { _, plan, _ in
                 for item in plan.items {
-                    try Data("edited since the scan".utf8).write(to: URL(fileURLWithPath: item.path))
+                    try Data("edited target since the scan: \(item.path)".utf8).write(to: URL(fileURLWithPath: item.path))
                 }
             }),
         ]
@@ -331,6 +333,10 @@ final class HostileFolderMatrixTests: XCTestCase {
                 before = FolderSnapshot(of: world.destination)
             }
             XCTAssertGreaterThan(planned, 0, "[\(change.name)] nothing was planned, so this proves nothing")
+            XCTAssertEqual(
+                FolderSnapshot(of: world.trash).contents, [],
+                "[\(change.name)] a tampered target or last copy was moved to Trash"
+            )
             assertDeduplicateRules(
                 before, FolderSnapshot(of: world.destination), world, "Deduplicate × \(change.name)"
             )

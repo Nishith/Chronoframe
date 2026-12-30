@@ -1860,12 +1860,11 @@ final class ChronoframeUITests: XCTestCase {
             return element(identifier: "batchClockSheet", in: app).waitForExistence(timeout: 5)
                 && button(identifier: "batchClockApply", in: app).waitForExistence(timeout: 5)
         case .cameraClockSheet:
-            let reviewTab = app.radioButtons.matching(NSPredicate(format: "label BEGINSWITH %@", "Review")).firstMatch
+            let reviewTab = app.radioButtons.matching(NSPredicate(format: "label BEGINSWITH %@", "Review (")).firstMatch
             guard reviewTab.waitForExistence(timeout: 15) else { return false }
             reviewTab.click()
             let fixClock = button(identifier: "previewReviewFixClock", in: app)
-            guard fixClock.waitForExistence(timeout: 10) else { return false }
-            if !fixClock.isHittable { app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: -300) }
+            guard scrollIntoView(fixClock, in: app), waitUntilEnabled(fixClock) else { return false }
             fixClock.click()
             return element(identifier: "batchClockSheet", in: app).waitForExistence(timeout: 5)
                 && button(identifier: "batchClockApply", in: app).waitForExistence(timeout: 5)
@@ -1874,7 +1873,9 @@ final class ChronoframeUITests: XCTestCase {
             guard seeEveryFile.waitForExistence(timeout: 15) else { return false }
             // The button is the last thing in the scroll view and can sit on the window's
             // bottom edge, where a click lands on the resize border instead.
-            app.scrollViews.firstMatch.scroll(byDeltaX: 0, deltaY: -300)
+            let frameBeforeScroll = seeEveryFile.frame
+            largestScrollView(in: app)?.scroll(byDeltaX: 0, deltaY: -300)
+            _ = waitForFrameChange(seeEveryFile, from: frameBeforeScroll)
             seeEveryFile.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).click()
             return element(identifier: "run.outcome.detail.list", in: app).waitForExistence(timeout: 10)
         case .findAPhoto:

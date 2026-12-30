@@ -56,6 +56,7 @@ struct NamedBytesPhotosExporter: PhotosResourceExporting {
     }
 }
 
+@MainActor
 private final class PumpedResult<T> { var value: Result<T, Error>? }
 
 extension XCTestCase {

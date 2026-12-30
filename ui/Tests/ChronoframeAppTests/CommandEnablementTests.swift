@@ -321,7 +321,10 @@ final class CommandEnablementTests: XCTestCase {
         let window = NSWindow(contentRect: host.frame, styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
-        defer { window.close() }
+        defer {
+            window.contentView = nil
+            window.close()
+        }
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
 
@@ -355,15 +358,39 @@ final class CommandEnablementTests: XCTestCase {
             .appendingPathComponent("Sources/ChronoframeApp")
             .appendingPathComponent(relativePath)
         let source = try String(contentsOf: url, encoding: .utf8)
-        let found = source.components(separatedBy: anchor).dropFirst().map(Self.firstDisabledArgument)
+        let found = source.components(separatedBy: anchor).dropFirst().map {
+            Self.firstDisabledArgument(in: $0, after: anchor)
+        }
         XCTAssertEqual(found, expected, "\(relativePath) after \(anchor)", file: file, line: line)
     }
 
-    private static func firstDisabledArgument(in text: String) -> String {
-        guard let open = text.range(of: ".disabled(") else { return "" }
+    private static func firstDisabledArgument(in text: String, after anchor: String) -> String {
+        // Bound the scan to this control's modifier chain so removing `.disabled(...)` from one
+        // button cannot silently match a following sibling control's `.disabled(...)`.
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        var braceDepth = anchor.filter { $0 == "{" }.count - anchor.filter { $0 == "}" }.count
+        var endLine = lines.count
+        for (index, line) in lines.enumerated() {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if index > 0, braceDepth <= 0,
+               trimmed.hasPrefix("Button(")
+                || trimmed.hasPrefix("SetupStepActionButton(")
+                || trimmed.hasPrefix("Divider()")
+                || trimmed.hasPrefix("CommandMenu(")
+                || trimmed.hasPrefix("CommandGroup(") {
+                endLine = index
+                break
+            }
+            for ch in line {
+                if ch == "{" { braceDepth += 1 }
+                else if ch == "}" { braceDepth -= 1 }
+            }
+        }
+        let scoped = lines.prefix(endLine).joined(separator: "\n")[...]
+        guard let open = scoped.range(of: ".disabled(") else { return "" }
         var depth = 1
         var argument = ""
-        for character in text[open.upperBound...] {
+        for character in scoped[open.upperBound...] {
             if character == "(" { depth += 1 }
             if character == ")" { depth -= 1 }
             if depth == 0 { break }
