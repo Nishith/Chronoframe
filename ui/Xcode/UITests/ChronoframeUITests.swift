@@ -1874,7 +1874,7 @@ final class ChronoframeUITests: XCTestCase {
             // The button is the last thing in the scroll view and can sit on the window's
             // bottom edge, where a click lands on the resize border instead.
             let frameBeforeScroll = seeEveryFile.frame
-            largestScrollView(in: app)?.scroll(byDeltaX: 0, deltaY: -300)
+            largestScrollView(in: app).scroll(byDeltaX: 0, deltaY: -300)
             _ = waitForFrameChange(seeEveryFile, from: frameBeforeScroll)
             seeEveryFile.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).click()
             return element(identifier: "run.outcome.detail.list", in: app).waitForExistence(timeout: 10)
