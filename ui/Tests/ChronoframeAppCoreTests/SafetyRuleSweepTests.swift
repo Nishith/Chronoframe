@@ -476,10 +476,8 @@ class SafetyRuleSweepTests: XCTestCase {
 
         XCTAssertEqual(undone.revertedCount, 0)
         XCTAssertEqual(undone.missingCount, 0, "Undo called a file it could not look at missing")
-        XCTExpectFailure("Undo through a link calls an unreadable copy outside the destination (tracker issue pending)") {
-            XCTAssertEqual(undone.unavailableCount, 1, "the copy was not reported as unchecked")
-            XCTAssertEqual(undone.skippedCount, 0, "the copy was reported as something else")
-        }
+        XCTAssertEqual(undone.unavailableCount, 1, "the copy was not reported as unchecked")
+        XCTAssertEqual(undone.skippedCount, 0, "the copy was reported as something else")
     }
 
     // MARK: - Deduplicate: protected folders
