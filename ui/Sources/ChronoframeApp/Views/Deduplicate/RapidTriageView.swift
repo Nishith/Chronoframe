@@ -305,7 +305,7 @@ struct RapidTriageView: View {
                             )
                             : nil
                     ))
-                    .accessibilityValue(suggestionLabel)
+                    .accessibilityValue(Text(LocalizedStringKey(suggestionLabel), bundle: .module))
                     .accessibilityAddTraits(.isImage)
                 }
             }

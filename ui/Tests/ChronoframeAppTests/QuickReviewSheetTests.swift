@@ -59,6 +59,46 @@ final class QuickReviewSheetTests: XCTestCase {
         XCTAssertEqual(counter, "0 of \(expected) reviewed")
     }
 
+    /// chronoframe-planning#191: German heard "Suggested keeper" and "Suggested for removal".
+    func testTheSmallPhotosReadTheirSuggestionInGerman() async throws {
+        try requireCompiledGermanStrings()
+        let store = UITestAppStateFactory.make(scenario: .deduplicateReviewLanes).deduplicateSessionStore
+        let ready = await waitForCondition(timeoutNanoseconds: 15_000_000_000) { store.status == .readyToReview }
+        XCTAssertTrue(ready)
+        let cluster = try XCTUnwrap(store.clusters.first { store.lane(for: $0) == .nearlyIdentical })
+
+        let window = show(
+            RapidTriageView(
+                sessionStore: store, thumbnailLoader: DedupeThumbnailLoader(),
+                lane: .nearlyIdentical, clustersToReview: [cluster]
+            )
+            .environment(\.locale, Locale(identifier: "de_DE"))
+        )
+        let german = try germanAppBundle()
+        let names = cluster.members.map {
+            AccessibilityPathFormatter.formatFilename(URL(fileURLWithPath: $0.path).lastPathComponent)
+        }
+        let expected = cluster.members.map {
+            AppLocalization.string(
+                store.suggestedDecision(for: $0, in: cluster) == .keep ? "Suggested keeper" : "Suggested for removal",
+                bundle: german
+            )
+        }
+        XCTAssertEqual(Set(expected), ["Zum Behalten vorgeschlagen", "Zum Entfernen vorgeschlagen"])
+
+        var spoken: [String?] = []
+        _ = await waitForCondition(timeoutNanoseconds: 5_000_000_000) {
+            window.layoutIfNeeded()
+            let elements = Self.elements(in: window)
+            spoken = names.map { name in
+                elements.first { Self.read($0, "accessibilityLabel")?.hasPrefix(name) == true }
+                    .flatMap { Self.read($0, "accessibilityValue") }
+            }
+            return !spoken.contains(nil)
+        }
+        XCTAssertEqual(spoken, expected)
+    }
+
     // MARK: Support
 
     /// Stays outside every display. Showing a sheet would pull the window and the sheet onto
