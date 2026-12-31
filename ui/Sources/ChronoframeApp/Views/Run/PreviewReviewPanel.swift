@@ -230,19 +230,35 @@ struct PreviewReviewPanel: View {
     }
 }
 
-private struct PreviewReviewRow: View {
+struct PreviewReviewRow: View {
+    /// The button titles, so a layout test can lay the row out with another language's words.
+    struct Titles {
+        /// Nil names the alternative's own source: "Use Google Takeout Date".
+        var useAlternative: LocalizedStringKey?
+        var keep: LocalizedStringKey = "Keep This Date"
+        var save: LocalizedStringKey = "Save"
+    }
+
     let item: PreviewReviewItem
     @ObservedObject var store: PreviewReviewStore
     let isSelected: Bool
+    let titles: Titles
     let onSelect: () -> Void
 
     @State private var selectedDate: Date
     @State private var eventName: String
 
-    init(item: PreviewReviewItem, store: PreviewReviewStore, isSelected: Bool, onSelect: @escaping () -> Void) {
+    init(
+        item: PreviewReviewItem,
+        store: PreviewReviewStore,
+        isSelected: Bool,
+        titles: Titles = Titles(),
+        onSelect: @escaping () -> Void
+    ) {
         self.item = item
         self.store = store
         self.isSelected = isSelected
+        self.titles = titles
         self.onSelect = onSelect
         self._selectedDate = State(initialValue: Self.pickerDay(for: item) ?? Self.todayPickerDay())
         self._eventName = State(initialValue: PreviewReviewPanel.syncedEventName(for: item))
@@ -426,8 +442,12 @@ private struct PreviewReviewRow: View {
                     )
                 }
             } label: {
-                Label("Use \(AppLocalization.string(alternative.source.title)) Date", systemImage: "calendar.badge.checkmark")
+                Label(
+                    titles.useAlternative ?? "Use \(AppLocalization.string(alternative.source.title)) Date",
+                    systemImage: "calendar.badge.checkmark"
+                )
             }
+            .layoutProbe(.previewReviewUseAlternativeDate)
             .accessibilityLabel("Use \(AppLocalization.string(alternative.source.title)) date, \(PreviewReviewDateText.string(for: alternative.date, source: alternative.source))")
             .accessibilityIdentifier("previewReviewUseAlternativeDate")
         }
@@ -436,8 +456,9 @@ private struct PreviewReviewRow: View {
             Button {
                 Task { await store.keepCurrentDate(for: item) }
             } label: {
-                Label("Keep This Date", systemImage: "checkmark.seal")
+                Label(titles.keep, systemImage: "checkmark.seal")
             }
+            .layoutProbe(.previewReviewKeepDate)
             .disabled(item.identityRawValue == nil)
             .accessibilityLabel("Keep \(AppLocalization.string(item.dateSource.title)) date, \(PreviewReviewDateText.string(for: chosen, source: item.dateSource, bucketTimeZoneOffsetSeconds: item.bucketTimeZoneOffsetSeconds))")
             .accessibilityIdentifier("previewReviewKeepDate")
@@ -446,13 +467,15 @@ private struct PreviewReviewRow: View {
         TextField("Event", text: $eventName)
             .textFieldStyle(.roundedBorder)
             .frame(minWidth: 140, maxWidth: 220)
+            // The field only grows into what the buttons leave; otherwise it cuts their titles off.
+            .layoutPriority(-1)
 
         Button {
             Task {
                 await store.saveRowEdit(for: item, pickedDay: selectedDate, eventName: eventName)
             }
         } label: {
-            Label("Save", systemImage: "checkmark.circle")
+            Label(titles.save, systemImage: "checkmark.circle")
         }
         .disabled(item.identityRawValue == nil)
 

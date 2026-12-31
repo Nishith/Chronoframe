@@ -21,6 +21,7 @@ struct BatchClockSheet: View {
 
     private let dateLocale: Locale
     private let movesTitle: String
+    private let folderNowTitle: String
     private let columns: BatchClockColumnWidths
 
     init(
@@ -31,7 +32,8 @@ struct BatchClockSheet: View {
     ) {
         dateLocale = .current
         movesTitle = BatchClockCopy.rowMoves
-        columns = .fitting(locale: .current, movesTitle: movesTitle)
+        folderNowTitle = AppLocalization.string("Folder Now")
+        columns = .fitting(locale: .current, movesTitle: movesTitle, folderNowTitle: folderNowTitle)
         _model = StateObject(
             wrappedValue: BatchClockSheetModel(
                 items: items,
@@ -43,11 +45,12 @@ struct BatchClockSheet: View {
     }
 
     /// Lets a layout test lay out the sheet around a model it prepared, with the
-    /// dates and the "moves" title of another language.
-    init(model: BatchClockSheetModel, dateLocale: Locale, movesTitle: String) {
+    /// dates, the "moves" title and the widest column title of another language.
+    init(model: BatchClockSheetModel, dateLocale: Locale, movesTitle: String, folderNowTitle: String = "Folder Now") {
         self.dateLocale = dateLocale
         self.movesTitle = movesTitle
-        columns = .fitting(locale: dateLocale, movesTitle: movesTitle)
+        self.folderNowTitle = folderNowTitle
+        columns = .fitting(locale: dateLocale, movesTitle: movesTitle, folderNowTitle: folderNowTitle)
         _model = StateObject(wrappedValue: model)
     }
 
@@ -222,10 +225,10 @@ struct BatchClockSheet: View {
                     plainCell(model.newDateText(for: row, locale: dateLocale), row: row, isSkipped: isSkipped(row))
                 }
                 .width(min: columns.date, ideal: columns.date)
-                TableColumn("Folder Now") { row in
+                TableColumn(Text(verbatim: folderNowTitle)) { row in
                     plainCell(model.folderNowText(for: row), row: row, truncation: .middle)
                 }
-                .width(min: columns.folderNow, ideal: columns.folderNow)
+                .width(min: columns.folderNow, ideal: columns.folderNowIdeal)
                 TableColumn("New Folder") { row in
                     newFolderCell(row)
                 }

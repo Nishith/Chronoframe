@@ -27,6 +27,8 @@ enum LayoutProbeName: String, CaseIterable {
     case deduplicateWarningBanner
     case deduplicateSelectedFile
     case deduplicateGroupCaption
+    case previewReviewUseAlternativeDate
+    case previewReviewKeepDate
 }
 
 #if CHRONOFRAME_UI_FIXTURES
