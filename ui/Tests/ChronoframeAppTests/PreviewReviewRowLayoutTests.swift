@@ -58,7 +58,10 @@ final class PreviewReviewRowLayoutTests: XCTestCase {
             )
             window.isReleasedWhenClosed = false
             window.contentView = host
-            defer { window.close() }
+            defer {
+                window.contentView = nil
+                window.close()
+            }
             host.layoutSubtreeIfNeeded()
             let probes = Self.probes(in: host)
             return try Self.buttons.map { name in

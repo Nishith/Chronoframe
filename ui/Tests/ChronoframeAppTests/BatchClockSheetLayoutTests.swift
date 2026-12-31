@@ -150,10 +150,12 @@ final class BatchClockSheetLayoutTests: XCTestCase {
         XCTAssertNotEqual(titles[3], "Folder Now")
         let model = await preparedModel()
         for identifier in ["de_DE", "de_US"] {
+            let locale = Locale(identifier: identifier)
             let sheet = BatchClockSheet(
-                model: model, dateLocale: Locale(identifier: identifier),
+                model: model, dateLocale: locale,
                 movesTitle: try germanString("Moves"), folderNowTitle: titles[3]
             )
+            .environment(\.locale, locale)
             let tables = try await tableViews(in: sheet, width: BatchClockSheet.minimumWidth)
             let table = try XCTUnwrap(tables.first { $0.numberOfColumns == 5 }, "no preview table")
             XCTAssertEqual(table.tableColumns[3].title, titles[3])
