@@ -26,6 +26,8 @@ struct BatchClockColumnWidths: Equatable {
     /// `MeridianStatusBadge` around its title: padding, dot and gap.
     private static let badgeChrome: CGFloat = 9 * 2 + 5 + 6
 
+    /// On the main actor for the header cell it measures.
+    @MainActor
     static func fitting(
         locale: Locale,
         movesTitle: String,
