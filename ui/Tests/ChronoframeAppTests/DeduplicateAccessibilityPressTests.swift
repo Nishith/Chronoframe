@@ -53,13 +53,14 @@ final class DeduplicateAccessibilityPressTests: XCTestCase {
         }
     }
 
+    private struct FixtureUnavailableError: Error {}
+
     func testPressingAGroupRowSelectsTheGroup() async throws {
         let (selection, clusters, window) = try await makeReview()
-        defer { window.close() }
         let hint = AppLocalization.string("Selects this duplicate group for review")
 
         let rows = try await elements(in: window, atLeast: clusters.count) { $0.accessibilityHelp?() == hint }
-        _ = rows[1].accessibilityPerformPress?()
+        XCTAssertEqual(rows[1].accessibilityPerformPress?(), true)
 
         let selected = await waitForCondition { selection.clusterID == clusters[1].id }
         XCTAssertTrue(selected, "A press on the second group row left the first group selected")
@@ -76,7 +77,6 @@ final class DeduplicateAccessibilityPressTests: XCTestCase {
 
     private func assertPressSelectsSecondPhoto(hint: (PhotoCandidate) -> String) async throws {
         let (selection, clusters, window) = try await makeReview()
-        defer { window.close() }
         let member = clusters[0].members[1]
         let help = hint(member)
         let name = AccessibilityPathFormatter.formatFilename(URL(fileURLWithPath: member.path).lastPathComponent)
@@ -84,7 +84,7 @@ final class DeduplicateAccessibilityPressTests: XCTestCase {
         let photos = try await elements(in: window, atLeast: 1) {
             $0.accessibilityHelp?() == help && (($0.accessibilityLabel?() ?? nil) ?? "").contains(name)
         }
-        _ = photos[0].accessibilityPerformPress?()
+        XCTAssertEqual(photos[0].accessibilityPerformPress?(), true)
 
         let selected = await waitForCondition { selection.memberPath == member.path }
         XCTAssertTrue(selected, "A press on the second photo left the first photo selected")
@@ -96,17 +96,18 @@ final class DeduplicateAccessibilityPressTests: XCTestCase {
     private func makeReview() async throws -> (Selection, [DuplicateCluster], NSWindow) {
         // SwiftUI fills in accessibility values only while an assistive app is asking,
         // and only for a window that is on screen.
-        let assistive = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
-        NSApplication.shared.accessibilitySetValue(true as NSNumber, forAttribute: assistive)
+        HeadlessScreen.setAssistiveClient(true)
         addTeardownBlock { @MainActor in
-            NSApplication.shared.accessibilitySetValue(false as NSNumber, forAttribute: assistive)
+            HeadlessScreen.setAssistiveClient(false)
         }
 
         let store = UITestAppStateFactory.make(scenario: .deduplicateReviewWide).deduplicateSessionStore
         let ready = await waitForCondition(timeoutNanoseconds: 15_000_000_000) { store.status == .readyToReview }
-        XCTAssertTrue(ready)
         let clusters = DedupeReviewOrder.sorted(store.clusters)
-        try XCTSkipIf(clusters.count < 2, "The fixture needs two groups")
+        guard ready, clusters.count >= 2, clusters[0].members.count >= 2 else {
+            XCTFail("Deduplicate fixture did not load at least two groups with two photos")
+            throw FixtureUnavailableError()
+        }
 
         let selection = Selection()
         selection.clusterID = clusters[0].id
@@ -117,6 +118,10 @@ final class DeduplicateAccessibilityPressTests: XCTestCase {
         )
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: Host(selection: selection, store: store))
+        addTeardownBlock { @MainActor in
+            window.contentView = nil
+            window.close()
+        }
         window.orderFrontRegardless()
         window.setFrameOrigin(NSPoint(x: -5_000, y: -5_000))
         return (selection, clusters, window)
