@@ -265,6 +265,7 @@ struct DeduplicateReviewLanesBar: View {
                 }
                 .buttonStyle(.borderedMicroDelight)
                 .fixedSize()
+                .accessibilityLabel(Text(verbatim: DeduplicateAccessibilityText.quickReviewNearlyIdenticalLabel))
                 .accessibilityIdentifier(AccessibilityIdentifiers.dedupeLanesQuickReviewNearlyIdentical)
             }
         }
@@ -283,6 +284,7 @@ struct DeduplicateReviewLanesBar: View {
                 }
                 .buttonStyle(.borderedMicroDelight)
                 .fixedSize()
+                .accessibilityLabel(Text(verbatim: DeduplicateAccessibilityText.quickReviewLookAlikeLabel))
                 .accessibilityIdentifier(AccessibilityIdentifiers.dedupeLanesQuickReview)
             }
         }

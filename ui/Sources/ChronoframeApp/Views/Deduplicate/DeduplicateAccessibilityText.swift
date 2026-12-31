@@ -57,6 +57,16 @@ enum DeduplicateAccessibilityText {
         String(localized: "\(String(pluralMediaNoun(cluster).capitalized)) in this group", bundle: .module)
     }
 
+    /// Spoken names of the review lanes' two "Quick Review" buttons, which open different groups.
+    /// Each starts with the visible title so Voice Control still matches it.
+    static var quickReviewNearlyIdenticalLabel: String {
+        String(localized: "Quick Review, nearly identical groups", bundle: .module)
+    }
+
+    static var quickReviewLookAlikeLabel: String {
+        String(localized: "Quick Review, look-alike groups", bundle: .module)
+    }
+
     /// Pointer-hover help for the cluster row's keep-all action.
     static func keepAllHelp(_ cluster: DuplicateCluster) -> String {
         String(localized: "Keep all \(String(pluralMediaNoun(cluster))) in this group", bundle: .module)
