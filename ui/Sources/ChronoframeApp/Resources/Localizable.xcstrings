@@ -33745,6 +33745,40 @@
         }
       }
     },
+    "Quick Review, nearly identical groups" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schnellprüfung, nahezu identische Gruppen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quick Review, nearly identical groups"
+          }
+        }
+      }
+    },
+    "Quick Review, look-alike groups" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schnellprüfung, ähnliche Gruppen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quick Review, look-alike groups"
+          }
+        }
+      }
+    },
     "Quick Review progress" : {
       "extractionState" : "manual",
       "localizations" : {
