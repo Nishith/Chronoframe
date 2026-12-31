@@ -34,7 +34,9 @@ final class BatchClockSheetLayoutTests: XCTestCase {
         let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
         for identifier in Self.locales {
             let locale = Locale(identifier: identifier)
-            let reserved = BatchClockColumnWidths.fitting(locale: locale, movesTitle: "Moves").date
+            let reserved = BatchClockColumnWidths.fitting(
+                locale: locale, movesTitle: "Moves", folderNowTitle: "Folder Now"
+            ).date
             var widest: (width: CGFloat, text: String) = (0, "")
             for year in [2000, 2024, 2028] {
                 for month in 1...12 {
@@ -68,7 +70,9 @@ final class BatchClockSheetLayoutTests: XCTestCase {
         .fixedSize()
         let drawn = NSHostingController(rootView: cell)
             .sizeThatFits(in: CGSize(width: 2_000, height: 200)).width
-        let reserved = BatchClockColumnWidths.fitting(locale: Locale(identifier: "de_DE"), movesTitle: moves)
+        let reserved = BatchClockColumnWidths.fitting(
+            locale: Locale(identifier: "de_DE"), movesTitle: moves, folderNowTitle: try germanString("Folder Now")
+        )
         XCTAssertLessThanOrEqual(drawn, reserved.newFolder)
     }
 
@@ -76,9 +80,13 @@ final class BatchClockSheetLayoutTests: XCTestCase {
     /// with an always-visible scroll bar, so the sheet need not grow.
     func testColumnMinimumsFitTheNarrowestSheet() throws {
         let available = BatchClockSheet.minimumWidth - 2 * DesignTokens.Layout.contentPadding
-        for moves in ["Moves", try germanString("Moves")] {
+        for language in [nil, try germanAppBundle()] {
+            let moves = language.map { AppLocalization.string("Moves", bundle: $0) } ?? "Moves"
+            let folderNow = language.map { AppLocalization.string("Folder Now", bundle: $0) } ?? "Folder Now"
             for identifier in Self.locales {
-                let columns = BatchClockColumnWidths.fitting(locale: Locale(identifier: identifier), movesTitle: moves)
+                let columns = BatchClockColumnWidths.fitting(
+                    locale: Locale(identifier: identifier), movesTitle: moves, folderNowTitle: folderNow
+                )
                 let needed = columns.file + 2 * columns.date + columns.folderNow + columns.newFolder
                     + Self.tableChrome + Self.legacyScrollerWidth
                 XCTAssertLessThanOrEqual(needed, available, "\(identifier), \(moves): \(columns)")
@@ -89,21 +97,37 @@ final class BatchClockSheetLayoutTests: XCTestCase {
     // MARK: - The real table
 
     func testTableColumnsHoldEnglishDates() async throws {
-        try await assertTableFits(dateLocale: "en_US", movesTitle: "Moves")
+        try await assertTableFits(dateLocale: "en_US", movesTitle: "Moves", folderNowTitle: "Folder Now")
+    }
+
+    /// The widest dates beside the widest titles, a pair no single language has: the
+    /// Folder Now title gives way, and the table still does not scroll sideways.
+    func testTableColumnsHoldEnglishDatesBesideGermanTitles() async throws {
+        try await assertTableFits(
+            dateLocale: "en_US", movesTitle: try germanString("Moves"),
+            folderNowTitle: try germanString("Folder Now")
+        )
     }
 
     func testTableColumnsHoldGermanDatesAndBadge() async throws {
         for identifier in ["de_DE", "de_US"] {
-            try await assertTableFits(dateLocale: identifier, movesTitle: try germanString("Moves"))
+            try await assertTableFits(
+                dateLocale: identifier, movesTitle: try germanString("Moves"),
+                folderNowTitle: try germanString("Folder Now")
+            )
         }
     }
 
-    private func assertTableFits(dateLocale: String, movesTitle: String) async throws {
+    private func assertTableFits(dateLocale: String, movesTitle: String, folderNowTitle: String) async throws {
         let locale = Locale(identifier: dateLocale)
-        let required = BatchClockColumnWidths.fitting(locale: locale, movesTitle: movesTitle)
+        let required = BatchClockColumnWidths.fitting(
+            locale: locale, movesTitle: movesTitle, folderNowTitle: folderNowTitle
+        )
         let model = await preparedModel()
         for width in Self.widths {
-            let sheet = BatchClockSheet(model: model, dateLocale: locale, movesTitle: movesTitle)
+            let sheet = BatchClockSheet(
+                model: model, dateLocale: locale, movesTitle: movesTitle, folderNowTitle: folderNowTitle
+            )
                 .environment(\.locale, locale)
             let tables = try await tableViews(in: sheet, width: width)
             let table = try XCTUnwrap(tables.first { $0.numberOfColumns == 5 }, "no preview table")
@@ -116,6 +140,28 @@ final class BatchClockSheetLayoutTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(columns[4], required.newFolder, "New Folder, \(note)")
             let visible = try XCTUnwrap(table.enclosingScrollView).contentView.bounds.width
             XCTAssertLessThanOrEqual(table.frame.width, visible + 0.5, "scrolls sideways, \(note)")
+        }
+    }
+
+    /// Every German column title is drawn in full in the narrowest sheet
+    /// (chronoframe-planning#189). The header cells are the real table's own.
+    func testTableColumnsHoldTheirGermanTitles() async throws {
+        let titles = try ["File", "Date Now", "New Date", "Folder Now", "New Folder"].map { try germanString($0) }
+        XCTAssertNotEqual(titles[3], "Folder Now")
+        let model = await preparedModel()
+        for identifier in ["de_DE", "de_US"] {
+            let sheet = BatchClockSheet(
+                model: model, dateLocale: Locale(identifier: identifier),
+                movesTitle: try germanString("Moves"), folderNowTitle: titles[3]
+            )
+            let tables = try await tableViews(in: sheet, width: BatchClockSheet.minimumWidth)
+            let table = try XCTUnwrap(tables.first { $0.numberOfColumns == 5 }, "no preview table")
+            XCTAssertEqual(table.tableColumns[3].title, titles[3])
+            for (column, title) in zip(table.tableColumns, titles) {
+                let cell = try XCTUnwrap(column.headerCell.copy() as? NSTableHeaderCell)
+                cell.stringValue = title
+                XCTAssertGreaterThanOrEqual(column.width, cell.cellSize.width, "\(title), \(identifier)")
+            }
         }
     }
 
