@@ -458,6 +458,20 @@ struct DeduplicateView: View {
                     .inspectorColumnWidth(min: 300, ideal: 400, max: 600)
             }
         }
+        .sheet(item: $quickReview) { request in
+            let reviewClusters = QuickReviewScope.clusters(
+                in: request.lane,
+                from: sessionStore.clusters,
+                reviewedIDs: sessionStore.approvedClusterIDs,
+                laneOf: sessionStore.lane(for:)
+            )
+            RapidTriageView(
+                sessionStore: sessionStore,
+                thumbnailLoader: thumbnailLoader,
+                lane: request.lane,
+                clustersToReview: reviewClusters
+            )
+        }
     }
 
     @ViewBuilder
@@ -883,20 +897,6 @@ struct DeduplicateView: View {
             label: "Review options",
             hint: "Change folder, adjust settings, quick review, or commit reviewed duplicate groups."
         )
-        .sheet(item: $quickReview) { request in
-            let reviewClusters = QuickReviewScope.clusters(
-                in: request.lane,
-                from: sessionStore.clusters,
-                reviewedIDs: sessionStore.approvedClusterIDs,
-                laneOf: sessionStore.lane(for:)
-            )
-            RapidTriageView(
-                sessionStore: sessionStore,
-                thumbnailLoader: thumbnailLoader,
-                lane: request.lane,
-                clustersToReview: reviewClusters
-            )
-        }
     }
 
     @ViewBuilder

@@ -46,7 +46,7 @@ final class QuickReviewSheetTests: XCTestCase {
             return button != nil
         }
         let pressed = try XCTUnwrap(button, "No \(identifier) on screen")
-        _ = (pressed as AnyObject).accessibilityPerformPress?()
+        XCTAssertEqual((pressed as AnyObject).accessibilityPerformPress?(), true)
 
         var counter: String?
         _ = await waitForCondition(timeoutNanoseconds: 5_000_000_000) {
@@ -127,6 +127,8 @@ final class QuickReviewSheetTests: XCTestCase {
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: view)
         addTeardownBlock { @MainActor in
+            window.requestedSheet?.contentView = nil
+            window.requestedSheet?.close()
             window.contentView = nil
             window.close()
             HeadlessScreen.setAssistiveClient(false)
