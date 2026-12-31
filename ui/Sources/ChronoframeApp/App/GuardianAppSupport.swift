@@ -28,6 +28,23 @@ struct GuardianUserNotifier: GuardianNotifying {
     }
 }
 
+/// The identifier Verify's notifications carry, and how they show while Chronoframe is
+/// the front app.
+enum VerifyFindingsNotification {
+    static let identifierPrefix = "verify.findings."
+
+    static func makeIdentifier() -> String {
+        identifierPrefix + UUID().uuidString
+    }
+
+    /// macOS shows no banner for the front app unless the app asks for one, and the
+    /// catch-up check runs as the app opens. Every other notification keeps the
+    /// system's default for a front app: none.
+    static func presentationWhileInFront(identifier: String) -> UNNotificationPresentationOptions {
+        identifier.hasPrefix(identifierPrefix) ? [.banner, .list, .sound] : []
+    }
+}
+
 /// Posts "Verify found changes" after a scheduled check found changed or missing files.
 extension GuardianUserNotifier: GuardianVerifyNotifying {
     func notifyVerifyFindings(folderName: String, changed: Int, missing: Int) {
@@ -36,7 +53,7 @@ extension GuardianUserNotifier: GuardianVerifyNotifying {
         content.body = VerifyCopy.notificationBody(folderName: folderName, count: changed + missing)
         content.sound = .default
         let request = UNNotificationRequest(
-            identifier: "verify.findings.\(UUID().uuidString)",
+            identifier: VerifyFindingsNotification.makeIdentifier(),
             content: content,
             trigger: nil
         )
