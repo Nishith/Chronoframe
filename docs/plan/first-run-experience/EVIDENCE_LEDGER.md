@@ -1,6 +1,6 @@
 # First-run experience — evidence ledger (owner rows)
 
-Status: not started. No row is run. Only Nishith records a result. The allowance, the unlock sheet and the free steps appear only in a Mac App Store build (`MAS_BUILD`); a Debug build is unmetered and shows none of them.
+Status: results are in the table; only Nishith records a result. The allowance, the unlock sheet and the free steps appear only in a Mac App Store build (`MAS_BUILD`); a Debug build is unmetered and shows none of them.
 
 | Row | What to run | Pass when | Status | Evidence |
 |---|---|---|---|---|

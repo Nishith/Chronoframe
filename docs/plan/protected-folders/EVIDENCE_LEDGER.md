@@ -1,6 +1,6 @@
 # Protected folders, then keeper preference — evidence ledger
 
-Status: plan written 2026-12-06. No owner row is run. Only Nishith marks a row. Use a **copy** of a real library or a disposable folder, never the only copy of anything; Deduplicate moves files to the Trash and the receipt can restore them (Run History → Revert), but do not rely on that for irreplaceable files.
+Status: plan written 2026-12-06. Results are in the table; only Nishith marks a row. Use a **copy** of a real library or a disposable folder, never the only copy of anything; Deduplicate moves files to the Trash and the receipt can restore them (Run History → Revert), but do not rely on that for irreplaceable files.
 
 ## Owner rows
 
