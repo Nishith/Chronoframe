@@ -10,13 +10,20 @@ import XCTest
 /// needs its own spoken name (chronoframe-planning#15).
 @MainActor
 final class DeduplicateReviewLanesSpokenNameTests: XCTestCase {
+    func testSpokenNameHelpersStartWithTheVisibleTitle() {
+        let nearly = DeduplicateAccessibilityText.quickReviewNearlyIdenticalLabel
+        let look = DeduplicateAccessibilityText.quickReviewLookAlikeLabel
+        XCTAssertEqual(nearly, "Quick Review, nearly identical groups")
+        XCTAssertEqual(look, "Quick Review, look-alike groups")
+        for name in [nearly, look] { XCTAssertTrue(name.hasPrefix("Quick Review")) }
+    }
+
     func testTheTwoQuickReviewButtonsHaveDifferentSpokenNames() async throws {
         // SwiftUI fills in accessibility values only while an assistive app is asking,
         // and only for a window that is on screen.
-        let assistive = NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")
-        NSApplication.shared.accessibilitySetValue(true as NSNumber, forAttribute: assistive)
+        HeadlessScreen.setAssistiveClient(true)
         addTeardownBlock { @MainActor in
-            NSApplication.shared.accessibilitySetValue(false as NSNumber, forAttribute: assistive)
+            HeadlessScreen.setAssistiveClient(false)
         }
 
         let nearly = cluster("nearly")
@@ -36,9 +43,12 @@ final class DeduplicateReviewLanesSpokenNameTests: XCTestCase {
             onQuickReviewNearlyIdentical: {},
             onQuickReviewLookAtEach: {}
         ))
-        window.orderFrontRegardless()
+        addTeardownBlock { @MainActor in
+            window.contentView = nil
+            window.close()
+        }
         window.setFrameOrigin(NSPoint(x: -5_000, y: -5_000))
-        defer { window.close() }
+        window.orderFrontRegardless()
 
         var names: [String: String] = [:]
         _ = await waitForCondition(timeoutNanoseconds: 5_000_000_000) {
