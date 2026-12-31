@@ -186,6 +186,7 @@ struct ClusterListPane: View {
                                 isApproved: approvedClusterIDs.contains(cluster.id),
                                 recoverableBytes: bytesByCluster[cluster.id] ?? 0,
                                 thumbnailLoader: thumbnailLoader,
+                                onSelect: { focusedClusterID = cluster.id },
                                 onKeepAll: { onKeepAll(cluster) },
                                 onAcceptSuggestion: { onAcceptSuggestion(cluster) },
                                 onDeleteAll: { onDeleteAll(cluster) }
@@ -241,6 +242,7 @@ private struct ClusterRow: View {
     let isApproved: Bool
     let recoverableBytes: Int64
     @ObservedObject var thumbnailLoader: DedupeThumbnailLoader
+    var onSelect: () -> Void = {}
     var onKeepAll: () -> Void = {}
     var onAcceptSuggestion: () -> Void = {}
     var onDeleteAll: () -> Void = {}
@@ -352,6 +354,8 @@ private struct ClusterRow: View {
         ))
         .accessibilityHint("Selects this duplicate group for review")
         .accessibilityAddTraits(.isButton)
+        // The list selects on a click or an arrow key, not on VoiceOver's press (VO-Space).
+        .accessibilityAction { onSelect() }
         .accessibilityAction(named: "Keep All in Group") { onKeepAll() }
         .accessibilityAction(named: "Accept Suggestion") { onAcceptSuggestion() }
         .accessibilityAction(named: "Delete All in Group") { onDeleteAll() }

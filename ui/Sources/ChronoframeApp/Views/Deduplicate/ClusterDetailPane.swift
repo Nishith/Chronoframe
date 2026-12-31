@@ -794,6 +794,8 @@ struct ClusterDetailPane: View {
         // the inherited button role; re-add it so the tappable thumbnail isn't
         // reported as "Unknown role".
         .accessibilityAddTraits(isFocused ? [.isButton, .isSelected] : .isButton)
+        // It drops the button's press too, so VoiceOver's VO-Space needs its own default action.
+        .accessibilityAction { focusedMemberPath = member.path }
         .accessibilityAction(named: DeduplicateAccessibilityText.focusActionName(member)) {
             focusedMemberPath = member.path
         }

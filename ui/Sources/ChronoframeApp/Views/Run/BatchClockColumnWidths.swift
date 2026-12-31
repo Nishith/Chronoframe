@@ -12,6 +12,9 @@ struct BatchClockColumnWidths: Equatable {
     /// Both Date Now and New Date.
     var date: CGFloat
     var folderNow: CGFloat
+    /// What Folder Now asks for: its own title too, which in German is wider than a
+    /// folder. Only this gives way when the narrowest sheet has no room for it.
+    var folderNowIdeal: CGFloat
     /// The folder, the gap and the "moves" badge side by side.
     var newFolder: CGFloat
 
@@ -23,7 +26,13 @@ struct BatchClockColumnWidths: Equatable {
     /// `MeridianStatusBadge` around its title: padding, dot and gap.
     private static let badgeChrome: CGFloat = 9 * 2 + 5 + 6
 
-    static func fitting(locale: Locale, movesTitle: String) -> BatchClockColumnWidths {
+    /// On the main actor for the header cell it measures.
+    @MainActor
+    static func fitting(
+        locale: Locale,
+        movesTitle: String,
+        folderNowTitle: String
+    ) -> BatchClockColumnWidths {
         let body = NSFont.systemFont(ofSize: NSFont.systemFontSize)
         let badgeFont = NSFont.systemFont(ofSize: DesignTokens.Typography.TypeStyle.label.baseSize, weight: .medium)
         let digit = widestDigit(in: body)
@@ -52,11 +61,13 @@ struct BatchClockColumnWidths: Equatable {
         }
 
         let folder = measure(widened("0000/00/00"), body)
+        let folderNowHeader = ceil(NSTableHeaderCell(textCell: folderNowTitle).cellSize.width)
         let badge = measure(movesTitle, badgeFont) + badgeChrome
         return BatchClockColumnWidths(
             file: measure(widened(sampleFileName), body) + slack,
             date: date + slack,
             folderNow: folder + slack,
+            folderNowIdeal: max(folder, folderNowHeader) + slack,
             newFolder: folder + badgeSpacing + badge + slack
         )
     }
