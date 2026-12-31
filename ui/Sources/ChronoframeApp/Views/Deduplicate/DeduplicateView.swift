@@ -24,9 +24,9 @@ struct DeduplicateView: View {
     @State private var confidenceFilter: DedupeClusterConfidenceFilter = .all
     @State private var showingCommitConfirmation = false
     @State private var showingCommitReviewedConfirmation = false
-    @State private var showingRapidTriage = false
-    /// The lane Quick Review opens over; set by whichever control opened it.
-    @State private var quickReviewLane: DeduplicateReviewLane = .lookAtEach
+    /// The open Quick Review; set by whichever control opened it. The sheet is given this
+    /// value: read back from separate state, it could still be the lane from before the press.
+    @State private var quickReview: QuickReviewRequest?
     @AppStorage("didOnboardDeduplicate") private var didOnboardDeduplicate = false
     @State private var selectedDedupeItemURL: URL? = nil
     /// `savedAt` of the restored review whose banner the user dismissed. The store
@@ -682,9 +682,13 @@ struct DeduplicateView: View {
         openFreeBatchConfirmation(remaining: remaining)
     }
 
+    private struct QuickReviewRequest: Identifiable {
+        let lane: DeduplicateReviewLane
+        var id: DeduplicateReviewLane { lane }
+    }
+
     private func openQuickReview(_ lane: DeduplicateReviewLane) {
-        quickReviewLane = lane
-        showingRapidTriage = true
+        quickReview = QuickReviewRequest(lane: lane)
     }
 
     private var reviewedCommitDialogTitle: String {
@@ -879,9 +883,9 @@ struct DeduplicateView: View {
             label: "Review options",
             hint: "Change folder, adjust settings, quick review, or commit reviewed duplicate groups."
         )
-        .sheet(isPresented: $showingRapidTriage) {
+        .sheet(item: $quickReview) { request in
             let reviewClusters = QuickReviewScope.clusters(
-                in: quickReviewLane,
+                in: request.lane,
                 from: sessionStore.clusters,
                 reviewedIDs: sessionStore.approvedClusterIDs,
                 laneOf: sessionStore.lane(for:)
@@ -889,7 +893,7 @@ struct DeduplicateView: View {
             RapidTriageView(
                 sessionStore: sessionStore,
                 thumbnailLoader: thumbnailLoader,
-                lane: quickReviewLane,
+                lane: request.lane,
                 clustersToReview: reviewClusters
             )
         }
